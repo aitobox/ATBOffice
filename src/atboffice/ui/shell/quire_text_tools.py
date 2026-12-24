@@ -13,7 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtWidgets import QDialog, QMenu, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog, QMenu, QMessageBox
 
 from atboffice.control.commands import CommandError
 from atboffice.core.i18n import safe_tr
@@ -230,9 +231,13 @@ def show_comparison(
         return None
     result_window: QuireWindow = WindowManager.get_instance().open_quire()  # type: ignore[assignment]
     result_window.writer_view.canvas_view.set_document(newer)
-    result = result_window.run_command(
-        "quire.review.compare", {"original": str(Path(original)), "author": author}
-    )
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        result = result_window.run_command(
+            "quire.review.compare", {"original": str(Path(original)), "author": author}
+        )
+    finally:
+        QApplication.restoreOverrideCursor()
     result_window.set_modified(True)
     if result is not None and result.ok:
         found = result.data

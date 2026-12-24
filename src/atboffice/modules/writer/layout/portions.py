@@ -1868,6 +1868,8 @@ def decompose_paragraph_to_portions(
                 fit_spans.append((run_start, len(portions), r_pr.fit_text))
             if r_pr.w14:
                 run_fx = text_effects(r_pr.w14, getattr(d, "theme_colors", None))
+                if r_pr is not base_r_pr:  # shown in the colour of its revision
+                    run_fx = {k: v for k, v in run_fx.items() if k != "fill"}
                 for po in portions[run_start:] if run_fx else ():
                     if po.type is _PT_TEXT:
                         po.text_fx = run_fx

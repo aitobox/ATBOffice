@@ -91,6 +91,11 @@ def paragraph_html(
             pieces.append("&emsp;")
         elif it.t == "br":
             pieces.append("<br/>")
+        elif it.t == "ruby":
+            reading = html.escape(it.rt)
+            pieces.append(f"<ruby>{_wrap(it.base, r_pr)}<rt>{reading}</rt></ruby>")
+        elif it.t == "eq":
+            pieces.append(_wrap(it.shown(), r_pr))
         elif getattr(it, "image_part", None):
             pieces.append(_img_html(it, image_src))
     return "".join(pieces)

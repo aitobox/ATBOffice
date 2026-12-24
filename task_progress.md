@@ -23,7 +23,7 @@ Worth knowing:
 - #929: Compare covers text and table cells. Formatting, headers, footers and notes are not compared; added
   or deleted table rows and pictures are counted in the status bar, not marked.
 - #929: WordArt from Quire's gallery is a picture, so the text tools do not reach it.
-- #930: `scenarios/word.json` is not in the repository, so 13 of the 23 scenarios are here.
+- #930: `scenarios/word.json` is not in the repository, so 11 of the 23 scenarios are here.
 
 Found but not changed: `w:pgNumType` (page number start and format) and `w:textDirection` of a section, and
 `w:noWrap` and `w:hideMark` of a cell, are still dropped on save.

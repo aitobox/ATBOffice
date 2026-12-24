@@ -11,6 +11,7 @@ import zipfile
 import pytest
 
 from atboffice.modules.writer.io.clipboard_fragment import fragment_text
+from atboffice.modules.writer.io.clipboard_html import paragraph_html
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
 from atboffice.modules.writer.io.html_io import write_html
@@ -26,7 +27,8 @@ from atboffice.modules.writer.models.document import (
     plain_text,
     plen,
 )
-from atboffice.modules.writer.models.properties import RunProperties
+from atboffice.modules.writer.models.properties import RevisionStamp, RunProperties
+from atboffice.modules.writer.models.styles import Style
 from atboffice.vfs import etree as ET
 from tests.writer.quire_command_helpers import Quire
 
@@ -323,3 +325,87 @@ def test_plain_w14_colour_is_not_an_effect() -> None:
     assert fx.text_effects({"textFill": fill}) == {}
     assert fx.text_effects({"glow": "<broken"}) == {}
     assert fx.text_effects(None) == {}
+
+
+FILL = (
+    f'<w14:textFill xmlns:w14="{fx.NS_W14}"><w14:solidFill>'
+    '<w14:srgbClr w14:val="FF0000"/></w14:solidFill></w14:textFill>'
+)
+GLOW = fx.glow_xml({"rad": 3.0, "color": "#123456", "alpha": 0.5})
+
+
+def test_w14_comes_before_a_tracked_format_change_and_inside_it() -> None:
+    old = {"b": True, "w14": {"glow": GLOW}}
+    props = RunProperties(w14={"textFill": FILL, "glow": GLOW}, i=True)
+    props.chg = RevisionStamp(author="Li", old=old)
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[TextItem("A", props)])]
+    r_pr = next(r for r in _xml(doc).iter(f"{W}rPr") if r.getparent().tag == f"{W}r")
+    names = [ET.QName(c).localname for c in r_pr]
+    assert names[-3:] == ["glow", "textFill", "rPrChange"]
+    assert _para(_reread(doc)).runs[0].r_pr.chg.old["w14"] == {"glow": GLOW}
+
+
+def test_effects_of_a_paragraph_mark_and_a_style_are_saved() -> None:
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[TextItem("A")], r_pr=RunProperties(w14={"glow": GLOW}))]
+    doc.styles["Glow"] = Style(id="Glow", name="Glow", r_pr=RunProperties(w14={"glow": GLOW}))
+    back = _reread(doc)
+    assert _para(back).r_pr.w14 == {"glow": GLOW}
+    assert back.styles["Glow"].r_pr.w14 == {"glow": GLOW}
+
+
+def test_a_new_colour_replaces_the_w14_fill_only() -> None:
+    q = Quire("A")
+    _para(q.doc).runs[0].r_pr = RunProperties(w14={"textFill": FILL, "glow": GLOW})
+    q.ok("quire.format.run", range=_range(0, 1), color="0000FF")
+    assert _para(q.doc).runs[0].r_pr.w14 == {"glow": GLOW}
+
+
+def test_sizes_follow_the_style() -> None:
+    q = Quire("国家大事")
+    q.doc.styles["Big"] = Style(id="Big", name="Big", r_pr=RunProperties(sz=20.0, sz_explicit=True))
+    _para(q.doc).p_pr.style = "Big"
+    q.ok("quire.text.enclose", range=_range(0, 1))
+    q.ok("quire.text.phonetic_guide", range=_range(1, 2), guides=[["家", "jiā"]])
+    q.ok("quire.text.combine_characters", range=_range(2, 4))
+    ring, guide, pair = _para(q.doc).runs
+    eq = ring.layout()
+    assert (ring.props_at(eq.first.at).sz, ring.props_at(eq.second.at).sz) == (30.0, 20.0)
+    assert (guide.pr["hps"], guide.pr["hpsBaseText"], guide.base_r_pr.sz) == ("20", "40", 20.0)
+    assert pair.props_at(pair.layout().first.at).sz == 10.0
+
+
+def test_enclosed_and_guided_characters_can_be_formatted() -> None:
+    q = Quire("国家大事")
+    q.ok("quire.text.enclose", range=_range(0, 1))
+    q.ok("quire.text.phonetic_guide", range=_range(1, 2), guides=[["家", "jiā"]])
+    q.ok("quire.text.combine_characters", range=_range(2, 4))
+    before = _para(q.doc).runs[2].layout().first.rise
+    assert q.ok("quire.format.run", range=_range(0, 3), size=24, bold=True, color="FF0000")["runs"]
+    ring, guide, pair = _para(_reread(q.doc)).runs
+    eq = ring.layout()
+    assert (ring.props_at(eq.first.at).sz, ring.props_at(eq.second.at).sz) == (36.0, 24.0)
+    assert ring.r_pr.color == "#FF0000" and ring.r_pr.b
+    assert (guide.base_r_pr.sz, guide.rt_r_pr.sz, guide.pr["hps"]) == (24.0, 12.0, "24")
+    assert pair.props_at(pair.layout().first.at).sz == 12.0
+    assert pair.layout().first.rise == 2 * before
+
+
+def test_two_lines_are_a_tracked_format_change() -> None:
+    q = Quire("双行合一")
+    q.ok("quire.review.track_changes", enabled=True)
+    q.ok("quire.text.two_lines_in_one", range=_range(0, 4))
+    assert _para(_reread(q.doc)).runs[0].r_pr.chg is not None
+    q.ok("quire.review.resolve_all", action="reject")
+    assert _para(q.doc).runs[0].r_pr.ea_layout is None
+
+
+def test_conversion_and_html_clipboard_reach_the_new_characters() -> None:
+    q = Quire("国家大事")
+    q.ok("quire.text.enclose", range=_range(0, 1))
+    q.ok("quire.text.phonetic_guide", range=_range(1, 2), guides=[["家", "jiā"]])
+    q.ok("quire.text.convert_chinese", to="traditional", everything=True)
+    assert q.texts() == ["國家大事"]
+    copied = paragraph_html(_para(q.doc))
+    assert "國" in copied and "<ruby>" in copied and "jiā</rt>" in copied

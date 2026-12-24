@@ -65,9 +65,9 @@ class _TextLayoutDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         self.btn_remove = QPushButton(self)
-        self.btn_remove.setVisible(can_remove)
         self.btn_remove.clicked.connect(self._remove)
         self.buttons.addButton(self.btn_remove, QDialogButtonBox.ButtonRole.ResetRole)
+        self.btn_remove.setVisible(can_remove)  # adding it to the box shows it
 
     def _finish(self) -> None:
         self.root.addWidget(self.buttons)

@@ -199,6 +199,20 @@ def test_enclose_dialog_accepts_only_what_fits(qtbot) -> None:
         assert ok.isEnabled() is fits, text
 
 
+def test_remove_is_offered_only_for_text_with_the_layout(qtbot) -> None:
+    for dialog, offered in (
+        (dialogs.PhoneticGuideDialog([("拼", "")], 6.0), False),
+        (dialogs.EncloseDialog("甲"), False),
+        (dialogs.TwoLinesDialog("双行"), False),
+        (dialogs.TwoLinesDialog("双行", editing=True), True),
+        (dialogs.FitTextDialog(40.0), False),
+        (dialogs.FitTextDialog(40.0, 60.0), True),
+    ):
+        qtbot.addWidget(dialog)
+        dialog.show()
+        assert dialog.btn_remove.isVisible() is offered, type(dialog).__name__
+
+
 def test_layout_dialogs_run_their_commands(quire, monkeypatch) -> None:
     _set_text(quire, "双行合一")
     _answer(monkeypatch, dialogs.TwoLinesDialog, lambda d: d.check_brackets.setChecked(True))

@@ -20,7 +20,7 @@ from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
 from atboffice.modules.writer.models.document import Document, Paragraph, Table, TextItem
 from atboffice.modules.writer.models.properties import DocGridProperties
-from atboffice.modules.writer.models.table import scale_table
+from atboffice.modules.writer.models.table import delete_cols, scale_table
 from atboffice.vfs import etree as ET
 
 CRAFT = Path(__file__).parents[3] / "docs" / "word" / "craft"
@@ -215,3 +215,14 @@ def test_w_before_follows_resized_columns() -> None:
     assert (pr.w_before, pr.w_after) == (40.0, 60.0)
     _set_grid(table, [25.0, 50.0, 35.0])
     assert (pr.w_before, pr.w_after) == (25.0, 35.0)
+
+
+def test_deleting_a_skipped_column_takes_its_width_along() -> None:
+    row = '<w:gridBefore w:val="2"/><w:wBefore w:w="1400" w:type="dxa"/>'
+    doc = read_docx(io.BytesIO(_with_body(_staggered(row))))
+    table = next(b for b in doc.main.blocks if isinstance(b, Table))
+    pr = table.rows[0].tr_pr
+    delete_cols(table, 0, 0)
+    assert (pr.grid_before, pr.w_before) == (1, 50.0)
+    delete_cols(table, 0, 0)
+    assert (pr.grid_before, pr.w_before) == (0, None)

@@ -363,6 +363,12 @@ def delete_cols(table: Table, c0: int, c1: int) -> None:
     del table.grid[c0 : c1 + 1]
 
     m = table_map(table)
+    for row in table.rows:  # the columns a row skips go as well
+        pr = row.tr_pr
+        end = pr.grid_before + sum(max(1, c.tc_pr.grid_span) for c in row.cells)
+        after = max(0, min(c1 + 1, end + pr.grid_after) - max(c0, end))
+        pr.grid_before -= max(0, min(c1 + 1, pr.grid_before) - c0)
+        pr.grid_after -= after
     for r_idx, row in enumerate(table.rows):
         row_entries = m[r_idx]
         cells_to_remove: list[Cell] = []
@@ -386,6 +392,7 @@ def delete_cols(table: Table, c0: int, c1: int) -> None:
     if not table.grid:
         table.grid.append(72.0)
 
+    fit_skipped_widths(table)
     clean_merges(table)
 
 
@@ -780,10 +787,14 @@ def fit_skipped_widths(table: Table) -> None:
     """Give each row's w:wBefore / w:wAfter the width of the columns it now skips."""
     for row in table.rows:
         pr = row.tr_pr
-        if pr.w_before is not None and pr.grid_before > 0:
+        if pr.grid_before <= 0:
+            pr.w_before = None
+        elif pr.w_before is not None:
             pr.w_before = round(sum(table.grid[: pr.grid_before]), 2)
             pr.w_before_type = "dxa"
-        if pr.w_after is not None and pr.grid_after > 0:
+        if pr.grid_after <= 0:
+            pr.w_after = None
+        elif pr.w_after is not None:
             pr.w_after = round(sum(table.grid[-pr.grid_after :]), 2)
             pr.w_after_type = "dxa"
 

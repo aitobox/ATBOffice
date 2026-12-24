@@ -4,14 +4,17 @@
 """Review > Compare: mark what a document changed against an older one (#929).
 
 The newer document gets tracked insertions and deletions, so accepting all of them gives
-it back and rejecting all of them gives the text of the older one. The body is compared,
-tables cell by cell. Formatting, headers, footers and notes are not.
+it back and rejecting all of them gives the text of the older one. That does not hold for
+the rows of tables, which have no revision marks here: those differences are counted.
+The body is compared, tables cell by cell. Formatting, headers, footers and notes are not.
 """
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import re
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -26,6 +29,7 @@ from atboffice.modules.writer.models.document import (
     TabItem,
     Table,
     TextItem,
+    all_paragraphs,
     ilen,
     normalize,
     plain_text,
@@ -53,44 +57,7 @@ class Comparison:
     unmarked: int = 0
 
 
-def _signature(item: Any) -> tuple[Any, ...]:
-    """What makes two objects in the text the same."""
-    if item.t == "ruby":
-        return ("ruby", item.base, item.rt)
-    if item.t == "eq":
-        return ("eq", item.shown())
-    if item.t == "sym":
-        return ("sym", item.char)
-    size = (round(float(getattr(item, a, 0.0) or 0.0)) for a in ("width", "height"))
-    return (item.t, getattr(item, "break_type", ""), *size)
-
-
-def _tokens(p: Paragraph) -> tuple[list[Any], list[int]]:
-    """The words and objects of ``p``, and the offset of each and of the end."""
-    keys: list[Any] = []
-    starts: list[int] = []
-    offset, text = 0, ""
-
-    def flush() -> None:
-        nonlocal text
-        at = offset - len(text)
-        for match in _TOKEN.finditer(text):
-            keys.append(match[0])
-            starts.append(at + match.start())
-        text = ""
-
-    for item in p.runs:
-        length = ilen(item)
-        if item.t == "text":
-            text += item.text  # type: ignore[attr-defined]
-            offset += length
-        elif length:
-            flush()
-            keys.append(_signature(item))
-            starts.append(offset)
-            offset += length
-    flush()
-    return keys, [*starts, offset]
+Tokens = tuple[list[Any], list[int]]
 
 
 def _table_text(table: Table) -> list[str]:
@@ -103,47 +70,118 @@ def _blocks_text(blocks: Sequence[Any]) -> str:
     )
 
 
-def _key(block: Any) -> tuple[Any, ...]:
-    if isinstance(block, Paragraph):
-        return ("p", *_tokens(block)[0])
-    return ("table", *_table_text(block))
+class _Reader:
+    """The words of the blocks of both documents, each read once and before it is marked."""
 
+    def __init__(self, *docs: Document) -> None:
+        self._docs = docs
+        self._tokens: dict[int, Tokens] = {}
+        self._keys: dict[int, tuple[Any, ...]] = {}
+        self._words: dict[int, Counter[Any]] = {}
 
-def _likeness(a: Any, b: Any) -> float:
-    if isinstance(a, Paragraph) is not isinstance(b, Paragraph):
-        return 0.0
-    left, right = _key(a)[1:], _key(b)[1:]
-    if not left or not right:
-        return 0.0
-    matcher = SequenceMatcher(None, left, right, autojunk=False)
-    return matcher.ratio() if matcher.quick_ratio() >= _ALIKE else 0.0
+    def _picture(self, item: Any) -> str:
+        """A digest of the picture ``item`` shows, or its part name when there is none."""
+        raw = item.raw_data if isinstance(getattr(item, "raw_data", None), dict) else {}
+        data, part = raw.get("bytes"), str(getattr(item, "image_part", "") or "")
+        for doc in self._docs if part and not data else ():
+            package = getattr(doc, "_source_pkg", None)
+            if id(item) in self._owned(doc) and package is not None and package.has_part(part):
+                data = package.read_part(part)
+        return hashlib.sha256(data).hexdigest() if data else part
 
+    def _owned(self, doc: Document) -> set[int]:
+        found: set[int] | None = getattr(self, f"_items_{id(doc)}", None)
+        if found is None:
+            found = {id(i) for p in all_paragraphs(doc) for i in p.runs}
+            setattr(self, f"_items_{id(doc)}", found)
+        return found
 
-def _pairs(old: Sequence[Any], new: Sequence[Any]) -> list[tuple[int, int]]:
-    """Blocks of a changed passage that are versions of each other, in order."""
-    if len(old) * len(new) > _MAX_PAIRS:
-        both = range(min(len(old), len(new)))
-        return [(i, i) for i in both if _likeness(old[i], new[i]) >= _ALIKE]
-    score = [[0.0] * (len(new) + 1) for _ in range(len(old) + 1)]
-    alike = [[_likeness(a, b) for b in new] for a in old]
-    for i in range(len(old) - 1, -1, -1):
-        for j in range(len(new) - 1, -1, -1):
-            taken = alike[i][j] + score[i + 1][j + 1] if alike[i][j] >= _ALIKE else 0.0
-            score[i][j] = max(taken, score[i + 1][j], score[i][j + 1])
-    out, i, j = [], 0, 0
-    while i < len(old) and j < len(new):
-        if alike[i][j] >= _ALIKE and score[i][j] == alike[i][j] + score[i + 1][j + 1]:
-            out.append((i, j))
-            i, j = i + 1, j + 1
-        elif score[i][j] == score[i + 1][j]:
-            i += 1
-        else:
-            j += 1
-    return out
+    def _signature(self, item: Any) -> tuple[Any, ...]:
+        """What makes two objects in the text the same."""
+        if item.t == "ruby":
+            return ("ruby", item.base, item.rt)
+        if item.t == "eq":
+            return ("eq", item.shown())
+        if item.t == "sym":
+            return ("sym", item.char)
+        size = (round(float(getattr(item, a, 0.0) or 0.0)) for a in ("width", "height"))
+        return (item.t, getattr(item, "break_type", ""), self._picture(item), *size)
+
+    def tokens(self, p: Paragraph) -> Tokens:
+        """The words and objects of ``p``, and the offset of each and of the end."""
+        if id(p) in self._tokens:
+            return self._tokens[id(p)]
+        keys: list[Any] = []
+        starts: list[int] = []
+        offset, text = 0, ""
+
+        def flush() -> None:
+            nonlocal text
+            at = offset - len(text)
+            for match in _TOKEN.finditer(text):
+                keys.append(match[0])
+                starts.append(at + match.start())
+            text = ""
+
+        for item in p.runs:
+            length = ilen(item)
+            if item.t == "text":
+                text += item.text  # type: ignore[attr-defined]
+                offset += length
+            elif length:
+                flush()
+                keys.append(self._signature(item))
+                starts.append(offset)
+                offset += length
+        flush()
+        self._tokens[id(p)] = keys, [*starts, offset]
+        return self._tokens[id(p)]
+
+    def key(self, block: Any) -> tuple[Any, ...]:
+        if id(block) not in self._keys:
+            words = self.tokens(block)[0] if isinstance(block, Paragraph) else _table_text(block)
+            self._keys[id(block)] = ("p" if isinstance(block, Paragraph) else "table", *words)
+        return self._keys[id(block)]
+
+    def words(self, block: Any) -> Counter[Any]:
+        if id(block) not in self._words:
+            self._words[id(block)] = Counter(self.key(block)[1:])
+        return self._words[id(block)]
+
+    def likeness(self, a: Any, b: Any) -> float:
+        """The share of words two blocks of one kind have in common, in any order."""
+        if isinstance(a, Paragraph) is not isinstance(b, Paragraph):
+            return 0.0
+        left, right = self.words(a), self.words(b)
+        total = left.total() + right.total()
+        return 2.0 * (left & right).total() / total if left and right else 0.0
+
+    def pairs(self, old: Sequence[Any], new: Sequence[Any]) -> list[tuple[int, int]]:
+        """Blocks of a changed passage that are versions of each other, in order."""
+        if len(old) * len(new) > _MAX_PAIRS:
+            both = range(min(len(old), len(new)))
+            return [(i, i) for i in both if self.likeness(old[i], new[i]) >= _ALIKE]
+        score = [[0.0] * (len(new) + 1) for _ in range(len(old) + 1)]
+        alike = [[self.likeness(a, b) for b in new] for a in old]
+        for i in range(len(old) - 1, -1, -1):
+            for j in range(len(new) - 1, -1, -1):
+                taken = alike[i][j] + score[i + 1][j + 1] if alike[i][j] >= _ALIKE else 0.0
+                score[i][j] = max(taken, score[i + 1][j], score[i][j + 1])
+        out, i, j = [], 0, 0
+        while i < len(old) and j < len(new):
+            if alike[i][j] >= _ALIKE and score[i][j] == alike[i][j] + score[i + 1][j + 1]:
+                out.append((i, j))
+                i, j = i + 1, j + 1
+            elif score[i][j] == score[i + 1][j]:
+                i += 1
+            else:
+                j += 1
+        return out
 
 
 class _Marker:
-    def __init__(self, styles: dict[str, Any], stamp: RevisionStamp) -> None:
+    def __init__(self, read: _Reader, styles: dict[str, Any], stamp: RevisionStamp) -> None:
+        self.read = read
         self.styles = styles
         self.stamp = stamp
         self.found = Comparison()
@@ -230,8 +268,8 @@ class _Marker:
     # -- comparing ---------------------------------------------------------------------
 
     def paragraph(self, old: Paragraph, new: Paragraph) -> None:
-        old_keys, old_at = _tokens(old)
-        new_keys, new_at = _tokens(new)
+        old_keys, old_at = self.read.tokens(old)
+        new_keys, new_at = self.read.tokens(new)
         changes = SequenceMatcher(None, old_keys, new_keys, autojunk=False).get_opcodes()
         for tag, a0, a1, b0, b1 in reversed(changes):  # later offsets stay valid
             if tag == "equal":
@@ -243,6 +281,8 @@ class _Marker:
                 self.found.deleted += 1
                 gone = self._deleted(old, old_at[a0], old_at[a1])
                 at = split_at(new, new_at[b0])
+                while b1 > b0 and at < len(new.runs) and not ilen(new.runs[at]):
+                    at += 1  # what it replaces may start inside a field
                 new.runs[at:at] = gone
         if len(changes) > 1 or (changes and changes[0][0] != "equal"):
             normalize(new)
@@ -268,7 +308,7 @@ class _Marker:
     def _changed(self, old: Sequence[Any], new: Sequence[Any]) -> list[Any]:
         out: list[Any] = []
         i = j = 0
-        for a, b in [*_pairs(old, new), (len(old), len(new))]:
+        for a, b in [*self.read.pairs(old, new), (len(old), len(new))]:
             for block in old[i:a]:
                 out += self._old_block(block)
             for block in new[j:b]:
@@ -283,13 +323,38 @@ class _Marker:
         return out
 
     def blocks(self, old: Sequence[Any], new: Sequence[Any]) -> list[Any]:
-        """``new`` with its differences from ``old`` marked, and what was deleted put back."""
-        keys = ([_key(b) for b in old], [_key(b) for b in new])
+        """``new`` with its differences from ``old`` marked, and what was deleted put back.
+
+        Unchanged tables are matched first: a table can only be marked as text, so one must
+        not count as moved because a paragraph beside it did.
+        """
+        tables = [
+            [i for i, block in enumerate(blocks) if isinstance(block, Table)]
+            for blocks in (old, new)
+        ]
+        same = SequenceMatcher(
+            None,
+            [self.read.key(old[i]) for i in tables[0]],
+            [self.read.key(new[i]) for i in tables[1]],
+            autojunk=False,
+        ).get_matching_blocks()
+        out: list[Any] = []
+        a = b = 0
+        for match in same:
+            for k in range(match.size):
+                i, j = tables[0][match.a + k], tables[1][match.b + k]
+                out += [*self._passage(old[a:i], new[b:j]), new[j]]
+                a, b = i + 1, j + 1
+        out += self._passage(old[a:], new[b:])
+        _shift_marks(out, "mark_ins")
+        _shift_marks(out, "mark_del")
+        return out
+
+    def _passage(self, old: Sequence[Any], new: Sequence[Any]) -> list[Any]:
+        keys = ([self.read.key(b) for b in old], [self.read.key(b) for b in new])
         out: list[Any] = []
         for tag, a0, a1, b0, b1 in SequenceMatcher(None, *keys, autojunk=False).get_opcodes():
             out += new[b0:b1] if tag == "equal" else self._changed(old[a0:a1], new[b0:b1])
-        _shift_marks(out, "mark_ins")
-        _shift_marks(out, "mark_del")
         return out
 
 
@@ -333,7 +398,7 @@ def compare_documents(older: Document, newer: Document, stamp: RevisionStamp) ->
     """
     for doc in (older, newer):
         accept_all_revisions(doc)
-    marker = _Marker(newer.styles, stamp)
+    marker = _Marker(_Reader(older, newer), newer.styles, stamp)
     newer.main.blocks = marker.blocks(older.main.blocks, newer.main.blocks)
     newer._idx_dirty = True
     reindex(newer)

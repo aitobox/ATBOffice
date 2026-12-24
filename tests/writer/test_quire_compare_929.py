@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import io
+import time
 
 import pytest
 
@@ -15,11 +16,15 @@ from atboffice.modules.writer.io.docx_writer import write_docx
 from atboffice.modules.writer.models.compare import compare_documents
 from atboffice.modules.writer.models.document import (
     Document,
+    FieldBeginItem,
+    FieldEndItem,
+    FieldSeparateItem,
     Paragraph,
     Table,
     TextItem,
     plain_text,
 )
+from atboffice.modules.writer.models.drawing import PictureItem
 from atboffice.modules.writer.models.properties import RevisionStamp
 from atboffice.modules.writer.models.revision import accept_all_revisions, reject_all_revisions
 from atboffice.modules.writer.models.table import create_simple_table
@@ -156,3 +161,52 @@ def test_command_compares_with_a_file_in_one_undo_step(tmp_path) -> None:
     q.session.history.undo()
     assert not any(r.r_pr.ins for p in q.doc.main.blocks for r in p.runs)
     assert "missing.docx" in q.error("quire.review.compare", original="missing.docx")["message"]
+
+
+def test_an_unchanged_table_stays_when_a_paragraph_moves_past_it() -> None:
+    older, newer = make_document("delta"), make_document("new para")
+    older.main.blocks += [_table("a|b"), Paragraph()]
+    newer.main.blocks += [_table("a|b"), Paragraph(runs=[TextItem("delta")])]
+    assert compare_documents(older, newer, STAMP).unmarked == 0
+    reject_all_revisions(newer)
+    assert _texts(newer) == ["delta", "a|b", ""]
+
+
+def test_a_replaced_picture_of_the_same_size_is_a_difference() -> None:
+    def with_picture(data: bytes) -> Document:
+        doc = make_document("text ")
+        item = PictureItem(width=50.0, height=50.0, raw_data={"bytes": data, "ext": "png"})
+        doc.main.blocks[0].runs.append(item)
+        return doc
+
+    same = compare_documents(with_picture(b"1"), with_picture(b"1"), STAMP)
+    assert (same.inserted, same.unmarked) == (0, 0)
+    other = compare_documents(with_picture(b"1"), with_picture(b"2"), STAMP)
+    assert (other.inserted, other.unmarked) == (1, 1)
+
+
+def test_a_changed_field_result_stays_inside_the_field() -> None:
+    def with_field(result: str) -> Document:
+        doc = make_document("")
+        doc.main.blocks[0].runs = [
+            TextItem("See page "),
+            FieldBeginItem("PAGEREF", " PAGEREF x "),
+            FieldSeparateItem(),
+            TextItem(result),
+            FieldEndItem(),
+        ]
+        return doc
+
+    newer = with_field("two three")
+    compare_documents(with_field("one"), newer, STAMP)
+    reject_all_revisions(newer)
+    assert [r.t for r in newer.main.blocks[0].runs] == ["text", "fb", "fs", "text", "fe"]
+    assert _texts(newer) == ["See page one"]
+
+
+def test_long_changed_passages_are_compared_quickly() -> None:
+    lines = [" ".join(f"word{(i * 7 + k) % 90}" for k in range(150)) for i in range(60)]
+    older, newer = make_document(*lines), make_document(*(f"{t} new" for t in lines))
+    started = time.process_time()
+    assert compare_documents(older, newer, STAMP).inserted == 60
+    assert time.process_time() - started < 5.0

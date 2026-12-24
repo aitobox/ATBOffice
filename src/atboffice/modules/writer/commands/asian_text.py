@@ -31,6 +31,7 @@ from atboffice.modules.writer.layout.shape_text import invalidate_shape_text
 from atboffice.modules.writer.models.asian_layout import (
     MAX_COMBINED,
     MAX_TWO_LINES,
+    EqItem,
     base_text,
     combined,
     enclosed,
@@ -49,6 +50,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.editing import is_tracking, revision_stamp
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.properties import RunProperties
+from atboffice.modules.writer.models.styles import resolve_r_props_readonly
 from atboffice.utils.chinese_convert import convert_pieces
 
 #: Longest text one phonetic guide command annotates.
@@ -94,6 +96,13 @@ def selected_characters(q: QuireSession, start: DocPos, end: DocPos) -> list[tup
     if not out:
         raise _invalid("range is empty; select the text to change")
     return out
+
+
+def _size(q: QuireSession, start: DocPos, r_pr: RunProperties) -> float:
+    """The size of text with ``r_pr`` in the paragraph of ``start``, styles included."""
+    item = TextItem("x", r_pr)
+    para = paragraph_at(q.document, start)
+    return float(resolve_r_props_readonly(q.document, para, item).sz)
 
 
 def _clean(r_pr: RunProperties) -> RunProperties:
@@ -172,8 +181,9 @@ def phonetic_guide(session: DocumentSession, params: PhoneticGuideParams) -> dic
                 continue
             r_pr = _clean(chars[at][1])
             if reading.strip():
-                size = params.size or max(1.0, round(r_pr.sz) / 2.0)
-                items.append(phonetic(base, reading.strip(), r_pr, size, params.alignment))
+                size = _size(q, start, r_pr)
+                small = params.size or max(1.0, round(size) / 2.0)
+                items.append(phonetic(base, reading.strip(), r_pr, size, small, params.alignment))
             else:
                 part = chars[at : at + len(base)]
                 items += [TextItem(c, _clean(props)) for c, props in part]
@@ -222,7 +232,8 @@ def enclose(session: DocumentSession, params: EncloseParams) -> dict[str, Any]:
     def build() -> list[Any]:
         if params.enclosure == "none":
             return [TextItem(text, r_pr)]
-        return [enclosed(text, params.enclosure, r_pr, enlarge=params.enlarge)]
+        size = _size(q, start, r_pr)
+        return [enclosed(text, params.enclosure, r_pr, size, enlarge=params.enlarge)]
 
     return _replace(q, start, end, build, "带圈字符")
 
@@ -246,7 +257,9 @@ def combine_characters(session: DocumentSession, params: CombineParams) -> dict[
         raise _invalid(f"select two to {MAX_COMBINED} characters to combine", text=text)
     if any(c in text for c in "()\\,;"):
         raise _invalid("brackets, commas and backslashes cannot be combined", text=text)
-    return _replace(q, start, end, lambda: [combined(text, _clean(chars[0][1]))], "合并字符")
+    r_pr = _clean(chars[0][1])
+    size = _size(q, start, r_pr)
+    return _replace(q, start, end, lambda: [combined(text, r_pr, size)], "合并字符")
 
 
 # -- two lines in one, fit text ------------------------------------------------------------
@@ -295,8 +308,6 @@ class FitTextParams:
 
 def text_width(q: QuireSession, start: DocPos, end: DocPos) -> float:
     """The natural width of a range in points."""
-    from atboffice.modules.writer.models.styles import resolve_r_props_readonly
-
     para, total, at = paragraph_at(q.document, start), 0.0, 0
     for item in para.runs:
         length = ilen(item)
@@ -333,7 +344,16 @@ def fit_text(session: DocumentSession, params: FitTextParams) -> dict[str, Any]:
 def _format(
     q: QuireSession, start: DocPos, end: DocPos, apply: Callable[[Any], None], label: str
 ) -> dict[str, Any]:
-    count = q.edit(lambda: format_runs(q.document, start, end, apply), label)
+    stamp = revision_stamp() if is_tracking(q.document) else None
+
+    def tracked(r_pr: RunProperties) -> None:
+        if stamp is not None and r_pr.chg is None:
+            old = {k: v for k, v in vars(r_pr).items() if k not in ("ins", "del_rev", "chg")}
+            r_pr.chg = copy.copy(stamp)
+            r_pr.chg.old = copy.deepcopy(old)
+        apply(r_pr)
+
+    count = q.edit(lambda: format_runs(q.document, start, end, tracked), label)
     return {"range": doc_range(q.document, start, end), "runs": count or 0}
 
 
@@ -388,7 +408,7 @@ def convert_chinese(session: DocumentSession, params: ConvertChineseParams) -> d
 
 def _convert_paragraph(p: Any, start: int, end: int, to: str) -> int:
     """Convert the characters ``start``..``end``; the whole paragraph decides how."""
-    if not any(isinstance(i, (TextItem, RubyItem)) for i in p.runs):
+    if not any(isinstance(i, (TextItem, RubyItem, EqItem)) for i in p.runs):
         return 0
     if start > 0 or end < plen(p):
         split_at(p, start)
@@ -401,6 +421,13 @@ def _convert_paragraph(p: Any, start: int, end: int, to: str) -> int:
         length = ilen(item)
         inside = start <= at and at + length <= end
         at += length
+        if isinstance(item, EqItem) and inside:
+            codes = [code for code, _r_pr in item.parts]
+            converted = convert_pieces(codes, to)
+            if converted != codes:
+                changed += 1
+                item.parts = [(c, r_pr) for c, (_old, r_pr) in zip(converted, item.parts)]
+            continue
         text = new.get(id(item))
         if text is None or not inside:
             continue

@@ -369,6 +369,12 @@ class RunProperties:
         object.__setattr__(self, name, value)
         if name == "sz" and self.__dict__.get("_sz_tracking"):
             object.__setattr__(self, "sz_explicit", True)
+        elif (
+            name == "color" and self.w14 and "textFill" in self.w14 and "_sz_tracking" in vars(self)
+        ):
+            # w14:textFill would win over a colour chosen now, in Word and here.
+            rest = {k: v for k, v in self.w14.items() if k != "textFill"}
+            object.__setattr__(self, "w14", rest or None)
 
     @property
     def bold(self) -> bool:

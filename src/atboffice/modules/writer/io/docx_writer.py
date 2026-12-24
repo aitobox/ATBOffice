@@ -23,7 +23,7 @@ from atboffice.modules.writer.io.drawing_patch import (
     luminance_element,
     patch_drawing_geometry,
 )
-from atboffice.modules.writer.io.markup_compat import apply_ignorable, story_element
+from atboffice.modules.writer.io.markup_compat import apply_ignorable, read_ignorable, story_element
 from atboffice.modules.writer.io.move_marks import finish_moves
 from atboffice.modules.writer.io.object_parts import (
     CT_THEME,
@@ -1218,7 +1218,7 @@ class DocxWriter:
         if hasattr(item, "r_pr") and item.r_pr:
             self._populate_r_pr(r_pr_elem, item.r_pr)
 
-        self._finish_r_pr(r_elem, r_pr_elem, item.r_pr)
+        self._finish_r_pr(r_elem, r_pr_elem)
 
         if isinstance(item, TextItem):
             t_tag = _w("delText") if is_del else _w("t")
@@ -1301,7 +1301,7 @@ class DocxWriter:
             rt_rpr = ET.Element(_w("rPr"))
             if item.rt_r_pr:
                 self._populate_r_pr(rt_rpr, item.rt_r_pr)
-            self._finish_r_pr(rt_r, rt_rpr, item.rt_r_pr)
+            self._finish_r_pr(rt_r, rt_rpr)
             rt_t = ET.SubElement(rt_r, _w("t"))
             rt_t.text = item.rt or ""
             base_el = ET.SubElement(ruby_el, _w("rubyBase"))
@@ -1309,18 +1309,14 @@ class DocxWriter:
             base_rpr = ET.Element(_w("rPr"))
             if item.base_r_pr:
                 self._populate_r_pr(base_rpr, item.base_r_pr)
-            self._finish_r_pr(base_r, base_rpr, item.base_r_pr)
+            self._finish_r_pr(base_r, base_rpr)
             base_t = ET.SubElement(base_r, _w("t"))
             base_t.text = item.base or ""
 
     @staticmethod
-    def _finish_r_pr(run: ET.Element, r_pr_elem: ET.Element, r_pr: RunProperties | None) -> None:
-        """Put the filled w:rPr into ``run``, its w14 text effects last."""
+    def _finish_r_pr(run: ET.Element, r_pr_elem: ET.Element) -> None:
+        """Put the filled w:rPr into ``run``."""
         enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
-        for name in W14_ORDER:
-            xml = ((r_pr.w14 if r_pr else None) or {}).get(name)
-            if xml:
-                r_pr_elem.append(ET.fromstring(xml))
         if len(r_pr_elem) > 0:
             run.insert(0, r_pr_elem)
 
@@ -1331,7 +1327,7 @@ class DocxWriter:
             r_elem = ET.SubElement(parent, _w("r"))
             r_pr_elem = ET.Element(_w("rPr"))
             self._populate_r_pr(r_pr_elem, r_pr)
-            self._finish_r_pr(r_elem, r_pr_elem, r_pr)
+            self._finish_r_pr(r_elem, r_pr_elem)
             return r_elem
 
         ET.SubElement(run(item.r_pr), _w("fldChar")).set(_w("fldCharType"), "begin")
@@ -1507,6 +1503,10 @@ class DocxWriter:
             if r_pr.lang_ea:
                 lang_elem.set(_w("eastAsia"), r_pr.lang_ea)
 
+        for name in W14_ORDER:
+            if (r_pr.w14 or {}).get(name):
+                r_pr_elem.append(ET.fromstring(r_pr.w14[name]))  # type: ignore[index]
+
         if r_pr.chg is not None:  # tracked formatting change (#518)
             chg = ET.SubElement(r_pr_elem, _w("rPrChange"))
             chg.set(_w("id"), self._rev_id())
@@ -1517,7 +1517,9 @@ class DocxWriter:
             for key, value in (r_pr.chg.old or {}).items():
                 if hasattr(old, key) and key not in ("ins", "del_rev", "chg"):
                     setattr(old, key, value)
-            self._populate_r_pr(ET.SubElement(chg, _w("rPr")), old)
+            old_elem = ET.SubElement(chg, _w("rPr"))
+            self._populate_r_pr(old_elem, old)
+            enforce_schema_order(old_elem, "wordprocessingml_rpr")
 
     def _serialize_table(self, tbl: Table, hf_id_map: dict[str, str] | None = None) -> ET.Element:
         """Serialize Table into <w:tbl>."""
@@ -2108,6 +2110,7 @@ class DocxWriter:
                 root.replace(old_el, new_el)
             elif s_id in snapshot or not current[s_id].builtin:
                 root.append(new_el)
+        apply_ignorable(root, read_ignorable(root))
         return serialize_xml(root, standalone=True)
 
     def _build_styles_xml(self) -> bytes:
@@ -2134,6 +2137,7 @@ class DocxWriter:
             if isinstance(st, Style):
                 root.append(self._style_element(st))
 
+        apply_ignorable(root, None)
         return serialize_xml(root, standalone=True)
 
     def _needs_settings_sync(self) -> bool:

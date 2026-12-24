@@ -338,10 +338,10 @@ def _join_with_next(doc: Document, p: Paragraph, *, keep_format: bool = True) ->
     blocks = getattr(cont, "blocks", [])
     if idx + 1 < len(blocks) and isinstance(blocks[idx + 1], Paragraph):
         next_p = blocks[idx + 1]
-        p.runs.extend(next_p.runs)
-        if not keep_format:
+        if not keep_format and (plen(p) or plen(next_p)):
             p.p_pr, p.r_pr, p.sect = next_p.p_pr, next_p.r_pr, next_p.sect
             p.mark_ins, p.mark_del = next_p.mark_ins, next_p.mark_del
+        p.runs.extend(next_p.runs)
         del blocks[idx + 1]
         normalize(p)
         doc._idx_dirty = True
@@ -415,7 +415,7 @@ def _resolve(doc: Document, r: RevisionItem, accept: bool) -> None:
         if joining:
             stamp = "ins" if r.type == "mins" else "del_rev"
             whole = all(getattr(it.r_pr, stamp, None) for it in p.runs if ilen(it) > 0)
-            _join_with_next(doc, p, keep_format=not whole)
+            _join_with_next(doc, p, keep_format=not whole)  # of two empty ones the first stays
         return
 
     i0 = split_at(p, r.start)

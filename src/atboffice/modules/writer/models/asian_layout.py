@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -33,6 +34,9 @@ _COMBINE = re.compile(
     r"\s*\\s\s*\\do\s*(\d+)\s*\(([^()]*)\)\s*\)\s*",
     re.I,
 )
+
+
+_OFFSET = re.compile(r"(\\(?:up|do)\s+)(\d+)")
 
 
 @dataclass(frozen=True)
@@ -116,9 +120,13 @@ def _sized(r_pr: RunProperties, size: float, position: float = 0.0) -> RunProper
     return out
 
 
-def enclosed(text: str, enclosure: str, r_pr: RunProperties, *, enlarge: bool) -> EqItem:
-    """``text`` in an ``enclosure``, which grows round it or which it shrinks into."""
-    size = r_pr.sz
+def enclosed(
+    text: str, enclosure: str, r_pr: RunProperties, size: float, *, enlarge: bool
+) -> EqItem:
+    """``text`` in an ``enclosure``, which grows round it or which it shrinks into.
+
+    Here and below ``size`` is that of the text with its styles applied.
+    """
     symbol, inner = (size * 1.5, size) if enlarge else (size, size * 0.62)
     rise = _MIDDLE * (symbol - inner)
     plain = _sized(r_pr, size)
@@ -134,9 +142,8 @@ def enclosed(text: str, enclosure: str, r_pr: RunProperties, *, enlarge: bool) -
     )
 
 
-def combined(text: str, r_pr: RunProperties) -> EqItem:
+def combined(text: str, r_pr: RunProperties, size: float) -> EqItem:
     """``text`` as one character: its first half above the second, both at half size."""
-    size = r_pr.sz
     cut = (len(text) + 1) // 2
     small = _sized(r_pr, max(1.0, size / 2.0))
     up, down = max(1, round(size * 0.42)), max(1, round(size * 0.1))
@@ -153,24 +160,76 @@ def combined(text: str, r_pr: RunProperties) -> EqItem:
     )
 
 
-def phonetic(base: str, reading: str, r_pr: RunProperties, size: float, align: str) -> RubyItem:
-    """``base`` with ``reading`` above it, at ``size`` points."""
-    small = _sized(r_pr, size)
+def phonetic(
+    base: str, reading: str, r_pr: RunProperties, size: float, reading_size: float, align: str
+) -> RubyItem:
+    """``base`` with ``reading`` above it, at ``reading_size`` points."""
+    small = _sized(r_pr, reading_size)
     small.position = r_pr.position
     return RubyItem(
         base=base,
         rt=reading,
-        base_r_pr=_sized(r_pr, r_pr.sz, r_pr.position),
+        base_r_pr=_sized(r_pr, size, r_pr.position),
         rt_r_pr=small,
         pr={
             "rubyAlign": align,
-            "hps": str(round(size * 2.0)),
-            "hpsRaise": str(max(1, round(r_pr.sz * 2.0 * 0.9))),
-            "hpsBaseText": str(round(r_pr.sz * 2.0)),
+            "hps": str(round(reading_size * 2.0)),
+            "hpsRaise": str(max(1, round(size * 2.0 * 0.9))),
+            "hpsBaseText": str(round(size * 2.0)),
             "lid": r_pr.lang_ea or "zh-CN",
         },
         r_pr=copy.deepcopy(r_pr),
     )
+
+
+def format_item(item: Any, apply: Callable[[RunProperties], None]) -> bool:
+    """Format a phonetic guide or an EQ character as a whole; False for other items.
+
+    Its parts keep their relative sizes and offsets. With Track Changes on the change is
+    not recorded, as the parts of the field have no place for it.
+    """
+
+    def change(r_pr: RunProperties, ratio: float | None = None) -> None:
+        size, explicit, position = r_pr.sz, r_pr.sz_explicit, r_pr.position
+        tracked = r_pr.chg
+        apply(r_pr)
+        r_pr.chg = tracked
+        if ratio is not None:
+            r_pr.sz, r_pr.position = round(size * ratio * 2) / 2, round(position * ratio * 2) / 2
+            r_pr.sz_explicit = explicit or ratio != 1.0
+
+    if isinstance(item, RubyItem):
+        before = item.base_r_pr.sz
+        change(item.r_pr)
+        change(item.base_r_pr)
+        ratio = item.base_r_pr.sz / before
+        change(item.rt_r_pr, ratio)
+        sizes = {k: item.pr[k] for k in ("hps", "hpsRaise", "hpsBaseText") if k in item.pr}
+        item.pr = {**item.pr, **{k: _scaled(v, ratio) for k, v in sizes.items()}}
+        return True
+    if not isinstance(item, EqItem) or not item.parts:
+        return False
+    probe = copy.deepcopy(item.parts[0][1])
+    before = probe.sz
+    apply(probe)
+    ratio = probe.sz / before
+    change(item.r_pr)
+    parts = []
+    for text, r_pr in item.parts:
+        own = copy.deepcopy(r_pr)
+        change(own, ratio)
+        if ratio != 1.0:  # the offsets in the code of combined characters
+            text = _OFFSET.sub(lambda m: m[1] + _scaled(m[2], ratio), text)
+        parts.append((text, own))
+    item.parts = parts
+    return True
+
+
+def _scaled(number: str, ratio: float) -> str:
+    try:
+        return str(max(1, round(float(number) * ratio)))
+    except ValueError:
+        return number
 
 
 def base_text(item: Any) -> str | None:
@@ -204,6 +263,7 @@ __all__ = [
     "combined",
     "enclosed",
     "flat_runs",
+    "format_item",
     "in_two_lines",
     "parse_eq",
     "phonetic",
