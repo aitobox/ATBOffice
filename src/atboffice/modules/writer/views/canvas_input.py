@@ -991,6 +991,7 @@ class CanvasInputMixin:
             del para.runs[idx]
             anchor.runs.insert(0, item)
             fp = item.float_pr
+            fp.use_simple_pos = False
             fp.pos_h = PositionH(rel="page", offset=round(new_x, 2))
             fp.pos_v = PositionV(rel="page", offset=round(new_y, 2))
             return True

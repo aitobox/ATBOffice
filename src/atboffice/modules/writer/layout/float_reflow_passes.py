@@ -14,8 +14,8 @@ import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from atboffice.modules.writer.layout.float_anchor import TEXT_WRAPS
 from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments
-from atboffice.modules.writer.models.drawing import WrapMode
 
 if TYPE_CHECKING:
     from atboffice.modules.writer.layout.pagination import Page, PaginationResult
@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 #: How often the layout is repeated until the objects and the text agree.
 MAX_REFLOWS = 3
 _TOLERANCE = 0.5
-_TEXT_WRAPS = (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH, WrapMode.TOP_BOTTOM)
 
 
 @dataclasses.dataclass
@@ -32,6 +31,10 @@ class EarlyFloats:
 
     boxes: dict[int, list[FloatBox]] = dataclasses.field(default_factory=dict)  # by page index
     wanted: dict[int, FloatBox] = dataclasses.field(default_factory=dict)  # by id(item)
+
+    def holds(self, item: Any) -> bool:
+        """Whether ``item`` is one of the objects put on their page early."""
+        return any(fb.item is item for found in self.boxes.values() for fb in found)
 
     def on_page(self, index: int) -> list[FloatBox]:
         return [dataclasses.replace(fb) for fb in self.boxes.get(index, ())]
@@ -53,7 +56,7 @@ def _covers_line(fb: FloatBox, line: Any, left: float, top: float, width: float)
 def floats_over_earlier_text(page: Page) -> list[FloatBox]:
     """The objects of ``page`` that lie on text set before the paragraph anchoring them."""
     candidates = [fb for fb in page.float_boxes if fb.item is not None]
-    candidates = [fb for fb in candidates if fb.wrap_mode in _TEXT_WRAPS]
+    candidates = [fb for fb in candidates if fb.wrap_mode in TEXT_WRAPS]
     if not candidates:
         return []
     placed = [

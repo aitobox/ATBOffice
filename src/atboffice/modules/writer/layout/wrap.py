@@ -298,8 +298,8 @@ def resolve_float_box(
         "margin": (pw - ml - mr, ph - mt - mb),
         "leftMargin": (ml, mt),
         "rightMargin": (mr, mb),
-        "insideMargin": (ml, mt),
-        "outsideMargin": (mr, mb),
+        "insideMargin": (ml, mt) if odd_page else (mr, mb),
+        "outsideMargin": (mr, mb) if odd_page else (ml, mt),
         "topMargin": (pw, mt),
         "bottomMargin": (pw, mb),
     }
@@ -365,6 +365,10 @@ def resolve_float_box(
     elif pos_v.rel == "bottomMargin":
         y0 = ph - mb
         ah = mb
+    elif pos_v.rel in ("insideMargin", "outsideMargin"):
+        # Like the binding side of a page: inside is the top of an odd page.
+        at_top = (pos_v.rel == "insideMargin") == odd_page
+        y0, ah = (0.0, mt) if at_top else (ph - mb, mb)
     elif pos_v.rel == "line":
         y0 = anchor_y
         ah = 0.0
@@ -382,6 +386,9 @@ def resolve_float_box(
         y = y0 + ah * (pos_v.percent / 100.0)
     else:
         y = y0 + pos_v.offset
+
+    if f_pr.use_simple_pos:  # wp:simplePos counts from the page's corner
+        x, y = f_pr.simple_pos
 
     polygon = None
     if f_pr.wrap in (WrapMode.TIGHT, WrapMode.THROUGH) and f_pr.wrap_polygon:

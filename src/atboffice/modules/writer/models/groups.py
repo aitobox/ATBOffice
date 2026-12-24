@@ -14,6 +14,8 @@ from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.models.drawing import (
     FloatProperties,
     PictureItem,
+    PositionH,
+    PositionV,
     ShapeChild,
     ShapeItem,
     WrapDist,
@@ -91,6 +93,14 @@ def shifted(fp: FloatProperties, x: float, y: float, dx: float, dy: float) -> Fl
     return out
 
 
+def leave_simple_pos(fp: Any) -> None:
+    """Give an object placed by wp:simplePos the same place as offsets that can be changed."""
+    if fp.use_simple_pos:
+        fp.use_simple_pos = False
+        fp.pos_h = PositionH(rel="page", offset=round(fp.simple_pos[0], 2))
+        fp.pos_v = PositionV(rel="page", offset=round(fp.simple_pos[1], 2))
+
+
 def move_object(item: Any, x: float, y: float, dx: float, dy: float) -> None:
     """Move a floating object by ``dx``, ``dy`` points, keeping its anchor relation.
 
@@ -101,6 +111,7 @@ def move_object(item: Any, x: float, y: float, dx: float, dy: float) -> None:
     fp = item.float_pr
     if fp is None:
         return
+    leave_simple_pos(fp)
     for axis, at, delta, fixed in ((fp.pos_h, x, dx, "character"), (fp.pos_v, y, dy, "line")):
         if axis.align or axis.percent is not None or axis.rel == fixed:
             axis.rel, axis.align, axis.percent = "page", None, None

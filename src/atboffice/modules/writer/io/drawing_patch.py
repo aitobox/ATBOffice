@@ -544,6 +544,7 @@ def _patch_container(container: Any, item: Any) -> None:
         if container.get("behindDoc", "0") not in (behind, "true" if behind == "1" else "false"):
             container.set("behindDoc", behind)
         for attr, value, default in (
+            ("simplePos", fp.use_simple_pos, False),
             ("locked", fp.locked, False),
             ("layoutInCell", fp.layout_in_cell, True),
             ("allowOverlap", fp.allow_overlap, True),

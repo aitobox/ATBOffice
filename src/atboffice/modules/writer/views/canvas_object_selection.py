@@ -416,6 +416,7 @@ class CanvasObjectSelectionMixin:
                     separate(item)  # a copy is not part of the original's linked boxes
                 fp = getattr(item, "float_pr", None)
                 if fp is not None:
+                    fp.use_simple_pos = False
                     fp.pos_h = PositionH(rel="page", offset=round(entry["x"] + shift, 2))
                     fp.pos_v = PositionV(rel="page", offset=round(entry["y"] + shift, 2))
                     para.runs.insert(0, item)

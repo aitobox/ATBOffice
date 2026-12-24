@@ -151,6 +151,7 @@ def _keep_visual_position(canvas: Any, item: Any, page_idx: int, old_box: Any) -
     from atboffice.modules.writer.views import float_edit
 
     fp = item.float_pr
+    fp.use_simple_pos = False
     fp.pos_h = PositionH(rel="margin", offset=old_box.x - canvas.doc.sect.ml)
     fp.pos_v = PositionV(rel="paragraph", offset=0.0)
     canvas.refresh_layout()
@@ -491,6 +492,7 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
                 continue
             offset, rel, align = (tuple(value) + (None,))[:3]
             if align:  # an aligned position ignores the offset
+                fp.use_simple_pos = False
                 pos.align = str(align)
                 pos.rel = str(rel or pos.rel)
                 pos.percent = None
@@ -501,6 +503,7 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
                 or pos.align is not None
             )
             if changed:  # an explicit position replaces alignment / percentage placement
+                fp.use_simple_pos = False
                 pos.offset = round(float(offset), 2)
                 pos.rel = str(rel or pos.rel)
                 pos.align = None

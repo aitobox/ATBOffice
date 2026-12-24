@@ -14,12 +14,14 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from atboffice.modules.writer.layout.float_anchor import anchor_place
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
     layout_paragraph,
     spacing_between,
 )
+from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box
 from atboffice.modules.writer.models.document import (
     Cell,
     Document,
@@ -451,6 +453,45 @@ def _wrapped_float_bottom(p: Paragraph, pl: ParagraphLayout, top: float, inner_w
     return bottom
 
 
+def _cell_float_boxes(
+    p: Paragraph,
+    pl: ParagraphLayout,
+    text_area: tuple[float, float],
+    top: float,
+    sect: Any,
+) -> list[FloatBox]:
+    """Boxes of the objects anchored in ``p`` that the text of its cell wraps around (#938).
+
+    ``text_area`` is the left edge and width of the cell's text, and ``top`` the height of
+    the paragraph's first line, all counted from the cell's corner. A cell does not know its
+    place on the page, so objects placed on the page itself are left out.
+    """
+    out: list[FloatBox] = []
+    left, width = text_area
+    for run in p.runs:
+        f_pr = getattr(run, "float_pr", None)
+        if f_pr is None or not f_pr.layout_in_cell or f_pr.use_simple_pos:
+            continue
+        if f_pr.wrap not in _TEXT_WRAPS or f_pr.pos_v.rel not in ("paragraph", "line"):
+            continue
+        if f_pr.wrap != WrapMode.TOP_BOTTOM and f_pr.pos_h.rel not in ("column", "character"):
+            continue
+        ax, ay = anchor_place(pl, p, run) or (0.0, 0.0)
+        fb = resolve_float_box(
+            item=run,
+            page_dims=(sect.pg_w, sect.pg_h),
+            margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
+            col_dims=(left, width),
+            para_top=top,
+            anchor_x=left + ax,
+            anchor_y=top + ay,
+        )
+        if width - run.width < _MIN_WRAP_WIDTH:  # too little room beside it: text goes below
+            fb.wrap_mode = WrapMode.TOP_BOTTOM
+        out.append(fb)
+    return out
+
+
 def layout_table(
     table: Table,
     container_width: float,
@@ -588,6 +629,7 @@ def _layout_table_impl(
             item_tops: list[float] = []
             cur_p_y = c_mar_t
             float_bottom = 0.0
+            cell_floats: list[FloatBox] = []  # in points from the cell's top left corner
             cell_blocks = entry.cell.blocks
             prev_pl: ParagraphLayout | None = None
             for b_idx, block in enumerate(cell_blocks):
@@ -616,6 +658,21 @@ def _layout_table_impl(
                             prev_pl.effective_space_after = 0.0
                             prev_a = 0.0
                         sp_b = max(0.0, gap - prev_a)
+                    own_floats = _cell_float_boxes(
+                        block, playout, (c_mar_l, inner_w), cur_p_y + sp_b, doc.sect
+                    )
+                    if own_floats or cell_floats:
+                        cell_floats.extend(own_floats)
+                        playout = layout_p(
+                            p=block,
+                            container_width=inner_w,
+                            section_props=doc.sect,
+                            doc=doc,
+                            table_context=cell_ctx,
+                            float_boxes=cell_floats,
+                            y_offset=cur_p_y + sp_b,
+                            col_left=c_mar_l,
+                        )
                     playout.effective_space_before = sp_b
                     playout.effective_space_after = sp_a
                     prev_pl = playout
@@ -894,10 +951,13 @@ def _slice_para_layout(
     """Create a shallow sliced ``ParagraphLayout`` for lines ``[start_line, end_line)``."""
     new_lines: list[LayoutLine] = []
     cur_y = 0.0
+    # Lines keep their distances: beside an object several share a row (#938).
+    first_top = pl.lines[start_line].top if start_line > 0 else 0.0
     for ln in pl.lines[start_line:end_line]:
         base_off = ln.baseline - ln.top
-        new_lines.append(replace(ln, top=cur_y, baseline=cur_y + base_off))
-        cur_y += ln.height
+        top = ln.top - first_top
+        new_lines.append(replace(ln, top=top, bottom=top + ln.height, baseline=top + base_off))
+        cur_y = max(cur_y, top + ln.height)
     return ParagraphLayout(
         lines=new_lines,
         width=pl.width,
@@ -1014,13 +1074,11 @@ def _split_row_for_height(
                 )
                 end_li = l0
                 line_y = cur_y
+                text_top = cur_y + sp_b - (lines[l0].top if l0 > 0 else 0.0)
                 for li in range(l0, len(lines)):
-                    lh = lines[li].height
-                    need = (sp_b if li == l0 else 0.0) + lh
-                    if line_y + need <= inner_limit + 0.5 or (
-                        force_one_line and not placed_in_cell
-                    ):
-                        line_y += need
+                    line_end = text_top + lines[li].top + lines[li].height
+                    if line_end <= inner_limit + 0.5 or (force_one_line and not placed_in_cell):
+                        line_y = max(line_y, line_end)
                         end_li = li + 1
                         placed_in_cell = True
                     else:
