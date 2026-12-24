@@ -369,7 +369,10 @@ def test_lprocess_smartart_without_children_is_one_container() -> None:
     res = SmartArtEngine().layout("lProcess2", [{"text": "test"}], box)
     assert res["layout"] == "groupedList"
     assert len(res["shapes"]) == 1
-    assert res["shapes"][0]["text"]["anchor"] == "t"
+    # The text is centred in the top 30% of the container, as in the Office layout.
+    text = res["shapes"][0]["text"]
+    assert text["anchor"] == "ctr"
+    assert (text["box"]["y"], text["box"]["h"]) == (0.0, 90.0)
 
 
 def test_lprocess_smartart_children_become_boxes() -> None:

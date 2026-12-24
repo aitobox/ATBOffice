@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import posixpath
 import re
 from typing import Any
@@ -942,6 +943,7 @@ class PptxShapeParserMixin:
             diag_style: str | None = None
             drawing_rid = ""
             diag_rtl = False
+            font_limits: dict[str, float] = {}
             dm_xml_root: ET.Element | None = None
             cs_xml_root: ET.Element | None = None
             if rel_ids_elem is not None and rel_map is not None:
@@ -1016,6 +1018,7 @@ class PptxShapeParserMixin:
                             uid = lo_xml.attrib.get("uniqueId", "")
                             if uid:
                                 diag_layout = uid.split("/")[-1]
+                            font_limits = _diagram_font_limits(lo_xml)
                         except Exception as exc:
                             self._warnings.append(
                                 LoadWarning(scope="smartart", location=lo_path, message=str(exc))
@@ -1092,6 +1095,10 @@ class PptxShapeParserMixin:
                     }
             if diag_style:
                 sa_obj["style"] = diag_style
+            if font_limits:
+                sa_obj["fontLimits"] = {"layout": diag_layout, **font_limits}
+            if layout_info and layout_info.master and layout_info.master.minor_font:
+                sa_obj["font"] = layout_info.master.minor_font
             combined_txt = "\n".join(diag_texts) if diag_texts else "SmartArt"
             diagram = Shape(
                 id=frame_id or "diag_1",
@@ -2131,6 +2138,31 @@ def _pick_clr_list_entry(lst: ET.Element, idx: int, count: int) -> ET.Element | 
     if meth == "span" and n > 1 and count > 1:
         return entries[min(n - 1, round(idx * (n - 1) / (count - 1)))]
     return entries[min(max(idx, 0), n - 1)]
+
+
+def _diagram_font_limits(layout_def: ET.Element) -> dict[str, float]:
+    """The largest and smallest text sizes a diagram's layout definition allows.
+
+    ``primFontSz`` is the size of the nodes' text and ``secFontSz`` that of the bullets
+    under them. A constraint gives the size to start from, a rule how far it may shrink.
+    """
+    limits: dict[str, float] = {}
+    for elem in layout_def.iter():
+        tag = _local_tag(elem.tag)
+        kind = elem.get("type")
+        if kind not in ("primFontSz", "secFontSz") or tag not in ("constr", "rule"):
+            continue
+        size = safe_float(elem.get("val"), 0.0)
+        if not math.isfinite(size) or size <= 0.0:
+            continue
+        if tag == "constr":
+            key = "maxFont" if kind == "primFontSz" else "maxChildFont"
+            limits[key] = max(size, limits.get(key, 0.0))
+        elif kind == "primFontSz":
+            limits["minFont"] = min(size, limits.get("minFont", size))
+    if limits.get("minFont", 0.0) > limits.get("maxFont", math.inf):
+        del limits["minFont"]
+    return limits
 
 
 def smartart_text_fills(
