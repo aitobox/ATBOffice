@@ -254,7 +254,8 @@ class _ListDialog(QDialog):
         self.box.button(QDialogButtonBox.StandardButton.Close).setText(safe_tr("关闭"))
 
     def rows(self) -> list[tuple[str, ...]]:
-        raise NotImplementedError
+        """The rows to list, one text per column; each dialog has its own."""
+        return []
 
     def reload(self) -> None:
         keep = self.table.currentRow()
@@ -525,7 +526,7 @@ def install_ledger_workbook_tools(window: LedgerWindow) -> None:
         ("chartUpDownBars", "涨/跌柱线", "chart", drop),
         ("chartSaveTemplate", "另存为模板", "save", save_chart_template),
         ("chartApplyTemplate", "应用图表模板...", "chart", apply_chart_template),
-        ("editShape", "编辑形状", "autoShapes", drop),
+        ("editShape", "编辑形状", "insertShape", drop),
         ("themeEffects", "效果", "shadowText", drop),
         ("dataConnections", "连接", "tableProps", lambda w: ConnectionsDialog(w).exec()),
         ("editLinks", "编辑链接", "hyperlink", lambda w: EditLinksDialog(w).exec()),
