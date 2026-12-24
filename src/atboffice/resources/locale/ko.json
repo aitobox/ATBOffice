@@ -8709,5 +8709,10 @@
   "Arrow at End": "끝 화살표",
   "Show or hide objects on the sheet": "시트의 개체 표시 또는 숨기기",
   "Change the name an object has in the Selection pane": "선택 창에 표시되는 개체 이름 변경",
-  "Bring objects forward or to the front, or send them backward or to the back": "개체를 앞으로, 맨 앞으로, 뒤로 또는 맨 뒤로 보내기"
+  "Bring objects forward or to the front, or send them backward or to the back": "개체를 앞으로, 맨 앞으로, 뒤로 또는 맨 뒤로 보내기",
+  "Share Workbook": "통합 문서 공유",
+  "Protect and Share Workbook": "통합 문서 보호 및 공유",
+  "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": "ATBOffice에서는 여러 사람이 한 통합 문서를 동시에 편집할 수 없습니다. 대신 변경 내용을 표시한 다음 하나씩 적용하거나 취소할 수 있습니다.",
+  "Share Workbook...": "통합 문서 공유...",
+  "Protect and Share Workbook...": "통합 문서 보호 및 공유..."
 }

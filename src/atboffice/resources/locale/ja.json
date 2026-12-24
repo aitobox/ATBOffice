@@ -8709,5 +8709,10 @@
   "Arrow at End": "終点の矢印",
   "Show or hide objects on the sheet": "シートのオブジェクトの表示と非表示を切り替えます",
   "Change the name an object has in the Selection pane": "選択ウィンドウでのオブジェクトの名前を変更します",
-  "Bring objects forward or to the front, or send them backward or to the back": "オブジェクトを前面、最前面、背面、または最背面へ移動します"
+  "Bring objects forward or to the front, or send them backward or to the back": "オブジェクトを前面、最前面、背面、または最背面へ移動します",
+  "Share Workbook": "ブックの共有",
+  "Protect and Share Workbook": "ブックの保護と共有",
+  "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": "ATBOffice では、1 つのブックを複数のユーザーが同時に編集することはできません。代わりに変更箇所を表示し、1 つずつ承諾または元に戻すことができます。",
+  "Share Workbook...": "ブックの共有...",
+  "Protect and Share Workbook...": "ブックの保護と共有..."
 }

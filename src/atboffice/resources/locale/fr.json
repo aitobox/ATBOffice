@@ -8709,5 +8709,10 @@
   "Arrow at End": "Flèche à la fin",
   "Show or hide objects on the sheet": "Afficher ou masquer des objets de la feuille",
   "Change the name an object has in the Selection pane": "Changer le nom d'un objet dans le volet Sélection",
-  "Bring objects forward or to the front, or send them backward or to the back": "Avancer des objets ou les mettre au premier plan, les reculer ou les mettre à l'arrière-plan"
+  "Bring objects forward or to the front, or send them backward or to the back": "Avancer des objets ou les mettre au premier plan, les reculer ou les mettre à l'arrière-plan",
+  "Share Workbook": "Partager le classeur",
+  "Protect and Share Workbook": "Protéger et partager le classeur",
+  "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": "ATBOffice ne permet pas à plusieurs personnes de modifier un même classeur en même temps. Vous pouvez à la place afficher les modifications, puis accepter ou refuser chacune d’elles.",
+  "Share Workbook...": "Partager le classeur...",
+  "Protect and Share Workbook...": "Protéger et partager le classeur..."
 }

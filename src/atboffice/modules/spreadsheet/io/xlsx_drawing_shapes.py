@@ -720,6 +720,7 @@ _SIGNATURE_ATTRS = (
     "text_insets",
     "text_wrap",
     "text_runs",
+    "text_effects",
     "xfrm_size",
     "z_index",
 )

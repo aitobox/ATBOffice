@@ -1,0 +1,184 @@
+[
+  {
+    "id": "xl-focus-r6-01-page-setup",
+    "tier": "focus:page_setup",
+    "topic": "page_setup",
+    "title": "Values beside first-page and even-page headers",
+    "fixture": "tests/docs/full_corpus/excel/libreoffice__ad67d3cf2782__tdf121715.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Page setup check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Page setup check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r6-02-protection",
+    "tier": "focus:protection",
+    "topic": "protection",
+    "title": "Values in a protected sheet, protected again afterwards",
+    "fixture": "tests/docs/full_corpus/excel/poi__50f3ab876df4__workbookProtection_worksheet_protected.xlsx",
+    "office_ops": [
+      {
+        "op": "unprotect_sheet"
+      },
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Protection check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "protect_sheet"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.protect.unprotect_sheet",
+        "params": {}
+      },
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Protection check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.protect.sheet",
+        "params": {}
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r6-03-header-footer",
+    "tier": "focus:header_footer",
+    "topic": "header_footer",
+    "title": "Values in a printed form with headers and footers",
+    "fixture": "tests/docs/excel/xlsx/poi__45540_form_Header.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Header check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Header check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r6-04-slicer-pivot-pair",
+    "tier": "focus:slicer_pivot_pair",
+    "topic": "slicer_pivot_pair",
+    "title": "Values beside a slicer that filters a PivotTable and a table",
+    "fixture": "tests/docs/full_corpus/excel/supplemental__SlicersOnPivotAndTable.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Slicer pair check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Slicer pair check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/slicers/",
+        "xl/slicerCaches/",
+        "xl/pivotTables/",
+        "xl/tables/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  }
+]

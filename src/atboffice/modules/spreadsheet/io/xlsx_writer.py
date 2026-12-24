@@ -12,6 +12,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, BinaryIO
 from urllib.parse import quote
 
@@ -2370,7 +2371,8 @@ def _object_xml(
     # Text body
     tx_body = ""
     if getattr(obj, "text", "") or obj.kind == "textbox":
-        tx_body = shape_text_body_xml(obj)
+        effects = {"shadow": None, "glow": None} | (obj.text_effects or {})
+        tx_body = shape_text_body_xml(obj, _drawing_effects_xml(SimpleNamespace(**effects)))
 
     nv_sp_pr = f'<xdr:nvSpPr>{c_nv_pr}<xdr:cNvSpPr txBox="{is_tb}"/></xdr:nvSpPr>'
     return (
@@ -3113,7 +3115,11 @@ def _splice_dirty_worksheet_extras(
     _splice_outline_pr(root, extra.get("outline_pr") or {}, ns)
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet, style_manager), ns)
-    _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
+    protection_xml = _sheet_protection_xml(sheet)
+    stored = find_local(root, "sheetProtection")
+    if protection_xml or (stored is not None and stored.get("sheet") in ("1", "true")):
+        _replace_worksheet_section(root, "sheetProtection", protection_xml, ns)
+    # else: a sheet that is not protected may still state permissions, which stay (#924)
     edit_ranges_xml = edit_ranges.to_xml(sheet.edit_ranges)
     if edit_ranges_xml != sheet.extra.get("edit_ranges_loaded", ""):
         _replace_worksheet_section(root, "protectedRanges", edit_ranges_xml, ns)
