@@ -22,28 +22,25 @@ object commands do.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QDoubleSpinBox,
-    QHBoxLayout,
-    QListWidget,
-    QListWidgetItem,
     QMenu,
-    QPushButton,
     QSpinBox,
-    QVBoxLayout,
     QWidget,
 )
 
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.object_styles import ShapeStyle, arrows_of, effect_of
+from atboffice.modules.spreadsheet.commands.object_style import is_line
+from atboffice.ui.components import object_menus
+from atboffice.ui.components.object_menus import ROTATE_ITEMS, ObjectLook
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.panes.selection_pane import PaneRow, SelectionPane, open_selection_pane
 from atboffice.ui.shell.ledger_ribbon_commands import _register
 
 if TYPE_CHECKING:
@@ -55,23 +52,13 @@ logger = logging.getLogger(__name__)
 #: Sheet pixels per centimetre (96 DPI), the unit Excel shows shape sizes in.
 PX_PER_CM = 96.0 / 2.54
 
-#: Rotate menu: action id, label, degrees clockwise (0 = flip; see FLIPS).
-ROTATE_ITEMS: tuple[tuple[str, str, int], ...] = (
-    ("objRotateRight90", "向右旋转 90°", 90),
-    ("objRotateLeft90", "向左旋转 90°", -90),
-)
-FLIP_ITEMS: tuple[tuple[str, str, str], ...] = (
-    ("objFlipVertical", "垂直翻转", "v"),
-    ("objFlipHorizontal", "水平翻转", "h"),
-)
-
 #: Align menu: action id, label, mode.
 ALIGN_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("objAlignLeft", "左对齐", "left"),
-    ("objAlignCenter", "左右居中", "center"),
+    ("objAlignCenter", "水平居中", "center"),
     ("objAlignRight", "右对齐", "right"),
     ("objAlignTop", "顶端对齐", "top"),
-    ("objAlignMiddle", "上下居中", "middle"),
+    ("objAlignMiddle", "垂直居中", "middle"),
     ("objAlignBottom", "底端对齐", "bottom"),
     ("objDistributeH", "横向分布", "distribute_h"),
     ("objDistributeV", "纵向分布", "distribute_v"),
@@ -87,29 +74,6 @@ _ALIGN_ICONS = {
     "distribute_h": "distCols",
     "distribute_v": "distRows",
 }
-
-#: Shape Quick Styles (Office 2010 theme): action id, label, fill, outline, text colour.
-QUICK_STYLES: tuple[tuple[str, str, str, str, str], ...] = (
-    ("shapeStyleOutlineBlue", "彩色轮廓 - 蓝色", "#FFFFFF", "#4F81BD", "#000000"),
-    ("shapeStyleFillBlue", "彩色填充 - 蓝色", "#4F81BD", "#385D8A", "#FFFFFF"),
-    ("shapeStyleFillRed", "彩色填充 - 红色", "#C0504D", "#8C3836", "#FFFFFF"),
-    ("shapeStyleFillGreen", "彩色填充 - 绿色", "#9BBB59", "#71893F", "#FFFFFF"),
-    ("shapeStyleFillPurple", "彩色填充 - 紫色", "#8064A2", "#5C4776", "#FFFFFF"),
-    ("shapeStyleFillOrange", "彩色填充 - 橙色", "#F79646", "#B66D31", "#FFFFFF"),
-    ("shapeStyleLight", "浅色 1 轮廓", "#F2F2F2", "#7F7F7F", "#000000"),
-)
-
-#: Shape Effects: action id, label, shadow, glow (point units, as DrawingML).
-SHAPE_EFFECTS: tuple[tuple[str, str, dict[str, Any] | None, dict[str, Any] | None], ...] = (
-    ("shapeEffectNone", "无效果", None, None),
-    (
-        "shapeEffectShadow",
-        "外部阴影",
-        {"angle": 45.0, "dist": 3.0, "blur": 4.0, "color": "#000000", "alpha": 0.4},
-        None,
-    ),
-    ("shapeEffectGlow", "发光", None, {"rad": 5.0, "color": "#4F81BD", "alpha": 0.6}),
-)
 
 #: Table Style Options: action id, label, ``ledger.table.style_options`` parameter,
 #: TableStyleInfo attribute.
@@ -194,34 +158,29 @@ def set_object_size(
     return True
 
 
-def rotate_objects(window: LedgerWindow, degrees: int) -> bool:
-    """Rotate Right 90° / Rotate Left 90°."""
-    objs = [o for o in selected_objects(window) if o.kind != "chart"]
-    if not objs:
+def turn_objects(window: LedgerWindow, how: int | str) -> bool:
+    """Turn the selected objects ``how`` degrees, or flip them ("h" / "v")."""
+    ids = [o.id for o in selected_objects(window) if o.kind != "chart"]
+    if not ids:
         return False
+    change: dict[str, Any] = (
+        {"by": how}
+        if isinstance(how, int)
+        else {"flip": "horizontal" if how == "h" else "vertical"}
+    )
+    return _run_on_objects(window, "ledger.object.turn", ids, change)
 
-    def _apply() -> None:
-        for obj in objs:
-            obj.rotation = (float(obj.rotation or 0.0) + degrees) % 360.0
 
-    _edit_objects(window, "旋转", _apply)
-    return True
-
-
-def flip_objects(window: LedgerWindow, axis: str) -> bool:
-    """Flip Vertical (``"v"``) / Flip Horizontal (``"h"``)."""
-    objs = [o for o in selected_objects(window) if o.kind != "chart"]
-    if not objs:
+def _run_on_objects(
+    window: LedgerWindow, command: str, ids: list[int], values: dict[str, Any]
+) -> bool:
+    params = {"object_ids": ids, "sheet": window.spreadsheet_view.model.name, **values}
+    if window.run_ledger_command(command, params) is None:
         return False
-
-    def _apply() -> None:
-        for obj in objs:
-            if axis == "h":
-                obj.flip_h = not obj.flip_h
-            else:
-                obj.flip_v = not obj.flip_v
-
-    _edit_objects(window, "翻转", _apply)
+    layer = _layer(window)
+    if layer is not None:
+        for obj in selected_objects(window):
+            layer.object_modified.emit(obj)
     return True
 
 
@@ -287,146 +246,90 @@ def align_objects(window: LedgerWindow, mode: str) -> bool:
     return True
 
 
-def apply_quick_style(window: LedgerWindow, fill: str, line: str, text: str) -> bool:
-    """Shape Quick Styles: theme fill, outline and text colours."""
-    objs = [o for o in selected_objects(window) if o.kind not in ("chart", "image", "picture")]
-    if not objs:
-        return False
-
-    def _apply() -> None:
-        for obj in objs:
-            obj.fill_type = "solid"
-            obj.fill_color = fill
-            obj.fill_alpha = 1.0
-            obj.line_visible = True
-            obj.line_color = line
-            obj.text_color = text
-
-    _edit_objects(window, "快速样式", _apply)
-    return True
-
-
-def apply_outline_color(window: LedgerWindow, color: str) -> bool:
-    """Shape Outline colour; "none" removes the outline."""
+def style_objects(window: LedgerWindow, *, pictures: bool = False, **values: Any) -> bool:
+    """Format the selected shapes and pictures, or only the pictures among them."""
     objs = [o for o in selected_objects(window) if o.kind != "chart"]
-    if not objs:
+    ids = [o.id for o in objs if o.kind == "image" or not pictures]
+    if not ids:
+        window.show_status_message(
+            safe_tr("请先选择一张图片" if pictures else "请先选择要设置格式的对象")
+        )
         return False
-
-    def _apply() -> None:
-        for obj in objs:
-            if not color or color.lower() in ("none", "transparent"):
-                obj.line_visible = False
-            else:
-                obj.line_visible = True
-                obj.line_color = color
-
-    _edit_objects(window, "形状轮廓", _apply)
-    return True
+    return _run_on_objects(window, "ledger.object.style", ids, values)
 
 
-def apply_effect(
-    window: LedgerWindow, shadow: dict[str, Any] | None, glow: dict[str, Any] | None
-) -> bool:
-    """Shape Effects: an outer shadow, a glow, or neither."""
-    objs = [o for o in selected_objects(window) if o.kind != "chart"]
-    if not objs:
-        return False
+def look_of(window: LedgerWindow) -> ObjectLook:
+    """What the first selected object looks like, for the checks in the Format menus."""
+    chosen = [o for o in selected_objects(window) if o.kind != "chart"]
+    if not chosen:
+        return ObjectLook()
+    obj = chosen[0]
+    shapes = [o for o in chosen if o.kind != "image"]
+    adjust = getattr(obj, "image_adjust", None) or {}
+    filled = obj.fill_type == "solid"
+    return ObjectLook(
+        fill=obj.fill_color if filled else "none" if obj.fill_type == "none" else None,
+        line=obj.line_color if obj.line_visible else "none",
+        line_width=obj.line_width,
+        line_dash=obj.line_dash,
+        effect=effect_of(obj.shadow, obj.glow),
+        shadow=bool(obj.shadow),
+        arrows=arrows_of(obj.head_end_spec or obj.head_end, obj.tail_end_spec or obj.tail_end),
+        is_line=any(is_line(o) for o in shapes) if shapes else None,
+        brightness=float(adjust.get("brightness", 0)) / 100.0,
+        contrast=float(adjust.get("contrast", 0)) / 100.0,
+        artistic=adjust.get("effect") or "none",
+    )
 
-    def _apply() -> None:
-        for obj in objs:
-            obj.shadow = dict(shadow) if shadow else None
-            obj.glow = dict(glow) if glow else None
 
-    _edit_objects(window, "形状效果", _apply)
-    return True
+def stack_objects(window: LedgerWindow, where: str) -> bool:
+    """Stack the selected objects: ``front``, ``back``, or a step ``forward`` or ``backward``."""
+    ids = [o.id for o in selected_objects(window)]
+    return bool(ids) and _run_on_objects(window, "ledger.object.reorder", ids, {"where": where})
 
 
-class SelectionPane(QDialog):
-    """Selection Pane: every object on the sheet, top of the stack first.
-
-    Clicking a name selects the object; Bring Forward and Send Backward reorder it.
-    """
+class LedgerSelectionSource:
+    """The sheet's objects for the Selection pane. A row's key is the object's id."""
 
     def __init__(self, window: LedgerWindow) -> None:
-        super().__init__(window)
-        self._window = window
-        self.setModal(False)
-        layout = QVBoxLayout(self)
-        self.list = QListWidget(self)
-        self.list.itemClicked.connect(self._select)
-        layout.addWidget(self.list)
-        row = QHBoxLayout()
-        self.btn_up = QPushButton(self)
-        self.btn_up.clicked.connect(lambda: self._reorder(True))
-        self.btn_down = QPushButton(self)
-        self.btn_down.clicked.connect(lambda: self._reorder(False))
-        row.addWidget(self.btn_up)
-        row.addWidget(self.btn_down)
-        row.addStretch()
-        layout.addLayout(row)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
-        buttons.rejected.connect(self.close)
-        layout.addWidget(buttons)
-        layer = _layer(window)
-        if layer is not None:
-            layer.object_selected.connect(lambda *_: self.refresh())
-        self.retranslate_ui()
-        self.refresh()
+        self.window = window
 
-    def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("选择和可见性"))
-        self.btn_up.setText(safe_tr("上移一层"))
-        self.btn_down.setText(safe_tr("下移一层"))
+    def rows(self) -> list[PaneRow]:
+        drawings = self.window.spreadsheet_view.model.drawings
+        return [
+            PaneRow(o.id, o.name or safe_tr("对象"), not o.hidden, can_rename=o.kind != "slicer")
+            for o in sorted(drawings, key=lambda o: o.z_index, reverse=True)
+        ]
 
-    def objects(self) -> list[FloatingObject]:
-        layer = _layer(self._window)
-        objs = list(getattr(layer, "objects", []) or []) if layer is not None else []
-        return sorted(objs, key=lambda o: o.z_index, reverse=True)
+    def selected(self) -> list[Hashable]:
+        return [o.id for o in selected_objects(self.window)]
 
-    def refresh(self) -> None:
-        selected = {id(o) for o in selected_objects(self._window)}
-        self.list.blockSignals(True)
-        self.list.clear()
-        for obj in self.objects():
-            item = QListWidgetItem(obj.name or safe_tr("对象"))
-            item.setData(Qt.ItemDataRole.UserRole, obj.id)
-            self.list.addItem(item)
-            if id(obj) in selected:
-                item.setSelected(True)
-                self.list.setCurrentItem(item)
-        self.list.blockSignals(False)
+    def select(self, keys: list[Hashable]) -> None:
+        by_id = {o.id: o for o in self.window.spreadsheet_view.model.drawings}
+        _layer(self.window).select_objects([by_id[k] for k in keys])
 
-    def _object(self, item: QListWidgetItem | None) -> FloatingObject | None:
-        if item is None:
-            return None
-        oid = item.data(Qt.ItemDataRole.UserRole)
-        return next((o for o in self.objects() if o.id == oid), None)
+    def _run(self, command: str, **params: Any) -> None:
+        sheet = self.window.spreadsheet_view.model.name
+        self.window.run_ledger_command(command, {"sheet": sheet, **params})
 
-    def _select(self, item: QListWidgetItem) -> None:
-        obj = self._object(item)
-        layer = _layer(self._window)
-        if obj is not None and layer is not None:
-            layer.select_object(obj)
+    def set_visible(self, keys: list[Hashable], visible: bool) -> None:
+        self._run("ledger.object.set_visible", object_ids=list(keys), visible=visible)
 
-    def _reorder(self, forward: bool) -> None:
-        obj = self._object(self.list.currentItem())
-        layer = _layer(self._window)
-        if obj is None or layer is None:
-            return
-        move = layer.bring_forward if forward else layer.send_backward
-        self._window._record_drawing_edit("上移一层" if forward else "下移一层", lambda: move(obj))
-        self.refresh()
+    def reorder(self, keys: list[Hashable], where: str) -> None:
+        self._run("ledger.object.reorder", object_ids=list(keys), where=where)
+
+    def rename(self, key: Hashable, name: str) -> None:
+        self._run("ledger.object.rename", object_id=key, name=name)
+
+    def follow(self, refresh: Callable[[], None]) -> None:
+        view = self.window.spreadsheet_view
+        view.object_layer.object_selected.connect(lambda _o: refresh())
+        view.grid.history.changed.connect(refresh)
+        view.selection_changed.connect(refresh)  # also when another sheet is shown
 
 
 def show_selection_pane(window: LedgerWindow) -> SelectionPane:
-    pane = getattr(window, "_selection_pane", None)
-    if pane is None:
-        pane = SelectionPane(window)
-        window._selection_pane = pane
-    pane.refresh()
-    pane.show()
-    pane.raise_()
-    return pane
+    return open_selection_pane(window, lambda: LedgerSelectionSource(window))
 
 
 # -- size spin boxes --------------------------------------------------------------------
@@ -476,14 +379,6 @@ def shape_height_box(window: LedgerWindow) -> Callable[[QWidget], QWidget]:
 
 def shape_width_box(window: LedgerWindow) -> Callable[[QWidget], QWidget]:
     return lambda parent: _size_spin(window, "width", parent)
-
-
-def shape_outline_button(window: LedgerWindow) -> Callable[[QWidget], QWidget]:
-    from atboffice.ui.components.ribbon_bar import make_ribbon_color_button
-
-    return lambda parent: make_ribbon_color_button(
-        "line", "#385D8A", "形状轮廓", lambda c: apply_outline_color(window, c), parent
-    )
 
 
 # -- Formulas > Calculation, Show Formulas ------------------------------------------------
@@ -682,9 +577,7 @@ def _actions_menu(window: LedgerWindow, ids: tuple[str, ...]) -> Callable[[], QM
 
 
 def rotate_menu(window: LedgerWindow) -> Callable[[], QMenu]:
-    return _actions_menu(
-        window, (*(r[0] for r in ROTATE_ITEMS), *(f[0] for f in FLIP_ITEMS), "-", "objSizeProps")
-    )
+    return _actions_menu(window, (*(item[0] for item in ROTATE_ITEMS), "-", "objSizeProps"))
 
 
 def align_menu(window: LedgerWindow) -> Callable[[], QMenu]:
@@ -693,11 +586,28 @@ def align_menu(window: LedgerWindow) -> Callable[[], QMenu]:
 
 
 def quick_styles_menu(window: LedgerWindow) -> Callable[[], QMenu]:
-    return _actions_menu(window, tuple(s[0] for s in QUICK_STYLES))
+    def apply(style: ShapeStyle) -> bool:
+        return style_objects(window, fill=style.fill, line=style.line, text=style.text)
+
+    return lambda: object_menus.shape_styles_menu(window, look_of(window), apply)
+
+
+def fill_menu(window: LedgerWindow) -> Callable[[], QMenu]:
+    return lambda: object_menus.fill_menu(
+        window, look_of(window), lambda color: style_objects(window, fill=color)
+    )
+
+
+def outline_menu(window: LedgerWindow) -> Callable[[], QMenu]:
+    return lambda: object_menus.outline_menu(
+        window, look_of(window), lambda **values: style_objects(window, **values)
+    )
 
 
 def effects_menu(window: LedgerWindow) -> Callable[[], QMenu]:
-    return _actions_menu(window, tuple(e[0] for e in SHAPE_EFFECTS))
+    return lambda: object_menus.effects_menu(
+        window, look_of(window), lambda key: style_objects(window, effect=key)
+    )
 
 
 def calc_options_menu(window: LedgerWindow) -> Callable[[], QMenu]:
@@ -710,12 +620,10 @@ def other_charts_menu(window: LedgerWindow) -> Callable[[], QMenu]:
 
 def install_ledger_ribbon_tools(window: LedgerWindow) -> None:
     """Register the commands above on ``window``."""
-    for aid, label, degrees in ROTATE_ITEMS:
-        icon = get_office_icon("rotateR" if degrees > 0 else "rotateL")
-        _register(window, aid, label, lambda d=degrees: rotate_objects(window, d), icon=icon)
-    for aid, label, axis in FLIP_ITEMS:
-        icon = get_office_icon("flipH" if axis == "h" else "flipV")
-        _register(window, aid, label, lambda a=axis: flip_objects(window, a), icon=icon)
+    for aid, label, icon, how in ROTATE_ITEMS:
+        _register(
+            window, aid, label, lambda h=how: turn_objects(window, h), icon=get_office_icon(icon)
+        )
     _register(window, "objRotateMenu", "旋转", lambda: None, icon=get_office_icon("rotateL"))
     for aid, label, mode in ALIGN_ITEMS:
         icon = get_office_icon(_ALIGN_ICONS.get(mode, "distCols"))
@@ -735,17 +643,24 @@ def install_ledger_ribbon_tools(window: LedgerWindow) -> None:
         lambda: show_selection_pane(window),
         icon=get_office_icon("selectObjects"),
     )
-    for aid, label, fill, line, text in QUICK_STYLES:
+    _register(window, "shapeQuickStyles", "快速样式", lambda: None, icon=get_office_icon("themes"))
+    for aid, label, icon in (
+        ("shapeFill", "形状填充", "fillColor"),
+        ("shapeOutline", "形状轮廓", "lineColor"),
+        ("shapeEffects", "形状效果", "shadowStyle"),
+    ):
+        _register(window, aid, label, lambda: None, icon=get_office_icon(icon))
+    for aid, label, icon, where in (
+        ("bringForward", "上移一层", "bringForward", "forward"),
+        ("sendBackward", "下移一层", "sendBackward", "backward"),
+    ):
         _register(
             window,
             aid,
             label,
-            lambda f=fill, ln=line, t=text: apply_quick_style(window, f, ln, t),
+            lambda w=where: stack_objects(window, w),
+            icon=get_office_icon(icon),
         )
-    _register(window, "shapeQuickStyles", "快速样式", lambda: None, icon=get_office_icon("themes"))
-    for aid, label, shadow, glow in SHAPE_EFFECTS:
-        _register(window, aid, label, lambda s=shadow, g=glow: apply_effect(window, s, g))
-    _register(window, "shapeEffects", "形状效果", lambda: None, icon=get_office_icon("shadowText"))
 
     for aid, label, param, attr in TABLE_OPTIONS:
         _register(

@@ -35,7 +35,6 @@ from atboffice.ui.shell.ledger_object_tools import (
     chart_elements_menu,
     color_menu,
     corrections_menu,
-    picture_border_button,
     picture_styles_menu,
     plot_area_menu,
     quick_layout_menu,
@@ -51,14 +50,15 @@ from atboffice.ui.shell.ledger_ribbon_tools import (
     align_menu,
     calc_options_menu,
     effects_menu,
+    fill_menu,
     fit_height_combo,
     fit_scale_spin,
     fit_width_combo,
     other_charts_menu,
+    outline_menu,
     quick_styles_menu,
     rotate_menu,
     shape_height_box,
-    shape_outline_button,
     shape_width_box,
 )
 from atboffice.ui.shell.ledger_workbook_tools import (
@@ -68,6 +68,7 @@ from atboffice.ui.shell.ledger_workbook_tools import (
     track_changes_menu,
     up_down_bars_menu,
 )
+from atboffice.ui.shell.ribbon_items import paste_item
 from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
@@ -256,14 +257,11 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             "font", "#FF0000", "字体颜色", window._apply_font_color, parent
         )
 
-    def _draw_fill_btn(parent: QWidget) -> QWidget:
-        return make_ribbon_color_button(
-            "fill", "#CFE0FB", "形状填充", window._apply_drawing_fill_color, parent
-        )
-
     def _object_arrange_items() -> tuple[RibbonItemSpec | str, ...]:
         return (
             "bringToFront",
+            "bringForward",
+            "sendBackward",
             "sendToBack",
             RibbonItemSpec(cmd="selectionPane", label="选择窗格..."),
             RibbonItemSpec(
@@ -309,8 +307,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 drop=True,
                 menu_builder=quick_styles_menu(window),
             ),
-            RibbonItemSpec(widget_factory=_draw_fill_btn),
-            RibbonItemSpec(widget_factory=shape_outline_button(window)),
+            RibbonItemSpec(
+                cmd="shapeFill", label="形状填充", drop=True, menu_builder=fill_menu(window)
+            ),
+            RibbonItemSpec(
+                cmd="shapeOutline", label="形状轮廓", drop=True, menu_builder=outline_menu(window)
+            ),
             RibbonItemSpec(
                 cmd="shapeEffects", label="形状效果", drop=True, menu_builder=effects_menu(window)
             ),
@@ -390,7 +392,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="剪贴板",
                     launcher="officeClipboard",
                     items=(
-                        RibbonItemSpec(cmd="paste", size="large"),
+                        paste_item(window),
                         "cut",
                         "copy",
                         "formatPainter",
@@ -584,7 +586,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="insertPicture", size="large", label="图片"),
                         "insert_clipart",
-                        "insertShape",
+                        RibbonItemSpec(
+                            cmd="insertShape",
+                            size="large",
+                            label="形状",
+                            drop=True,
+                            menu_builder=window.shape_gallery_menu,
+                        ),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -1150,10 +1158,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                     menu_builder=picture_styles_menu(window),
                                 ),
                                 RibbonItemSpec(
-                                    widget_factory=picture_border_button(window), label="图片边框"
+                                    cmd="picBorder",
+                                    label="图片边框",
+                                    drop=True,
+                                    menu_builder=outline_menu(window),
                                 ),
                                 RibbonItemSpec(
-                                    cmd="shapeEffects",
+                                    cmd="picEffects",
                                     label="图片效果",
                                     drop=True,
                                     menu_builder=effects_menu(window),
@@ -1190,7 +1201,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="插入形状",
                             items=(
-                                RibbonItemSpec(cmd="insertShape", size="large", label="自选图形"),
+                                RibbonItemSpec(
+                                    cmd="insertShape",
+                                    size="large",
+                                    label="自选图形",
+                                    drop=True,
+                                    menu_builder=window.shape_gallery_menu,
+                                ),
                                 RibbonItemSpec(
                                     cmd="editShape",
                                     label="编辑形状",

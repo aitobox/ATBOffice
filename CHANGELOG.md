@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Quire, Ledger and Lectern**: Functions that the editors share now look and work the same in each of them:
+  - Insert Table: Lectern uses Quire's dialog, with AutoFit and a remembered size, and opens the first cell for typing.
+  - Table Tools: the same style options, Delete, AutoFit, Split Cells and nine cell alignments in Quire and Lectern.
+  - Zoom: one dialog with presets, a typed percentage and the fits that suit the editor.
+  - Shapes: one gallery with the same shapes, connectors and arrows.
+  - Drawing and Picture Tools: the same menus for fill, outline, dashes, effects, quick styles, corrections, rotation, order and Compress Pictures.
+  - Selection pane: one pane with check boxes, Show All, Hide All, Rename and moving several objects at once. Ledger can now hide objects, and keeps this and the objects' names and order in the file.
+  - Drawing toolbar: the same line, dash, arrow and shadow choices as the ribbon, with the current one checked. Arrows are also in the Shape Outline menu, and Ledger's toolbar has a line colour button.
+  - Hyperlink: Quire can edit and remove a link; Lectern can link to a slide.
+  - Lectern: Quire's Font dialog and line spacing menu, Paste Special, Delete All Comments and Reject All.
+  - Quire: Delete, Previous and Next for comments.
 - **Ledger (spreadsheets)**: Excel parity round 4 (Epic #900, fixes #901–#906):
   - Chart Tools: Drop Lines, High-Low Lines, Up/Down Bars, and chart templates (`.crtx`) to save and apply.
   - Review: Allow Users to Edit Ranges, with passwords, and Track Changes for the open workbook.
@@ -20,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An Align menu on Page Layout, Picture Tools and Drawing Tools, with Distribute.
 
 ### Fixed
+- **Lectern (presentations)**: Tab moves to the next table cell instead of typing a tab character; table borders stay on the table on screen; visiting a cell leaves nothing to undo.
+- **Quire (documents)**: Hyperlink ScreenTips are read and saved; links that were just added are drawn in the link colour.
+- **Quire (documents)**: Dashes and arrowheads of lines from older Word documents (VML) are shown, and arrowheads that were changed are saved.
+- **Quire, Ledger and Lectern**: Every new shape gets a name of its own, such as "Rectangle 2".
+- **Ledger (spreadsheets)**: Shapes that were just drawn show their shadow, glow and outline dashes before the workbook is reopened.
 - **Ledger (spreadsheets)**: Excel parity round 4 (Epic #900):
   - Comments keep their place, size and rich text when a workbook is saved; new ones appear beside their cell.
   - PivotTable styles Light 15–28 look as in Excel 2010, and header text stays clear of the filter button.

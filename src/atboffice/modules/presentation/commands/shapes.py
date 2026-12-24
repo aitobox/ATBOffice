@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from atboffice.control.commands import ERROR_FAILED, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
@@ -176,6 +176,35 @@ class ShapesParams:
     shape_ids: list[str] = field(default_factory=list)
 
 
+@dataclass
+class TurnShapesParams:
+    """Turn shapes ``by`` degrees clockwise, or ``flip`` them as in a mirror."""
+
+    slide: int
+    shape_ids: list[str] = field(default_factory=list)
+    by: float = 0.0
+    flip: Literal["horizontal", "vertical"] | None = None
+
+
+def turn_shapes(session: DocumentSession, params: TurnShapesParams) -> dict[str, Any]:
+    s = lectern(session)
+    _slide, shapes = _shapes(s, ShapesParams(params.slide, params.shape_ids))
+    if not params.by % 360.0 and params.flip is None:
+        raise invalid("say how far to turn the shapes, or which way to flip them")
+    if any(sh.type in ("table", "chart") for sh in shapes):
+        raise invalid("a table or a chart cannot be turned")
+    with s.edit(kind="canvas"):
+        for shape in shapes:
+            if params.flip == "horizontal":
+                shape.flip_h = not shape.flip_h
+            elif params.flip == "vertical":
+                shape.flip_v = not shape.flip_v
+            if params.flip is not None:
+                shape.rot = -shape.rot % 360.0  # a mirror turns the other way
+            shape.rot = (shape.rot + params.by) % 360.0
+    return {"rot": [sh.rot for sh in shapes]}
+
+
 def _shapes(s: Any, params: ShapesParams) -> tuple[Any, list[Shape]]:
     slide = slide_of(s.presentation, params.slide)
     if not params.shape_ids:
@@ -321,6 +350,13 @@ def commands() -> list[CommandSpec]:
             "lectern.shape.resize", "调整大小", resize_shape, ResizeShapeParams, "Resize a shape."
         ),
         spec("lectern.shape.rotate", "旋转", rotate_shape, RotateShapeParams, "Rotate a shape."),
+        spec(
+            "lectern.shape.turn",
+            "旋转",
+            turn_shapes,
+            TurnShapesParams,
+            "Turn shapes by an angle, or flip them.",
+        ),
         spec("lectern.shape.delete", "删除", delete_shapes, ShapesParams, "Delete shapes."),
         spec(
             "lectern.shape.set_z_order",

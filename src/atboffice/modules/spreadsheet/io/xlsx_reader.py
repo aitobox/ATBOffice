@@ -35,11 +35,14 @@ from atboffice.modules.spreadsheet.io.xlsx_comments import (
     strip_author_prefix,
     vml_text,
 )
+from atboffice.modules.spreadsheet.io.xlsx_drawing_patch import ANCHOR_TAGS, remember_drawings
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     DrawingContext,
     drawings_signature,
     first_shape_element,
+    number_objects,
     parse_shape_element,
+    read_hidden,
     read_hyperlink,
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
@@ -2158,7 +2161,9 @@ def _parse_worksheet(
 
     # 6. Floating drawings
     _parse_worksheet_drawings(zip_file, sheet_path, sheet, theme_colors, theme_fmt=theme_fmt)
+    number_objects(sheet.drawings)
     sheet.extra["xlsx_drawings_signature"] = drawings_signature(sheet.drawings)
+    remember_drawings(sheet)
     try:
         sheet.form_controls = parse_form_controls(zip_file, sheet_path, root)
     except Exception:
@@ -2214,11 +2219,9 @@ def _parse_worksheet_drawings(
         theme_fmt=theme_fmt,
     )
 
-    for anchor_el in drw_root:
+    anchor_els = [el for el in drw_root if _clean_tag(el.tag) in ANCHOR_TAGS]
+    for file_anchor, anchor_el in enumerate(anchor_els):
         tag = _clean_tag(anchor_el.tag)
-        if tag not in ("twoCellAnchor", "oneCellAnchor", "absoluteAnchor"):
-            continue
-
         abs_rect = (0, 0, 120, 80)
         if tag == "oneCellAnchor":
             anchor_type = AnchorType.ONE_CELL
@@ -2291,6 +2294,7 @@ def _parse_worksheet_drawings(
             shape_obj.to_point = to_pt
             shape_obj.abs_rect = abs_rect
             shape_obj.anchor_resolved = anchor_resolved
+            shape_obj.file_anchor = file_anchor
             shape_obj.z_index = len(sheet.drawings)
             sheet.drawings.append(shape_obj)
 
@@ -2317,6 +2321,8 @@ def _parse_worksheet_drawings(
                     abs_rect=abs_rect,
                     z_index=len(sheet.drawings),
                     anchor_resolved=anchor_resolved,
+                    file_anchor=file_anchor,
+                    hidden=read_hidden(gf_el),
                     slicer=slicers.get(sl_name) or SlicerInfo(caption=sl_name),
                 )
             )
@@ -2389,6 +2395,8 @@ def _parse_worksheet_drawings(
                 z_index=len(sheet.drawings),
                 chart_data=chart_dict,
                 anchor_resolved=anchor_resolved,
+                file_anchor=file_anchor,
+                hidden=read_hidden(gf_el),
             )
             sheet.drawings.append(obj)
 

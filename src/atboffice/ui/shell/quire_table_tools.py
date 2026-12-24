@@ -14,31 +14,18 @@ from atboffice.core.action_registry import ActionSpec
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.dialogs.table_options import PT_PER_CM, TableOptionsDialog
-from atboffice.ui.icons import get_office_icon, register_office_icon
+from atboffice.ui.components.table_tools import (
+    AUTOFIT_ITEMS,
+    AUTOFIT_TIP,
+    CELL_ALIGNMENTS,
+    DELETE_ITEMS,
+    cell_alignment_icon,
+)
+from atboffice.ui.icons import get_office_icon
 from atboffice.ui.styles.luna_2003 import ui_font_style
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.quire_window import QuireWindow
-
-#: AutoFit menu: action id, label, ``quire.table.autofit`` mode.
-AUTOFIT_ITEMS: tuple[tuple[str, str, str], ...] = (
-    ("tableAutofitContents", "根据内容自动调整表格", "contents"),
-    ("tableAutofitWindow", "根据窗口自动调整表格", "window"),
-    ("tableFixedWidth", "固定列宽", "fixed"),
-)
-
-#: The 3 x 3 alignment buttons, row by row: action id, label, horizontal, vertical.
-CELL_ALIGNMENTS: tuple[tuple[str, str, str, str], ...] = (
-    ("cellAlignTopLeft", "靠上两端对齐", "both", "top"),
-    ("cellAlignTopCenter", "靠上居中对齐", "center", "top"),
-    ("cellAlignTopRight", "靠上右对齐", "right", "top"),
-    ("cellAlignMiddleLeft", "中部两端对齐", "both", "center"),
-    ("cellAlignMiddleCenter", "水平居中", "center", "center"),
-    ("cellAlignMiddleRight", "中部右对齐", "right", "center"),
-    ("cellAlignBottomLeft", "靠下两端对齐", "both", "bottom"),
-    ("cellAlignBottomCenter", "靠下居中对齐", "center", "bottom"),
-    ("cellAlignBottomRight", "靠下右对齐", "right", "bottom"),
-)
 
 
 def add_ribbon_sync(window: QuireWindow, sync: Callable[[], None], owner: QWidget) -> None:
@@ -159,19 +146,35 @@ def sync_cell_alignment(window: QuireWindow) -> None:
         window.action_registry.set_checked(aid, now == (horizontal, vertical))
 
 
-def _alignment_icon(horizontal: str, vertical: str) -> str:
-    """Register (once) and name the icon of an alignment button: three lines in a cell."""
-    name = f"cellAlign_{horizontal}_{vertical}"
-    top = {"top": 3.5, "center": 6.0, "bottom": 8.5}[vertical]
-    lines = ""
-    for i, width in enumerate((9.0, 5.0, 9.0) if horizontal != "both" else (9.0, 9.0, 5.0)):
-        x = {"both": 3.5, "center": 8.0 - width / 2, "right": 12.5 - width}[horizontal]
-        lines += f'<path d="M{x} {top + i * 2}h{width}" stroke="#333"/>'
-    register_office_icon(
-        name,
-        '<rect x="1.5" y="1.5" width="13" height="13" fill="#fff" stroke="#556"/>' + lines,
-    )
-    return name
+def delete_table_lines(window: QuireWindow, what: str) -> None:
+    """Delete the picked rows or columns; picking all of them deletes the table."""
+    canvas = window.writer_view.canvas_view
+    ctx, picked = _context(window), canvas.picked_table_cells()
+    if ctx is None or picked is None:
+        window.show_status_message(safe_tr("请先将光标置于表格中"))
+        return
+    first, last = picked[:2] if what == "rows" else picked[2:]
+    total = len(ctx["tbl"].rows) if what == "rows" else len(ctx["tbl"].grid)
+    if last - first + 1 >= total:
+        window.run_command("quire.table.delete")
+    elif what == "rows":
+        canvas.delete_table_row()
+    else:
+        canvas.delete_table_col()
+
+
+def delete_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Rows & Columns > Delete: cells, columns, rows or the whole table."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        for aid in ("table_delete", *(item[0] for item in DELETE_ITEMS)):
+            action = window.action_registry.get_action(aid)
+            if action is not None:
+                menu.addAction(action)
+        return menu
+
+    return build
 
 
 def install_table_tools(window: QuireWindow) -> None:
@@ -196,7 +199,7 @@ def install_table_tools(window: QuireWindow) -> None:
         ActionSpec(
             id="tableAutofit",
             label="自动调整",
-            tip="根据内容或窗口调整表格的列宽，或固定列宽",
+            tip=AUTOFIT_TIP,
             icon=get_office_icon("autofit"),
             is_drop=True,
             command="quire.table.autofit",
@@ -208,7 +211,7 @@ def install_table_tools(window: QuireWindow) -> None:
             ActionSpec(
                 id=aid,
                 label=label,
-                icon=get_office_icon(_alignment_icon(horizontal, vertical)),
+                icon=get_office_icon(cell_alignment_icon(horizontal, vertical)),
                 checkable=True,
                 command="quire.table.align_cells",
                 params=lambda h=horizontal, v=vertical: {"horizontal": h, "vertical": v},
@@ -223,3 +226,30 @@ def install_table_tools(window: QuireWindow) -> None:
         )
     )
     reg.set_handler("tableCellMargins", lambda: open_table_options(window))
+
+    delete_icons = {"tbl_delete_col": "deleteCol", "tbl_delete_row": "deleteRow"}
+    for aid, label in DELETE_ITEMS:
+        add(
+            ActionSpec(
+                id=aid, label=label, icon=get_office_icon(delete_icons.get(aid, "deleteTable"))
+            )
+        )
+    reg.set_handler("tbl_delete_col", lambda: delete_table_lines(window, "cols"))
+    reg.set_handler("tbl_delete_row", lambda: delete_table_lines(window, "rows"))
+    reg.set_handler("tbl_delete_table", lambda: window.run_command("quire.table.delete"))
+    add(
+        ActionSpec(
+            id="tableDelete",
+            label="删除",
+            tip="删除行、列、单元格或整个表格",
+            icon=get_office_icon("deleteTable"),
+            is_drop=True,
+        )
+    )
+
+    def popup() -> None:
+        from PySide6.QtGui import QCursor
+
+        delete_menu(window)().exec(QCursor.pos())
+
+    reg.set_handler("tableDelete", popup)

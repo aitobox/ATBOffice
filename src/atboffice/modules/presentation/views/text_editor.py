@@ -705,6 +705,30 @@ def _cap_from_format(cf: QTextCharFormat) -> str | None:
     return "none" if stored == "none" else None
 
 
+def _run_look(cf: QTextCharFormat, size: float) -> TextRun:
+    """The formatting of ``cf`` as a run without text, for the Font dialog."""
+    families = cf.fontFamilies()
+    family = families[0] if isinstance(families, list) and families else cf.font().family()
+    token = cf.property(PROP_TEXT_COLOR_TOKEN) if cf.hasProperty(PROP_TEXT_COLOR_TOKEN) else ""
+    baseline = cf.property(PROP_TEXT_BASELINE) if cf.hasProperty(PROP_TEXT_BASELINE) else 0
+    u_style, u_cmpd = underline_attrs(cf)
+    return TextRun(
+        font=family,
+        font_ea=str(cf.property(PROP_TEXT_FONT_EA) or "") or None,
+        size=size,
+        color=str(token or "") or cf.foreground().color().name(),
+        bold=cf.fontWeight() >= QFont.Weight.Bold,
+        italic=cf.fontItalic(),
+        underline=cf.fontUnderline(),
+        u_style=u_style,
+        u_cmpd=u_cmpd,
+        strike=cf.fontStrikeOut(),
+        baseline=int(baseline or 0),
+        cap=_cap_from_format(cf),
+        spc=letter_spacing_from_format(cf),
+    )
+
+
 def resolve_color(color_name: str | None) -> QColor:
     """Resolve color name or hex code to QColor."""
     if not color_name:
@@ -1852,7 +1876,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def current_font_size(self) -> float:
         """Return logical PowerPoint font size (pt) at current text cursor."""
-        cf = self.textCursor().charFormat()
+        return self._size_at(self.textCursor())
+
+    def _size_at(self, cursor: QTextCursor) -> float:
+        cf = cursor.charFormat()
         font_scale = (
             self.model.text.font_scale if (self.model.text and self.model.text.font_scale) else 1.0
         )
@@ -1990,6 +2017,77 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 break
             block = block.next()
         cursor.endEditBlock()
+
+    def selected_runs(self) -> list[TextRun]:
+        """The runs the selection touches, or how text typed at the caret will look."""
+        cursor = self.textCursor()
+        if not cursor.hasSelection():
+            return [_run_look(cursor.charFormat(), self.current_font_size())]
+        looks: list[TextRun] = []
+        start, end = cursor.selectionStart(), cursor.selectionEnd()
+        block = self.document().findBlock(start)
+        while block.isValid() and block.position() < end:
+            it = block.begin()
+            while not it.atEnd():
+                piece = it.fragment()
+                it += 1
+                if piece.position() < end and piece.position() + piece.length() > start:
+                    probe = QTextCursor(self.document())
+                    probe.setPosition(max(start, piece.position()) + 1)
+                    looks.append(_run_look(piece.charFormat(), self._size_at(probe)))
+            block = block.next()
+        return looks or [_run_look(cursor.charFormat(), self.current_font_size())]
+
+    def set_run_values(self, values: dict[str, Any]) -> None:
+        """Give the selected text the ``TextRun`` fields in ``values``, as one edit."""
+        font_scale = self.model.text.font_scale if self.model.text else 1.0
+        fmt = QTextCharFormat()
+        if "font" in values:
+            _set_run_families(fmt, values["font"])
+        if "font_ea" in values:
+            fmt.setProperty(PROP_TEXT_FONT_EA, str(values["font_ea"]))
+        if "size" in values:
+            size = float(values["size"])
+            fmt.setFontPointSize(pt_to_scene_pt(size * font_scale))
+            fmt.setProperty(PROP_LOGICAL_FONT_SIZE, round(size, 2))
+        if "bold" in values:
+            fmt.setFontWeight(QFont.Weight.Bold if values["bold"] else QFont.Weight.Normal)
+        if "italic" in values:
+            fmt.setFontItalic(bool(values["italic"]))
+        if "strike" in values:
+            fmt.setFontStrikeOut(bool(values["strike"]))
+        if "underline" in values:
+            fmt.setFontUnderline(bool(values["underline"]))
+            clear_underline_style(fmt)
+            style = TextRun(underline=values["underline"], u_style=values.get("u_style", ""))
+            tag_editable_underline(fmt, style)
+        if "color" in values:
+            color = str(values["color"])
+            fmt.setForeground(resolve_color(color))
+            fmt.setProperty(PROP_TEXT_COLOR_TOKEN, "" if color.startswith("#") else color)
+            fmt.setProperty(PROP_TEXT_GRAD, "")  # a plain colour replaces a gradient fill
+        if "baseline" in values:
+            baseline = int(values["baseline"])
+            align = QTextCharFormat.VerticalAlignment
+            fmt.setProperty(PROP_TEXT_BASELINE, baseline)
+            fmt.setVerticalAlignment(
+                align.AlignSuperScript
+                if baseline > 0
+                else align.AlignSubScript
+                if baseline < 0
+                else align.AlignNormal
+            )
+        if "cap" in values:
+            fmt.setFontCapitalization(QFont.Capitalization.MixedCase)
+            _apply_run_cap_and_grad(fmt, TextRun(cap=values["cap"]), resolve_color)
+        if "spc" in values:
+            fmt.setFontLetterSpacingType(QFont.SpacingType.AbsoluteSpacing)
+            fmt.setFontLetterSpacing(0.0)
+            apply_letter_spacing(fmt, values["spc"], font_scale)
+        cursor = self.textCursor()
+        cursor.mergeCharFormat(fmt)
+        self.setTextCursor(cursor)
+        self.formatChanged.emit()
 
     def set_font_family(self, family: str) -> None:
         """Set font family for selected text."""

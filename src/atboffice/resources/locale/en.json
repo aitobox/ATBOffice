@@ -46651,6 +46651,11 @@
       "src/atboffice/ui/shell/lectern_window.py"
     ]
   },
+  "Reject All": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_review_tools.py"
+    ]
+  },
   "No Errors": {
     "where": [
       "src/atboffice/ui/shell/lectern_window.py"
@@ -47297,5 +47302,46 @@
   "Choose the effects of the workbook's theme (the shadows of shapes)": "Choose the effects of the workbook's theme (the shadows of shapes)",
   "Break Link": "Break Link",
   "Yes": "Yes",
-  "No": "No"
+  "No": "No",
+  "Delete the whole table": "Delete the whole table",
+  "Delete rows, columns, cells or the whole table": "Delete rows, columns, cells or the whole table",
+  "Delete rows, columns or the whole table": "Delete rows, columns or the whole table",
+  "Set the slide zoom to 100%": "Set the slide zoom to 100%",
+  "An object in line with text has no order; change its text wrapping first": "An object in line with text has no order; change its text wrapping first",
+  "Turn shapes and pictures by an angle, or flip them": "Turn shapes and pictures by an angle, or flip them",
+  "Rotate or flip the selected objects": "Rotate or flip the selected objects",
+  "Change the border and effects of the picture": "Change the border and effects of the picture",
+  "Change the fill, outline and text color of the shape": "Change the fill, outline and text color of the shape",
+  "P&ercent:": "P&ercent:",
+  "Set the zoom of the slide": "Set the zoom of the slide",
+  "Set the fill, outline, effects and text color of shapes and pictures": "Set the fill, outline, effects and text color of shapes and pictures",
+  "Set the zoom of the document": "Set the zoom of the document",
+  "There are no comments in the document": "There are no comments in the document",
+  "Put the insertion point in a comment first": "Put the insertion point in a comment first",
+  "Delete All Comments on This Slide": "Delete All Comments on This Slide",
+  "Delete All Comments in This Presentation": "Delete All Comments in This Presentation",
+  "Slide Titles": "Slide Titles",
+  "Lectern Slide Object": "Lectern Slide Object",
+  "Pastes shapes, pictures and tables with their formatting.": "Pastes shapes, pictures and tables with their formatting.",
+  "Reject All Changes to the &Presentation": "Reject All Changes to the &Presentation",
+  "Arrow at End": {
+    "where": [
+      "src/atboffice/drawing/object_styles.py"
+    ]
+  },
+  "Show or hide objects on the sheet": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/object_arrange.py"
+    ]
+  },
+  "Change the name an object has in the Selection pane": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/object_arrange.py"
+    ]
+  },
+  "Bring objects forward or to the front, or send them backward or to the back": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/object_arrange.py"
+    ]
+  }
 }

@@ -11,7 +11,7 @@ handled by the caller in ``xlsx_reader``.
 from __future__ import annotations
 
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -169,6 +169,12 @@ def _nv_props(el: ET.Element, default_name: str) -> tuple[int, str, ET.Element |
     return 1, default_name, None
 
 
+def read_hidden(el: ET.Element) -> bool:
+    """Whether the object was hidden in the Selection pane (``cNvPr@hidden``)."""
+    c_nv = next((child(c, "cNvPr") for c in el if local_name(c.tag).startswith("nv")), None)
+    return _bool_attr(c_nv, "hidden")
+
+
 def read_hyperlink(el: ET.Element, rels: Mapping[str, tuple[str, str]]) -> dict[str, str] | None:
     """The click hyperlink in an object's ``cNvPr``: target, place in the file and tooltip."""
     c_nv = next((child(c, "cNvPr") for c in el if local_name(c.tag).startswith("nv")), None)
@@ -220,6 +226,7 @@ def parse_shape_element(
         obj = _parse_group(el, ctx, group_fill)
     if obj is not None:
         obj.hyperlink = read_hyperlink(el, ctx.rels)
+        obj.hidden = read_hidden(el)
     return obj
 
 
@@ -656,10 +663,15 @@ def _parse_sp(
     return obj
 
 
+#: What the Selection pane changes: written into the file's own drawing part when nothing
+#: else changed (``xlsx_drawing_patch``).
+PANE_ATTRS = ("name", "hidden", "z_index")
+
 _SIGNATURE_ATTRS = (
     "id",
     "hyperlink",
     "name",
+    "hidden",
     "kind",
     "from_point",
     "to_point",
@@ -739,17 +751,43 @@ def _chart_look(data: object) -> object:
     return _freeze(look)
 
 
-def drawings_signature(drawings: list[FloatingObject] | None) -> tuple:
+def number_objects(drawings: list[FloatingObject]) -> None:
+    """Give the objects of a sheet, group members included, an id of their own.
+
+    Some programs give several objects the same id (Google Sheets writes pictures with 0).
+    Commands name an object by its id, and a save finds its picture or chart by it.
+    """
+    every: list[FloatingObject] = []
+    stack = list(reversed(drawings))
+    while stack:
+        obj = stack.pop()
+        every.append(obj)
+        stack.extend(reversed(obj.children))
+    last = max((o.id for o in every), default=0)
+    seen: set[int] = set()
+    for obj in every:
+        if obj.id in seen:
+            last += 1
+            obj.id = last
+        seen.add(obj.id)
+
+
+def drawings_signature(
+    drawings: list[FloatingObject] | None, without: Container[str] = ()
+) -> tuple:
     """Fingerprint of the user-editable state of a sheet's drawings.
 
     The writer compares this with the fingerprint taken at load time: while it is
     unchanged, the original drawing part (with charts, SmartArt and anything else the
-    model cannot express) is carried verbatim instead of being regenerated.
+    model cannot express) is carried verbatim instead of being regenerated. ``without``
+    leaves attributes of the objects themselves out of it.
     """
     out = []
     for obj in drawings or []:
         values = []
         for attr in _SIGNATURE_ATTRS:
+            if attr in without:
+                continue
             v = getattr(obj, attr, None)
             if hasattr(v, "__dataclass_fields__"):
                 v = tuple(getattr(v, f) for f in v.__dataclass_fields__)

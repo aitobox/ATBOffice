@@ -13,6 +13,8 @@ from PySide6.QtGui import QColor
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import DmlFill
+from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
+from atboffice.drawing.shape_gallery import ARROW_HEAD, new_shape_name
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.models.document import (
     Paragraph,
@@ -29,6 +31,7 @@ from atboffice.modules.writer.models.document import (
     split_at,
 )
 from atboffice.modules.writer.models.drawing import (
+    DrawingObject,
     FloatProperties,
     PositionH,
     PositionV,
@@ -381,18 +384,6 @@ class CanvasEditingMixin:
         self.run_undoable(run, safe_tr("更新域"))
         return count[0]
 
-    def set_float_fill_color(self, color: str) -> bool:
-        """Fill the selected shape or text box (Drawing toolbar / ribbon picker)."""
-        from atboffice.modules.writer.views import canvas_object_commands
-
-        return canvas_object_commands.set_fill_color(self, color)
-
-    def set_float_line_color(self, color: str) -> bool:
-        """Set the outline colour of the selected object (Drawing toolbar / ribbon picker)."""
-        from atboffice.modules.writer.views import canvas_object_commands
-
-        return canvas_object_commands.set_line_color(self, color)
-
     def set_highlight_color(self, color: str | None) -> None:
         """Highlight the selection with a Word highlight colour; ``None``/"none" removes it.
 
@@ -548,16 +539,16 @@ class CanvasEditingMixin:
 
     @_undoable("删除行")
     def delete_table_row(self) -> None:
-        """Delete the current table row."""
+        """Delete the current table row, or every row the selection touches."""
         ctx = self.get_current_table_context()
         if not ctx:
             return
         tbl = ctx["tbl"]
-        r_idx = ctx["row_idx"]
-        if len(tbl.rows) > 1:
-            target_r = r_idx - 1 if r_idx > 0 else r_idx + 1
+        first, last, _c0, _c1 = self.picked_table_cells() or (ctx["row_idx"],) * 4
+        if last - first + 1 < len(tbl.rows):
+            target_r = first - 1 if first > 0 else last + 1
             surviving_p = tbl.rows[target_r].cells[0].blocks[0]
-            delete_rows(tbl, r_idx, r_idx)
+            delete_rows(tbl, first, last)
             self._on_formatting_applied()
             self.controller.pos = DocPos(surviving_p.id, 0)
             self.controller.selection = Selection(self.controller.pos, self.controller.pos)
@@ -565,15 +556,15 @@ class CanvasEditingMixin:
 
     @_undoable("删除列")
     def delete_table_col(self) -> None:
-        """Delete the current table column."""
+        """Delete the current table column, or every column the selection touches."""
         ctx = self.get_current_table_context()
         if not ctx:
             return
         tbl = ctx["tbl"]
-        c_idx = ctx["col_idx"]
         r_idx = ctx["row_idx"]
-        if len(tbl.grid) > 1:
-            delete_cols(tbl, c_idx, c_idx)
+        _r0, _r1, c_idx, last = self.picked_table_cells() or (ctx["col_idx"],) * 4
+        if last - c_idx + 1 < len(tbl.grid):
+            delete_cols(tbl, c_idx, last)
             self._on_formatting_applied()
             grid = table_map(tbl)
             target_c = min(c_idx, len(tbl.grid) - 1)
@@ -584,6 +575,16 @@ class CanvasEditingMixin:
                 self.controller.pos = DocPos(surviving_p.id, 0)
                 self.controller.selection = Selection(self.controller.pos, self.controller.pos)
                 self.controller.caret_changed.emit()
+
+    def picked_table_cells(self) -> tuple[int, int, int, int] | None:
+        """First and last row, first and last column of the caret's table to work on."""
+        ctx = self.get_current_table_context()
+        if not ctx:
+            return None
+        box = self._selected_cell_box()
+        if box is not None and box[0] is ctx["tbl"]:
+            return box[1:]
+        return ctx["row_idx"], ctx["row_idx"], ctx["col_idx"], ctx["col_idx"]
 
     def _selected_cell_box(self) -> tuple[Any, int, int, int, int] | None:
         """``(table, r0, r1, c0, c1)`` spanned by the selection's end cells in one table."""
@@ -891,6 +892,10 @@ class CanvasEditingMixin:
         "textbox": "rect",
     }
 
+    def is_line_shape(self, shape_type: str) -> bool:
+        """True for lines and connectors, which have no area to fill."""
+        return self._SHAPE_GEOM_MAP.get(shape_type, shape_type) in OPEN_GEOMETRIES
+
     def default_shape_colors(self, textbox: bool = False) -> tuple[str, str]:
         """(fill, line) of a new shape, from the document theme's accent colour (#569).
 
@@ -917,8 +922,12 @@ class CanvasEditingMixin:
         page_idx: int | None = None,
         rect: tuple[float, float, float, float] | None = None,
         flip_v: bool = False,
+        flip_h: bool = False,
+        arrows: int = 0,
     ) -> ShapeItem | None:
         """Insert a floating DrawingML shape or text box.
+
+        ``arrows`` gives a line an arrow head at its end (1) or at both ends (2).
 
         Without ``rect`` it is anchored at the caret paragraph at a default size; with
         ``rect`` (page points on ``page_idx``, from a click-drag) it takes that spot and
@@ -937,7 +946,7 @@ class CanvasEditingMixin:
             if p is None:
                 return None
         geom = self._SHAPE_GEOM_MAP.get(shape_type, shape_type or "rect")
-        is_line = shape_type in ("line", "connector")
+        is_line = self.is_line_shape(shape_type)
         is_textbox = shape_type == "textbox"
         width = 144.0
         height = 2.0 if is_line else 72.0
@@ -956,13 +965,20 @@ class CanvasEditingMixin:
         fill_color, line_color = self.default_shape_colors(textbox=is_textbox)
         fill = DmlFill(kind="none") if is_line else DmlFill(kind="solid", color=fill_color)
         line = DmlLine(visible=True, color=line_color, width=1.25)
+        if arrows:
+            line.tail = dict(ARROW_HEAD)
+        if arrows == 2:
+            line.head = dict(ARROW_HEAD)
         all_runs = [
             r for story_obj in all_stories(self.doc) for para in story_obj.paras for r in para.runs
         ]
         next_id = max((getattr(r, "id", 0) for r in all_runs), default=0) + 1
         item = ShapeItem(
             id=next_id,
-            name=f"{shape_type}_{next_id}",
+            name=new_shape_name(
+                "textbox" if is_textbox else geom,
+                (r.name for r in all_runs if isinstance(r, DrawingObject)),
+            ),
             width=width,
             height=height,
             float_pr=FloatProperties(
@@ -981,6 +997,7 @@ class CanvasEditingMixin:
             story=story,
         )
         item.flip_v = bool(flip_v)  # a line drawn upwards runs bottom-left to top-right
+        item.flip_h = bool(flip_h)
         p.runs.append(item)
         self._on_formatting_applied()
         sel_page = 0

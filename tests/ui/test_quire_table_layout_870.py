@@ -15,7 +15,7 @@ from atboffice.modules.writer.io.docx_writer import write_docx
 from atboffice.modules.writer.models.document import Paragraph, Table, reindex
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.table import create_simple_table, merge_cells
-from atboffice.ui.shell.quire_table_tools import CELL_ALIGNMENTS
+from atboffice.ui.components.table_tools import CELL_ALIGNMENTS
 from atboffice.ui.shell.quire_window import QuireWindow
 
 

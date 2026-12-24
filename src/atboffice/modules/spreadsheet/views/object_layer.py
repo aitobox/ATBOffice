@@ -52,10 +52,13 @@ from atboffice.modules.spreadsheet.views.object_menu import build_object_menu
 from atboffice.modules.spreadsheet.views.object_painting import (
     child_rect,
     fill_brush,
+    object_pen,
     paint_form_control,
     paint_geometry,
     paint_image,
+    paint_outer_effects,
     paint_slicer,
+    simple_path,
 )
 from atboffice.modules.spreadsheet.views.shape_text_painting import natural_width, paint_text_lines
 from atboffice.platform.cursors import get_safe_cursor
@@ -407,6 +410,21 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             self.object_selected.emit(obj)
             self.update()
 
+    def drop_hidden_selection(self) -> None:
+        """Take objects that were hidden meanwhile out of the selection.
+
+        Otherwise Delete or a drag would change something that cannot be seen.
+        """
+        shown = [o for o in self.selected_objects if not o.hidden]
+        if len(shown) != len(self.selected_objects):
+            self.select_objects(shown)
+
+    def select_objects(self, objects: list[FloatingObject]) -> None:
+        """Select ``objects``, the first one being the primary one."""
+        self.select_object(objects[0] if objects else None)
+        for obj in objects[1:]:
+            self.add_to_selection(obj)
+
     def get_object_rect(self, obj: FloatingObject) -> QRect:
         """Calculate QRect for given object using current geometry and scroll offsets."""
         geom = self.model.geometry if self.model is not None else None
@@ -469,7 +487,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         pt = QPoint(x, y)
 
         # 1. If an object is selected, test its handles first
-        if self.selected_object is not None:
+        if self.selected_object is not None and not self.selected_object.hidden:
             rect = self.get_object_rect(self.selected_object)
             handles = self._get_handles(rect)
             for handle_type, handle_rect in handles.items():
@@ -478,66 +496,13 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
         # 2. Test object bodies in reverse Z-order (topmost painted object first)
         for obj in reversed(self.objects):
+            if obj.hidden:
+                continue
             rect = self.get_object_rect(obj)
             if rotated_contains(rect, obj.rotation, pt.x(), pt.y()):
                 return obj, HandleType.BODY
 
         return None, HandleType.NONE
-
-    # Z-Order Operations
-    def bring_to_front(self, obj: FloatingObject) -> None:
-        """Move object to the topmost Z-index position."""
-        objs = self.objects
-        if not objs or obj not in objs:
-            return
-        before = copy.deepcopy(getattr(self.model, "drawings", []))
-        objs.remove(obj)
-        objs.append(obj)
-        for i, o in enumerate(objs):
-            o.z_index = i
-        self._record_layer_snapshot(before, "调整对象叠放次序")
-        self.update()
-
-    def send_to_back(self, obj: FloatingObject) -> None:
-        """Move object to the bottommost Z-index position."""
-        objs = self.objects
-        if not objs or obj not in objs:
-            return
-        before = copy.deepcopy(getattr(self.model, "drawings", []))
-        objs.remove(obj)
-        objs.insert(0, obj)
-        for i, o in enumerate(objs):
-            o.z_index = i
-        self._record_layer_snapshot(before, "调整对象叠放次序")
-        self.update()
-
-    def bring_forward(self, obj: FloatingObject) -> None:
-        """Move object forward by one Z-index position."""
-        objs = self.objects
-        if not objs or obj not in objs:
-            return
-        idx = objs.index(obj)
-        if idx < len(objs) - 1:
-            before = copy.deepcopy(getattr(self.model, "drawings", []))
-            objs[idx], objs[idx + 1] = objs[idx + 1], objs[idx]
-            for i, o in enumerate(objs):
-                o.z_index = i
-            self._record_layer_snapshot(before, "调整对象叠放次序")
-            self.update()
-
-    def send_backward(self, obj: FloatingObject) -> None:
-        """Move object backward by one Z-index position."""
-        objs = self.objects
-        if not objs or obj not in objs:
-            return
-        idx = objs.index(obj)
-        if idx > 0:
-            before = copy.deepcopy(getattr(self.model, "drawings", []))
-            objs[idx], objs[idx - 1] = objs[idx - 1], objs[idx]
-            for i, o in enumerate(objs):
-                o.z_index = i
-            self._record_layer_snapshot(before, "调整对象叠放次序")
-            self.update()
 
     # Clipboard & Editing
     def copy_selected(self) -> None:
@@ -684,6 +649,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
             # Draw objects sorted by Z-index
             for obj in self.objects:
+                if obj.hidden:
+                    continue
                 rect = self.get_object_rect(obj)
                 # Only draw if intersects visible widget region
                 margin = max(rect.width(), rect.height()) if obj.rotation else 0
@@ -724,7 +691,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
             # Draw selection adornments if an object is selected
             for sel in self.selected_objects:
-                self._paint_selection(painter, self.get_object_rect(sel))
+                if not sel.hidden:
+                    self._paint_selection(painter, self.get_object_rect(sel))
             if self._insert_start is not None and self._insert_end is not None:
                 painter.setPen(QPen(QColor(33, 115, 70), 1.0, Qt.PenStyle.DashLine))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -765,15 +733,14 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         """Render a single floating object on canvas."""
         if obj.kind == "group":
             if obj.glow or obj.shadow:
-                from atboffice.modules.spreadsheet.views.object_painting import (
-                    group_outline,
-                    paint_outer_effects,
-                )
+                from atboffice.modules.spreadsheet.views.object_painting import group_outline
 
                 painter.save()
                 paint_outer_effects(painter, obj, group_outline(obj, rect))
                 painter.restore()
             for sub in sorted(obj.children, key=lambda o: o.z_index):
+                if sub.hidden:
+                    continue
                 sub_rect = child_rect(rect, sub.group_frac)
                 if sub.rotation:
                     painter.save()
@@ -789,14 +756,20 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     self._paint_object(painter, sub, sub_rect)
             return
 
-        line_col = QColor(obj.line_color)
         # fill_brush honours no fill, gradients, patterns and transparency.
         brush = fill_brush(obj, QRectF(rect))
-        pen = (
-            QPen(line_col, max(0.5, obj.line_width))
-            if obj.line_visible
-            else QPen(Qt.PenStyle.NoPen)
-        )
+        pen = object_pen(obj)
+        outline = None if obj.geometry else simple_path(obj, rect)
+        if outline is not None:
+            painter.save()
+            paint_outer_effects(
+                painter,
+                obj,
+                outline,
+                is_open=obj.kind in ("line", "arrow"),
+                pen_width=pen.widthF() if obj.line_visible else 1.0,
+            )
+            painter.restore()
         painter.setPen(pen)
         painter.setBrush(brush)
 

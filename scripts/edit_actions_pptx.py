@@ -33,7 +33,6 @@ from atboffice.modules.presentation.dialogs.datasheet_dialog import DatasheetDia
 from atboffice.modules.presentation.dialogs.diagram_gallery_dialog import DiagramGalleryDialog
 from atboffice.modules.presentation.dialogs.format_shape import FormatShapeDialog
 from atboffice.modules.presentation.dialogs.header_footer import HeaderFooterDialog
-from atboffice.modules.presentation.dialogs.insert_table_dialog import LecternInsertTableDialog
 from atboffice.modules.presentation.dialogs.options_dialog import LecternOptionsDialog
 from atboffice.modules.presentation.dialogs.paragraph_dialog import LecternParagraphDialog
 from atboffice.modules.presentation.dialogs.set_up_show_dialog import SetUpShowDialog
@@ -43,6 +42,7 @@ from atboffice.modules.presentation.dialogs.wordart_gallery_dialog import EditWo
 from atboffice.modules.presentation.models.text import TextRun
 from atboffice.modules.presentation.tools import table_ops
 from atboffice.modules.spreadsheet.dialogs.sheet_spelling_dialog import SheetSpellingDialog
+from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 from atboffice.modules.writer.dialogs.reference_dialogs import HyperlinkDialog, SymbolDialog
 from atboffice.ui.dialogs.document_properties_dialog import DocumentPropertiesDialog
 from atboffice.ui.shell.lectern_commands import TableBordersShadingDialog
@@ -392,9 +392,9 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             s_b = slide1.shapes[-1]
             _select_shape(ws, s_a)
             for zcmd in (
-                "draw_dash_short_dash",
-                "draw_arrow_style1",
-                "draw_shadow_style1",
+                "draw_dash_dash",
+                "draw_arrow_end",
+                "draw_shadow_bottom_right",
                 "bringFront",
                 "sendBack",
                 "bringForward",
@@ -457,9 +457,9 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "ashape_stars",
                 "ashape_callouts",
                 "ashape_connectors",
-                "draw_dash_short_dash",
-                "draw_arrow_style1",
-                "draw_shadow_style1",
+                "draw_dash_dash",
+                "draw_arrow_end",
+                "draw_shadow_bottom_right",
                 "bringFront",
                 "sendBack",
                 "bringForward",
@@ -490,7 +490,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             h.pump(1)
             slide2 = ws.current_slide
             with h.patch_dialog(
-                LecternInsertTableDialog,
+                InsertTableDialog,
                 lambda d: (d.spin_cols.setValue(3), d.spin_rows.setValue(3)),
             ):
                 h.trigger(win, "insertTable")

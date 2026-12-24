@@ -91,6 +91,28 @@ def delete_comment(window: LecternWindow) -> Any:
     )
 
 
+def delete_all_comments(window: LecternWindow, slide: int | None = None) -> Any:
+    """Delete the comments of ``slide``, or of the whole presentation."""
+    result = window.run_command("lectern.comment.delete_all", {"slide": slide})
+    if result is not None and result.ok and not result.data["deleted"]:
+        where = "此演示文稿中没有批注" if slide is None else "此幻灯片上没有批注"
+        window.show_status_message(safe_tr(where))
+    return result
+
+
+def build_comment_delete_menu(window: LecternWindow) -> QMenu:
+    """The arrow of Delete: this comment, the slide's or every one."""
+    menu = QMenu(window)
+    add_item(menu, "删除批注", lambda: delete_comment(window))
+    add_item(
+        menu,
+        "删除此幻灯片中的所有批注",
+        lambda: delete_all_comments(window, current_slide(window)),
+    )
+    add_item(menu, "删除此演示文稿中的所有批注", lambda: delete_all_comments(window))
+    return menu
+
+
 def go_to_comment(window: LecternWindow, direction: int) -> None:
     if window.presentation_view.navigate_comment(direction) is None:
         window.show_status_message(safe_tr("此演示文稿中没有批注"))
@@ -149,12 +171,14 @@ class RevisionsPane(QDialog):
         self.detail.setWordWrap(True)
         self.detail.setTextFormat(Qt.TextFormat.PlainText)
         self.btn_accept, self.btn_reject = QPushButton(self), QPushButton(self)
-        self.btn_all = QPushButton(self)
+        self.btn_all, self.btn_reject_all = QPushButton(self), QPushButton(self)
         self.btn_accept.clicked.connect(lambda: self.accept_current())
         self.btn_reject.clicked.connect(lambda: self.reject_current())
         self.btn_all.clicked.connect(lambda: self.accept_all())
+        self.btn_reject_all.clicked.connect(lambda: self.reject_all())
         buttons = QHBoxLayout()
-        for button in (self.btn_accept, self.btn_reject, self.btn_all):
+        self.buttons = (self.btn_accept, self.btn_reject, self.btn_all, self.btn_reject_all)
+        for button in self.buttons:
             buttons.addWidget(button)
         root = QVBoxLayout(self)
         root.addWidget(self.list, 1)
@@ -191,7 +215,7 @@ class RevisionsPane(QDialog):
 
     def _show_current(self) -> None:
         change = self.current()
-        for button in (self.btn_accept, self.btn_reject, self.btn_all):
+        for button in self.buttons:
             button.setEnabled(change is not None)
         if change is None:
             self.detail.setText(safe_tr("没有更多修订"))
@@ -247,6 +271,10 @@ class RevisionsPane(QDialog):
         self._apply(order)
         self.refresh()
 
+    def reject_all(self) -> None:
+        self.changes = []
+        self.refresh()
+
     def closeEvent(self, event: Any) -> None:  # noqa: N802
         self.window_._revisions_pane = None
         super().closeEvent(event)
@@ -259,6 +287,7 @@ class RevisionsPane(QDialog):
         self.btn_accept.setText(safe_tr("接受(&A)"))
         self.btn_reject.setText(safe_tr("拒绝(&R)"))
         self.btn_all.setText(safe_tr("全部接受(&L)"))
+        self.btn_reject_all.setText(safe_tr("全部拒绝(&J)"))
 
 
 def revisions(window: LecternWindow) -> RevisionsPane | None:
@@ -347,6 +376,20 @@ def build_accept_menu(window: LecternWindow) -> QMenu:
         menu,
         "接受对当前演示文稿所做的所有更改(&P)",
         lambda: pane.accept_all() if pane is not None else None,
+        enabled=on,
+    )
+    return menu
+
+
+def build_reject_menu(window: LecternWindow) -> QMenu:
+    menu = QMenu(window)
+    pane = revisions(window)
+    on = pane is not None and bool(pane.changes)
+    add_item(menu, "拒绝修订(&R)", lambda: with_revisions(window, "reject"), enabled=on)
+    add_item(
+        menu,
+        "拒绝对当前演示文稿所做的所有更改(&P)",
+        lambda: pane.reject_all() if pane is not None else None,
         enabled=on,
     )
     return menu

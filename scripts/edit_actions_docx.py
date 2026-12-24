@@ -509,7 +509,8 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             # Insert scratch table via tbl_insert_table & delete it
             paras = [b for b in canvas.doc.main.blocks if isinstance(b, Paragraph)]
             _move_to_end(canvas, paras[-1])
-            h.trigger(win, "tbl_insert_table")
+            with h.patch_dialog(InsertTableDialog):
+                h.trigger(win, "tbl_insert_table")
             tables_after = [b for b in canvas.doc.main.blocks if isinstance(b, Table)]
             assert len(tables_after) >= 2
             _move_to_end(canvas, tables_after[-1].rows[0].cells[0].blocks[0])
@@ -678,10 +679,10 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "drawArrow",
                 "textBox",
                 "insert_shape",
-                "as_basic",
-                "as_arrows",
-                "as_stars",
-                "as_callouts",
+                "ashape_basic",
+                "ashape_arrows",
+                "ashape_stars",
+                "ashape_callouts",
             ):
                 h.trigger(win, sid)
                 if getattr(canvas, "shape_tool", None) is not None:
@@ -723,8 +724,8 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "wrap_front",
                 "draw_weight_075",
                 "draw_dash_dash",
-                "draw_arrow_1",
-                "draw_shadow_1",
+                "draw_arrow_end",
+                "draw_shadow_bottom_right",
                 "draw_order_front",
                 "draw_order_back",
                 "draw_nudge_up",
@@ -834,10 +835,10 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "drawArrow",
                 "textBox",
                 "insert_shape",
-                "as_basic",
-                "as_arrows",
-                "as_stars",
-                "as_callouts",
+                "ashape_basic",
+                "ashape_arrows",
+                "ashape_stars",
+                "ashape_callouts",
                 "wrap_square",
                 "wrap_tight",
                 "wrap_behind",
@@ -845,8 +846,8 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "wrap_inline",
                 "draw_weight_075",
                 "draw_dash_dash",
-                "draw_arrow_1",
-                "draw_shadow_1",
+                "draw_arrow_end",
+                "draw_shadow_bottom_right",
                 "draw_order_front",
                 "draw_order_back",
                 "draw_nudge_up",

@@ -216,7 +216,7 @@ def hyperlink_props(base: RunProperties, target: str, kind: str = "", tooltip: s
         link["url"] = target
     r_pr = copy.deepcopy(base)
     r_pr.link = link
-    r_pr.color = "0563C1"
+    r_pr.color = "#0563C1"
     r_pr.u = "single"
     return r_pr
 

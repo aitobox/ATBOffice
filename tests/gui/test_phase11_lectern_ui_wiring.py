@@ -17,6 +17,7 @@ from atboffice.modules.presentation.io.pptx_writer import write_pptx
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import TextBody, TextRun
 from atboffice.modules.presentation.tools import table_ops
+from atboffice.modules.writer.dialogs.table_dialogs import SplitCellsDialog
 from atboffice.ui.shell.lectern_window import LecternWindow
 from atboffice.ui.shell.mac_menu import MacMenuBar
 
@@ -185,13 +186,21 @@ def test_insert_table_has_real_empty_cells(win) -> None:
     assert all(isinstance(c["tx"], TextBody) for r in shape.tbl["rows"] for c in r["cells"])
 
 
-def test_table_merge_split_insert_delete(win) -> None:
+def test_table_merge_split_insert_delete(win, monkeypatch) -> None:
     item, shape = _insert_table(win)
     item.table_sel = (0, 0, 1, 1)
     win.action_registry.trigger_action("tableMergeCells")
     assert table_ops.span_of(shape.tbl, 1, 1) == (0, 0, 1, 1)
+
+    def split_in_four(dialog: SplitCellsDialog) -> QDialog.DialogCode:
+        dialog.spin_cols.setValue(2)
+        dialog.spin_rows.setValue(2)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(SplitCellsDialog, "exec", split_in_four)
     win.action_registry.trigger_action("tableSplitCell")
     assert table_ops.span_of(shape.tbl, 1, 1) == (1, 1, 1, 1)
+    assert table_ops.dims(shape.tbl) == (3, 3)
 
     item.table_sel = (1, 1, 1, 1)
     win.action_registry.trigger_action("tbl_insert_row_below")
@@ -281,12 +290,12 @@ def test_dash_arrow_shadow_and_picture_weight(win, tmp_path) -> None:
     line = Shape(id="ln", type="line", name="ln", geom="line", x=50, y=50, w=200, h=0.1)
     win.add_shape(line)
     reg = win.action_registry
-    reg.trigger_action("draw_dash_long_dash")
-    reg.trigger_action("draw_arrow_double")
-    reg.trigger_action("draw_shadow_style2")
+    reg.trigger_action("draw_dash_lgdash")
+    reg.trigger_action("draw_arrow_both")
+    reg.trigger_action("draw_shadow_bottom")
     assert line.line.dash == "lgDash"
     assert line.line.head["type"] == line.line.tail["type"] == "triangle"
-    assert line.shadow is not None and line.shadow.angle == 135.0
+    assert line.shadow is not None and line.shadow.angle == 90.0
 
     # arrowheads paint and survive save/load
     item = _ws(win).scene.get_shape_item("ln")
@@ -307,7 +316,7 @@ def test_dash_arrow_shadow_and_picture_weight(win, tmp_path) -> None:
 def test_arrows_only_apply_to_lines(win, monkeypatch) -> None:
     box = _add_box(win, "box", 100.0)
     _select(win, "box")
-    win.action_registry.trigger_action("draw_arrow_style1")
+    win.action_registry.trigger_action("draw_arrow_end")
     assert box.line.tail is None
 
 

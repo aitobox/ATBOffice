@@ -169,6 +169,7 @@ class WriterCanvasView(
         self._nudge_burst: int = 0
         self._nudge_last: float = 0.0
         self.shape_tool: str | None = None  # AutoShape drawn by the next click-drag (#569)
+        self._shape_arrows = 0  # ends of that line with an arrow head
         self._shape_draw: tuple[int, QPointF, QPointF] | None = None
         self._float_drag: Any = None
         self._float_reflow = FloatReflow(self)  # text moves aside while dragging (#839)

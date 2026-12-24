@@ -12,6 +12,7 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
+from atboffice.drawing.shape_gallery import SHAPE_GALLERY
 from atboffice.modules.spreadsheet.dialogs.format_object_dialog import FormatObjectDialog
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
@@ -161,9 +162,9 @@ def test_double_click_edits_text_inline_with_undo(win: LedgerWindow) -> None:
 
 def test_shape_gallery_inserts_presets(win: LedgerWindow) -> None:
     menu = win.shape_gallery_menu()
-    labels = [a.text() for a in menu.actions()]
-    assert len(labels) == len(win.SHAPE_GALLERY)
-    star = next(a for a in menu.actions() if a.text() in ("星形", "Star"))
+    categories = [a.menu() for a in menu.actions() if a.menu() is not None]
+    assert len(categories) == len(SHAPE_GALLERY)
+    star = next(a for m in categories for a in m.actions() if a.text() == "五角星")
     star.trigger()
     _click_to_draw(win)  # the gallery arms drag-to-draw (issue 607)
     assert win.spreadsheet_view.model.drawings[-1].geometry == "star5"

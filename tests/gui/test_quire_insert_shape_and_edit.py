@@ -103,7 +103,36 @@ def test_quire_click_and_type_after_shape_on_numbered_docx_is_fast(qtbot, qapp) 
     win.set_modified(False)
 
 
-def test_quire_reorder_and_align_selected_object(qtbot) -> None:
+def test_quire_reorder_steps_past_one_object_at_a_time(qtbot) -> None:
+    win = QuireWindow()
+    qtbot.addWidget(win)
+    canvas = win.writer_view.canvas_view
+
+    def order() -> list[str]:
+        """The shapes' names, from the back to the front."""
+        shapes = sorted(_shape_items(canvas.doc), key=lambda s: s.float_pr.z_index)
+        return [s.name for s in shapes]
+
+    for name in ("a", "b", "c"):
+        win.insert_shape("rect")
+        canvas.selected_float().name = name
+    assert order() == ["a", "b", "c"]
+
+    win.reorder_selected_object("backward")
+    assert order() == ["a", "c", "b"]
+    win.reorder_selected_object("back")
+    assert order() == ["c", "a", "b"]
+    win.reorder_selected_object("forward")
+    assert order() == ["a", "c", "b"]
+    win.reorder_selected_object("front")
+    assert order() == ["a", "b", "c"]
+    for _ in range(4):
+        win.undo()
+    assert order() == ["a", "b", "c"]
+    win.set_modified(False)
+
+
+def test_quire_align_selected_object(qtbot) -> None:
     win = QuireWindow()
     qtbot.addWidget(win)
     win.resize(1100, 800)
@@ -111,13 +140,6 @@ def test_quire_reorder_and_align_selected_object(qtbot) -> None:
     canvas = win.writer_view.canvas_view
 
     win.insert_shape("rect")
-    shape = _shape_items(canvas.doc)[0]
-    base_z = shape.float_pr.z_index
-
-    win.reorder_selected_object("front")
-    assert _shape_items(canvas.doc)[0].float_pr.z_index == base_z + 10
-    win.undo()
-    assert _shape_items(canvas.doc)[0].float_pr.z_index == base_z
 
     win.align_selected_objects("center")
     aligned = _shape_items(canvas.doc)[0]

@@ -2329,6 +2329,8 @@ class DocxReader:
             if r_id and r_id in rels:
                 url = rels[r_id].target
             h_link = {"url": url, "anchor": anchor} if (url or anchor) else None
+            if h_link and h_attrs.get("tooltip"):
+                h_link["tooltip"] = h_attrs["tooltip"]
             for child in elem:
                 self._parse_inline_element(child, runs, inherited_r_pr, h_link)
 

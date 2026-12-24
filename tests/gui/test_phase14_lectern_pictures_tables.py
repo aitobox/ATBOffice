@@ -204,7 +204,7 @@ def test_format_dialog_shows_picture_aspect_locked(win) -> None:
 
 
 def test_insert_table_asks_for_rows_and_columns(win, monkeypatch) -> None:
-    from atboffice.modules.presentation.dialogs import insert_table_dialog
+    from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 
     seen = {}
 
@@ -215,7 +215,7 @@ def test_insert_table_asks_for_rows_and_columns(win, monkeypatch) -> None:
         self.spin_rows.setValue(3)
         return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(insert_table_dialog.LecternInsertTableDialog, "exec", _exec)
+    monkeypatch.setattr(InsertTableDialog, "exec", _exec)
 
     win.action_registry.trigger_action("insertTable")
 
@@ -227,10 +227,10 @@ def test_insert_table_asks_for_rows_and_columns(win, monkeypatch) -> None:
 
 
 def test_insert_table_cancel_inserts_nothing(win, monkeypatch) -> None:
-    from atboffice.modules.presentation.dialogs import insert_table_dialog
+    from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 
     monkeypatch.setattr(
-        insert_table_dialog.LecternInsertTableDialog,
+        InsertTableDialog,
         "exec",
         lambda self: QDialog.DialogCode.Rejected,
     )
@@ -239,15 +239,13 @@ def test_insert_table_cancel_inserts_nothing(win, monkeypatch) -> None:
 
 
 def test_insert_table_dialog_translates(win) -> None:
-    from atboffice.modules.presentation.dialogs.insert_table_dialog import (
-        LecternInsertTableDialog,
-    )
+    from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 
-    dlg = LecternInsertTableDialog(parent=win)
+    dlg = InsertTableDialog(parent=win, app="lectern", default_fit="window")
     dlg.retranslate_ui()
     assert dlg.windowTitle()
     assert dlg.label_cols.text() and dlg.label_rows.text()
-    assert dlg.dimensions() == (5, 2)
+    assert dlg.get_dimensions() == (5, 2, "window", None)
     dlg.deleteLater()
 
 

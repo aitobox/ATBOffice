@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from atboffice.modules.writer.io.vml_style import (
+    DML_ARROW_TO_VML,
     NS_W10,
     VML_LENGTH_KEYS,
     VML_POS_H_ALIGN,
@@ -52,6 +53,7 @@ FILL = "fill"
 LINE_COLOR = "line_color"
 LINE_WIDTH = "line_width"
 LINE_DASH = "line_dash"
+LINE_ENDS = "line_ends"
 NAME = "name"
 EFFECTS = "effects"
 FLIP = "flip"
@@ -77,6 +79,8 @@ _FILL_TAGS = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFil
 _DASH_VAL = {
     "solid": "solid",
     "dot": "sysDot",
+    "sysDot": "sysDot",
+    "sysDash": "sysDash",
     "dash": "dash",
     "lgDash": "lgDash",
     "dashDot": "dashDot",
@@ -89,6 +93,8 @@ _DASH_VAL = {
 _VML_DASH = {
     "solid": "solid",
     "dot": "shortdot",
+    "sysDot": "shortdot",
+    "sysDash": "shortdash",
     "dash": "dash",
     "lgDash": "longdash",
     "dashDot": "dashdot",
@@ -486,7 +492,7 @@ def _patch_fill_line(container: Any, item: Any, edits: set[str]) -> None:
             new = ET.Element(_a("noFill"))
         _replace_fill(sp_pr, new, ("xfrm", "custGeom", "prstGeom"))
     line = getattr(item, "line", None)
-    if line is None or not edits & {LINE_COLOR, LINE_WIDTH, LINE_DASH}:
+    if line is None or not edits & {LINE_COLOR, LINE_WIDTH, LINE_DASH, LINE_ENDS}:
         return
     ln = sp_pr.find(_a("ln"))
     if ln is None:
@@ -504,6 +510,18 @@ def _patch_fill_line(container: Any, item: Any, edits: set[str]) -> None:
         dash = ET.Element(_a("prstDash"))
         dash.set("val", _DASH_VAL.get(str(line.dash or "solid"), "solid"))
         _insert_after(ln, dash, _FILL_TAGS)
+    if LINE_ENDS in edits:
+        for child in list(ln):
+            if isinstance(child.tag, str) and _local(child.tag) in ("headEnd", "tailEnd"):
+                ln.remove(child)
+        before = (*_FILL_TAGS, "prstDash", "custDash", "round", "bevel", "miter", "headEnd")
+        for tag, end in (("headEnd", line.head), ("tailEnd", line.tail)):
+            if end:
+                new = ET.Element(_a(tag))
+                for key in ("type", "w", "len"):
+                    if end.get(key):
+                        new.set(key, str(end[key]))
+                _insert_after(ln, new, before)
 
 
 def _patch_container(container: Any, item: Any) -> None:
@@ -699,11 +717,19 @@ def _patch_vml_fill_line(shape: Any, item: Any, edits: set[str]) -> None:
             shape.set("stroked", "f")
     if LINE_WIDTH in edits and line.visible:
         shape.set("strokeweight", _fmt_pt(line.width))
+    if not edits & {LINE_DASH, LINE_ENDS}:
+        return
+    stroke = shape.find(f"{{{NS_V}}}stroke")
+    if stroke is None:
+        stroke = ET.SubElement(shape, f"{{{NS_V}}}stroke")
     if LINE_DASH in edits:
-        stroke = shape.find(f"{{{NS_V}}}stroke")
-        if stroke is None:
-            stroke = ET.SubElement(shape, f"{{{NS_V}}}stroke")
         stroke.set("dashstyle", _VML_DASH.get(str(line.dash or "solid"), "solid"))
+    if LINE_ENDS in edits:
+        for side, end in (("start", line.head), ("end", line.tail)):
+            for part in ("", "width", "length"):
+                stroke.attrib.pop(f"{side}arrow{part}", None)
+            if end:
+                stroke.set(f"{side}arrow", DML_ARROW_TO_VML.get(end.get("type", ""), "block"))
 
 
 def _patch_vml_shape(shape: Any, item: Any) -> None:

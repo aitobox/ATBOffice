@@ -145,6 +145,27 @@ def delete_comment(session: DocumentSession, params: DeleteCommentParams) -> dic
     return {"deleted": comment.id, "comments": len(slide.comments)}
 
 
+@dataclass
+class DeleteAllCommentsParams:
+    """Delete every comment of slide ``slide``, or of the whole deck when it is left out."""
+
+    slide: int | None = None
+
+
+def delete_all_comments(
+    session: DocumentSession, params: DeleteAllCommentsParams
+) -> dict[str, Any]:
+    s = lectern(session)
+    pres = s.presentation
+    slides = list(pres.slides) if params.slide is None else [slide_of(pres, params.slide)]
+    count = sum(len(slide.comments) for slide in slides)
+    if count:
+        with s.edit(kind="canvas"):
+            for slide in slides:
+                slide.comments = []
+    return {"deleted": count}
+
+
 def commands() -> list[CommandSpec]:
     spec = spec_factory(SCOPE_SLIDES)
     return [
@@ -170,5 +191,12 @@ def commands() -> list[CommandSpec]:
             delete_comment,
             DeleteCommentParams,
             "Delete a comment and its replies.",
+        ),
+        spec(
+            "lectern.comment.delete_all",
+            "删除所有批注",
+            delete_all_comments,
+            DeleteAllCommentsParams,
+            "Delete every comment of a slide or of the deck.",
         ),
     ]

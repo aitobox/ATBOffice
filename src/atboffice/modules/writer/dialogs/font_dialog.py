@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Collection
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
@@ -132,7 +133,10 @@ class FontDialog(QDialog):
         props: RunProperties | None = None,
         parent: QWidget | None = None,
         mixed: set[str] | None = None,
+        *,
+        without: Collection[str] = (),
     ) -> None:
+        """``without`` names the fields the document cannot hold; their controls are hidden."""
         super().__init__(parent)
         self.props = copy.copy(props) if props is not None else RunProperties()
         # Fields that differ across the selection: shown blank, kept unless edited.
@@ -329,6 +333,12 @@ class FontDialog(QDialog):
         spacing_layout.addRow(self.lbl_position, position_h)
         spacing_layout.addRow(self.lbl_kerning, kerning_h)
 
+        for name, row in (("w_scale", self.combo_scale), ("position", position_h)):
+            spacing_layout.setRowVisible(row, name not in without)
+        spacing_layout.setRowVisible(kerning_h, "kern" not in without)
+        self.check_dstrike.setVisible("dstrike" not in without)
+        self.check_hidden.setVisible("vanish" not in without)
+
         self.tab_widget.addTab(self.tab_spacing, safe_tr("字符间距"))
         main_layout.addWidget(self.tab_widget)
 
@@ -347,6 +357,21 @@ class FontDialog(QDialog):
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
+
+        # A label underlines its access key only when it has a buddy to pass the focus to.
+        for label, field in (
+            (self.lbl_latin_font, self.combo_latin_font),
+            (self.lbl_ea_font, self.combo_ea_font),
+            (self.lbl_style, self.combo_style),
+            (self.lbl_size, self.combo_size),
+            (self.lbl_color, self.btn_color),
+            (self.lbl_underline, self.combo_underline),
+            (self.lbl_scale, self.combo_scale),
+            (self.lbl_spacing, self.combo_spacing),
+            (self.lbl_position, self.combo_position),
+            (self.lbl_kerning, self.check_kerning),
+        ):
+            label.setBuddy(field)
 
         # Connect live preview triggers
         self._connect_triggers()

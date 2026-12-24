@@ -9,10 +9,11 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QInputDialog, QWidget
+from PySide6.QtWidgets import QDialog, QWidget
 
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
 from atboffice.modules.spreadsheet.models.sheet_model import Table
+from atboffice.ui.dialogs.zoom_dialog import ZoomDialog
 from atboffice.ui.shell.ledger_ribbon import build_ledger_ribbon_spec
 from atboffice.ui.shell.ledger_window import LedgerWindow
 from atboffice.ui.shell.quire_window import QuireWindow
@@ -49,7 +50,8 @@ def test_ledger_ribbon_view_tab_builds_and_zoom_controls_the_sheet(ledger, monke
     cmds = {getattr(i, "cmd", None) for i in items}
     assert "sheet_zoom" in cmds and "window_zoom" not in cmds
 
-    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("50%", True))
+    monkeypatch.setattr(ZoomDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(ZoomDialog, "choice", lambda _dialog: 50)
     ledger.action_registry.get_action("sheet_zoom").trigger()
     assert ledger.spreadsheet_view.grid.zoom == pytest.approx(0.5)
     assert not ledger.isMaximized()

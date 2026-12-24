@@ -11,17 +11,23 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMenu, QWidget
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.tools.picture_effects import ARTISTIC_EFFECTS
-from atboffice.modules.writer.commands.object_format import DASHES, OBJECT_EFFECTS, is_picture
+from atboffice.drawing.object_styles import PictureStyle, ShapeStyle, arrows_of, effect_of
+from atboffice.modules.writer.commands.object_format import is_line, is_picture
 from atboffice.modules.writer.commands.objects import anchored_objects
 from atboffice.modules.writer.dialogs.table_options import PT_PER_CM
 from atboffice.modules.writer.models.drawing import ShapeItem
-from atboffice.modules.writer.models.picture_style import picture_effects
+from atboffice.modules.writer.models.picture_style import picture_effects, shadow_spec
 from atboffice.modules.writer.models.text_links import chain_of, is_empty
 from atboffice.modules.writer.views.canvas_object_commands import selected_float_or_hint
+from atboffice.ui.components import object_menus
+from atboffice.ui.components.object_menus import (
+    NONE,
+    ROTATE_ITEMS,
+    CompressPicturesDialog,
+    ObjectLook,
+)
 from atboffice.ui.shell.quire_layout_tools import (
     add_item,
-    choose_color,
     popup,
     register,
     select_objects,
@@ -32,27 +38,7 @@ from atboffice.ui.shell.quire_table_tools import add_ribbon_sync, size_spin
 if TYPE_CHECKING:
     from atboffice.ui.shell.quire_window import QuireWindow
 
-_COLORS: tuple[tuple[str, str], ...] = (
-    ("白色", "#FFFFFF"),
-    ("黑色", "#000000"),
-    ("红色", "#C00000"),
-    ("橙色", "#F79646"),
-    ("黄色", "#FFC000"),
-    ("绿色", "#00B050"),
-    ("蓝色", "#0070C0"),
-    ("紫色", "#7030A0"),
-)
-_WEIGHTS = (0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0)
-_DASH_NAMES = {
-    "solid": "实线",
-    "dot": "圆点",
-    "sysDot": "方点",
-    "dash": "短划线",
-    "dashDot": "划线-点",
-    "lgDash": "长划线",
-    "lgDashDot": "长划线-点",
-    "lgDashDotDot": "长划线-点-点",
-}
+_FLIPS = {"h": "horizontal", "v": "vertical"}
 #: Arrange > Align: objects a row needs, its commands.
 _ALIGN_ROWS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (1, ("draw_align_left", "draw_align_center", "draw_align_right")),
@@ -75,85 +61,84 @@ def style(window: QuireWindow, **values: Any) -> Any:
     return window.run_command("quire.object.style", {"objects": selected_objects(window), **values})
 
 
-def _color_of(window: QuireWindow, what: str) -> str | None:
-    """The fill or outline colour of the selected object, "none" when it has none."""
-    part = getattr(window.writer_view.canvas_view.selected_float(), what, None)
-    if part is None:
-        return None
-    shown = part.visible if what == "line" else part.kind != "none"
-    return str(part.color).upper() if shown else "none"
+def look_of(window: QuireWindow) -> ObjectLook:
+    """What the selected object looks like, for the checks in the Format menus."""
+    item = window.writer_view.canvas_view.selected_float()
+    if item is None:
+        return ObjectLook()
+    fill, line = getattr(item, "fill", None), getattr(item, "line", None)
+    raw = item.raw_data if isinstance(item.raw_data, dict) else {}
+    picture = is_picture(item)
+    shapes = [i for i in window.writer_view.canvas_view.selected_floats() if not is_picture(i)]
+    return ObjectLook(
+        fill=None if fill is None else str(fill.color) if fill.kind != "none" else NONE,
+        line=None if line is None else str(line.color) if line.visible else NONE,
+        line_width=getattr(line, "width", None),
+        line_dash=getattr(line, "dash", None),
+        effect=effect_of(raw.get("shadow"), raw.get("glow")),
+        shadow=shadow_spec(item) is not None or bool(raw.get("inner_shadow")),
+        arrows=arrows_of(getattr(line, "head", None), getattr(line, "tail", None)),
+        is_line=any(is_line(i) for i in shapes) if shapes else None,
+        brightness=item.brightness if picture else None,
+        contrast=item.contrast if picture else None,
+        artistic=(picture_effects(item)["effect"] or NONE) if picture else None,
+    )
 
 
-def _add_colors(menu: QMenu, window: QuireWindow, what: str, none: str, more: str) -> None:
-    now = _color_of(window, what)
-    for label, color in _COLORS:
-        add_item(
-            menu,
-            label,
-            lambda c=color: style(window, **{what: c}),
-            checked=now == color,
-            color=color,
-        )
-    menu.addSeparator()
-    add_item(menu, none, lambda: style(window, **{what: "none"}), checked=now == "none")
+def shape_styles_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Shape Styles: fill, outline and text colour together."""
 
-    def pick() -> None:
-        start = now if now and now != "none" else "#FFFFFF"
-        color = choose_color(window, start, "形状填充" if what == "fill" else "形状轮廓")
-        if color is not None:
-            style(window, **{what: color})
+    def apply(chosen: ShapeStyle) -> Any:
+        return style(window, fill=chosen.fill, line=chosen.line, text=chosen.text)
 
-    add_item(menu, more, pick)
+    return lambda: object_menus.shape_styles_menu(window, look_of(window), apply)
+
+
+def picture_styles_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Picture Styles: ready-made borders and shadows."""
+
+    def apply(chosen: PictureStyle) -> Any:
+        values: dict[str, Any] = {"line": chosen.line, "effect": chosen.effect}
+        if chosen.line != NONE:
+            values |= {"line_width": chosen.width, "line_dash": "solid"}
+        return style_pictures(window, **values)
+
+    return lambda: object_menus.picture_styles_menu(window, apply)
 
 
 def fill_menu(window: QuireWindow) -> Callable[[], QMenu]:
     """Shape Fill."""
-
-    def build() -> QMenu:
-        menu = QMenu(window)
-        _add_colors(menu, window, "fill", "无填充", "其他填充颜色...")
-        return menu
-
-    return build
+    return lambda: object_menus.fill_menu(
+        window, look_of(window), lambda color: style(window, fill=color)
+    )
 
 
 def outline_menu(window: QuireWindow) -> Callable[[], QMenu]:
-    """Shape Outline and Picture Border: colour, weight and dashes."""
-
-    def build() -> QMenu:
-        menu = QMenu(window)
-        _add_colors(menu, window, "line", "无轮廓", "其他轮廓颜色...")
-        menu.addSeparator()
-        line = getattr(window.writer_view.canvas_view.selected_float(), "line", None)
-        weights = menu.addMenu(safe_tr("粗细"))
-        for width in _WEIGHTS:
-            act = weights.addAction(safe_tr("{0} 磅", f"{width:g}"))
-            act.setCheckable(True)
-            act.setChecked(line is not None and line.visible and line.width == width)
-            act.triggered.connect(lambda _c=False, w=width: style(window, line_width=w))
-        dashes = menu.addMenu(safe_tr("虚线线型"))
-        for dash in DASHES:
-            add_item(
-                dashes,
-                _DASH_NAMES[dash],
-                lambda d=dash: style(window, line_dash=d),
-                checked=line is not None and line.visible and (line.dash or "solid") == dash,
-            )
-        return menu
-
-    return build
+    """Shape Outline and Picture Border: colour, weight, dashes and arrows."""
+    return lambda: object_menus.outline_menu(
+        window, look_of(window), lambda **values: style(window, **values)
+    )
 
 
 def effects_menu(window: QuireWindow) -> Callable[[], QMenu]:
     """Shape Effects and Picture Effects: shadows and glows."""
+    return lambda: object_menus.effects_menu(
+        window, look_of(window), lambda key: style(window, effect=key)
+    )
 
-    def build() -> QMenu:
-        menu = QMenu(window)
-        for key, (label, _shadow, _glow) in OBJECT_EFFECTS.items():
-            add_item(menu, label, lambda k=key: style(window, effect=k))
-        return menu
 
-    return build
+def turn(window: QuireWindow, how: int | str) -> Any:
+    """Turn the selected objects ``how`` degrees, or flip them ("h" / "v")."""
+    if _selected(window) is None:
+        return None
+    change = {"by": how} if isinstance(how, int) else {"flip": _FLIPS[how]}
+    return window.run_command("quire.object.turn", {"objects": selected_objects(window), **change})
+
+
+def rotate_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Arrange > Rotate."""
+    ids = (*(item[0] for item in ROTATE_ITEMS), None, "objectSizePosition")
+    return lambda: object_menus.action_menu(window, window.action_registry, ids)
 
 
 def align_text_menu(window: QuireWindow) -> Callable[[], QMenu]:
@@ -265,8 +250,6 @@ def change_picture(window: QuireWindow) -> Any:
 
 
 def compress_pictures(window: QuireWindow) -> Any:
-    from atboffice.ui.shell.lectern_format_tools import CompressPicturesDialog
-
     numbers = _selected_pictures(window)
     if not numbers:
         return None
@@ -289,24 +272,16 @@ def compress_pictures(window: QuireWindow) -> Any:
     return result
 
 
-#: Corrections presets: brightness, contrast.
-_CORRECTIONS = (
-    (0.0, 0.0),
-    (0.2, 0.0),
-    (0.4, 0.0),
-    (-0.2, 0.0),
-    (-0.4, 0.0),
-    (0.0, 0.2),
-    (0.0, 0.4),
-    (0.0, -0.2),
-    (0.2, 0.2),
-    (-0.2, 0.2),
-)
 _CAPTION_LAYOUTS = (
     ("图片下方标题", "below"),
     ("图片上叠加标题", "overlay"),
     ("图片右侧文字", "right"),
 )
+
+
+def style_pictures(window: QuireWindow, **values: Any) -> Any:
+    """Restyle the pictures among the selected objects."""
+    return _on_pictures(window, "quire.object.style", **values)
 
 
 def _on_pictures(window: QuireWindow, command: str, **values: Any) -> Any:
@@ -317,45 +292,22 @@ def _on_pictures(window: QuireWindow, command: str, **values: Any) -> Any:
 def corrections_menu(window: QuireWindow) -> Callable[[], QMenu]:
     """Corrections: brightness and contrast."""
 
-    def build() -> QMenu:
-        menu = QMenu(window)
-        item = window.writer_view.canvas_view.selected_float()
-        now = (getattr(item, "brightness", None), getattr(item, "contrast", None))
-        for brightness, contrast in _CORRECTIONS:
-            label = safe_tr("亮度: {0}  对比度: {1}", f"{brightness:+.0%}", f"{contrast:+.0%}")
-            act = menu.addAction(label)
-            act.setCheckable(True)
-            act.setChecked(now == (brightness, contrast))
-            act.triggered.connect(
-                lambda _c=False, b=brightness, c=contrast: _on_pictures(
-                    window, "quire.picture.correct", brightness=b, contrast=c
-                )
-            )
-        menu.addSeparator()
-        add_item(menu, "图片更正选项...", window.open_format_object_dialog)
-        return menu
+    def apply(brightness: float, contrast: float) -> Any:
+        values = {"brightness": brightness, "contrast": contrast}
+        return _on_pictures(window, "quire.picture.correct", **values)
 
-    return build
+    return lambda: object_menus.corrections_menu(
+        window, look_of(window), apply, window.open_format_object_dialog
+    )
 
 
 def artistic_menu(window: QuireWindow) -> Callable[[], QMenu]:
     """Artistic Effects; the one in use is checked."""
-
-    def build() -> QMenu:
-        menu = QMenu(window)
-        now = picture_effects(window.writer_view.canvas_view.selected_float())["effect"]
-        for key, label in (("", "无效果"), *((k, v[0]) for k, v in ARTISTIC_EFFECTS.items())):
-            add_item(
-                menu,
-                label,
-                lambda k=key: _on_pictures(
-                    window, "quire.picture.apply_effects", effect=k or "none"
-                ),
-                checked=now == key,
-            )
-        return menu
-
-    return build
+    return lambda: object_menus.artistic_menu(
+        window,
+        look_of(window),
+        lambda key: _on_pictures(window, "quire.picture.apply_effects", effect=key),
+    )
 
 
 def toggle_background(window: QuireWindow) -> Any:
@@ -463,6 +415,15 @@ def install_object_tools(window: QuireWindow) -> None:
         ("shapeFill", "形状填充", fill_menu, "fillColor", "选择形状的填充颜色"),
         ("shapeOutline", "形状轮廓", outline_menu, "lineColor", "选择形状轮廓的颜色、宽度和线型"),
         ("shapeEffects", "形状效果", effects_menu, "shadowStyle", "对形状应用阴影或发光"),
+        (
+            "shapeQuickStyles",
+            "快速样式",
+            shape_styles_menu,
+            "themes",
+            "更改形状的填充、轮廓和文字颜色",
+        ),
+        ("pictureQuickStyles", "快速样式", picture_styles_menu, "picture", "更改图片的边框和效果"),
+        ("objectRotate", "旋转", rotate_menu, "rotateL", "旋转或翻转所选对象"),
         ("alignObjectText", "对齐文本", align_text_menu, "alignTop", "更改形状中文本的垂直位置"),
         ("alignObjects", "对齐", align_menu, "alignL", "将所选对象的边缘对齐，或均匀分布它们"),
         ("picCorrections", "更正", corrections_menu, "picMoreBright", "提高图片的亮度或对比度"),
@@ -505,6 +466,8 @@ def install_object_tools(window: QuireWindow) -> None:
         ),
     ):
         register(window, aid, label, lambda h=handler: h(window), icon, tip=tip)
+    for aid, label, icon, how in ROTATE_ITEMS:
+        register(window, aid, label, lambda h=how: turn(window, h), icon)
     register(
         window,
         "objectSizePosition",

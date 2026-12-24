@@ -165,13 +165,13 @@ def test_picture_style_is_drawn_and_saved(win: LedgerWindow, tmp_path: Path) -> 
     framed = object_image(layer, layer.objects[0])
     pad = 2 * (2 + 3)
     assert framed.pixelColor(pad, framed.height() // 2).lightness() < 40
-    _pick(tools.picture_styles_menu(win)(), safe_tr("投影矩形"))
+    _pick(tools.picture_styles_menu(win)(), safe_tr("矩形投影"))
     layer.objects[0].line_visible = True
     path = tmp_path / "p.xlsx"
     write_xlsx(win.spreadsheet_view.workbook, path)
     saved = read_xlsx(path).sheets[0].drawings[0]
     assert saved.line_visible and saved.line_color.upper() == "#000000"
-    assert saved.shadow and saved.shadow["dist"] == pytest.approx(4.0)
+    assert saved.shadow and saved.shadow["dist"] == pytest.approx(3.0)
 
 
 def test_flipped_picture_is_drawn_flipped(win: LedgerWindow) -> None:
@@ -192,7 +192,7 @@ def test_flipped_picture_is_drawn_flipped(win: LedgerWindow) -> None:
 
 def test_picture_menus_run_the_commands(win: LedgerWindow, monkeypatch: pytest.MonkeyPatch) -> None:
     layer = _add(win, _picture())
-    _pick(tools.corrections_menu(win)(), safe_tr("亮度"), "+20%")
+    _pick(tools.corrections_menu(win)(), safe_tr("亮度: {0}  对比度: {1}", "+20%", "+0%"))
     _pick(tools.color_menu(win)(), safe_tr("灰度"))
     _pick(tools.artistic_menu(win)(), safe_tr("虚化"))
     assert layer.objects[0].image_adjust == {

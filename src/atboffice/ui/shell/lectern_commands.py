@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import shiboken6
@@ -27,9 +28,20 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.tools import shape_styles, table_ops
+from atboffice.modules.presentation.tools import table_ops
+from atboffice.ui.components.style_drops import (
+    DRAWING_DROPS,
+    PICTURE_DROP,
+    check_in_use,
+    style_handlers,
+)
 from atboffice.ui.shell.format_painter import PainterClicks, painter_step
-from atboffice.ui.shell.lectern_format_tools import delete_layout, rename_layout
+from atboffice.ui.shell.lectern_format_tools import (
+    delete_layout,
+    look_of,
+    rename_layout,
+    restyle,
+)
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.lectern_window import LecternWindow
@@ -39,16 +51,12 @@ CONTAINER_COMMANDS = (
     "autoshapes_menu",
     "draw_menu",
     "table_menu",
-    "lineStyle",
-    "draw_dash_style",
-    "draw_arrow_style",
-    "draw_shadow_style",
+    "tb_table_drop",
     "tbl_line_weight",
     "tbl_line_color",
     "tbl_dash_style",
     "tbl_shading_color",
     "pic_color_mode",
-    "pic_line_style",
     "wa_shape_menu",
     "wa_align_menu",
     "wa_char_spacing_menu",
@@ -172,7 +180,6 @@ TABLE_SHADES = {
     "blue": "#CCECFF",
     "green": "#CCFFCC",
 }
-PICTURE_WEIGHTS = {"075": 0.75, "15": 1.5, "30": 3.0, "45": 4.5, "60": 6.0}
 WORDART_SHAPES = {
     "plain": "textPlain",
     "wave": "textWave1",
@@ -389,19 +396,6 @@ class LecternCommands:
         item.table_sel = table_ops.merge(shape.tbl, rect)
         self._after_table_change(item, shape, safe_tr("已合并单元格"))
 
-    def table_split(self) -> None:
-        tgt = self._table_target()
-        if tgt is None:
-            return
-        item, shape, rect = tgt
-        self._commit_cell_editor(item)
-        if not self._require(
-            table_ops.split(shape.tbl, rect[0], rect[1]), safe_tr("所选单元格未合并，无需拆分")
-        ):
-            return
-        item.table_sel = (rect[0], rect[1], rect[0], rect[1])
-        self._after_table_change(item, shape, safe_tr("已拆分单元格"))
-
     def table_insert_row(self, above: bool) -> None:
         tgt = self._table_target()
         if tgt is None:
@@ -545,35 +539,6 @@ class LecternCommands:
         if shade_val != "__keep__":
             table_ops.apply_shading(shape.tbl, rect, shade_val)
         self._after_table_change(item, shape, safe_tr("已应用边框和底纹"))
-
-    # ------------------------------------------------------------------ drawing styles
-    def _styled(self, fn: Callable[[list[Any], str], int], key: str, done: str) -> None:
-        items = self.selected_items()
-        if not self._require(bool(items), safe_tr("请先选择图形对象")):
-            return
-        n = fn([it.model for it in items], key)
-        if not self._require(n > 0, safe_tr("箭头样式仅适用于线条和连接符")):
-            return
-        self._update_items(items, done)
-
-    def apply_dash(self, key: str) -> None:
-        self._styled(shape_styles.apply_dash, key, safe_tr("已应用虚线线型"))
-
-    def apply_arrows(self, key: str) -> None:
-        self._styled(shape_styles.apply_arrows, key, safe_tr("已应用箭头样式"))
-
-    def apply_shadow(self, key: str) -> None:
-        self._styled(shape_styles.apply_shadow, key, safe_tr("已应用阴影样式"))
-
-    def apply_draw_weight(self, points: float) -> None:
-        self._styled(shape_styles.apply_line_weight, points, safe_tr("已设置线条粗细"))
-
-    def picture_weight(self, points: float) -> None:
-        items = [it for it in self.selected_items() if it.model.type == "image"]
-        if not self._require(bool(items), safe_tr("请先选择一张图片")):
-            return
-        shape_styles.apply_line_weight([it.model for it in items], points)
-        self._update_items(items, safe_tr("已设置图片线型"))
 
     # ------------------------------------------------------------------ pictures
     def set_transparent_color(self) -> None:
@@ -868,36 +833,52 @@ class LecternCommands:
             self.w.set_modified(True)
 
     def open_hyperlink(self) -> None:
+        """Insert > Hyperlink: link the selected objects, or edit or remove their link."""
+        from atboffice.modules.presentation.dialogs.custom_show_dialog import slide_label
         from atboffice.modules.writer.dialogs.reference_dialogs import HyperlinkDialog
 
         items = self.selected_items()
         if not self._require(bool(items), safe_tr("请先选择要添加超链接的对象")):
             return
-        shape = items[0].model
-        link = dict(shape.link or {})
-        editor = self.active_editor()
-        text = editor.textCursor().selectedText() if editor is not None else ""
+        ids = [item.model.id for item in items]
+        link = items[0].model.link or {}
+        click = (link.get("actions") or {}).get("click") or {}
+        slide_id = str(click.get("slide") or "") if click.get("action") == "slide" else ""
+        url = str(link.get("url") or click.get("url") or "")
+        pres = self.w.presentation
+        slides = [(slide_label(pres, i), f"slide:{sl.id}") for i, sl in enumerate(pres.slides)]
         dlg = HyperlinkDialog(
-            initial_text=text, initial_address=str(link.get("url", "")), parent=self.w
+            initial_address=f"slide:{slide_id}" if slide_id else url,
+            parent=self.w,
+            places=[(safe_tr("幻灯片标题"), slides)],
+            screentip=str(link.get("tooltip") or click.get("tooltip") or ""),
+            existing=bool(url or slide_id),
+            with_text=False,  # the link is the object's
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         data = dlg.get_hyperlink_data()
-        target = str(data.get("target") or data.get("address") or "").strip()
-        if not target:
-            shape.link = {k: v for k, v in link.items() if k not in ("url", "tooltip", "kind")}
-            shape.link = shape.link or None
-            self._update_items([items[0]], safe_tr("已删除超链接"))
+        target = "" if dlg.is_removed else str(data.get("target") or "").strip()
+        if not target and not (url or slide_id):
             return
-        link.update(
+        editor = self.active_editor()
+        if editor is not None:
+            editor.commit_and_finish()
+        to_slide = target.startswith("slide:")
+        result = self.w.run_command(
+            "lectern.shape.set_link",
             {
-                "url": target,
-                "kind": data.get("kind", "external"),
-                "tooltip": data.get("screentip") or dlg.screentip,
-            }
+                "slide": self.w.presentation_view.workspace.current_slide_index,
+                "shape_ids": ids,
+                "url": "" if to_slide else target,
+                "slide_id": target.partition(":")[2] if to_slide else "",
+                "tooltip": str(data.get("screentip") or "") if target else "",
+            },
         )
-        shape.link = link
-        self._update_items([items[0]], safe_tr("已插入超链接"))
+        if result is not None and result.ok:
+            self.refresh(ids)
+            done = "已插入超链接" if target else "已删除超链接"
+            self.w.show_status_message(safe_tr(done))
 
     def apply_action_settings(self, settings: dict[str, Any]) -> int:
         n = 0
@@ -916,41 +897,10 @@ class LecternCommands:
         return [it for it in self.selected_items() if it.model.text is not None]
 
     def format_font(self) -> None:
-        from PySide6.QtGui import QFont
-        from PySide6.QtWidgets import QFontDialog
+        """Format > Font: the dialog Quire has."""
+        from atboffice.ui.shell.lectern_font_tools import open_font_dialog
 
-        editor = self.active_editor()
-        items = [] if editor is not None else self._text_shapes()
-        if not self._require(editor is not None or bool(items), safe_tr("请先选择文字")):
-            return
-        current = QFont("Arial", 18)
-        if editor is not None:
-            current = editor.textCursor().charFormat().font()
-        else:
-            run = self._first_run_format(items[0].model) or {}
-            current = QFont(run.get("font") or "Arial", int(run.get("size") or 18))
-            current.setBold(bool(run.get("bold")))
-            current.setItalic(bool(run.get("italic")))
-            current.setUnderline(bool(run.get("underline")))
-        font, ok = QFontDialog.getFont(current, self.w, safe_tr("字体"))
-        if not ok:
-            return
-        if editor is not None:
-            editor.set_font_family(font.family())
-            editor.set_font_size(float(font.pointSizeF() if font.pointSizeF() > 0 else 18))
-            editor.set_bold(font.bold())
-            editor.set_italic(font.italic())
-            editor.set_underline(font.underline())
-            self.w.set_modified(True)
-            return
-        for it in items:
-            for para in it.model.text.paragraphs:
-                for run in para.runs:
-                    run.font = font.family()
-                    run.size = float(font.pointSizeF() if font.pointSizeF() > 0 else 18)
-                    run.bold, run.italic = font.bold(), font.italic()
-                    run.underline = font.underline()
-        self._update_items(items, safe_tr("已设置字体"))
+        open_font_dialog(self.w)
 
     def insert_comment(self) -> None:
         sc = self.scene
@@ -1481,7 +1431,7 @@ class LecternCommands:
             "insert_symbol": self.insert_symbol,
             "insertComment": self.insert_comment,
             "pageSetup": self.open_page_setup,
-            "insert_shape": lambda: w.set_drawing_tool({"kind": "shape", "geom": "rect"}),
+            "insert_shape": w.choose_shape,
             "format_font": self.format_font,
             "format_paragraph": self.format_paragraph,
             "tools_language": self.set_language,
@@ -1525,7 +1475,6 @@ class LecternCommands:
             "insertDiagram": self.insert_diagram,
             # Tables and Borders toolbar
             "tableMergeCells": self.table_merge,
-            "tableSplitCell": self.table_split,
             "cellTop": lambda: self.table_valign("top"),
             "cellMiddle": lambda: self.table_valign("middle"),
             "cellBottom": lambda: self.table_valign("bottom"),
@@ -1551,15 +1500,13 @@ class LecternCommands:
             handlers[f"tbl_color_{key}"] = lambda c=color: self.set_table_pen(c=c)
         for key, color in TABLE_SHADES.items():
             handlers[f"tbl_shade_{key}"] = lambda c=color: self.table_shading(c)
-        for key, pts in PICTURE_WEIGHTS.items():
-            handlers[f"pic_weight_{key}"] = lambda p=pts: self.picture_weight(p)
-            handlers[f"draw_weight_{key}"] = lambda p=pts: self.apply_draw_weight(p)
-        for key in shape_styles.DASH_STYLES:
-            handlers[f"draw_dash_{key}"] = lambda k=key: self.apply_dash(k)
-        for key in shape_styles.ARROW_STYLES:
-            handlers[f"draw_arrow_{key}"] = lambda k=key: self.apply_arrows(k)
-        for key in shape_styles.SHADOW_STYLES:
-            handlers[f"draw_shadow_{key}"] = lambda k=key: self.apply_shadow(k)
+        for bar, drops, pictures in (
+            ("drawing", DRAWING_DROPS, False),
+            ("picture", (PICTURE_DROP,), True),
+        ):
+            look, apply = partial(look_of, self.w), partial(restyle, self.w, pictures)
+            handlers |= style_handlers(drops, look, apply, self.w.show_status_message)
+            check_in_use(self.w.toolbars[bar], reg, drops, look)
         for key in WORDART_SHAPES:
             handlers[f"wa_shape_{key}"] = lambda k=key: self.wordart_shape(k)
         for key in WORDART_SPACING:

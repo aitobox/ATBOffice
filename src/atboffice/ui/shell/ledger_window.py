@@ -34,6 +34,7 @@ from atboffice.ui.shell.ledger_data import LedgerDataMixin
 from atboffice.ui.shell.ledger_formatting import LedgerFormattingMixin, locale_currency_format
 from atboffice.ui.shell.ledger_objects import LedgerObjectsMixin
 from atboffice.ui.shell.ledger_options import LedgerOptionsMixin, saved_ledger_options
+from atboffice.ui.shell.ledger_ribbon_tools import style_objects
 from atboffice.ui.shell.ledger_toolbars import (
     build_ledger_toolbars,
     retranslate_ledger_toolbars,
@@ -662,9 +663,7 @@ class LedgerWindow(
         # Drawing toolbar actions
         self.action_registry.set_handler("bringToFront", self.bring_to_front)
         self.action_registry.set_handler("sendToBack", self.send_to_back)
-        self.action_registry.set_handler(
-            "insertShape", lambda: self.insert_shape("rect", draw=True)
-        )
+        self.action_registry.set_handler("insertShape", self.choose_shape)
         self.action_registry.set_handler("insertTextBox", lambda: self.insert_textbox(draw=True))
         self.action_registry.set_handler("insertPicture", self.insert_picture)
         self.action_registry.set_handler("insertWordArt", self.open_wordart_gallery)
@@ -1236,7 +1235,12 @@ class LedgerWindow(
         if draw_tb:
             draw_fill = draw_tb.findChild(ColorPickerButton, "Ledger_DrawFillColor")
             if draw_fill:
-                draw_fill.color_applied.connect(self._apply_drawing_fill_color)
+                draw_fill.color_applied.connect(lambda c: style_objects(self, fill=c))
+            draw_line = draw_tb.findChild(ColorPickerButton, "Ledger_DrawLineColor")
+            if draw_line:
+                draw_line.color_applied.connect(
+                    lambda c: style_objects(self, line="#000000" if c == "auto" else c)
+                )
 
         # Connect object layer selection to context toolbars
         if hasattr(self.spreadsheet_view, "object_layer") and self.spreadsheet_view.object_layer:

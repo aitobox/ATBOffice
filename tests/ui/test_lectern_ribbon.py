@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog
 
 from atboffice.core.settings import AppSettings
 from atboffice.modules.presentation.models.text import Run
+from atboffice.ui.shell.lectern_ribbon_actions import build_line_spacing_menu
 from atboffice.ui.shell.lectern_window import LecternWindow
 
 
@@ -105,8 +106,8 @@ def test_lectern_ribbon_home_and_promoted_actions(
         assert shape.text.paragraphs[0].runs[0].text == "HELLO WORLD"
 
         # Line spacing
-        monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **kw: ("1.5", True))
-        win.action_registry.trigger_action("lineSpacing")
+        spacing = build_line_spacing_menu(win)
+        next(a for a in spacing.actions() if a.text() == "1.5").trigger()
         assert shape.text.paragraphs[0].props.get("lnSpc") == {"pct": 150.0}
 
         # Text direction
@@ -144,7 +145,7 @@ def test_lectern_ribbon_home_and_promoted_actions(
 _PARITY_727 = {
     "actionSettings",
     "arrangeMenu",
-    "shapeEffectsMenu",
+    "shapeEffects",
     "textColumnsMenu",
     "alignTextMenu",
     "alignDistributed",

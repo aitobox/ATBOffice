@@ -858,7 +858,8 @@ class ChartWizardDialog(QDialog):
         if target_sheet is not None:
             if not hasattr(target_sheet, "drawings") or target_sheet.drawings is None:
                 target_sheet.drawings = []
-            chart_obj.id = len(target_sheet.drawings) + 1
+            chart_obj.id = max((o.id for o in target_sheet.drawings), default=0) + 1
+            chart_obj.z_index = max((o.z_index for o in target_sheet.drawings), default=-1) + 1
             if not self.chart_title:
                 chart_obj.name = safe_tr("图表 {0}").format(chart_obj.id)
             target_sheet.drawings.append(chart_obj)

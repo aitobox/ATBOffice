@@ -238,19 +238,18 @@ class LedgerFormattingMixin:
             combo.blockSignals(False)
 
     def show_zoom_dialog(self) -> None:
-        """View > Zoom: pick a sheet zoom level (or fit the selection)."""
-        from PySide6.QtWidgets import QInputDialog
+        """View > Zoom: a sheet zoom level, or fit the selection."""
+        from PySide6.QtWidgets import QDialog
 
-        presets = ["200%", "100%", "75%", "50%", "25%", safe_tr("选定区域")]
+        from atboffice.ui.dialogs.zoom_dialog import ZoomDialog
+
         grid = getattr(self.spreadsheet_view, "grid", None)
-        current = f"{round(float(getattr(grid, 'zoom', 1.0) or 1.0) * 100)}%"
-        if current not in presets:
-            presets.insert(0, current)
-        text, ok = QInputDialog.getItem(
-            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
-        )
-        if ok and text:
-            self._apply_zoom(text)
+        now = float(getattr(grid, "zoom", 1.0) or 1.0)
+        dialog = ZoomDialog(now * 100, fits=(("selection", "选定区域"),), parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        choice = dialog.choice()
+        self._apply_zoom("选定区域" if isinstance(choice, str) else f"{choice}%")
 
     def _apply_zoom(self, zoom_text: str) -> None:
         if zoom_text.strip() in ("选定区域", safe_tr("选定区域"), "Selection"):

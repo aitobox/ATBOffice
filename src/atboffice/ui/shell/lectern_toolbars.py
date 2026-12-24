@@ -31,7 +31,11 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import clean_asian_mnemonic, safe_tr
+from atboffice.drawing.shape_gallery import toolbar_items
 from atboffice.ui.components.color_picker import ColorPickerButton
+from atboffice.ui.components.style_drops import DRAWING_DROPS, PICTURE_DROP
+from atboffice.ui.components.table_grid_picker import add_table_grid
+from atboffice.ui.components.table_tools import INSERT_TABLE_LABEL
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.components.toolbar_buttons import (
     OfficeDropDownButton,
@@ -88,7 +92,6 @@ _LECTERN_DROP_AIDS_MAP: Final[dict[str, str]] = {
     # Picture
     "颜色(&C)": "pic_color_mode",
     "颜色": "pic_color_mode",
-    "线条样式": "pic_line_style",
     # WordArt
     "艺术字形状(&S)": "wa_shape_menu",
     "艺术字形状": "wa_shape_menu",
@@ -101,9 +104,6 @@ _LECTERN_DROP_AIDS_MAP: Final[dict[str, str]] = {
     "绘图": "draw_menu",
     "自选图形(&U)": "autoshapes_menu",
     "自选图形": "autoshapes_menu",
-    "虚线线型": "draw_dash_style",
-    "箭头样式": "draw_arrow_style",
-    "阴影样式": "draw_shadow_style",
 }
 
 _LECTERN_DROP_AIDS: Final[list[str]] = [
@@ -127,7 +127,7 @@ _LECTERN_DROP_AIDS: Final[list[str]] = [
     # Drawing
     "draw_menu",
     "autoshapes_menu",
-    "lineStyle",
+    "draw_line_style",
     "draw_dash_style",
     "draw_arrow_style",
     "draw_shadow_style",
@@ -211,11 +211,6 @@ _LECTERN_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "pic_color_bw": ("pic_color_bw", "黑白(&B)", True, False),
     "pic_color_washout": ("pic_color_washout", "冲蚀(&W)", True, False),
     # Picture: Line Style Drop
-    "pic_weight_075": ("pic_weight_075", "0.75 磅", True, False),
-    "pic_weight_15": ("pic_weight_15", "1.5 磅", True, False),
-    "pic_weight_30": ("pic_weight_30", "3 磅", True, False),
-    "pic_weight_45": ("pic_weight_45", "4.5 磅", True, False),
-    "pic_weight_60": ("pic_weight_60", "6 磅", True, False),
     # WordArt: Shape Drop
     "wa_shape_plain": ("wa_shape_plain", "纯文本", True, False),
     "wa_shape_wave": ("wa_shape_wave", "波浪", True, False),
@@ -242,21 +237,6 @@ _LECTERN_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "ashape_flowchart": ("ashape_flowchart", "流程图", True, False),
     "ashape_stars": ("ashape_stars", "星与旗帜", True, False),
     "ashape_callouts": ("ashape_callouts", "标注", True, False),
-    # Drawing: Dash Style Drop
-    "draw_dash_round_dot": ("draw_dash_round_dot", "圆点", True, False),
-    "draw_dash_short_dash": ("draw_dash_short_dash", "短划线", True, False),
-    "draw_dash_long_dash": ("draw_dash_long_dash", "长划线", True, False),
-    "draw_dash_dash_dot": ("draw_dash_dash_dot", "点划线", True, False),
-    # Drawing: Arrow Style Drop
-    "draw_arrow_none": ("draw_arrow_none", "无箭头", True, False),
-    "draw_arrow_style1": ("draw_arrow_style1", "箭头样式 1", True, False),
-    "draw_arrow_style2": ("draw_arrow_style2", "箭头样式 2", True, False),
-    "draw_arrow_double": ("draw_arrow_double", "双向箭头", True, False),
-    # Drawing: Shadow Style Drop
-    "draw_shadow_none": ("draw_shadow_none", "无阴影", True, False),
-    "draw_shadow_style1": ("draw_shadow_style1", "阴影样式 1", True, False),
-    "draw_shadow_style2": ("draw_shadow_style2", "阴影样式 2", True, False),
-    "draw_shadow_style3": ("draw_shadow_style3", "阴影样式 3", True, False),
 }
 
 
@@ -493,7 +473,7 @@ class LecternToolBarCluster:
             or "更改颜色" in label
             or "样式" in label
             or "艺术字" in label
-        ) and plain_lbl not in ("箭头样式", "阴影样式")
+        ) and plain_lbl not in ("箭头样式", "阴影样式", "线条样式", "插入表格")
         raw_btn_text = label if not resolved_icon or keep_text else ""
         btn = tb.add_drop_button(raw_btn_text, resolved_icon, menu, tooltip=label)
         return btn
@@ -563,7 +543,18 @@ class LecternToolBarCluster:
         tb.add_office_separator()
 
         self._add(tb, "insertChart", "插入图表(&H)...", "插入统计图表")
-        self._add(tb, "insertTable", "插入表格(&B)...", "插入表格")
+        table_btn = self._add_drop(
+            tb,
+            "插入表格",
+            [
+                ("insertTable", INSERT_TABLE_LABEL, True, False),
+                "在左侧插入列",
+                "在上方插入行",
+            ],
+            icon="table",
+            aid="tb_table_drop",
+        )
+        add_table_grid(table_btn.menu(), lambda r, c: self.window.insert_table(r, c))
         self._add(tb, "tb_tables", "表格和边框(&T)", "显示或隐藏表格和边框工具栏")
         self._add(tb, "hyperlink", "插入超链接(&I)...", "插入超链接 (Ctrl+K)", "Ctrl+K")
 
@@ -918,6 +909,7 @@ class LecternToolBarCluster:
                 "-",
                 "删除列(&C)",
                 "删除行(&R)",
+                ("tbl_delete_table", "删除表格(&T)", True, False),
                 "-",
                 "合并单元格(&M)",
                 "拆分单元格(&P)...",
@@ -967,18 +959,7 @@ class LecternToolBarCluster:
         self._add(tb, "picCrop", "裁剪(&C)", "裁剪图片尺寸与显示区域", checkable=True)
         self._add(tb, "rotateLeft", "向左旋转 90°(&R)", "将图片逆时针旋转 90 度")
         self._mark_context(
-            self._add_drop(
-                tb,
-                "线条样式",
-                [
-                    ("pic_weight_075", "0.75 磅", True, False),
-                    ("pic_weight_15", "1.5 磅", True, False),
-                    ("pic_weight_30", "3 磅", True, False),
-                    ("pic_weight_45", "4.5 磅", True, False),
-                    ("pic_weight_60", "6 磅", True, False),
-                ],
-                aid="pic_line_style",
-            ),
+            self._add_drop(tb, PICTURE_DROP.label, PICTURE_DROP.items, aid=PICTURE_DROP.aid),
             "picture",
         )
 
@@ -1104,86 +1085,7 @@ class LecternToolBarCluster:
         self._add_drop(
             tb,
             "自选图形(&U)",
-            [
-                (
-                    "submenu",
-                    "ashape_lines",
-                    "线条",
-                    [
-                        ("ashape_lines", "直线", True, False),
-                        ("ashape_line_arrow", "箭头", True, False),
-                        ("ashape_line_double_arrow", "双箭头", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_connectors",
-                    "连接符",
-                    [
-                        ("ashape_conn_straight", "直接连接符", True, False),
-                        ("ashape_connectors", "肘形连接符", True, False),
-                        ("ashape_conn_elbow", "双肘形连接符", True, False),
-                        ("ashape_conn_curved", "曲线连接符", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_basic",
-                    "基本形状",
-                    [
-                        ("ashape_basic", "矩形", True, False),
-                        ("ashape_basic_roundrect", "圆角矩形", True, False),
-                        ("ashape_basic_oval", "椭圆", True, False),
-                        ("ashape_basic_triangle", "等腰三角形", True, False),
-                        ("ashape_basic_diamond", "菱形", True, False),
-                        ("ashape_basic_parallelogram", "平行四边形", True, False),
-                        ("ashape_basic_trapezoid", "梯形", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_arrows",
-                    "箭头总汇",
-                    [
-                        ("ashape_arrows", "右箭头", True, False),
-                        ("ashape_arrow_left", "左箭头", True, False),
-                        ("ashape_arrow_up", "上箭头", True, False),
-                        ("ashape_arrow_down", "下箭头", True, False),
-                        ("ashape_arrow_leftright", "左右箭头", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_flowchart",
-                    "流程图",
-                    [
-                        ("ashape_flowchart", "流程图: 过程", True, False),
-                        ("ashape_fc_decision", "流程图: 决策", True, False),
-                        ("ashape_fc_terminator", "流程图: 终止", True, False),
-                        ("ashape_fc_data", "流程图: 数据", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_stars",
-                    "星与旗帜",
-                    [
-                        ("ashape_stars", "五角星", True, False),
-                        ("ashape_star_4", "四角星", True, False),
-                        ("ashape_star_8", "八角星", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_callouts",
-                    "标注",
-                    [
-                        ("ashape_callouts", "矩形标注", True, False),
-                        ("ashape_callout_round", "圆角矩形标注", True, False),
-                        ("ashape_callout_cloud", "云形标注", True, False),
-                    ],
-                ),
-            ],
+            toolbar_items(),
         )
 
         self._add(tb, "drawLine", "线条(&L)", "自由绘制直线段", checkable=True)
@@ -1218,31 +1120,8 @@ class LecternToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add_drop(
-            tb,
-            "线型",
-            [
-                ("draw_weight_075", "0.75 磅", True, False),
-                ("draw_weight_15", "1.5 磅", True, False),
-                ("draw_weight_30", "3 磅", True, False),
-                ("draw_weight_45", "4.5 磅", True, False),
-                ("draw_weight_60", "6 磅", True, False),
-            ],
-            aid="lineStyle",
-        )
-        self._add_drop(
-            tb,
-            "虚线线型",
-            [
-                ("draw_dash_solid", "实线", True, False),
-                ("draw_dash_round_dot", "圆点", True, False),
-                ("draw_dash_short_dash", "短划线", True, False),
-                ("draw_dash_long_dash", "长划线", True, False),
-                ("draw_dash_dash_dot", "点划线", True, False),
-            ],
-        )
-        self._add_drop(tb, "箭头样式", ["无箭头", "箭头样式 1", "箭头样式 2", "双向箭头"])
-        self._add_drop(tb, "阴影样式", ["无阴影", "阴影样式 1", "阴影样式 2", "阴影样式 3"])
+        for drop in DRAWING_DROPS:
+            self._add_drop(tb, drop.label, drop.items, aid=drop.aid)
 
         return tb
 

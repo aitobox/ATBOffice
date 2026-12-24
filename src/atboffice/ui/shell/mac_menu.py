@@ -56,6 +56,8 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     # Spreadsheet items (some shared with the editor that has the same Office command)
     "headerFooter": frozenset({"ledger", "quire", "lectern"}),
     "insertChart": frozenset({"ledger", "lectern", "quire"}),
+    # Quire has a Table menu of its own.
+    "insertTable": frozenset({"ledger", "lectern"}),
     "insertComment": frozenset({"ledger", "quire", "lectern"}),
     "condFormat": frozenset({"ledger"}),
     "autoFormat": frozenset({"ledger"}),
@@ -489,6 +491,7 @@ class MacMenuBar(QMenuBar):
         )
         self._reg_act(menu_insert, "insertComment", "insert_comment")
         self._reg_act(menu_insert, "insertChart", "insert_chart_menu")
+        self._reg_act(menu_insert, "insertTable")
         menu_insert.addSeparator()
 
         menu_picture = menu_insert.addMenu(safe_tr("图片(&P)"))
@@ -978,6 +981,7 @@ class MacMenuBar(QMenuBar):
                 _src("日期和时间…"),
                 _src("插入系统当前格式化日期和时间"),
             ),
+            "insertTable": (_src("插入表格(&I)..."), _src("插入表格")),
             "insert_symbol": (_src("特殊符号…"), _src("插入特殊符号或常用字符")),
             "insert_function": (
                 _src("函数(&F)..."),

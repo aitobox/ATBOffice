@@ -21,6 +21,8 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.components.table_tools import CELL_ALIGNMENTS, TABLE_OPTION_ORDER
+from atboffice.ui.shell.quire_comment_tools import delete_menu as comment_delete_menu
 from atboffice.ui.shell.quire_layout_tools import (
     group_menu,
     page_color_menu,
@@ -36,6 +38,9 @@ from atboffice.ui.shell.quire_object_tools import (
     object_size_box,
     outline_menu,
     picture_layout_menu,
+    picture_styles_menu,
+    rotate_menu,
+    shape_styles_menu,
     text_link_menu,
 )
 from atboffice.ui.shell.quire_reference_tools import add_text_menu, next_note_menu
@@ -44,7 +49,8 @@ from atboffice.ui.shell.quire_ribbon_commands import (
     multilevel_list_menu,
     text_effects_menu,
 )
-from atboffice.ui.shell.quire_table_tools import CELL_ALIGNMENTS, autofit_menu, cell_size_box
+from atboffice.ui.shell.quire_table_tools import autofit_menu, cell_size_box, delete_menu
+from atboffice.ui.shell.ribbon_items import paste_item
 from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
@@ -142,6 +148,8 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "lineSpacing_menu": "lineSpacing",
         "draw_order_front": "bringFront",
         "draw_order_back": "sendBack",
+        "draw_order_forward": "bringForward",
+        "draw_order_backward": "sendBackward",
         "draw_shadow_style": "shadowStyle",
         "tools_word_count": "wordCount",
         "tools_language": "language",
@@ -157,7 +165,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "view_doc_map": "docMap",
         "view_thumbnails": "thumbnails",
         "taskPane": "taskpane",
-        "window_zoom": "zoom",
+        "zoomDialog": "zoom",
         "view_fullscreen": "fullScreen",
         "window_bring_all": "arrangeAll",
         "windowSplit": "split",
@@ -290,7 +298,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="剪贴板",
                     launcher="officeClipboard",
                     items=(
-                        RibbonItemSpec(cmd="paste", size="large"),
+                        paste_item(window),
                         "cut",
                         "copy",
                         "painter",
@@ -535,6 +543,8 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="排列",
                     items=(
                         "draw_order_front",
+                        "draw_order_forward",
+                        "draw_order_backward",
                         "draw_order_back",
                         RibbonItemSpec(
                             cmd="alignObjects",
@@ -651,7 +661,13 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="批注",
                     items=(
                         RibbonItemSpec(cmd="insertComment", size="large", label="新建批注"),
-                        "rev_delete_all_comments",
+                        RibbonItemSpec(
+                            cmd="commentDelete",
+                            split=True,
+                            menu_builder=lambda: comment_delete_menu(window),
+                        ),
+                        "commentPrevious",
+                        "commentNext",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -722,7 +738,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="显示比例",
                     items=(
-                        RibbonItemSpec(cmd="window_zoom", size="large", label="显示比例"),
+                        RibbonItemSpec(cmd="zoomDialog", size="large", label="显示比例"),
                         "zoom100",
                         "zoomOnePage",
                         "zoomTwoPages",
@@ -765,14 +781,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     groups=(
                         RibbonGroupSpec(
                             label="表格样式选项",
-                            items=(
-                                "tableHeaderRow",
-                                "tableFirstColumn",
-                                "tableTotalRow",
-                                "tableLastColumn",
-                                "tableBandedRows",
-                                "tableBandedColumns",
-                            ),
+                            items=TABLE_OPTION_ORDER,
                         ),
                         RibbonGroupSpec(
                             label="表格样式",
@@ -848,7 +857,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "tbl_insert_col_left",
                                 "tbl_insert_col_right",
                                 "insertCells",
-                                "table_delete",
+                                RibbonItemSpec(
+                                    cmd="tableDelete",
+                                    label="删除",
+                                    drop=True,
+                                    menu_builder=delete_menu(window),
+                                ),
                             ),
                         ),
                         RibbonGroupSpec(
@@ -961,6 +975,13 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             launcher="formatObject",
                             items=(
                                 RibbonItemSpec(
+                                    cmd="pictureQuickStyles",
+                                    size="large",
+                                    label="快速样式",
+                                    drop=True,
+                                    menu_builder=picture_styles_menu(window),
+                                ),
+                                RibbonItemSpec(
                                     cmd="pictureBorder",
                                     label="图片边框",
                                     drop=True,
@@ -993,6 +1014,8 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     ),
                                 ),
                                 "draw_order_front",
+                                "draw_order_forward",
+                                "draw_order_backward",
                                 "draw_order_back",
                                 RibbonItemSpec(
                                     cmd="alignObjects",
@@ -1000,7 +1023,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=align_menu(window),
                                 ),
-                                "picRotate",
+                                RibbonItemSpec(
+                                    cmd="objectRotate",
+                                    label="旋转",
+                                    drop=True,
+                                    menu_builder=rotate_menu(window),
+                                ),
                                 "selectionPane",
                                 RibbonItemSpec(
                                     cmd="objectGroup",
@@ -1058,6 +1086,13 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             launcher="formatObject",
                             items=(
                                 RibbonItemSpec(
+                                    cmd="shapeQuickStyles",
+                                    size="large",
+                                    label="快速样式",
+                                    drop=True,
+                                    menu_builder=shape_styles_menu(window),
+                                ),
+                                RibbonItemSpec(
                                     cmd="shapeFill",
                                     label="形状填充",
                                     drop=True,
@@ -1074,13 +1109,6 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     label="形状效果",
                                     drop=True,
                                     menu_builder=effects_menu(window),
-                                ),
-                                RibbonItemSpec(
-                                    cmd="draw_shadow_style",
-                                    drop=True,
-                                    menu_builder=_menu_from(
-                                        window, "drawing", tooltip_src="阴影样式"
-                                    ),
                                 ),
                             ),
                         ),
@@ -1116,12 +1144,20 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             label="排列",
                             items=(
                                 "draw_order_front",
+                                "draw_order_forward",
+                                "draw_order_backward",
                                 "draw_order_back",
                                 RibbonItemSpec(
                                     cmd="alignObjects",
                                     label="对齐",
                                     drop=True,
                                     menu_builder=align_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="objectRotate",
+                                    label="旋转",
+                                    drop=True,
+                                    menu_builder=rotate_menu(window),
                                 ),
                                 "selectionPane",
                                 RibbonItemSpec(

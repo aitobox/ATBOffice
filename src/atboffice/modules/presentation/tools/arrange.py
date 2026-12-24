@@ -13,14 +13,11 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 
+from atboffice.drawing.stacking import STACK_MOVES, restack
 from atboffice.modules.presentation.models.shape import Shape, iter_shapes
 from atboffice.modules.presentation.models.slide import Slide
 
-Z_ORDERS = ("front", "back", "forward", "backward")
-
-
-def _index(shapes: list[Shape], shape: Shape) -> int:
-    return next((i for i, s in enumerate(shapes) if s is shape), -1)
+Z_ORDERS = STACK_MOVES
 
 
 def reorder(slide: Slide, shapes: Sequence[Shape], where: str) -> bool:
@@ -28,30 +25,9 @@ def reorder(slide: Slide, shapes: Sequence[Shape], where: str) -> bool:
 
     Returns whether the order changed.
     """
-    order = slide.shapes
-    before = [id(s) for s in order]
-    members = [s for s in shapes if _index(order, s) >= 0]
-    if where == "front":
-        for sh in members:
-            order.pop(_index(order, sh))
-            order.append(sh)
-    elif where == "back":
-        for sh in reversed(members):
-            order.pop(_index(order, sh))
-            order.insert(0, sh)
-    elif where == "forward":
-        for sh in reversed(members):
-            idx = _index(order, sh)
-            if idx < len(order) - 1:
-                order[idx], order[idx + 1] = order[idx + 1], order[idx]
-    elif where == "backward":
-        for sh in members:
-            idx = _index(order, sh)
-            if idx > 0:
-                order[idx], order[idx - 1] = order[idx - 1], order[idx]
-    else:
-        raise ValueError(f"unknown stacking order {where!r}")
-    return before != [id(s) for s in order]
+    before = [id(s) for s in slide.shapes]
+    slide.shapes[:] = restack(slide.shapes, {id(s) for s in shapes}, where)
+    return before != [id(s) for s in slide.shapes]
 
 
 def groupable(slide: Slide, shapes: Sequence[Shape]) -> list[Shape]:

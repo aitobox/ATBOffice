@@ -14,8 +14,11 @@ import io
 import zipfile
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from atboffice.core.i18n import safe_tr
 from atboffice.core.settings import AppSettings
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
@@ -166,22 +169,27 @@ def test_align_needs_two_objects(win: LedgerWindow) -> None:
     assert not tools.align_objects(win, "left")
 
 
+def _pick(menu, label: str) -> None:
+    menu = menu() if callable(menu) else menu
+    next(a for a in menu.actions() if a.text() == safe_tr(label)).trigger()
+
+
 def test_quick_style_outline_and_effects(win: LedgerWindow) -> None:
     shape = _shape("Styled", 0, 0)
     _add_shapes(win, shape)
-    win.action_registry.get_action("shapeStyleFillRed").trigger()
+    _pick(tools.quick_styles_menu(win), "彩色填充 - 红色")
     assert (shape.fill_color, shape.line_color, shape.text_color) == (
         "#C0504D",
         "#8C3836",
         "#FFFFFF",
     )
-    assert tools.apply_outline_color(win, "#00FF00")
+    assert tools.style_objects(win, line="#00FF00")
     assert shape.line_color == "#00FF00" and shape.line_visible
-    assert tools.apply_outline_color(win, "none")
+    assert tools.style_objects(win, line="none")
     assert not shape.line_visible
-    win.action_registry.get_action("shapeEffectShadow").trigger()
+    _pick(tools.effects_menu(win), "右下斜偏移投影")
     assert shape.shadow is not None and shape.glow is None
-    win.action_registry.get_action("shapeEffectNone").trigger()
+    _pick(tools.effects_menu(win), "无效果")
     assert shape.shadow is None
 
 
@@ -193,7 +201,8 @@ def test_selection_pane_lists_and_selects_objects(win: LedgerWindow) -> None:
     pane = tools.show_selection_pane(win)
     try:
         assert [pane.list.item(i).text() for i in range(pane.list.count())] == ["Front", "Back"]
-        pane._select(pane.list.item(0))
+        front = pane.list.visualItemRect(pane.list.item(0)).center()
+        QTest.mouseClick(pane.list.viewport(), Qt.MouseButton.LeftButton, pos=front)
         assert layer.selected_object is b
     finally:
         pane.close()

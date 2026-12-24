@@ -29,6 +29,7 @@ from atboffice.modules.spreadsheet.io.xlsx_comments import (
     vml_has_non_note_shapes,
     vml_without_notes,
 )
+from atboffice.modules.spreadsheet.io.xlsx_drawing_patch import patched_drawing
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
 from atboffice.modules.spreadsheet.io.xlsx_reader import BUILTIN_NUMFMTS, comments_signature
@@ -2296,7 +2297,9 @@ def _object_xml(
     """Serialize one floating object (picture, shape, chart or group) into DrawingML."""
     name_esc = _xml_escape(obj.name or f"Object {obj.id}")
     xfrm = _group_child_xfrm(obj) if in_group else ""
-    c_nv_pr = f'<xdr:cNvPr id="{obj.id}" name="{name_esc}"{_object_link_xml(obj, link_rids)}'
+    hidden = ' hidden="1"' if obj.hidden else ""
+    link = _object_link_xml(obj, link_rids)
+    c_nv_pr = f'<xdr:cNvPr id="{obj.id}" name="{name_esc}"{hidden}{link}'
 
     if obj.kind == "chart" and chart_rids and obj.id in chart_rids:
         chart_rid = chart_rids[obj.id]
@@ -3499,6 +3502,13 @@ def write_xlsx(
             "xlsx_drawings_signature"
         ) == drawings_signature(sheet.drawings)
         regenerate_drawings = has_drawings and not drawings_unchanged
+        if regenerate_drawings and orig_drawing_rel is not None:
+            # Names, visibility and stacking order go into the original part.
+            drawing_part = orig_drawing_rel.resolve_target(part_name)
+            patched = patched_drawing(source_pkg.read_part(drawing_part), sheet)
+            if patched is not None:
+                pkg_writer.add_part(drawing_part, patched, CT_DRAWING)
+                regenerate_drawings = False
         drawing_rid = None
         if regenerate_drawings:
             if orig_drawing_rel:

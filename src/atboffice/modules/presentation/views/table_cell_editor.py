@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QKeyEvent
 
 from atboffice.modules.presentation.models.shape import Shape
@@ -33,6 +33,7 @@ class TableCellEditorItem(ShapeTextEditorItem):
         self.row, self.col = table_ops.origin_of(tbl, row, col)
         self.cell = table_ops.cell(tbl, self.row, self.col)
         self._cell_body = table_ops.ensure_tx(self.cell)
+        self._cell_text = self.cell.get("text")
         x, y, w, h = table_ops.cell_rect(tbl, shape_item.model.w, self.row, self.col)
         self._cell_origin = QPointF(x, y)
 
@@ -50,6 +51,7 @@ class TableCellEditorItem(ShapeTextEditorItem):
         self.model = self._proxy
         self._orig_text_body = copy.deepcopy(proxy_body)
         self.load_from_text_body(proxy_body)
+        self._loaded = self.to_text_body().to_dict()
         self._sync_geometry_from_shape()
 
     def _sync_geometry_from_shape(self) -> None:
@@ -63,10 +65,25 @@ class TableCellEditorItem(ShapeTextEditorItem):
 
     def sync_to_model(self) -> None:
         """Persist in-progress cell text to the table model without ending editing."""
+        self._store()
+
+    def _store(self) -> bool:
+        """Put the text into the cell; whether it differs from what the cell held.
+
+        A cell that was only visited keeps its own text, so that nothing is left to undo.
+        """
         body = self.to_text_body()
+        if body.to_dict() == self._loaded:
+            self.cell["tx"] = self._cell_body
+            if self._cell_text is None:
+                self.cell.pop("text", None)
+            else:
+                self.cell["text"] = self._cell_text
+            return False
         body.insets = self._cell_body.insets
         self.cell["tx"] = body
         self.cell["text"] = body.plain_text
+        return True
 
     def commit_and_finish(self) -> None:
         if self._is_finishing:
@@ -83,15 +100,38 @@ class TableCellEditorItem(ShapeTextEditorItem):
             self.shape_item._text_editor = None
             return
 
-        body = self.to_text_body()
-        body.insets = self._cell_body.insets
-        self.cell["tx"] = body
-        self.cell["text"] = body.plain_text
-        self._grow_row_to_fit(body)
+        changed = self._store()
+        body = self.cell["tx"]
+        if changed:
+            self._grow_row_to_fit(body)
+            self._follow_contents()
         self.editingFinished.emit(self.shape_item.model.id, body)
         self.shape_item.finish_text_editing()
         if hasattr(sc, "contentEdited"):
             sc.contentEdited.emit()
+
+    def _follow_contents(self) -> None:
+        """AutoFit to Contents: the columns take the width of the text just typed."""
+        table = self.shape_item.model
+        tbl = table.tbl or {}
+        if tbl.get("fit") != table_ops.FIT_CONTENTS:
+            return
+        slide_rect = self.scene().sceneRect()
+        room = max(table_ops.MIN_COL_W, slide_rect.right() - table.x)
+        self.shape_item.prepareGeometryChange()
+        table.w = table_ops.fit_to_contents(tbl, room)
+        table.h = table_ops.table_height(tbl)
+
+    def sceneEvent(self, event: QEvent) -> bool:
+        """Hand Tab to :meth:`keyPressEvent`; Qt's text item would type a tab character."""
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+        ):
+            self.keyPressEvent(event)
+            return True
+        return super().sceneEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Intercept Tab / Shift+Tab to step between table cells and append a row at end."""

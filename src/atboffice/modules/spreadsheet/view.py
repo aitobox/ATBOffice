@@ -116,6 +116,7 @@ class SpreadsheetView(QWidget):
         self.grid.horizontalScrollBar().valueChanged.connect(self._sync_object_layer_scroll)
         self.grid.verticalScrollBar().valueChanged.connect(self._sync_object_layer_scroll)
         self.grid.header_dimensions_changed.connect(self.object_layer.set_header_dimensions)
+        self.grid.history.changed.connect(self.object_layer.drop_hidden_selection)
 
         # 7. View > Ruler: the horizontal ruler over the pages in Page Layout view.
         from atboffice.modules.spreadsheet.views.page_ruler import PageRuler
@@ -363,6 +364,7 @@ class SpreadsheetView(QWidget):
             pane.horizontalScrollBar().valueChanged.connect(_sync_layer)
             pane.verticalScrollBar().valueChanged.connect(_sync_layer)
             pane.header_dimensions_changed.connect(layer.set_header_dimensions)
+            pane.history.changed.connect(layer.drop_hidden_selection)
             layer.object_modified.connect(lambda *_: self.object_layer.update())
             self.object_layer.object_modified.connect(lambda *_: layer.update())
             layer.show()

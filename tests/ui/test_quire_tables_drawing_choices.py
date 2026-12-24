@@ -120,13 +120,15 @@ def _shape_window(qtbot) -> tuple[QuireWindow, ShapeItem]:
 def test_drawing_drops_list_all_styles_and_repeat_last(qtbot) -> None:
     win, shape = _shape_window(qtbot)
     reg = win.action_registry
+    shape.geometry = "line"  # only a line has arrowheads
     for aid in ("draw_weight_025", "draw_weight_60", "draw_dash_lgdashdot", "draw_arrow_both"):
         assert reg.has_action(aid), aid
     reg.trigger_action("draw_weight_30")
     assert isinstance(shape.line, DmlLine) and shape.line.width == 3.0
+    reg.trigger_action("draw_weight_05")
     shape.line.width = 0.75
-    reg.trigger_action("draw_line_style")  # main button repeats 3 pt
-    assert shape.line.width == 3.0
+    reg.trigger_action("draw_line_style")  # main button repeats 0.5 pt
+    assert shape.line.width == 0.5
 
     reg.trigger_action("draw_arrow_both")
     assert shape.line.head and shape.line.tail

@@ -37,6 +37,8 @@ def _drawing_extent(sheet: Any) -> tuple[int, int]:
     geo = sheet.geometry
     max_r = max_c = -1
     for obj in getattr(sheet, "drawings", []) or []:
+        if obj.hidden:
+            continue
         try:
             rect = object_to_rect(obj, geo, 0, 0, 0, 0)
         except Exception:

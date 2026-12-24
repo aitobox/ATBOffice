@@ -6,14 +6,25 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtWidgets import QApplication, QInputDialog
+from PySide6.QtWidgets import QApplication, QDialog
 
 from atboffice.core.settings import AppSettings
 from atboffice.modules.writer.views import ViewMode
 from atboffice.ui.components.office_status_bar import StatusBarZoomControl
+from atboffice.ui.dialogs.zoom_dialog import ZoomDialog
 from atboffice.ui.shell.lectern_window import LecternWindow
 from atboffice.ui.shell.ledger_window import LedgerWindow
 from atboffice.ui.shell.quire_window import QuireWindow
+
+
+def _choose_zoom(monkeypatch: pytest.MonkeyPatch, percent: int) -> None:
+    """Answer the Zoom dialog with ``percent``."""
+
+    def answer(dialog: ZoomDialog) -> int:
+        dialog.spin.setValue(percent)
+        return int(QDialog.DialogCode.Accepted)
+
+    monkeypatch.setattr(ZoomDialog, "exec", answer)
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +104,7 @@ def test_quire_status_bar_controls(qapp: QApplication, monkeypatch: pytest.Monke
         assert sb.zoom_control.btn_percent.text() == "80%"
 
         # Clicking % opens zoom dialog
-        monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **kw: ("150%", True))
+        _choose_zoom(monkeypatch, 150)
         sb.zoom_control.btn_percent.click()
         assert win.writer_view.canvas_view.zoom == pytest.approx(1.5)
 
@@ -126,7 +137,7 @@ def test_ledger_status_bar_controls(qapp: QApplication, monkeypatch: pytest.Monk
         assert sb.zoom_control.slider.value() == 75
         assert sb.zoom_control.btn_percent.text() == "75%"
 
-        monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **kw: ("200%", True))
+        _choose_zoom(monkeypatch, 200)
         sb.zoom_control.btn_percent.click()
         assert win.spreadsheet_view.grid.zoom == pytest.approx(2.0)
 
@@ -162,7 +173,7 @@ def test_lectern_status_bar_controls(qapp: QApplication, monkeypatch: pytest.Mon
         assert sb.zoom_control.slider.value() == 60
         assert sb.zoom_control.btn_percent.text() == "60%"
 
-        monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **kw: ("150%", True))
+        _choose_zoom(monkeypatch, 150)
         sb.zoom_control.btn_percent.click()
         assert ws.canvas_view.zoom == pytest.approx(1.5)
 

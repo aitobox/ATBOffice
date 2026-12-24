@@ -268,6 +268,21 @@ def test_hidden_shape_and_effects_round_trip() -> None:
     deck.refused("lectern.shape.format", slide=0, shape_ids=["a"], shadow={"size": 3})
 
 
+def test_only_the_lines_among_the_shapes_get_arrowheads() -> None:
+    deck = Deck(1)
+    box = Shape(id="a", name="box", geom="rect", w=80, h=40)
+    line = Shape(id="b", name="line", type="line", geom="line", w=80, h=40)
+    deck.pres.slides[0].shapes.extend([box, line])
+    deck.refused("lectern.shape.format", slide=0, shape_ids=["a"], arrows="end")
+    deck.ok("lectern.shape.format", slide=0, shape_ids=["a", "b"], arrows="both")
+    saved = {s.name: s for s in read_pptx(write_pptx(deck.pres)).slides[0].shapes}
+    assert saved["line"].line.head["type"] == saved["line"].line.tail["type"] == "triangle"
+    assert not saved["box"].line.tail
+    deck.ok("lectern.shape.format", slide=0, shape_ids=["b"], arrows="none")
+    line = deck.pres.slides[0].find_shape("b").line
+    assert line.head is None and line.tail is None
+
+
 def _text_shape(text: str, sid: str = "t") -> Shape:
     runs = [TextRun(text=text)]
     return Shape(id=sid, name=sid, type="text", text=TextBody(paragraphs=[Paragraph(runs=runs)]))
