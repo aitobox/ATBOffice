@@ -207,6 +207,47 @@ def test_round3_word_scenario_keeps_the_controls(scenario, tmp_path) -> None:
     assert new.rindex(text) > new.rindex(b"</w:sdt>")
 
 
+PPT_R4 = json.loads((SCENARIOS_DIR / "powerpoint_round4.json").read_text(encoding="utf-8"))
+
+
+def test_round4_powerpoint_covers_strict_and_the_four_topics() -> None:
+    assert [s["tier"] for s in PPT_R4] == [
+        "core",
+        "focus:wordart_warp",
+        "focus:tab_alignment",
+        "focus:smartart",
+        "focus:charts",
+    ]
+    for scenario in PPT_R4:
+        assert scenario in load_scenarios("powerpoint", tier=scenario["tier"])
+        assert (craft.REPO_ROOT / scenario["fixture"]).is_file()
+    everything = {s["id"] for s in load_scenarios("powerpoint", tier="all")}
+    assert {s["id"] for s in PPT_R4} <= everything
+
+
+@pytest.mark.parametrize("scenario", PPT_R4, ids=[s["id"] for s in PPT_R4])
+def test_round4_powerpoint_scenario_keeps_every_critical_part(scenario, tmp_path) -> None:
+    src, dst = craft.REPO_ROOT / scenario["fixture"], tmp_path / "out.pptx"
+    profile = craft.get_app_profile("powerpoint")
+    res = _apply_atb_ops_and_save(profile, src, dst, scenario["atb_ops"])
+    assert res["ok"], res
+    assert inspect_ooxml_semantics("powerpoint", dst, scenario["verify"]["xml_checks"])["ok"]
+
+    def slide_marks(zf: zipfile.ZipFile) -> list[int]:
+        slide = zf.read("ppt/slides/slide1.xml")
+        return [slide.count(m) for m in (b"<a:prstTxWarp ", b"<a:gd ", b"<a:tab ", b":relIds ")]
+
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst) as after:
+        critical = {n for n in before.namelist() if craft.is_critical_part("powerpoint", n)}
+        assert critical <= set(after.namelist())
+        assert slide_marks(after) == slide_marks(before)
+        assert scenario["atb_ops"][0]["params"]["text"].encode() in after.read(
+            "ppt/slides/slide1.xml"
+        )
+        for part in (n for n in before.namelist() if n.startswith("ppt/diagrams/data")):
+            assert before.read(part) == after.read(part)
+
+
 WORD_R4 = json.loads((SCENARIOS_DIR / "word_round4.json").read_text(encoding="utf-8"))
 
 
