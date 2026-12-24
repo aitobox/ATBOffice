@@ -62,7 +62,9 @@ from atboffice.modules.writer.views.line_geometry import (
 )
 from atboffice.modules.writer.views.table_caret import (
     in_body_table,
+    in_floating_table,
     innermost_cell,
+    line_edge,
     paragraph_ids,
     vertical_step,
 )
@@ -733,9 +735,7 @@ class CaretController(QObject):
                                                 + line.portions[-1].length
                                             )
                                             is_exact = l_start <= target_off <= l_end and not (
-                                                at_start
-                                                and l_start < target_off == l_end
-                                                and line is not playout.lines[-1]
+                                                at_start and l_start < target_off == l_end
                                             )
                                             if is_exact or line is playout.lines[-1]:
                                                 x = (
@@ -1106,7 +1106,10 @@ class CaretController(QObject):
             target_pt.setY(prev_page.height - 20.0)
 
         new_pos = self._leave_line(
-            self.canvas_to_pos(target_page, target_pt), page_idx, pt.y(), down=False
+            self.canvas_to_pos(target_page, target_pt),
+            (target_page, target_pt.y()),
+            (page_idx, pt.y()),
+            down=False,
         )
         self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
 
@@ -1122,16 +1125,32 @@ class CaretController(QObject):
         self.set_pos(target, extend_selection=extend, reset_preferred_x=False)
         return True
 
-    def _leave_line(self, found: DocPos, page_idx: int, y: float, *, down: bool) -> DocPos:
-        """``found``, or the next line by structure if the caret would stay on its line."""
+    def _leave_line(
+        self, found: DocPos, aim: tuple[int, float], here: tuple[int, float], *, down: bool
+    ) -> DocPos:
+        """``found`` at page and height ``aim``, or the next line by structure if the caret
+        would stay on its line ``here``, or stray into a table beside the text."""
+        page_idx, y = here
         old, self.line_start_pos = self.line_start_pos, None
-        new_page, new_pt, _h = self.pos_to_canvas(found)
-        if new_page != page_idx or abs(new_pt.y() - y) > 0.5:
+
+        def off_aim(at: tuple[int, QPointF, float]) -> tuple[bool, float]:
+            return at[0] != aim[0], abs(at[1].y() - aim[1])
+
+        drawn = self.pos_to_canvas(found)
+        self.line_start_pos = found
+        as_start = self.pos_to_canvas(found)
+        if off_aim(as_start) < off_aim(drawn):  # it starts the line that was aimed at
+            drawn = as_start
+        else:
+            self.line_start_pos = None
+        moved = drawn[0] != page_idx or abs(drawn[1].y() - y) > 0.5
+        if moved and not in_floating_table(self, found):
             return found
+        self.line_start_pos = None
         target = vertical_step(self, page_idx, y, self.preferred_x or 0.0, down)
         if target is None:
             self.line_start_pos = old
-            return found
+            return self.pos if moved else found
         return target
 
     def move_down(self, extend: bool = False) -> None:
@@ -1152,7 +1171,10 @@ class CaretController(QObject):
             target_pt.setY(20.0)
 
         new_pos = self._leave_line(
-            self.canvas_to_pos(target_page, target_pt), page_idx, pt.y(), down=True
+            self.canvas_to_pos(target_page, target_pt),
+            (target_page, target_pt.y()),
+            (page_idx, pt.y()),
+            down=True,
         )
         self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
 
@@ -1263,7 +1285,9 @@ class CaretController(QObject):
     def move_line_start(self, extend: bool = False) -> None:
         """Move caret to the beginning of the current layout line."""
         page_idx, pt, _ = self.pos_to_canvas(self.pos)
-        new_pos = self.canvas_to_pos(page_idx, QPointF(0.0, pt.y() + 2.0))
+        new_pos = line_edge(self, page_idx, pt.y(), end=False) or self.canvas_to_pos(
+            page_idx, QPointF(0.0, pt.y() + 2.0)
+        )
         self.line_start_pos = new_pos
         if abs(self.pos_to_canvas(new_pos)[1].y() - pt.y()) > 0.5:
             self.line_start_pos = None
@@ -1274,7 +1298,9 @@ class CaretController(QObject):
         """Move caret to the end of the current layout line."""
         page_idx, pt, _ = self.pos_to_canvas(self.pos)
         page = self.pagination.pages[page_idx]
-        new_pos = self.canvas_to_pos(page_idx, QPointF(page.width, pt.y() + 2.0))
+        new_pos = line_edge(self, page_idx, pt.y(), end=True) or self.canvas_to_pos(
+            page_idx, QPointF(page.width, pt.y() + 2.0)
+        )
         self.set_pos(new_pos, extend_selection=extend)
 
     def move_doc_start(self, extend: bool = False) -> None:

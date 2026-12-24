@@ -203,6 +203,42 @@ def test_ok_without_changes_keeps_the_position_as_it_was(qtbot) -> None:
     assert (table.tbl_pr.tblp, table.tbl_pr.overlap) == (position, "never")
 
 
+@pytest.mark.parametrize("jc", ["start", "both"])
+def test_other_alignments_do_not_move_a_floating_table(qtbot, jc) -> None:
+    table = _table(("a", "b"), auto=False)
+    table.tbl_pr.jc, table.tbl_pr.tblp = jc, {"vertAnchor": "text", "tblpX": "2000"}
+    dlg = TablePropertiesDialog(table=table)
+    qtbot.addWidget(dlg)
+    dlg.apply_to_table(table)
+    assert table.tbl_pr.tblp == {"vertAnchor": "text", "tblpX": "2000"}
+
+
+def test_ok_without_changes_keeps_columns_of_automatic_cells(qtbot) -> None:
+    table = _table(("a", "b", "c"))
+    for cell in table.rows[0].cells:
+        cell.tc_pr.w, cell.tc_pr.w_type = 144.0, "auto"
+    before = layout_table(table, 400.0, Document()).grid
+    dlg = TablePropertiesDialog(table=table, shown_grid=before)
+    qtbot.addWidget(dlg)
+    dlg.apply_to_table(table)
+    assert layout_table(table, 400.0, Document()).grid == before
+
+
+def test_format_object_starts_from_the_simple_position(qtbot) -> None:
+    shape = _shape()
+    fp = shape.float_pr
+    fp.use_simple_pos, fp.simple_pos = True, (300.0, 200.0)
+    dlg = FormatObjectDialog(shape)
+    qtbot.addWidget(dlg)
+    apply_format_object_settings(shape, dlg.get_settings())
+    assert fp.use_simple_pos
+    dlg.spin_pos_h.setValue(dlg.spin_pos_h.value() + 10.0)
+    apply_format_object_settings(shape, dlg.get_settings())
+    assert not fp.use_simple_pos
+    assert (fp.pos_h.rel, fp.pos_h.offset) == ("page", 310.0)
+    assert (fp.pos_v.rel, fp.pos_v.offset) == ("page", 200.0)
+
+
 def test_positioning_edits_only_what_was_changed(qtbot) -> None:
     position = {"vertAnchor": "text", "tblpX": "1441", "tblpY": "1", "leftFromText": "181"}
     dlg = TablePositioningDialog(None, position, "never")

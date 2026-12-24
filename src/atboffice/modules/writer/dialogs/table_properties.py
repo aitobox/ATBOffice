@@ -420,6 +420,7 @@ class TablePropertiesDialog(QDialog):
         else:
             self.radio_align_left.setChecked(True)
 
+        self._start_align = self._alignment()
         self.btn_group_align.addButton(self.radio_align_left, 0)
         self.btn_group_align.addButton(self.radio_align_center, 1)
         self.btn_group_align.addButton(self.radio_align_right, 2)
@@ -561,7 +562,7 @@ class TablePropertiesDialog(QDialog):
         self.group_cell_size = QGroupBox(safe_tr("尺寸"), self.tab_cell)
         row_sz = QHBoxLayout(self.group_cell_size)
         self.check_cell_width = QCheckBox(safe_tr("指定宽度(&W):"), self.group_cell_size)
-        has_cw = self._cp.w > 0
+        has_cw = self._cp.w > 0 and self._cp.w_type not in ("auto", "nil")
         self.check_cell_width.setChecked(has_cw)
 
         self.spin_cell_width = QDoubleSpinBox(self.group_cell_size)
@@ -621,6 +622,11 @@ class TablePropertiesDialog(QDialog):
             self._tp.borders = res.get("borders", {})
             if res.get("shading") is not None:
                 self._tp.shd = copy.deepcopy(res["shading"])
+
+    def _alignment(self) -> str:
+        if self.radio_align_center.isChecked():
+            return "center"
+        return "right" if self.radio_align_right.isChecked() else "left"
 
     def _sync_indent(self) -> None:
         inline = not self.radio_wrap_around.isChecked()
@@ -728,13 +734,8 @@ class TablePropertiesDialog(QDialog):
     def get_properties(self) -> dict:
         """Return dict of current properties."""
         # Align
-        if self.radio_align_center.isChecked():
-            jc = "center"
-        elif self.radio_align_right.isChecked():
-            jc = "right"
-        else:
-            jc = "left"
-        realigned = jc != ("right" if self._tp.jc == "end" else self._tp.jc or "left")
+        jc = self._alignment()
+        realigned = jc != self._start_align
         self._tp.jc = jc
         indent = float(self.spin_table_indent.value())
         self._tp.ind = indent if indent > 0.0 or self._tp.ind is not None else None

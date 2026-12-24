@@ -188,6 +188,15 @@ def test_a_click_elsewhere_ends_the_mode(view, qtbot) -> None:
     assert not view.wrap_points_mode
 
 
+def test_the_mode_ends_with_its_object(view, qtbot) -> None:
+    wrap_points.start(view)
+    qtbot.keyClick(view, Qt.Key.Key_Delete)
+    view.insert_shape("rect", 0, (200.0, 300.0, 80.0, 40.0))
+    item = next(r for b in view.doc.main.blocks for r in b.runs if getattr(r, "float_pr", None))
+    view.select_float(0, item)
+    assert not view.wrap_points_mode
+
+
 def test_the_points_of_a_turned_object_turn_with_it(view, qtbot) -> None:
     item = view.selected_float()
     item.rotation = 90.0

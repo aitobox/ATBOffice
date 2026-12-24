@@ -77,8 +77,10 @@ def start(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
     )
 
     if canvas.wrap_points_mode:
+        running = _outline(canvas) is not None
         stop(canvas)
-        return False
+        if running:
+            return False
     item = selected_float_or_hint(canvas, status_cb=status_cb)
     if item is None:
         return False
@@ -164,7 +166,10 @@ def move(canvas: Any, page_index: int, pt: QPointF) -> bool:
             canvas.viewport().update()
         return True
     found = _outline(canvas)
-    if found is None or found[0] != page_index:
+    if found is None:
+        stop(canvas)  # its object is gone
+        return False
+    if found[0] != page_index:
         return False
     index, edge = _hit(canvas, found[2], pt)
     if index is None and edge is None:

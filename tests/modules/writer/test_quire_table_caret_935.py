@@ -228,3 +228,59 @@ def test_a_click_in_a_nested_table_lands_in_its_cell(view_of) -> None:
     after = table.rows[0].cells[1].blocks[2]
     page, pt, height = ctl.pos_to_canvas(DocPos(after.id, 3))
     assert ctl.canvas_to_pos(page, QPointF(pt.x(), pt.y() + height / 2)) == DocPos(after.id, 3)
+
+
+def test_up_and_down_pass_a_table_beside_the_text(view_of) -> None:
+    table = _table(3, 2, width=150.0)
+    table.tbl_pr.tblp = {"vertAnchor": "text", "tblpY": "1"}
+    view = view_of(_para("above"), table, _para("x"), _para("y"), _para("end"))
+    view.controller.set_pos(DocPos(view.doc.main.blocks[0].id, 0))
+    assert _walk(view, True, 7)[-5:] == ["r2c0", "x", "y", "end", "end"]
+    assert _walk(view, False, 7)[-1] == "above"
+
+
+def test_home_and_end_stay_in_the_cell(view_of) -> None:
+    table = _table(2, 3)
+    table.rows[1].cells[1].blocks = [_para(TEXT)]
+    view = view_of(_para("above"), table, _para("below"))
+    ctl = view.controller
+    para = table.rows[1].cells[1].blocks[0]
+    ctl.set_pos(DocPos(para.id, 2))
+    ctl.move_down()
+    y = ctl.pos_to_canvas(ctl.pos)[1].y()
+    ctl.move_line_end()
+    end = ctl.pos
+    ctl.move_line_start()
+    assert end.para_id == ctl.pos.para_id == para.id
+    assert 0 < ctl.pos.offset < end.offset < len(TEXT)
+    assert ctl.pos_to_canvas(ctl.pos)[1].y() == y
+
+
+def test_down_crosses_the_page_inside_a_long_cell(view_of) -> None:
+    table = _table(1, 1)
+    table.rows[0].cells[0].blocks = [_para(TEXT * 60)]
+    view = view_of(_para("above"), table, _para("below"))
+    assert len(view.pagination.pages) > 1
+    ctl = view.controller
+    ctl.set_pos(DocPos(table.rows[0].cells[0].blocks[0].id, 0))
+    spots = []
+    while _at(view) != "below":
+        page, pt, _h = ctl.pos_to_canvas(ctl.pos)
+        spots.append((page, pt.y()))
+        ctl.move_down()
+        assert len(spots) < 200
+    assert spots == sorted(set(spots))
+    assert spots[-1][0] == 1
+
+
+def test_up_visits_every_wrapped_line_of_the_body(view_of) -> None:
+    view = view_of(_para(TEXT * 5), _para("below"))
+    ctl = view.controller
+    lines = len(view.pagination.pages[0].regions[0].columns[0].fragments[0].lines)
+    ctl.set_pos(DocPos(view.doc.main.blocks[1].id, 0))
+    tops = []
+    for _ in range(lines):
+        ctl.move_up()
+        tops.append(ctl.pos_to_canvas(ctl.pos)[1].y())
+    assert tops == sorted(set(tops), reverse=True)
+    assert ctl.pos.offset == 0

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from atboffice.core.i18n import safe_tr
+from atboffice.core.i18n import clean_amp, safe_tr
 
 #: What Word writes when Around is chosen for a table: beside its paragraph, 0.125 inch
 #: from the text. A position of 0 counts as "not set", so it is one twip.
@@ -155,9 +155,9 @@ class TablePositioningDialog(QDialog):
         place.setObjectName(f"TablePositioningPlace{axis}")
         anchor.setObjectName(f"TablePositioningAnchor{axis}")
         for label, value in places:
-            place.addItem(safe_tr(label), value)
+            place.addItem(clean_amp(safe_tr(label)), value)
         for label, value in anchors:
-            anchor.addItem(safe_tr(label), value)
+            anchor.addItem(clean_amp(safe_tr(label)), value)
         spin = self._spin(group, -_LIMIT_PT)
         spin.setValue(_points(self._position, offset_key))
         place.setCurrentIndex(max(0, place.findData(self._position.get(f"{offset_key}Spec", ""))))
@@ -192,7 +192,7 @@ class TablePositioningDialog(QDialog):
             (self.combo_anchor_v, _ANCHORS_V),
         ):
             for i, (label, _value) in enumerate(choices):
-                combo.setItemText(i, safe_tr(label))
+                combo.setItemText(i, clean_amp(safe_tr(label)))
         for relative in (self.lbl_rel_h, self.lbl_rel_v):
             relative.setText(safe_tr("相对于"))
         self.grp_dist.setTitle(safe_tr("距正文"))

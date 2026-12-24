@@ -483,6 +483,19 @@ def pic_set_color_mode(
     return bool(canvas.run_undoable(mutate, label=safe_tr("图片颜色")))
 
 
+def _position_changed(fp: FloatProperties, settings: dict[str, Any]) -> bool:
+    """Whether the dialog moved an object placed by wp:simplePos."""
+    shown = zip(("pos_h", "pos_v"), fp.simple_pos, strict=True)
+    for key, at in shown:
+        value = settings.get(key)
+        if value is None:
+            continue
+        offset, rel, align = (tuple(value) + (None,))[:3]
+        if align or rel != "page" or abs(float(offset) - at) > 0.06:
+            return True
+    return False
+
+
 def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
     """Apply FormatObjectDialog settings dictionary onto ``target``."""
     target.width = max(1.0, float(settings["width"]))
@@ -500,13 +513,16 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
         for key in ("locked", "allow_overlap", "layout_in_cell"):
             if key in settings:
                 setattr(fp, key, bool(settings[key]))
+        if fp.use_simple_pos and _position_changed(fp, settings):
+            leave_simple_pos(fp)
         for key, pos in (("pos_h", fp.pos_h), ("pos_v", fp.pos_v)):
+            if fp.use_simple_pos:
+                break
             value = settings.get(key)
             if value is None:
                 continue
             offset, rel, align = (tuple(value) + (None,))[:3]
             if align:  # an aligned position ignores the offset
-                fp.use_simple_pos = False
                 pos.align = str(align)
                 pos.rel = str(rel or pos.rel)
                 pos.percent = None
@@ -517,7 +533,6 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
                 or pos.align is not None
             )
             if changed:  # an explicit position replaces alignment / percentage placement
-                fp.use_simple_pos = False
                 pos.offset = round(float(offset), 2)
                 pos.rel = str(rel or pos.rel)
                 pos.align = None

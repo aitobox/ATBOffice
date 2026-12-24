@@ -771,7 +771,8 @@ class CanvasInputMixin:
         selected = item if item is not None and page_idx is not None else None
         if selected is None or (self._float_sel is not None and self._float_sel[1] is not item):
             self.crop_mode = False
-            wrap_points.stop(self)
+        if self._float_sel is None or self._float_sel[1] is not item:
+            wrap_points.stop(self)  # the mode belongs to the object it was started for
         self._float_sel = (page_idx, item) if selected is not None else None
         self._float_more = []  # a new primary selection replaces the whole selection
         self.viewport().update()

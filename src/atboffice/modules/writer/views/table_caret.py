@@ -228,6 +228,31 @@ class _Walker:
         found = self._land(stops, 0 if self.down else len(stops) - 1)
         return found or DocPos(target.id, 0)
 
+    def line_edge(self, pos: DocPos, page: int, y: float, end: bool) -> DocPos | None:
+        """Where the line of ``pos``, drawn on ``page`` at ``y``, begins or ends."""
+        inf = info(self.ctl.doc, pos.para_id)
+        if inf is None or inf["story"] is not self.ctl.doc.main:
+            return None
+        parents = inf["parents"]
+        stops = (
+            self._cell_stops(parents[-1]["tbl"], parents[-1]["cell"])
+            if parents
+            else self._body_stops(inf["p"])
+        )
+        for stop in stops:
+            if stop.page != page or abs(stop.top - y) > _SAME_ROW:
+                continue
+            for para, line, _left in stop.lines:
+                if para is not inf["p"]:
+                    continue
+                if not line.portions:
+                    return DocPos(para.id, 0)
+                last = line.portions[-1]
+                if line.portions[0].char_offset <= pos.offset <= last.char_offset + last.length:
+                    far = 1e6 if end else -1e6
+                    return DocPos(para.id, self.ctl.line_geometry(line).pt_to_offset(far))
+        return None
+
     def step(self, pos: DocPos, page: int, y: float) -> DocPos | None:
         """Where the caret at ``pos``, drawn on ``page`` at ``y``, goes; None if nowhere."""
         inf = info(self.ctl.doc, pos.para_id)
@@ -278,6 +303,17 @@ def in_body_table(ctl: CaretController) -> bool:
     """Whether the caret is in a table of the body."""
     inf = info(ctl.doc, ctl.pos.para_id)
     return bool(inf and inf["parents"] and inf["story"] is ctl.doc.main)
+
+
+def in_floating_table(ctl: CaretController, pos: DocPos) -> bool:
+    """Whether ``pos`` is in a table of the body that text wraps around."""
+    inf = info(ctl.doc, pos.para_id)
+    return bool(inf and inf["parents"] and inf["parents"][0]["tbl"].tbl_pr.tblp is not None)
+
+
+def line_edge(ctl: CaretController, page: int, y: float, end: bool) -> DocPos | None:
+    """Home or End for the caret drawn on ``page`` at height ``y``; None outside the body."""
+    return _Walker(ctl, page, 0.0, end).line_edge(ctl.pos, page, y, end)
 
 
 def vertical_step(ctl: CaretController, page: int, y: float, x: float, down: bool) -> DocPos | None:

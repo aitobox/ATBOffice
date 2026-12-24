@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.drawing import PictureItem, ShapeItem, WrapMode, WrapSide
+from atboffice.modules.writer.models.groups import leave_simple_pos
 from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font
 
 _WRAP_CHOICES: tuple[tuple[str, str], ...] = (
@@ -225,6 +227,9 @@ class FormatObjectDialog(QDialog):
             self.combo_wrap.addItem(safe_tr(label_key), mode_val)
 
         fp = getattr(obj, "float_pr", None)
+        if fp is not None and fp.use_simple_pos:  # show where it is
+            fp = copy.deepcopy(fp)
+            leave_simple_pos(fp)
         if fp is None:
             cur_wrap = WrapMode.INLINE.value
         elif getattr(fp, "behind", False) or getattr(fp, "wrap", None) == WrapMode.BEHIND:
