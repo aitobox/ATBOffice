@@ -94,6 +94,26 @@ def test_every_control_is_on_the_ribbon_and_has_a_command(window) -> None:
         assert window.action_registry.has_command(action_id), label
 
 
+def test_the_ui_audit_finds_every_control_on_the_ribbon(window) -> None:
+    from scripts.office_diff.diff_msoffice_ui import match_control
+    from scripts.office_diff.extract_atboffice_ui import (
+        extract_action_registry,
+        extract_ribbon_tree,
+    )
+
+    live = {
+        "action_registry": extract_action_registry(window),
+        "ribbon": extract_ribbon_tree(window, build_ledger_ribbon_spec(window)),
+    }
+    for label, action_id in CONTROLS.items():
+        row = match_control(
+            app="excel", section="ribbon", tab="数据", group="", control_name=label, atb_data=live
+        )
+        assert row["status"] == "MATCH", row
+        # an entry of the control's own menu may carry the same name
+        assert row["matched_action_id"] in (action_id, label), row
+
+
 # -- Chart Tools ----------------------------------------------------------------------------
 
 
