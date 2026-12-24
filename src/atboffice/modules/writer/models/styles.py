@@ -758,6 +758,7 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or getattr(over, "vert_explicit", False)
         or over.highlight is not None
         or over.shd is not None
+        or over.bdr is not None
         or over.strike
         or over.strike_off
         or over.dstrike

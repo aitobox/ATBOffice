@@ -1029,6 +1029,7 @@ def _r_pr_fp(r_pr: Any) -> Any:
         r_pr.strike_off,
         r_pr.dstrike_off,
         r_pr.shd.effective_fill() if r_pr.shd is not None else None,
+        (r_pr.bdr.val, r_pr.bdr.sz, r_pr.bdr.color) if r_pr.bdr is not None else None,
         r_pr.b_off,
         r_pr.i_off,
         r_pr.caps_off,

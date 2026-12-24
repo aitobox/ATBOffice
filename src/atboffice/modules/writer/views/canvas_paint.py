@@ -93,6 +93,16 @@ def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
                         out.append(para)
 
 
+def _same_band(po: Any, after: Any) -> bool:
+    """Whether the shading of ``after`` continues that of ``po`` at the same height."""
+
+    def band(p: Any) -> tuple[Any, ...]:
+        return p.shading, p.font_family, p.font_size, p.baseline_shift
+
+    text = (PortionType.TEXT, PortionType.BLANK)
+    return bool(po.shading) and po.type in text and after.type in text and band(po) == band(after)
+
+
 class _QtRtlLine:
     """A laid-out RTL QTextLine that keeps its owning QTextLayout alive."""
 
@@ -720,37 +730,32 @@ class CanvasPaintMixin:
         self,
         painter: QPainter,
         po: Any,
-        x_px: float,
-        adv_px: float,
-        baseline_px: float,
-        *,
-        open_left: bool,
-        open_right: bool,
+        rect: QRectF,
     ) -> None:
-        """Box a run with its character border (w:rPr/w:bdr, Home > Font > Character Border).
+        """Draw the character border (w:rPr/w:bdr, Home > Font > Character Border) around ``rect``.
 
-        Neighbouring portions with the same border share one box, so the sides between
-        them stay open, as in Word.
+        ``rect`` spans all neighbouring portions with the border of ``po``: they share one
+        box, as in Word.
         """
-        if adv_px <= 0:
+        if rect.width() <= 0:
             return
         style, width_pt, color = po.border
         pen = QPen(self._resolve_color(None if color == "auto" else color))
         pen.setWidthF(max(1.0, self.pt_to_px(width_pt)))
         if style in ("dotted", "dashed", "dotDash"):
             pen.setStyle(Qt.PenStyle.DotLine if style == "dotted" else Qt.PenStyle.DashLine)
-        top = baseline_px - self.pt_to_px(po.ascent)
-        bottom = baseline_px + self.pt_to_px(po.descent)
-        left, right = x_px, x_px + adv_px
+        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        if not getattr(self, "_printing", False):  # on whole pixels, so a thin box is crisp
+            half = 0.5 if round(pen.widthF()) % 2 else 0.0
+            rect = QRectF(
+                QPointF(math.floor(rect.left()) + half, math.floor(rect.top()) + half),
+                QPointF(math.floor(rect.right()) + half, math.floor(rect.bottom()) + half),
+            )
         painter.save()
         try:
             painter.setPen(pen)
-            painter.drawLine(QPointF(left, top), QPointF(right, top))
-            painter.drawLine(QPointF(left, bottom), QPointF(right, bottom))
-            if not open_left:
-                painter.drawLine(QPointF(left, top), QPointF(left, bottom))
-            if not open_right:
-                painter.drawLine(QPointF(right, top), QPointF(right, bottom))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(rect)
         finally:
             painter.restore()
 
@@ -952,30 +957,42 @@ class CanvasPaintMixin:
         last_ink_idx = max(
             (i for i, po in enumerate(portions) if po.type != PortionType.BLANK), default=-1
         )
+        # Character borders go on top, once the shading of every portion is down (#928).
+        boxes: list[tuple[Any, QRectF]] = []
+        prev_box = None
         for po_idx, slot in enumerate(drawn):
             po = slot.portion
             cur_px = line_left_px + slot.x
             adv_px = slot.advance
-            box = getattr(po, "border", None)
-            if box is not None and po.type in (PortionType.TEXT, PortionType.BLANK):
-                prev_box = drawn[po_idx - 1].portion.border if po_idx > 0 else None
-                next_box = drawn[po_idx + 1].portion.border if po_idx + 1 < len(drawn) else None
-                self._paint_run_border(
-                    painter,
-                    po,
-                    cur_px,
-                    adv_px,
-                    baseline_px - self.pt_to_px(po.baseline_shift),
-                    open_left=prev_box == box,
-                    open_right=next_box == box,
-                )
+            box = po.border if po.type in (PortionType.TEXT, PortionType.BLANK) else None
+            if box is not None and adv_px > 0:
+                box_base = baseline_px - self.pt_to_px(po.baseline_shift)
+                above, below = self.pt_to_px(po.ascent), self.pt_to_px(po.descent)
+                if po.shading:  # the box runs along the edge of the shading
+                    box_fm = self._get_portion_font_and_metrics(po)[1]
+                    above, below = box_fm.ascent(), box_fm.descent()
+                rect = QRectF(cur_px, box_base - above, adv_px, above + below)
+                if boxes and prev_box == box:
+                    boxes[-1] = (po, boxes[-1][1].united(rect))
+                else:
+                    boxes.append((po, rect))
+            prev_box = box
+            shade_px = adv_px
+            if po_idx + 1 < len(drawn) and (justified or po_idx < last_ink_idx):
+                after = drawn[po_idx + 1]
+                if _same_band(po, after.portion):
+                    # One band with the next portion, over the gap that justifying left. It
+                    # overlaps by a pixel on screen: two antialiased edges meeting inside a
+                    # pixel show as a light line.
+                    shade_px = max(adv_px, after.x - slot.x)
+                    shade_px += 0.0 if getattr(self, "_printing", False) else 1.0
             if po.comment_ids and po.type in (PortionType.TEXT, PortionType.BLANK):
                 self._paint_comment_range(painter, po, cur_px, adv_px, baseline_px)
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
                 if getattr(po, "shading", None):
-                    self._paint_run_shading(painter, po, cur_px, adv_px, po_base_px, fm)
+                    self._paint_run_shading(painter, po, cur_px, shade_px, po_base_px, fm)
                 if getattr(po, "highlight", None):
                     self._paint_highlight(
                         painter, po, font, cur_px, cur_px + adv_px, po_base_px, fm=fm
@@ -1017,7 +1034,7 @@ class CanvasPaintMixin:
                 if justified or po_idx < last_ink_idx:
                     font, fm, pen_col = self._get_portion_font_and_metrics(po)
                     if getattr(po, "shading", None):
-                        self._paint_run_shading(painter, po, cur_px, adv_px, baseline_px, fm)
+                        self._paint_run_shading(painter, po, cur_px, shade_px, baseline_px, fm)
                     self._draw_text_decorations(
                         painter, po, font, pen_col, cur_px, cur_px + adv_px, baseline_px, fm=fm
                     )
@@ -1068,6 +1085,8 @@ class CanvasPaintMixin:
                         painter.restore()
                     else:
                         self._paint_picture(painter, po.data, dest_rect, self._zoom)
+        for po, rect in boxes:
+            self._paint_run_border(painter, po, rect)
 
     def _line_geometry(self, line: Any) -> LineVisualGeometry:
         """Visual geometry of ``line`` in device units with the fonts painting uses."""
