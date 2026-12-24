@@ -253,6 +253,7 @@ def test_quire_ruler_shows_table_column_markers(quire):
     canvas = quire.writer_view.canvas_view
     doc = Document()
     tbl = WTable(grid=[100.0, 150.0], rows=[Row(cells=[Cell(), Cell()])])
+    tbl.tbl_pr.layout = "fixed"
     doc.main.blocks = [Paragraph(runs=[TextItem("Before")]), tbl, Paragraph()]
     canvas.set_document(doc)
     ruler = quire.writer_view.h_ruler

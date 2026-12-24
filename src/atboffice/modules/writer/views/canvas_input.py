@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.layout.table_autofit import columns_follow_text
 from atboffice.modules.writer.models.document import (
     Paragraph,
     Story,
@@ -46,9 +47,9 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     RunProperties,
 )
-from atboffice.modules.writer.models.table import fit_skipped_widths
+from atboffice.modules.writer.models.table import fit_skipped_widths, set_column_widths
 from atboffice.modules.writer.models.text_links import hand_over_text, relink_copies, story_owner
-from atboffice.modules.writer.views import layout_options, table_handles
+from atboffice.modules.writer.views import layout_options, table_handles, wrap_points
 from atboffice.modules.writer.views.caret_controller import (
     DocPos,
     Selection,
@@ -188,6 +189,7 @@ class CanvasInputMixin:
                                     "index": c_idx,
                                     "start_pt": vp_pt,
                                     "initial_size": col_w,
+                                    "grid": list(tl.grid),
                                 }
 
                         # Test horizontal row dividers
@@ -316,6 +318,12 @@ class CanvasInputMixin:
             self._shape_tool_press(*self.viewport_to_doc_coords(pos_pt))
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if wrap_points.press(
+                self,
+                *self.viewport_to_doc_coords(pos_pt),
+                ctrl=bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier),
+            ):
+                return
             if layout_options.press_badge(self, pos_pt):
                 return
             if table_handles.press(self, *self._page_and_viewport(pos_pt)):
@@ -421,6 +429,8 @@ class CanvasInputMixin:
             return
 
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        if wrap_points.move(self, page_idx, pt_doc):
+            return
         if table_handles.move(self, page_idx, pt_doc):
             return
         text_drag = getattr(self, "_text_drag", None)
@@ -491,6 +501,8 @@ class CanvasInputMixin:
         ):
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if wrap_points.release(self):
+                return
             if self._resizing_table and self._resize_info:
                 info_ = self._resize_info
                 table = info_["table"]
@@ -503,7 +515,12 @@ class CanvasInputMixin:
                         delta_pt = self.px_to_pt(pos_pt.x() - info_["start_pt"].x())
                         if not 0 <= idx < len(table.grid) or abs(delta_pt) < 0.5:
                             return False
-                        table.grid[idx] = max(12.0, round(init_sz + delta_pt, 2))
+                        width = max(12.0, round(init_sz + delta_pt, 2))
+                        if columns_follow_text(table):  # from now on they are as dragged
+                            widths = info_["grid"][: len(table.grid)]
+                            set_column_widths(table, [*widths[:idx], width, *widths[idx + 1 :]])
+                            return True
+                        table.grid[idx] = width
                         fit_skipped_widths(table)
                         return True
                     delta_pt = self.px_to_pt(pos_pt.y() - info_["start_pt"].y())
@@ -754,6 +771,8 @@ class CanvasInputMixin:
         selected = item if item is not None and page_idx is not None else None
         if selected is None or (self._float_sel is not None and self._float_sel[1] is not item):
             self.crop_mode = False
+        if self._float_sel is None or self._float_sel[1] is not item:
+            wrap_points.stop(self)  # the mode belongs to the object it was started for
         self._float_sel = (page_idx, item) if selected is not None else None
         self._float_more = []  # a new primary selection replaces the whole selection
         self.viewport().update()
@@ -991,6 +1010,7 @@ class CanvasInputMixin:
             del para.runs[idx]
             anchor.runs.insert(0, item)
             fp = item.float_pr
+            fp.use_simple_pos = False
             fp.pos_h = PositionH(rel="page", offset=round(new_x, 2))
             fp.pos_v = PositionV(rel="page", offset=round(new_y, 2))
             return True
@@ -1363,6 +1383,9 @@ class CanvasInputMixin:
             event.accept()
             return
 
+        if event.key() == Qt.Key.Key_Escape and wrap_points.cancel(self):
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Escape and table_handles.cancel(self):
             event.accept()
             return
@@ -1709,7 +1732,7 @@ class CanvasInputMixin:
                 fresh = True
                 continue
             if idx > 0 and not fresh:
-                ctrl.insert_paragraph_break()
+                ctrl.break_paragraph()
             fresh = False
             if isinstance(block, HtmlParagraph) and block.props:
                 self._apply_html_paragraph_props(block.props, list_ids)

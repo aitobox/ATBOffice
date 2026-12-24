@@ -15,12 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from atboffice.modules.writer.commands.table_layout import _set_grid
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
 from atboffice.modules.writer.models.document import Document, Paragraph, Table, TextItem
 from atboffice.modules.writer.models.properties import DocGridProperties
-from atboffice.modules.writer.models.table import delete_cols, scale_table
+from atboffice.modules.writer.models.table import delete_cols, scale_table, set_column_widths
 from atboffice.vfs import etree as ET
 
 CRAFT = Path(__file__).parents[3] / "docs" / "word" / "craft"
@@ -213,7 +212,7 @@ def test_w_before_follows_resized_columns() -> None:
     assert (pr.w_before, pr.w_after) == (20.0, 30.0)
     scale_table(table, 200.0, {})
     assert (pr.w_before, pr.w_after) == (40.0, 60.0)
-    _set_grid(table, [25.0, 50.0, 35.0])
+    set_column_widths(table, [25.0, 50.0, 35.0])
     assert (pr.w_before, pr.w_after) == (25.0, 35.0)
 
 

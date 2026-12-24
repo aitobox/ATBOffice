@@ -17,11 +17,16 @@ from typing import Any
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 
+from atboffice.modules.writer.models.drawing import WrapMode
+from atboffice.modules.writer.views.outline_trace import trace
+
 logger = logging.getLogger(__name__)
 
 RECTANGLE: list[tuple[float, float]] = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)]
 _TRACE_PX = 128  # longest side of the image the outline is traced on
 _BANDS = 24  # horizontal bands of the outline
+_GRID = 48  # cells along the longest side of a concave outline
+_SAMPLES = 3  # pixels looked at per cell, each way
 _ALPHA_MIN = 32  # pixels more transparent than this do not push text away
 
 
@@ -74,6 +79,35 @@ def outline_from_image(image: QImage, bands: int = _BANDS) -> list[tuple[float, 
     return [(round(x, 4), round(y, 4)) for x, y in poly]
 
 
+def concave_outline(image: QImage) -> list[tuple[float, float]] | None:
+    """Outline of the opaque part of ``image`` with its bays and openings (#937).
+
+    Text wrapped *through* an object runs into these. None when nothing is opaque.
+    """
+    if image.isNull() or image.width() <= 0 or image.height() <= 0:
+        return None
+    scale = _GRID / max(image.width(), image.height())
+    cols = max(1, round(image.width() * scale))
+    rows = max(1, round(image.height() * scale))
+    fine = image.scaled(
+        cols * _SAMPLES,
+        rows * _SAMPLES,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.FastTransformation,
+    ).convertToFormat(QImage.Format.Format_Alpha8)
+    data, stride = bytes(fine.constBits()), fine.bytesPerLine()
+    cells = {
+        (x // _SAMPLES, y // _SAMPLES)
+        for y in range(fine.height())
+        for x in range(fine.width())
+        if data[y * stride + x] >= _ALPHA_MIN
+    }
+    if not cells:
+        return None
+    points = [(round(x / cols, 4), round(y / rows, 4)) for x, y in trace(cells)]
+    return [*points, points[0]] if len(points) >= 3 else None
+
+
 def _shape_image(item: Any) -> QImage | None:
     from atboffice.modules.presentation.views.geometry_helper import create_shape_path
 
@@ -98,8 +132,14 @@ def _shape_image(item: Any) -> QImage | None:
     return image
 
 
-def auto_wrap_polygon(canvas: Any, item: Any) -> list[tuple[float, float]]:
-    """The wrap outline Word would generate for ``item``; the rectangle if none."""
+def auto_wrap_polygon(
+    canvas: Any, item: Any, mode: WrapMode = WrapMode.TIGHT
+) -> list[tuple[float, float]]:
+    """The wrap outline Word would generate for ``item``; the rectangle if none.
+
+    Only text wrapped *through* the object can use bays and openings in it, so only that
+    ``mode`` gets them.
+    """
     try:
         image: QImage | None = None
         if getattr(item, "geometry", None) and not getattr(item, "image_part", ""):
@@ -130,7 +170,8 @@ def auto_wrap_polygon(canvas: Any, item: Any) -> list[tuple[float, float]]:
                         QTransform.fromScale(-1.0 if flip_h else 1.0, -1.0 if flip_v else 1.0)
                     )
         if image is not None:
-            poly = outline_from_image(image)
+            follow = concave_outline if mode is WrapMode.THROUGH else outline_from_image
+            poly = follow(image)
             if poly:
                 return poly
     except Exception:

@@ -253,7 +253,7 @@ def test_paragraph_table_strict_and_deduped_hf_parsing_fidelity() -> None:
     )
     doc = read_docx(data)
 
-    assert len(doc.main.blocks) == 2
+    assert len(doc.main.blocks) == 3  # and the paragraph after the last table (#933)
     p0 = doc.main.blocks[0]
     assert isinstance(p0, Paragraph)
     assert plain_text(p0) == "Hello "
@@ -388,11 +388,11 @@ def test_large_synthetic_docx_read_performance() -> None:
     doc = read_docx(pkg_bytes)
     elapsed = time.process_time() - t0
 
-    assert len(doc.main.blocks) == 1020
+    assert len(doc.main.blocks) == 1021  # and the paragraph after the last table (#933)
     assert isinstance(doc.main.blocks[0], Paragraph)
-    assert isinstance(doc.main.blocks[-1], Table)
-    assert len(doc.main.blocks[-1].rows) == 10
-    assert len(doc.main.blocks[-1].rows[0].cells) == 5
+    assert isinstance(doc.main.blocks[-2], Table)
+    assert len(doc.main.blocks[-2].rows) == 10
+    assert len(doc.main.blocks[-2].rows[0].cells) == 5
     # Generous CPU ceiling for CI VMs; locally ~0.10-0.20s
     assert elapsed < 4.0, f"Large synthetic DOCX read took {elapsed:.3f}s CPU (expected < 4.0s)"
 

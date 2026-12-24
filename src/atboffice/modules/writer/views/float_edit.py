@@ -18,6 +18,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.writer.models.drawing import AnchorHandle, WrapDist, drag_handle_resize
+from atboffice.modules.writer.models.groups import leave_simple_pos
 from atboffice.modules.writer.models.groups import move_object as apply_move
 from atboffice.platform.cursors import get_safe_cursor
 
@@ -430,6 +431,7 @@ def apply_crop(item: Any, handle: str, dx: float, dy: float) -> None:
     item.height = round(h * new_vis_h / vis_h, 2)
     fp = getattr(item, "float_pr", None)
     if fp is not None:  # cropping from the left/top keeps the other edges in place
+        leave_simple_pos(fp)
         if "w" in handle:
             fp.pos_h.offset = round(fp.pos_h.offset + (w - item.width), 2)
         if "n" in handle:

@@ -31,6 +31,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapSide,
     crop_object,
 )
+from atboffice.modules.writer.models.groups import leave_simple_pos
 from atboffice.modules.writer.models.picture_style import PICTURE_SOURCE_KEY
 
 OBJECT_HINT = "请先在文档中选择图片或图形对象"
@@ -128,11 +129,20 @@ def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> 
         item.float_pr = fp
     fp.wrap = target_mode
     fp.behind = target_mode == WrapMode.BEHIND
-    if target_mode in (WrapMode.TIGHT, WrapMode.THROUGH) and not fp.wrap_polygon:
+    if target_mode in (WrapMode.TIGHT, WrapMode.THROUGH):
         # Text follows what is visible of the object, not its rectangle (#567).
         from atboffice.modules.writer.views.wrap_outline import auto_wrap_polygon
 
-        fp.wrap_polygon = auto_wrap_polygon(canvas, item)
+        if (
+            target_mode == WrapMode.THROUGH
+            and fp.wrap_polygon
+            and not fp.wrap_polygon_edited
+            and fp.wrap_polygon == auto_wrap_polygon(canvas, item)
+        ):
+            fp.wrap_polygon = None  # made for tight wrapping, without the open areas (#937)
+        if not fp.wrap_polygon:
+            fp.wrap_polygon = auto_wrap_polygon(canvas, item, target_mode)
+            fp.wrap_polygon_edited = False
 
 
 def clear_effect_extent(item: Any) -> None:
@@ -151,6 +161,7 @@ def _keep_visual_position(canvas: Any, item: Any, page_idx: int, old_box: Any) -
     from atboffice.modules.writer.views import float_edit
 
     fp = item.float_pr
+    fp.use_simple_pos = False
     fp.pos_h = PositionH(rel="margin", offset=old_box.x - canvas.doc.sect.ml)
     fp.pos_v = PositionV(rel="paragraph", offset=0.0)
     canvas.refresh_layout()
@@ -263,6 +274,7 @@ def pic_crop(
     if item is None or not hasattr(item, "crop") or getattr(item, "t", "") == "shape":
         canvas.crop_mode = False
         return False
+    canvas.wrap_points_mode = False
     canvas.crop_mode = not getattr(canvas, "crop_mode", False)
     if canvas.crop_mode:
         _show_hint(canvas, safe_tr("拖动尺寸控点裁剪图片"), status_cb=status_cb)
@@ -471,6 +483,19 @@ def pic_set_color_mode(
     return bool(canvas.run_undoable(mutate, label=safe_tr("图片颜色")))
 
 
+def _position_changed(fp: FloatProperties, settings: dict[str, Any]) -> bool:
+    """Whether the dialog moved an object placed by wp:simplePos."""
+    shown = zip(("pos_h", "pos_v"), fp.simple_pos, strict=True)
+    for key, at in shown:
+        value = settings.get(key)
+        if value is None:
+            continue
+        offset, rel, align = (tuple(value) + (None,))[:3]
+        if align or rel != "page" or abs(float(offset) - at) > 0.06:
+            return True
+    return False
+
+
 def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
     """Apply FormatObjectDialog settings dictionary onto ``target``."""
     target.width = max(1.0, float(settings["width"]))
@@ -485,7 +510,14 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
         dist = settings.get("dist")
         if dist is not None:
             fp.dist = WrapDist(*(max(0.0, float(v)) for v in dist))
+        for key in ("locked", "allow_overlap", "layout_in_cell"):
+            if key in settings:
+                setattr(fp, key, bool(settings[key]))
+        if fp.use_simple_pos and _position_changed(fp, settings):
+            leave_simple_pos(fp)
         for key, pos in (("pos_h", fp.pos_h), ("pos_v", fp.pos_v)):
+            if fp.use_simple_pos:
+                break
             value = settings.get(key)
             if value is None:
                 continue
@@ -570,6 +602,53 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
     return True
 
 
+def anchor_tops(canvas: Any, item: Any) -> tuple[float, float] | None:
+    """Height on the page of a floating ``item`` and of the paragraph it is anchored to.
+
+    None if either is not laid out, or they are on different pages.
+    """
+    found = canvas._object_box(item) if getattr(item, "float_pr", None) is not None else None
+    owner = canvas._owner_paragraph(item)
+    if found is None or owner is None:
+        return None
+    from atboffice.modules.writer.models.position import DocPos
+
+    page, pt, _height = canvas.controller.pos_to_canvas(DocPos(owner[0].id, 0))
+    return (found[1].y, pt.y()) if page == found[0] else None
+
+
+def set_move_with_text(
+    canvas: Any, on: bool, status_cb: Callable[[str], None] | None = None
+) -> bool:
+    """Let the selected object move with its paragraph, or fix it on the page (#939).
+
+    It stays where it is; only what its height is counted from changes.
+    """
+    item = selected_float_or_hint(canvas, status_cb=status_cb)
+    fp = getattr(item, "float_pr", None)
+    if item is None or fp is None or moves_with_text(item) == on:
+        return False
+    tops = anchor_tops(canvas, item)
+    if tops is None:
+        return False
+    top, para_top = tops
+
+    def mutate() -> bool:
+        leave_simple_pos(fp)
+        fp.pos_v = PositionV(
+            rel="paragraph" if on else "page", offset=round(top - para_top if on else top, 2)
+        )
+        return True
+
+    return bool(canvas.run_undoable(mutate, label=safe_tr("布局选项")))
+
+
+def moves_with_text(item: Any) -> bool:
+    """Whether a floating ``item`` is placed from its paragraph or line."""
+    fp = item.float_pr
+    return not fp.use_simple_pos and fp.pos_v.rel in ("paragraph", "line")
+
+
 def format_object(
     canvas: Any,
     parent: QWidget | None = None,
@@ -582,7 +661,7 @@ def format_object(
 
     from atboffice.modules.writer.dialogs.format_object_dialog import FormatObjectDialog
 
-    dlg = FormatObjectDialog(item, parent=parent)
+    dlg = FormatObjectDialog(item, parent=parent, tops=anchor_tops(canvas, item))
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return False
 

@@ -1625,7 +1625,7 @@ def _text_separator(lines: list[str]) -> str | None:
 
 def convert_text_to_table(canvas: Any) -> bool:
     """Table > Convert > Text to Table: the selected paragraphs become table rows."""
-    from atboffice.modules.writer.models.table import create_simple_table
+    from atboffice.modules.writer.models.table import create_simple_table, place_table
 
     paras = canvas._get_selected_paragraphs()
     if not paras:
@@ -1646,9 +1646,8 @@ def convert_text_to_table(canvas: Any) -> bool:
             cell_p.p_pr = copy.deepcopy(paras[r_idx].p_pr)
             cell_p.runs = [TextItem(text.strip() if sep == "," else text, r_pr=r_pr)]
     start = blocks.index(paras[0])
-    blocks[start : start + len(paras)] = [tbl]
-    if start + 1 >= len(blocks):
-        blocks.append(Paragraph())  # a paragraph must follow a table
+    del blocks[start : start + len(paras)]
+    place_table(blocks, start, tbl)
     reindex(canvas.doc)
     first = tbl.rows[0].cells[0].blocks[0]
     canvas.controller.pos = DocPos(first.id, 0)

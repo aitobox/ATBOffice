@@ -2599,6 +2599,11 @@
       "quire/js/dialogs2.js:412"
     ]
   },
+  "&Lock anchor": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py"
+    ]
+  },
   "&Locked": {
     "where": [
       "ledger/js/dialogs.js:301",
@@ -3403,6 +3408,11 @@
       "quire/js/dialogs.js:204",
       "quire/js/dialogs2.js:59",
       "quire/js/dialogs2.js:256"
+    ]
+  },
+  "&Positioning...": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/table_properties.py"
     ]
   },
   "&Precedents": {
@@ -7388,6 +7398,11 @@
     "where": [
       "src/atboffice/modules/writer/views/reading_toolbar.py:87",
       "src/atboffice/modules/writer/views/reading_toolbar.py:125"
+    ]
+  },
+  "Allow o&verlap": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py"
     ]
   },
   "Allow only this type of editing in the document:": {
@@ -16250,6 +16265,11 @@
       "ledger/js/panes.js:91"
     ]
   },
+  "Drag a point or a line to change the outline text wraps around. Ctrl+click a point to delete it.": {
+    "where": [
+      "src/atboffice/modules/writer/views/wrap_points.py"
+    ]
+  },
   "Drag a sizing handle to crop the picture": {
     "where": [
       "src/atboffice/modules/writer/views/canvas_object_commands.py:216"
@@ -16803,6 +16823,13 @@
   "Edit WordArt text and font": {
     "where": [
       "runtime:QuireWindow:spec.tip"
+    ]
+  },
+  "Edit Wrap Points": {
+    "where": [
+      "src/atboffice/modules/writer/commands/object_arrange.py",
+      "src/atboffice/modules/writer/views/wrap_points.py",
+      "src/atboffice/ui/shell/quire_toolbars.py"
     ]
   },
   "Edit category and value axis titles": {
@@ -18784,6 +18811,11 @@
   "Fit to slide": {
     "where": [
       "lectern/js/dialogs.js:989"
+    ]
+  },
+  "Fix position on page": {
+    "where": [
+      "src/atboffice/modules/writer/views/layout_options.py"
     ]
   },
   "Fixed": {
@@ -23278,6 +23310,11 @@
       "runtime:LecternWindow:slide_master"
     ]
   },
+  "Layout in table &cell": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py"
+    ]
+  },
   "Layout inserted": {
     "where": [
       "runtime:LecternWindow:slide_master"
@@ -25619,6 +25656,13 @@
   "Move up among siblings (Alt+Shift+Up)": {
     "where": [
       "src/atboffice/modules/presentation/smartart/text_pane.py:231"
+    ]
+  },
+  "Move with text": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py",
+      "src/atboffice/modules/writer/dialogs/table_positioning.py",
+      "src/atboffice/modules/writer/views/layout_options.py"
     ]
   },
   "Movies and sounds are not supported in this edition. Pictures, charts, tables and diagrams are available from the Insert menu.": {
@@ -34457,6 +34501,11 @@
       "src/atboffice/ui/shell/base_window.py:1600"
     ]
   },
+  "See more...": {
+    "where": [
+      "src/atboffice/modules/writer/views/layout_options.py"
+    ]
+  },
   "See the keyboard shortcuts": {
     "where": [
       "common/scout/assistant.js:55"
@@ -38765,6 +38814,11 @@
   "Table Placeholder": {
     "where": [
       "lectern/js/model.js:498"
+    ]
+  },
+  "Table Positioning": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/table_positioning.py"
     ]
   },
   "Table Properties": {
@@ -47308,6 +47362,12 @@
   "Delete rows, columns or the whole table": "Delete rows, columns or the whole table",
   "Set the slide zoom to 100%": "Set the slide zoom to 100%",
   "An object in line with text has no order; change its text wrapping first": "An object in line with text has no order; change its text wrapping first",
+  "An object in line with text has no wrap points. Change its text wrapping first.": {
+    "where": [
+      "src/atboffice/modules/writer/commands/object_arrange.py",
+      "src/atboffice/modules/writer/views/wrap_points.py"
+    ]
+  },
   "Turn shapes and pictures by an angle, or flip them": "Turn shapes and pictures by an angle, or flip them",
   "Rotate or flip the selected objects": "Rotate or flip the selected objects",
   "Change the border and effects of the picture": "Change the border and effects of the picture",

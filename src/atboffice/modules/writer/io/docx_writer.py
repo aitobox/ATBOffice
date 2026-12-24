@@ -710,6 +710,8 @@ class DocxWriter:
 
         # Serialize main story blocks with block SDT wrapping
         self._serialize_block_sequence(body, self.doc.main.blocks, hf_id_map)
+        if self.doc.main.blocks and isinstance(self.doc.main.blocks[-1], Table):
+            ET.SubElement(body, _w("p"))  # Word needs a paragraph after the last table
 
         # Trailing section properties
         sect_elem = self._serialize_sect_pr(self.doc.sect, hf_id_map)
@@ -2272,7 +2274,7 @@ class DocxWriter:
                 w_el.set("wrapText", wrap_side)
                 poly = fp.wrap_polygon or [(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)]
                 poly_el = ET.SubElement(w_el, _wp("wrapPolygon"))
-                poly_el.set("edited", "0")
+                poly_el.set("edited", "1" if fp.wrap_polygon_edited else "0")
                 for i, (px, py) in enumerate(poly):
                     pt_el = ET.SubElement(poly_el, _wp("start" if i == 0 else "lineTo"))
                     pt_el.set("x", str(int(round(px * 21600))))

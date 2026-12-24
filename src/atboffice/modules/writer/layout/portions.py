@@ -23,7 +23,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, NamedTuple
 
 from atboffice.modules.writer.layout import revisions
 from atboffice.modules.writer.layout.composed_text import (
@@ -1020,6 +1020,14 @@ class LayoutLine:
         return self.baseline - self.top
 
 
+class AnchorPlace(NamedTuple):
+    """Place of an object's anchor from the paragraph's text corner, and its line."""
+
+    x: float
+    y: float
+    line: int
+
+
 @dataclass
 class ParagraphLayout:
     """Complete layout result for a single paragraph."""
@@ -1037,6 +1045,8 @@ class ParagraphLayout:
     # w:contextualSpacing and the paragraph's own style id, for same-style spacing suppression
     contextual: bool = False
     style_id: str = "Normal"
+    # In a table cell: where the paragraph's floating objects are anchored, by id(item).
+    float_places: dict[int, AnchorPlace] = field(default_factory=dict)
 
 
 # Word's "Auto" paragraph spacing (HTML-style autospacing) in points
@@ -2502,7 +2512,8 @@ def layout_paragraph(
             return base_avail, base_indent
 
         est_h = est_line_h
-        for _ in range(10):
+        # Each turn passes below at least one more object.
+        for _ in range(len(float_boxes or ()) + 10):
             line_abs_y = y_offset + cur_line_top
             segs = calculate_line_segments(
                 col_left=col_left,
@@ -2537,9 +2548,8 @@ def layout_paragraph(
                 if seg_l <= col_left + 0.01:
                     line_left = col_left + base_indent
                 else:
-                    line_left = max(seg_l, col_left + ind_left) + (
-                        ind_first if line_idx == 0 else 0.0
-                    )
+                    # The indent counts from the paragraph's own edge, not from the object.
+                    line_left = max(seg_l, col_left + base_indent)
                 line_right = min(seg_r, col_left + container_width - ind_right)
                 avail_w = max(10.0, line_right - line_left)
                 indent_l = max(0.0, line_left - col_left)

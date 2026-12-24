@@ -565,7 +565,7 @@ def test_docx_object_vml_preview_parse_and_roundtrip() -> None:
 
 
 def test_writer_wrap_square_first_line_indent_constraint(qapp) -> None:
-    """wrapSquare float on left applies first_line_indent past seg_l without overlap."""
+    """The first-line indent counts from the paragraph, not from a float on its left (#934)."""
     para = WriterParagraph(
         p_pr=ParagraphProperties(
             ind=IndentProperties(left=0.0, first_line=24.0),
@@ -602,7 +602,7 @@ def test_writer_wrap_square_first_line_indent_constraint(qapp) -> None:
         col_left=72.0,
     )
     assert layout.lines
-    assert layout.lines[0].indent_left >= (150.0 + 24.0 - 0.5)
+    assert layout.lines[0].indent_left == pytest.approx(150.0)
 
 
 def test_writer_canvas_print_mode_top_padding_14(qapp) -> None:

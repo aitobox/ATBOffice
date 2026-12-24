@@ -40,6 +40,8 @@ def badge_rect(canvas: Any) -> QRectF | None:
     """The button in viewport pixels, or None while there is nothing to offer it for."""
     if canvas._float_drag is not None or canvas.crop_mode or getattr(canvas, "_printing", False):
         return None
+    if canvas.wrap_points_mode:
+        return None
     boxes = canvas._selected_boxes()
     if len(boxes) != 1:
         return None
@@ -104,8 +106,13 @@ def hover_badge(canvas: Any, vp_pt: QPoint) -> bool:
 
 
 def build_menu(canvas: Any) -> QMenu:
-    """The wrapping modes, with the selected object's own one checked."""
-    from atboffice.modules.writer.views.canvas_object_commands import set_wrap_mode
+    """The wrapping modes, with the selected object's own one checked, and its position."""
+    from atboffice.modules.writer.views.canvas_object_commands import (
+        format_object,
+        moves_with_text,
+        set_move_with_text,
+        set_wrap_mode,
+    )
 
     menu = QMenu(canvas)
     menu.setTitle(safe_tr("布局选项"))
@@ -125,6 +132,18 @@ def build_menu(canvas: Any) -> QMenu:
             action.triggered.connect(lambda _=False, m=mode: set_wrap_mode(canvas, m))
         if mode is WrapMode.INLINE:
             menu.addSeparator()
+    menu.addSeparator()
+    moving = QActionGroup(menu)
+    for label, on in (("随文字移动", True), ("在页面上的位置固定", False)):
+        action = menu.addAction(safe_tr(label))
+        action.setCheckable(True)
+        action.setEnabled(fp is not None)
+        action.setChecked(fp is not None and moves_with_text(item) == on)
+        moving.addAction(action)
+        action.triggered.connect(lambda _=False, v=on: set_move_with_text(canvas, v))
+    menu.addSeparator()
+    more = menu.addAction(safe_tr("查看更多..."))
+    more.triggered.connect(lambda _=False: format_object(canvas, canvas.window()))
     return menu
 
 

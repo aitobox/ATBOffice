@@ -14,12 +14,19 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from atboffice.modules.writer.layout.float_anchor import (
+    anchor_place,
+    anchor_places,
+    follows_text,
+)
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
     layout_paragraph,
     spacing_between,
 )
+from atboffice.modules.writer.layout.table_autofit import columns_follow_text, fit_to_contents
+from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box
 from atboffice.modules.writer.models.document import (
     Cell,
     Document,
@@ -41,7 +48,7 @@ from atboffice.modules.writer.models.styles import (
     merge_r_props,
     style_resolution_scope,
 )
-from atboffice.modules.writer.models.table import table_map
+from atboffice.modules.writer.models.table import CellMapEntry, table_map
 from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 
 _TEXT_WRAPS = (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH, WrapMode.TOP_BOTTOM)
@@ -451,6 +458,45 @@ def _wrapped_float_bottom(p: Paragraph, pl: ParagraphLayout, top: float, inner_w
     return bottom
 
 
+def _cell_float_boxes(
+    p: Paragraph,
+    pl: ParagraphLayout,
+    text_area: tuple[float, float],
+    top: float,
+    sect: Any,
+) -> list[FloatBox]:
+    """Boxes of the objects anchored in ``p`` that the text of its cell wraps around (#938).
+
+    ``text_area`` is the left edge and width of the cell's text, and ``top`` the height of
+    the paragraph's first line, all counted from the cell's corner. A cell does not know its
+    place on the page, so objects placed on the page itself are left out.
+    """
+    out: list[FloatBox] = []
+    left, width = text_area
+    for run in p.runs:
+        f_pr = getattr(run, "float_pr", None)
+        if f_pr is None or not f_pr.layout_in_cell or f_pr.use_simple_pos:
+            continue
+        if f_pr.wrap not in _TEXT_WRAPS or f_pr.pos_v.rel not in ("paragraph", "line"):
+            continue
+        if f_pr.wrap != WrapMode.TOP_BOTTOM and f_pr.pos_h.rel not in ("column", "character"):
+            continue
+        ax, ay = anchor_place(pl, p, run) or (0.0, 0.0)
+        fb = resolve_float_box(
+            item=run,
+            page_dims=(sect.pg_w, sect.pg_h),
+            margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
+            col_dims=(left, width),
+            para_top=top,
+            anchor_x=left + ax,
+            anchor_y=top + ay,
+        )
+        if width - run.width < _MIN_WRAP_WIDTH:  # too little room beside it: text goes below
+            fb.wrap_mode = WrapMode.TOP_BOTTOM
+        out.append(fb)
+    return out
+
+
 def layout_table(
     table: Table,
     container_width: float,
@@ -509,6 +555,18 @@ def _layout_table_impl(
 
     m = table_map(table)
     num_rows = len(table.rows)
+    if columns_follow_text(table):
+        n_cols = len(table.grid)
+
+        def cell_context(entry: CellMapEntry) -> dict[str, Any]:
+            style = resolve_cell_style(
+                table, style_props, entry.row_idx, entry.col_idx, num_rows, n_cols
+            )
+            return {"tbl_p_pr": style["p_pr"], "tbl_r_pr": style["r_pr"]}
+
+        resolved_grid = [
+            round(w, 2) for w in fit_to_contents(doc, table, container_width, cell_context)
+        ]
     row_max_cols = max(
         (
             max(0, int(getattr(row.tr_pr, "grid_before", 0) or 0))
@@ -588,6 +646,7 @@ def _layout_table_impl(
             item_tops: list[float] = []
             cur_p_y = c_mar_t
             float_bottom = 0.0
+            cell_floats: list[FloatBox] = []  # in points from the cell's top left corner
             cell_blocks = entry.cell.blocks
             prev_pl: ParagraphLayout | None = None
             for b_idx, block in enumerate(cell_blocks):
@@ -616,6 +675,40 @@ def _layout_table_impl(
                             prev_pl.effective_space_after = 0.0
                             prev_a = 0.0
                         sp_b = max(0.0, gap - prev_a)
+                    own_floats = _cell_float_boxes(
+                        block, playout, (c_mar_l, inner_w), cur_p_y + sp_b, doc.sect
+                    )
+                    flat = playout
+                    if own_floats or cell_floats:
+                        if cell_floats and any(follows_text(fb.item) for fb in own_floats):
+                            # Objects of the paragraphs above move this anchor.
+                            flat = layout_p(
+                                p=block,
+                                container_width=inner_w,
+                                section_props=doc.sect,
+                                doc=doc,
+                                table_context=cell_ctx,
+                                float_boxes=cell_floats,
+                                y_offset=cur_p_y + sp_b,
+                                col_left=c_mar_l,
+                            )
+                            own_floats = _cell_float_boxes(
+                                block, flat, (c_mar_l, inner_w), cur_p_y + sp_b, doc.sect
+                            )
+                        cell_floats.extend(own_floats)
+                        playout = layout_p(
+                            p=block,
+                            container_width=inner_w,
+                            section_props=doc.sect,
+                            doc=doc,
+                            table_context=cell_ctx,
+                            float_boxes=cell_floats,
+                            y_offset=cur_p_y + sp_b,
+                            col_left=c_mar_l,
+                        )
+                    places = anchor_places(flat, playout, block)
+                    if places:  # a paragraph with floating objects is never a cached one
+                        playout.float_places = places
                     playout.effective_space_before = sp_b
                     playout.effective_space_after = sp_a
                     prev_pl = playout
@@ -894,10 +987,13 @@ def _slice_para_layout(
     """Create a shallow sliced ``ParagraphLayout`` for lines ``[start_line, end_line)``."""
     new_lines: list[LayoutLine] = []
     cur_y = 0.0
+    # Lines keep their distances: beside an object several share a row (#938).
+    first_top = pl.lines[start_line].top if start_line > 0 else 0.0
     for ln in pl.lines[start_line:end_line]:
         base_off = ln.baseline - ln.top
-        new_lines.append(replace(ln, top=cur_y, baseline=cur_y + base_off))
-        cur_y += ln.height
+        top = ln.top - first_top
+        new_lines.append(replace(ln, top=top, bottom=top + ln.height, baseline=top + base_off))
+        cur_y = max(cur_y, top + ln.height)
     return ParagraphLayout(
         lines=new_lines,
         width=pl.width,
@@ -910,6 +1006,12 @@ def _slice_para_layout(
         after_auto=pl.after_auto,
         contextual=pl.contextual,
         style_id=pl.style_id,
+        # An object is on the page its anchor is on.
+        float_places={
+            key: place._replace(y=place.y - first_top, line=place.line - start_line)
+            for key, place in pl.float_places.items()
+            if start_line <= place.line < end_line
+        },
     )
 
 
@@ -1014,13 +1116,11 @@ def _split_row_for_height(
                 )
                 end_li = l0
                 line_y = cur_y
+                text_top = cur_y + sp_b - (lines[l0].top if l0 > 0 else 0.0)
                 for li in range(l0, len(lines)):
-                    lh = lines[li].height
-                    need = (sp_b if li == l0 else 0.0) + lh
-                    if line_y + need <= inner_limit + 0.5 or (
-                        force_one_line and not placed_in_cell
-                    ):
-                        line_y += need
+                    line_end = text_top + lines[li].top + lines[li].height
+                    if line_end <= inner_limit + 0.5 or (force_one_line and not placed_in_cell):
+                        line_y = max(line_y, line_end)
                         end_li = li + 1
                         placed_in_cell = True
                     else:

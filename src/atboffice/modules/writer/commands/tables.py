@@ -41,7 +41,8 @@ from atboffice.modules.writer.models.table import (
     insert_cols,
     insert_rows,
     merge_cells,
-    split_table_at,
+    place_table,
+    split_table_in,
 )
 from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 
@@ -128,9 +129,7 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
                 set_cell_text(table, r, c, value)
         blocks = doc.main.blocks
         idx = next(i for i, b in enumerate(blocks) if b is para) + 1
-        blocks.insert(idx, table)
-        if idx + 1 >= len(blocks) or isinstance(blocks[idx + 1], Table):
-            blocks.insert(idx + 1, Paragraph())  # Word keeps a paragraph after a table
+        place_table(blocks, idx, table)
         reindex(doc)
         first = table.rows[0].cells[0].blocks[0]
         q.set_selection(DocPos(first.id, 0))
@@ -378,19 +377,13 @@ def split_table(session: DocumentSession, params: SplitTableParams) -> dict[str,
             f"row {row} does not exist; the table has {len(table.rows)} row(s)",
             detail={"row": row, "rows": len(table.rows)},
         )
-    blocks = blocks_holding(doc, table)
-    if blocks is None:
+    if blocks_holding(doc, table) is None:
         raise CommandError(ERROR_INVALID_PARAMS, "the table is not in the document")
 
     def mutate() -> None:
-        at = next(i for i, b in enumerate(blocks) if b is table)
-        between = Paragraph()
-        if row == 0:
-            blocks.insert(at, between)
-        else:
-            blocks[at + 1 : at + 1] = [between, split_table_at(table, row)]
-        reindex(doc)
-        q.set_selection(DocPos(between.id, 0))
+        between = split_table_in(doc, table, row)
+        if between is not None:
+            q.set_selection(DocPos(between.id, 0))
 
     q.edit(mutate, "拆分表格")
     return {"split": row > 0, "rows": len(table.rows), "tables": len(main_tables(doc))}

@@ -17,8 +17,11 @@ from atboffice.modules.writer.models.document import (
     Table,
     TextItem,
     all_stories,
+    info,
     plen,
+    reindex,
 )
+from atboffice.modules.writer.models.editing import split_paragraph
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
     CellProperties,
@@ -745,6 +748,60 @@ def blocks_holding(doc: Document, table: Table) -> list[Any] | None:
     return next((b for b in (search(st.blocks) for st in all_stories(doc)) if b is not None), None)
 
 
+def place_table(blocks: list[Any], at: int, table: Table) -> None:
+    """Put ``table`` at index ``at`` of ``blocks``, followed by a paragraph.
+
+    Word always keeps a paragraph after a table: one is added when the table would be the
+    last block, or would touch the next table and merge with it.
+    """
+    blocks.insert(at, table)
+    if at + 1 >= len(blocks) or isinstance(blocks[at + 1], Table):
+        blocks.insert(at + 1, Paragraph())
+
+
+def _room_in_cell(table: Table, cell: Cell) -> float:
+    """Text width of ``cell`` in ``table`` (its columns without the side margins)."""
+    entry = cell_coords(table, cell)
+    if entry is None:
+        return 0.0
+    width = sum(table.grid[entry.col_idx : entry.col_idx + entry.span])
+    margins = {"l": 5.4, "r": 5.4, **table.tbl_pr.cell_mar, **(cell.tc_pr.tc_mar or {})}
+    return width - float(margins["l"]) - float(margins["r"])
+
+
+def insert_table_at(doc: Document, para: Paragraph, offset: int, table: Table) -> bool:
+    """Insert ``table`` after ``para``, in the container ``para`` is in.
+
+    Inside the text of ``para`` the paragraph is split around the table. In a cell the
+    table is nested, and narrowed to the cell if it is wider. False if ``para`` is not in
+    the document.
+    """
+    inf = info(doc, para)
+    if inf is None:
+        return False
+    blocks = inf["cont"].blocks
+    at = next(i for i, b in enumerate(blocks) if b is para) + 1
+    if 0 < offset < plen(para):
+        rest = split_paragraph(para, offset)
+        # What marks the end of the paragraph now ends the text after the table.
+        rest.sect, para.sect = para.sect, None
+        rest.mark_ins, para.mark_ins = para.mark_ins, None
+        rest.mark_del, para.mark_del = para.mark_del, None
+        rest.p_pr.sdts, para.p_pr.sdte = [], []
+        blocks.insert(at, rest)
+    if inf["parents"]:
+        outer = inf["parents"][-1]
+        room = _room_in_cell(outer["tbl"], outer["cell"])
+        if 0 < room < sum(table.grid):
+            stated = table.tbl_pr.w, table.tbl_pr.w_type
+            scale_table(table, room, {})
+            if stated[1] != "dxa":  # a percentage or an automatic width still holds
+                table.tbl_pr.w, table.tbl_pr.w_type = stated
+    place_table(blocks, at, table)
+    reindex(doc)
+    return True
+
+
 def split_table_at(table: Table, row_idx: int) -> Table:
     """Cut ``table`` above row ``row_idx`` and return the new table with the rows below.
 
@@ -764,6 +821,25 @@ def split_table_at(table: Table, row_idx: int) -> Table:
     for part in (table, lower):
         clean_merges(part)
     return lower
+
+
+def split_table_in(doc: Document, table: Table, row_idx: int) -> Paragraph | None:
+    """Split ``table`` above row ``row_idx`` and return the new paragraph in between.
+
+    Above the first row the paragraph goes before the table, as in Word. None if the table
+    is not in the document.
+    """
+    blocks = blocks_holding(doc, table)
+    if blocks is None:
+        return None
+    at = next(i for i, b in enumerate(blocks) if b is table)
+    between = Paragraph()
+    if row_idx == 0:
+        blocks.insert(at, between)
+    else:
+        blocks[at + 1 : at + 1] = [between, split_table_at(table, row_idx)]
+    reindex(doc)
+    return between
 
 
 def float_table_at(table: Table, x: float, y: float, vert_anchor: str) -> None:
@@ -797,6 +873,17 @@ def fit_skipped_widths(table: Table) -> None:
         elif pr.w_after is not None:
             pr.w_after = round(sum(table.grid[-pr.grid_after :]), 2)
             pr.w_after_type = "dxa"
+
+
+def set_column_widths(table: Table, widths: list[float]) -> None:
+    """Give the columns ``widths`` points and every cell the width of its columns."""
+    table.grid = [round(w, 2) for w in widths]
+    for row in table_map(table):
+        for entry in row:
+            width = sum(table.grid[entry.col_idx : entry.col_idx + entry.span])
+            entry.cell.tc_pr.w = round(width, 2)
+            entry.cell.tc_pr.w_type = "dxa"
+    fit_skipped_widths(table)
 
 
 def scale_table(table: Table, width: float | None, row_heights: dict[int, float]) -> None:
@@ -850,6 +937,8 @@ def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, co
     table.tbl_pr.borders = tp.borders
     table.tbl_pr.shd = tp.shd
     table.tbl_pr.cell_mar = tp.cell_mar
+    table.tbl_pr.tblp = tp.tblp
+    table.tbl_pr.overlap = tp.overlap
 
     # Row level
     r_idx = min(row_idx, len(table.rows) - 1) if table.rows else 0
@@ -870,7 +959,9 @@ def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, co
             cell.tc_pr.tc_mar = cp.tc_mar
 
     # Column level grid adjustment
-    if cw is not None and table.grid:
+    if props.get("grid") is not None:  # the columns followed their text until now (#939)
+        set_column_widths(table, props["grid"])
+    elif cw is not None and table.grid:
         c_idx = min(col_idx, len(table.grid) - 1)
         if 0 <= c_idx < len(table.grid):
             table.grid[c_idx] = round(cw, 2)

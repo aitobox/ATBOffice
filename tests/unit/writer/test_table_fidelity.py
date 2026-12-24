@@ -160,7 +160,7 @@ def test_table_alignment_center_right_and_overhang() -> None:
     doc = Document()
     tbl = Table(
         grid=[100.0, 100.0],
-        tbl_pr=TableProperties(jc="center", jc_explicit=True),
+        tbl_pr=TableProperties(jc="center", jc_explicit=True, layout="fixed"),
         rows=[
             Row(
                 cells=[
@@ -208,7 +208,7 @@ def test_table_alignment_center_right_and_overhang() -> None:
     )
     tbl_st = Table(
         grid=[100.0],
-        tbl_pr=TableProperties(style="CenteredTable"),
+        tbl_pr=TableProperties(style="CenteredTable", layout="fixed"),
         rows=[Row(cells=[Cell(blocks=[Paragraph(runs=[TextItem("S")])])])],
     )
     assert layout_table(tbl_st, container_width=300.0, doc=doc).x == pytest.approx(100.0)
@@ -297,6 +297,7 @@ def test_cell_rich_text_painting_colors_highlight_dark_bg_and_borders(qapp) -> N
             )
         ],
     )
+    tbl.tbl_pr.layout = "fixed"
     doc.main.blocks.append(tbl)
 
     res = paginate_document(doc)

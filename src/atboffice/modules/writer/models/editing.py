@@ -16,6 +16,7 @@ from typing import Any
 from atboffice.modules.writer.models.document import (
     Document,
     Paragraph,
+    Table,
     TextItem,
     all_paragraphs,
     ilen,
@@ -261,11 +262,17 @@ def delete_span(doc: Document, start: DocPos, end: DocPos) -> bool:
             else:
                 mid_p.runs = []
         if main_remove_ids:
-            doc.main.blocks = [
-                b
-                for b in doc.main.blocks
-                if not (isinstance(b, Paragraph) and b.id in main_remove_ids)
-            ]
+            kept: list[Any] = []
+            for b in doc.main.blocks:
+                if isinstance(b, Paragraph) and b.id in main_remove_ids:
+                    if not (kept and isinstance(kept[-1], Table)):
+                        continue
+                    # Word keeps a paragraph between two tables, and after the last one.
+                    b.runs = []
+                elif isinstance(b, Paragraph) and kept and kept[-1].id in main_remove_ids:
+                    kept.pop()  # this paragraph follows the table instead
+                kept.append(b)
+            doc.main.blocks = kept
     return True
 
 

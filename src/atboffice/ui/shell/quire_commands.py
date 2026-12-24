@@ -28,7 +28,7 @@ from atboffice.modules.writer.models.document import (
     TextItem,
 )
 from atboffice.modules.writer.models.properties import BorderProperties, ShadingProperties
-from atboffice.modules.writer.views import canvas_object_commands, doc_actions
+from atboffice.modules.writer.views import canvas_object_commands, doc_actions, wrap_points
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
 from atboffice.ui.components.style_drops import (
     DRAWING_DROPS,
@@ -53,6 +53,7 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "wrap_front",
     "wrap_through",
     "wrap_top_bottom",
+    "edit_wrap_points",
     "picRotate",
     "picCrop",
     "picReset",
@@ -711,6 +712,7 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "wrap_top_bottom": lambda: canvas_object_commands.wrap_top_bottom(
             canvas, status_cb=cmds._status
         ),
+        "edit_wrap_points": lambda: wrap_points.start(canvas, status_cb=cmds._status),
         # "Rotate Left 90°": counter-clockwise, as its label says (#514).
         "picRotate": lambda: canvas_object_commands.pic_rotate(
             canvas, -90.0, status_cb=cmds._status

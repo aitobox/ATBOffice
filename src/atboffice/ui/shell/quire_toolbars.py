@@ -197,6 +197,7 @@ _QUIRE_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "浮于文字上方": ("wrap_front", "浮于文字上方", True, False),
     "上下型": ("wrap_top_bottom", "上下型", True, False),
     "穿越型": ("wrap_through", "穿越型", True, False),
+    "编辑环绕顶点(&E)": ("edit_wrap_points", "编辑环绕顶点(&E)", True, False),
     # WordArt: Shape Drop
     "纯文本": ("wa_shape_plain", "纯文本", True, False),
     "波浪": ("wa_shape_wave", "波浪", True, False),
@@ -204,6 +205,9 @@ _QUIRE_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "下凹": ("wa_shape_arch_down", "下凹", True, False),
     "环形": ("wa_shape_circle", "环形", True, False),
 }
+
+
+WRAP_ITEMS = ("嵌入型", "四周型", "紧密型", "穿越型", "上下型", "衬于文字下方", "浮于文字上方")
 
 
 class QuireToolBarCluster:
@@ -915,7 +919,7 @@ class QuireToolBarCluster:
         self._add_drop(
             tb,
             "文字环绕",
-            ["嵌入型", "四周型", "紧密型", "穿越型", "上下型", "衬于文字下方", "浮于文字上方"],
+            [*WRAP_ITEMS, "编辑环绕顶点(&E)"],
             aid="pic_wrap_mode",
         )
         self._add(tb, "formatObject", "设置对象格式(&O)...", "设置对象格式对话框")
@@ -934,7 +938,7 @@ class QuireToolBarCluster:
         self._add_drop(
             tb,
             "文字环绕",
-            ["嵌入型", "四周型", "紧密型", "穿越型", "上下型", "衬于文字下方", "浮于文字上方"],
+            [*WRAP_ITEMS, "编辑环绕顶点(&E)"],
             aid="wa_wrap_mode",
         )
 

@@ -1,32 +1,31 @@
-# Epic #925: Word vs Quire R5 (#926–#930)
+# Epic #932: Quire table caret flow, layout and text wrapping (#933–#939)
 
-**Branch:** `agent/epic-925-word-craft-diff-r5` (base `main@fd223d06`)
+**Branch:** `agent/epic-932-quire-table-wrap-parity` (base `main@7995b98d`)
 
 One branch, one PR; issue-scoped commits.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #926 | `w:docGrid`, explicit zero `w:spacing` | done |
-| #927 | `w:wBefore`, `w:wAfter`, `w:tcW` auto | done; the widths follow a resized table |
-| #928 | Character borders, seams in cell fills | done, with other causes than the issue names (below) |
-| #929 | 10 ribbon controls | done, with the limits below |
-| #930 | Round 6 scenarios, markup guard, startup wait | done |
+| #933 | Paragraph after a table, tables in text and in cells | done |
+| #935 | Up/Down, Enter and Ctrl+Shift+Enter in tables, nested hit-testing | done |
+| #934 | Clicks right of a float, first-line indent, many obstacles | done |
+| #936 | Reflow around floats placed higher on the page, anchors that change page | done |
+| #938 | simplePos, character/line anchors, inside/outside margins, overlap, cells | done |
+| #937 | Vertical distances of outlines, concave outlines, Edit Wrap Points | done |
+| #939 | Table text wrapping, AutoFit to contents, Format Object, Layout Options | done |
 
 Worth knowing:
 
-- #928: the box was painted, but the shading of the next characters covered it. A run whose only formatting
-  was a border had none at all.
-- #928: the seams were not inside merged cells, which were already filled whole. They were between cells of
-  one colour; these are now filled in one pass.
-- #929: no reading is suggested in Phonetic Guide, because there is no pinyin dictionary. Horizontal in
-  Vertical is not in the Asian Layout menu. Conversion is character by character, without regional vocabulary.
-- #929: Compare covers text and table cells. Formatting, headers, footers and notes are not compared; added
-  or deleted table rows and pictures are counted in the status bar, not marked.
-- #929: WordArt from Quire's gallery is a picture, so the text tools do not reach it.
-- #930: `scenarios/word.json` is not in the repository, so 11 of the 23 scenarios are here.
+- #935: Down stopped at the start of a wrapped line in any paragraph, because the caret was drawn at the end
+  of the line above. Fixed with the table navigation.
+- #936: The document is laid out again, at most three times, with the object on its page from the start. An
+  object whose anchor would leave the page because of that stays as it was.
+- #938: Text in a cell wraps only around objects placed from the column, character, paragraph or line. A cell
+  does not know its place on the page while it is laid out.
+- #939: Columns follow the contents only in tables where no cell states a width (`w:tcW`). Word takes a stated
+  width first, and most files state one, so their layout does not change.
+- #939: Nested tables cannot float; their Text Wrapping group is disabled.
+- Tests that relied on the old behaviour were changed: documents that end in a table now have one more
+  paragraph, and four table fixtures now state a fixed layout.
 
-Found but not changed: `w:pgNumType` (page number start and format) and `w:textDirection` of a section, and
-`w:noWrap` and `w:hideMark` of a cell, are still dropped on save.
-
-Not run here, they need Windows with Office 2010 and craft-anything-cli: live `WINWORD.EXE` reopen,
-`paired-actions` with pixel comparison, `core-archives-compare` and the full `ui-audit`.
+Not run here, they need Windows with Office 2010: comparison with `WINWORD.EXE`.

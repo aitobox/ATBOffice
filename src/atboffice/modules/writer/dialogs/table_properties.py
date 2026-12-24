@@ -28,6 +28,11 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.dialogs.borders_shading import BordersShadingDialog
+from atboffice.modules.writer.dialogs.table_positioning import (
+    DEFAULT_POSITION,
+    TablePositioningDialog,
+)
+from atboffice.modules.writer.layout.table_autofit import columns_follow_text
 from atboffice.modules.writer.models.document import Table
 from atboffice.modules.writer.models.properties import (
     CellProperties,
@@ -276,13 +281,23 @@ class TablePropertiesDialog(QDialog):
         col_idx: int = 0,
         cell_props: CellProperties | None = None,
         active_tab: int = 0,
+        shown_grid: list[float] | None = None,
+        can_float: bool = True,
     ) -> None:
+        """``shown_grid`` is the column widths on the page: those of an automatic table
+        come from its text. A nested table cannot have text around it (``can_float``)."""
         super().__init__(parent)
         self.setWindowTitle(safe_tr("表格属性"))
         self.setModal(True)
         self.setMinimumWidth(440)
 
         self._table = table
+        self._can_float = can_float
+        self._shown_grid = (
+            [float(w) for w in shown_grid or table.grid]
+            if table is not None and columns_follow_text(table)
+            else None
+        )
         self._row_idx = max(0, row_idx)
         self._col_idx = max(0, col_idx)
 
@@ -298,6 +313,9 @@ class TablePropertiesDialog(QDialog):
             col_w = (
                 table.grid[min(self._col_idx, len(table.grid) - 1)] if table.grid else tot_w / 3.0
             )
+            if self._shown_grid:
+                tot_w = sum(self._shown_grid)
+                col_w = self._shown_grid[min(self._col_idx, len(self._shown_grid) - 1)]
             self._col_w = col_w
         else:
             self._tp = copy.deepcopy(table_props) if table_props else TableProperties()
@@ -402,6 +420,7 @@ class TablePropertiesDialog(QDialog):
         else:
             self.radio_align_left.setChecked(True)
 
+        self._start_align = self._alignment()
         self.btn_group_align.addButton(self.radio_align_left, 0)
         self.btn_group_align.addButton(self.radio_align_center, 1)
         self.btn_group_align.addButton(self.radio_align_right, 2)
@@ -425,15 +444,24 @@ class TablePropertiesDialog(QDialog):
         self.btn_group_wrap = QButtonGroup(self.tab_table)
         self.radio_wrap_none = QRadioButton(safe_tr("无(&N)"), self.group_table_wrap)
         self.radio_wrap_around = QRadioButton(safe_tr("环绕(&A)"), self.group_table_wrap)
-        self.radio_wrap_none.setChecked(True)
-        # Text-wrapping (floating) tables are not laid out yet: no hollow option (#516).
-        self.group_table_wrap.setVisible(False)
+        floating = self._tp.tblp is not None
+        self.radio_wrap_around.setChecked(floating)
+        self.radio_wrap_none.setChecked(not floating)
+        self.btn_positioning = QPushButton(safe_tr("定位(&P)..."), self.group_table_wrap)
+        self.btn_positioning.setEnabled(floating)
+        self.btn_positioning.clicked.connect(self._open_positioning)
+        self.radio_wrap_around.toggled.connect(self.btn_positioning.setEnabled)
+        # Like Word, a table with text around it has a position instead of an indent.
+        self.radio_wrap_around.toggled.connect(self._sync_indent)
+        self.group_table_wrap.setEnabled(self._can_float)
+        self._sync_indent()
 
         self.btn_group_wrap.addButton(self.radio_wrap_none, 0)
         self.btn_group_wrap.addButton(self.radio_wrap_around, 1)
         row_wrap.addWidget(self.radio_wrap_none)
         row_wrap.addWidget(self.radio_wrap_around)
         row_wrap.addStretch(1)
+        row_wrap.addWidget(self.btn_positioning)
         layout.addWidget(self.group_table_wrap)
 
         # Sub-dialog buttons
@@ -511,12 +539,13 @@ class TablePropertiesDialog(QDialog):
         self.group_col_size = QGroupBox(safe_tr("尺寸"), self.tab_column)
         row_sz = QHBoxLayout(self.group_col_size)
         self.check_col_width = QCheckBox(safe_tr("指定宽度(&W):"), self.group_col_size)
-        self.check_col_width.setChecked(True)
+        self.check_col_width.setChecked(self._shown_grid is None)
 
         self.spin_col_width = QDoubleSpinBox(self.group_col_size)
         self.spin_col_width.setRange(6.0, 1500.0)
         self.spin_col_width.setValue(self._col_w)
         self.spin_col_width.setSuffix(" pt")
+        self.spin_col_width.setEnabled(self.check_col_width.isChecked())
         self.check_col_width.toggled.connect(self.spin_col_width.setEnabled)
 
         row_sz.addWidget(self.check_col_width)
@@ -533,7 +562,7 @@ class TablePropertiesDialog(QDialog):
         self.group_cell_size = QGroupBox(safe_tr("尺寸"), self.tab_cell)
         row_sz = QHBoxLayout(self.group_cell_size)
         self.check_cell_width = QCheckBox(safe_tr("指定宽度(&W):"), self.group_cell_size)
-        has_cw = self._cp.w > 0
+        has_cw = self._cp.w > 0 and self._cp.w_type not in ("auto", "nil")
         self.check_cell_width.setChecked(has_cw)
 
         self.spin_cell_width = QDoubleSpinBox(self.group_cell_size)
@@ -594,6 +623,30 @@ class TablePropertiesDialog(QDialog):
             if res.get("shading") is not None:
                 self._tp.shd = copy.deepcopy(res["shading"])
 
+    def _alignment(self) -> str:
+        if self.radio_align_center.isChecked():
+            return "center"
+        return "right" if self.radio_align_right.isChecked() else "left"
+
+    def _sync_indent(self) -> None:
+        inline = not self.radio_wrap_around.isChecked()
+        self.label_indent.setEnabled(inline)
+        self.spin_table_indent.setEnabled(inline)
+
+    def _position(self) -> dict[str, str]:
+        """The table's position, or the one it gets when text first wraps around it."""
+        if self._tp.tblp is not None:
+            return dict(self._tp.tblp)
+        position = dict(DEFAULT_POSITION)
+        if not self.radio_align_left.isChecked():
+            position["tblpXSpec"] = "center" if self.radio_align_center.isChecked() else "right"
+        return position
+
+    def _open_positioning(self) -> None:
+        dlg = TablePositioningDialog(self, self._position(), self._tp.overlap)
+        if dlg.exec():
+            self._tp.tblp, self._tp.overlap = dlg.get_position()
+
     def _open_table_options(self) -> None:
         dlg = TableOptionsDialog(
             self,
@@ -643,6 +696,7 @@ class TablePropertiesDialog(QDialog):
         self.group_table_wrap.setTitle(safe_tr("文字环绕"))
         self.radio_wrap_none.setText(safe_tr("无(&N)"))
         self.radio_wrap_around.setText(safe_tr("环绕(&A)"))
+        self.btn_positioning.setText(safe_tr("定位(&P)..."))
 
         self.btn_borders_shading.setText(safe_tr("边框和底纹(&B)..."))
         self.btn_table_options.setText(safe_tr("选项(&O)..."))
@@ -680,17 +734,21 @@ class TablePropertiesDialog(QDialog):
     def get_properties(self) -> dict:
         """Return dict of current properties."""
         # Align
-        if self.radio_align_center.isChecked():
-            jc = "center"
-        elif self.radio_align_right.isChecked():
-            jc = "right"
-        else:
-            jc = "left"
+        jc = self._alignment()
+        realigned = jc != self._start_align
         self._tp.jc = jc
         indent = float(self.spin_table_indent.value())
         self._tp.ind = indent if indent > 0.0 or self._tp.ind is not None else None
         self._tp.cell_spacing = float(self._cell_spacing)
         self._tp.layout = "autofit" if self._auto_resize else "fixed"
+        if self.radio_wrap_around.isChecked():
+            floated = self._tp.tblp is not None
+            self._tp.tblp = self._position()
+            if floated and realigned:  # the alignment of such a table is its position
+                self._tp.tblp["tblpXSpec"] = jc
+                self._tp.tblp.pop("tblpX", None)
+        else:
+            self._tp.tblp, self._tp.overlap = None, ""
 
         # Table Width
         if self.check_table_width.isChecked():
@@ -728,7 +786,22 @@ class TablePropertiesDialog(QDialog):
             "row_props": self._rp,
             "cell_props": self._cp,
             "col_width": self.spin_col_width.value() if self.check_col_width.isChecked() else None,
+            "grid": self._stated_grid(),
         }
+
+    def _stated_grid(self) -> list[float] | None:
+        """Column widths to keep once a table whose columns followed its text gets a width."""
+        if self._shown_grid is None:
+            return None
+        grid = list(self._shown_grid)
+        at = min(self._col_idx, len(grid) - 1)
+        if self.check_col_width.isChecked():
+            grid[at] = float(self.spin_col_width.value())
+        elif self.check_cell_width.isChecked():
+            grid[at] = float(self.spin_cell_width.value())
+        elif self._auto_resize and not self.check_table_width.isChecked():
+            return None
+        return grid
 
     def apply_to_table(self, table: Table) -> None:
         """Apply the configured properties to ``table`` (see ``apply_table_properties``)."""

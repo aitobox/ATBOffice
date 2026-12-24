@@ -13,7 +13,7 @@ import re
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 from PySide6.QtCore import QObject, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
@@ -55,9 +55,18 @@ from atboffice.modules.writer.models.properties import (
     RevisionStamp,
     RunProperties,
 )
+from atboffice.modules.writer.models.table import blocks_holding, split_table_in
 from atboffice.modules.writer.views.line_geometry import (
     LineVisualGeometry,
     layout_metrics_geometry,
+)
+from atboffice.modules.writer.views.table_caret import (
+    in_body_table,
+    in_floating_table,
+    innermost_cell,
+    line_edge,
+    paragraph_ids,
+    vertical_step,
 )
 
 _PAGINATE_SIG_FN: Any = None
@@ -68,6 +77,32 @@ _WORD_TOKEN_RE = re.compile(
 _NON_WS_WORD_RE = re.compile(
     r"[A-Za-z0-9_]+|[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]|[^\w\s]+"
 )
+
+
+class _LineBox(NamedTuple):
+    """A laid out line on the page: its top, height and left edge, and its paragraph."""
+
+    top: float
+    height: float
+    left: float
+    line: Any
+    para: Paragraph
+
+
+def _closest_line(boxes: list[_LineBox], x: float, y: float) -> _LineBox | None:
+    """The line at height ``y``, or the nearest one. Of several side by side in that row,
+    the one closest to ``x``."""
+
+    def dy(box: _LineBox) -> float:
+        return max(box.top - y, y - box.top - box.height, 0.0)
+
+    def dx(box: _LineBox) -> float:
+        return max(box.left - x, x - box.left - box.line.width, 0.0)
+
+    if not boxes:
+        return None
+    best = min(boxes, key=dy)
+    return min((b for b in boxes if abs(b.top - best.top) < 0.5), key=dx)
 
 
 def _supports_incremental_pagination(fn: Any) -> bool:
@@ -187,6 +222,10 @@ class CaretController(QObject):
         self.revision_author: str = "User"
 
         # Blinking timer (500 ms)
+        # A caret put at the start of a wrapped line: the same offset also ends the line
+        # above, where it is drawn otherwise.
+        self.line_start_pos: DocPos | None = None
+
         self._blink_timer = QTimer(self)
         self._blink_timer.setInterval(500)
         self._blink_timer.timeout.connect(self._toggle_blink)
@@ -520,22 +559,17 @@ class CaretController(QObject):
     def _lines_canvas_to_pos(
         self, lines: Iterator[tuple[Paragraph, Any, float, float]], point_pt: QPointF
     ) -> DocPos | None:
-        best: tuple[Paragraph, Any, float] | None = None
-        best_dy = float("inf")
-        ty = point_pt.y()
-        for para, line, x0, y in lines:
-            bottom = y + max(line.height, 14.0)
-            dy = 0.0 if y <= ty <= bottom else min(abs(ty - y), abs(ty - bottom))
-            if dy < best_dy:
-                best_dy, best = dy, (para, line, x0)
-                if dy == 0.0:
-                    break
-        if best is None:
+        box = _closest_line(
+            [_LineBox(y, max(line.height, 14.0), x0, line, para) for para, line, x0, y in lines],
+            point_pt.x(),
+            point_pt.y(),
+        )
+        if box is None:
             return None
-        para, line, x0 = best
-        if not line.portions:
-            return DocPos(para.id, 0)
-        return DocPos(para.id, self.line_geometry(line).pt_to_offset(point_pt.x() - x0))
+        if not box.line.portions:
+            return DocPos(box.para.id, 0)
+        offset = self.line_geometry(box.line).pt_to_offset(point_pt.x() - box.left)
+        return DocPos(box.para.id, offset)
 
     def enter_drawing_story(self, owner: Any, point_pt: QPointF | None = None) -> bool:
         """Place the caret in ``owner``'s story: at ``point_pt`` (page points) or its end."""
@@ -661,6 +695,7 @@ class CaretController(QObject):
 
         target_pid = pos.para_id
         target_off = pos.offset
+        at_start = pos == self.line_start_pos
         pages = self.pagination.pages
         n_pages = len(pages)
         candidate_pages = self._find_para_pages(target_pid)
@@ -699,7 +734,9 @@ class CaretController(QObject):
                                                 line.portions[-1].char_offset
                                                 + line.portions[-1].length
                                             )
-                                            is_exact = l_start <= target_off <= l_end
+                                            is_exact = l_start <= target_off <= l_end and not (
+                                                at_start and l_start < target_off == l_end
+                                            )
                                             if is_exact or line is playout.lines[-1]:
                                                 x = (
                                                     cell_inner_x
@@ -732,7 +769,9 @@ class CaretController(QObject):
                             l_start = line.portions[0].char_offset
                             l_end = line.portions[-1].char_offset + line.portions[-1].length
 
-                            is_exact = l_start <= target_off <= l_end
+                            is_exact = l_start <= target_off <= l_end and not (
+                                at_start and l_start < target_off == l_end
+                            )
                             if is_exact or line is frag.lines[-1]:
                                 x = (
                                     page.body_left
@@ -848,58 +887,31 @@ class CaretController(QObject):
                 frag_y = page.body_top + best_col.top + best_frag.top
                 target_x = point_pt.x()
 
-                # Find the hit cell (or closest cell), then locate exact line & char offset
-                hit_cell = None
-                for rl in tl.rows:
-                    for cl in rl.cells:
-                        cell_left = frag_x + cl.x
-                        cell_right = cell_left + cl.width
-                        cell_top = frag_y + cl.y
-                        cell_bottom = cell_top + cl.height
-                        if (
-                            cell_left <= target_x <= cell_right
-                            and cell_top <= target_y <= cell_bottom
-                        ):
-                            hit_cell = cl.cell
-                            break
-                    if hit_cell is not None:
-                        break
-
-                cell_paras = (
-                    {b.id for b in hit_cell.blocks if isinstance(b, Paragraph)}
-                    if hit_cell is not None
-                    else set()
-                )
-                best_tbl_pos: DocPos | None = None
-                best_tbl_dist = float("inf")
+                # The cell under the point, the innermost one in nested tables, then the
+                # closest line in it. Outside every cell all the lines count.
+                hit_cell = innermost_cell(tl, frag_x, frag_y, target_x, target_y)
+                cell_paras = paragraph_ids(hit_cell) if hit_cell is not None else set()
+                table_lines: list[_LineBox] = []
                 for para, playout, p_top, cell_inner_x in iter_table_paragraphs(tl, frag_x, frag_y):
                     if cell_paras and para.id not in cell_paras:
                         continue
                     for line in playout.lines:
-                        l_top = p_top + line.top
-                        l_bottom = l_top + max(line.height, 14.0)
-                        dy = (
-                            0.0
-                            if l_top <= target_y <= l_bottom
-                            else min(abs(target_y - l_top), abs(target_y - l_bottom))
+                        table_lines.append(
+                            _LineBox(
+                                p_top + line.top,
+                                max(line.height, 14.0),
+                                cell_inner_x + line.indent_left,
+                                line,
+                                para,
+                            )
                         )
-                        if dy < best_tbl_dist:
-                            best_tbl_dist = dy
-                            if not line.portions:
-                                best_tbl_pos = DocPos(para.id, 0)
-                            else:
-                                # Geometry clamps clicks left of the line itself (RTL-aware).
-                                line_start_x = cell_inner_x + line.indent_left
-                                chosen_off = self.line_geometry(line).pt_to_offset(
-                                    target_x - line_start_x
-                                )
-                                best_tbl_pos = DocPos(para.id, chosen_off)
-                        if dy == 0.0:
-                            break
-                    if best_tbl_dist == 0.0 and best_tbl_pos is not None:
-                        return best_tbl_pos
-                if best_tbl_pos is not None:
-                    return best_tbl_pos
+                box = _closest_line(table_lines, target_x, target_y)
+                if box is not None:
+                    if not box.line.portions:
+                        return DocPos(box.para.id, 0)
+                    # Geometry clamps clicks left of the line itself (RTL-aware).
+                    offset = self.line_geometry(box.line).pt_to_offset(target_x - box.left)
+                    return DocPos(box.para.id, offset)
 
                 if hit_cell is not None:
                     for block in hit_cell.blocks:
@@ -914,34 +926,30 @@ class CaretController(QObject):
         if not best_frag.lines:
             return DocPos(best_frag.paragraph.id, 0)
 
-        # Find closest line in best_frag
-        best_line = best_frag.lines[0]
-        min_line_dist = float("inf")
+        # The closest line of best_frag; beside an object a row has a line on each side.
         cur_frag_top = page.body_top + best_col.top + best_frag.top
-
-        for line in best_frag.lines:
-            l_top = cur_frag_top + line.top
-            l_bottom = l_top + line.height
-            if l_top <= target_y <= l_bottom:
-                best_line = line
-                min_line_dist = 0
-                break
-            dist = min(abs(target_y - l_top), abs(target_y - l_bottom))
-            if dist < min_line_dist:
-                min_line_dist = dist
-                best_line = line
-
-        if not best_line.portions:
+        col_left = page.body_left + best_col.left
+        box = _closest_line(
+            [
+                _LineBox(
+                    cur_frag_top + line.top,
+                    line.height,
+                    col_left + line.indent_left,
+                    line,
+                    best_frag.paragraph,
+                )
+                for line in best_frag.lines
+            ],
+            point_pt.x(),
+            target_y,
+        )
+        if box is None or not box.line.portions:
             return DocPos(best_frag.paragraph.id, 0)
-
-        # Search across portions on this line
-        line_start_x = page.body_left + best_col.left + best_line.indent_left
-        target_x = point_pt.x()
 
         # Geometry clamps clicks left of the line itself; on RTL lines that is the end.
         return DocPos(
             best_frag.paragraph.id,
-            self.line_geometry(best_line).pt_to_offset(target_x - line_start_x),
+            self.line_geometry(box.line).pt_to_offset(point_pt.x() - box.left),
         )
 
     # -----------------------------------------------------------------------
@@ -969,6 +977,8 @@ class CaretController(QObject):
             pos = DocPos(p.id, max(0, min(pos.offset, plen(p))))
         if pos != self.pos:
             self.pending_r_pr = None
+        if pos != self.line_start_pos or reset_preferred_x:
+            self.line_start_pos = None
         self.pos = pos
         if extend_selection:
             self.selection.focus = pos
@@ -1084,6 +1094,8 @@ class CaretController(QObject):
         page_idx, pt, _ = self.pos_to_canvas(self.pos)
         if self.preferred_x is None:
             self.preferred_x = pt.x()
+        if self._move_in_table(page_idx, pt.y(), False, extend):
+            return
 
         # Target point ~15pt above current line top
         target_pt = QPointF(self.preferred_x, pt.y() - 15.0)
@@ -1093,14 +1105,61 @@ class CaretController(QObject):
             prev_page = self.pagination.pages[target_page]
             target_pt.setY(prev_page.height - 20.0)
 
-        new_pos = self.canvas_to_pos(target_page, target_pt)
+        new_pos = self._leave_line(
+            self.canvas_to_pos(target_page, target_pt),
+            (target_page, target_pt.y()),
+            (page_idx, pt.y()),
+            down=False,
+        )
         self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
+
+    def _move_in_table(self, page_idx: int, y: float, down: bool, extend: bool) -> bool:
+        """Up or Down from a table cell; False when the caret is not in one."""
+        if not in_body_table(self):
+            return False
+        old, self.line_start_pos = self.line_start_pos, None
+        target = vertical_step(self, page_idx, y, self.preferred_x or 0.0, down)
+        if target is None:  # nothing above or below the table
+            self.line_start_pos = old
+            target = self.pos
+        self.set_pos(target, extend_selection=extend, reset_preferred_x=False)
+        return True
+
+    def _leave_line(
+        self, found: DocPos, aim: tuple[int, float], here: tuple[int, float], *, down: bool
+    ) -> DocPos:
+        """``found`` at page and height ``aim``, or the next line by structure if the caret
+        would stay on its line ``here``, or stray into a table beside the text."""
+        page_idx, y = here
+        old, self.line_start_pos = self.line_start_pos, None
+
+        def off_aim(at: tuple[int, QPointF, float]) -> tuple[bool, float]:
+            return at[0] != aim[0], abs(at[1].y() - aim[1])
+
+        drawn = self.pos_to_canvas(found)
+        self.line_start_pos = found
+        as_start = self.pos_to_canvas(found)
+        if off_aim(as_start) < off_aim(drawn):  # it starts the line that was aimed at
+            drawn = as_start
+        else:
+            self.line_start_pos = None
+        moved = drawn[0] != page_idx or abs(drawn[1].y() - y) > 0.5
+        if moved and not in_floating_table(self, found):
+            return found
+        self.line_start_pos = None
+        target = vertical_step(self, page_idx, y, self.preferred_x or 0.0, down)
+        if target is None:
+            self.line_start_pos = old
+            return self.pos if moved else found
+        return target
 
     def move_down(self, extend: bool = False) -> None:
         """Move caret down to the line below, maintaining preferred horizontal coordinate."""
         page_idx, pt, h = self.pos_to_canvas(self.pos)
         if self.preferred_x is None:
             self.preferred_x = pt.x()
+        if self._move_in_table(page_idx, pt.y(), True, extend):
+            return
 
         # Target point ~15pt below current line bottom
         target_pt = QPointF(self.preferred_x, pt.y() + h + 10.0)
@@ -1111,7 +1170,12 @@ class CaretController(QObject):
             target_page = page_idx + 1
             target_pt.setY(20.0)
 
-        new_pos = self.canvas_to_pos(target_page, target_pt)
+        new_pos = self._leave_line(
+            self.canvas_to_pos(target_page, target_pt),
+            (target_page, target_pt.y()),
+            (page_idx, pt.y()),
+            down=True,
+        )
         self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
 
     def move_page(self, down: bool, extend: bool = False) -> None:
@@ -1221,14 +1285,22 @@ class CaretController(QObject):
     def move_line_start(self, extend: bool = False) -> None:
         """Move caret to the beginning of the current layout line."""
         page_idx, pt, _ = self.pos_to_canvas(self.pos)
-        new_pos = self.canvas_to_pos(page_idx, QPointF(0.0, pt.y() + 2.0))
-        self.set_pos(new_pos, extend_selection=extend)
+        new_pos = line_edge(self, page_idx, pt.y(), end=False) or self.canvas_to_pos(
+            page_idx, QPointF(0.0, pt.y() + 2.0)
+        )
+        self.line_start_pos = new_pos
+        if abs(self.pos_to_canvas(new_pos)[1].y() - pt.y()) > 0.5:
+            self.line_start_pos = None
+        self.preferred_x = None
+        self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
 
     def move_line_end(self, extend: bool = False) -> None:
         """Move caret to the end of the current layout line."""
         page_idx, pt, _ = self.pos_to_canvas(self.pos)
         page = self.pagination.pages[page_idx]
-        new_pos = self.canvas_to_pos(page_idx, QPointF(page.width, pt.y() + 2.0))
+        new_pos = line_edge(self, page_idx, pt.y(), end=True) or self.canvas_to_pos(
+            page_idx, QPointF(page.width, pt.y() + 2.0)
+        )
         self.set_pos(new_pos, extend_selection=extend)
 
     def move_doc_start(self, extend: bool = False) -> None:
@@ -1380,7 +1452,7 @@ class CaretController(QObject):
         lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         for idx, line in enumerate(lines):
             if idx > 0:
-                self.insert_paragraph_break()
+                self.break_paragraph()
             if line:
                 parts = line.split("\t")
                 for t_idx, part in enumerate(parts):
@@ -1621,9 +1693,57 @@ class CaretController(QObject):
                 self.preferred_x = None
                 self.repaginate_and_refresh()
 
+    def _leading_table(self) -> Table | None:
+        """The table with no paragraph above it that the caret is at the very start of."""
+        if not self.selection.is_collapsed or self.pos.offset > 0:
+            return None
+        inf = info(self.doc, self.pos.para_id)
+        if not inf or not inf["parents"]:
+            return None
+        table, cell = inf["parents"][-1]["tbl"], inf["parents"][-1]["cell"]
+        if cell is not table.rows[0].cells[0] or cell.blocks[0] is not inf["p"]:
+            return None
+        blocks = blocks_holding(self.doc, table) or []
+        at = next((i for i, b in enumerate(blocks) if b is table), 0)
+        return None if at > 0 and isinstance(blocks[at - 1], Paragraph) else table
+
     @_text_edit("键入")
     def insert_paragraph_break(self) -> None:
-        """Handle Enter / Return key: split paragraph into two in its owning container."""
+        """Handle Enter / Return key.
+
+        At the start of a table that nothing stands above, it makes a paragraph there, as
+        in Word. Anywhere else it splits the paragraph.
+        """
+        table = self._leading_table()
+        if table is None:
+            self.break_paragraph()
+            return
+        self._split_table(table, 0)
+
+    @_text_edit("拆分表格")
+    def split_table(self) -> bool:
+        """Ctrl+Shift+Enter: split the caret's table above its row; False outside a table."""
+        inf = info(self.doc, self.pos.para_id)
+        if not inf or not inf["parents"]:
+            return False
+        table, row = inf["parents"][-1]["tbl"], inf["parents"][-1]["row"]
+        self._split_table(table, next(i for i, r in enumerate(table.rows) if r is row))
+        return True
+
+    def _split_table(self, table: Table, row: int) -> None:
+        between = split_table_in(self.doc, table, row)
+        if between is None:
+            return
+        if self.tracking():
+            between.mark_ins = self.revision_stamp()
+        self.pos = DocPos(between.id, 0)
+        self.selection = Selection(self.pos, self.pos)
+        self.preferred_x = None
+        self.repaginate_and_refresh()
+
+    @_text_edit("键入")
+    def break_paragraph(self) -> None:
+        """Split the paragraph at the caret into two in its owning container."""
         if not self.selection.is_collapsed:
             self.delete_selection()
 
@@ -1837,7 +1957,11 @@ class CaretController(QObject):
             return True
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if ctrl and shift:
-                self.insert_break("column")
+                inf = info(self.doc, self.pos.para_id)
+                if inf and inf["parents"]:
+                    self.split_table()
+                else:
+                    self.insert_break("column")
             elif ctrl:
                 self.insert_break("page")
             elif shift:

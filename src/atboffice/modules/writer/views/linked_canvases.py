@@ -119,6 +119,7 @@ _CANVAS_STATE = (
     "table_pen",
     "shape_tool",
     "crop_mode",
+    "wrap_points_mode",
     "reading_pages",
     "hf_edit_kind",
     "_hf_body_pos",
