@@ -446,6 +446,9 @@ def _run_style(
     color = first_color(child(r_pr, "solidFill"), ctx.theme)
     if color is not None:
         out["color"] = color[0]
+    effects = _text_effects(r_pr, ctx)
+    if effects is not None:
+        out["effects"] = effects
     return out
 
 

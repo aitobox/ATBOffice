@@ -90,7 +90,13 @@ def test_report_filters_move_with_the_table() -> None:
     assert sheet.pivot_views[0].page_cells == [(2, 1)]
     assert (2, 1) in sheet.pivot_views[0].filter_cells
     structure.shift_rows(workbook, sheet, 3, 1)  # between the filter and the table
-    assert sheet.pivot_views == []
+    (view,) = sheet.pivot_views
+    assert (view.r1, view.page_cells) == (5, [(2, 1)])
+    assert (2, 1) in view.filter_cells and (3, 1) not in view.filter_cells
+    structure.shift_rows(workbook, sheet, 2, -1)  # the filter's own row is deleted
+    (view,) = sheet.pivot_views
+    assert (view.r1, view.page_cells) == (4, [])
+    assert view.filter_cells and all(r >= view.r1 for r, _c in view.filter_cells)
 
 
 def test_report_filter_button_is_painted(qtbot) -> None:

@@ -2371,8 +2371,9 @@ def _object_xml(
     # Text body
     tx_body = ""
     if getattr(obj, "text", "") or obj.kind == "textbox":
-        effects = {"shadow": None, "glow": None} | (obj.text_effects or {})
-        tx_body = shape_text_body_xml(obj, _drawing_effects_xml(SimpleNamespace(**effects)))
+        tx_body = shape_text_body_xml(
+            obj, lambda effects: _drawing_effects_xml(SimpleNamespace(**effects))
+        )
 
     nv_sp_pr = f'<xdr:nvSpPr>{c_nv_pr}<xdr:cNvSpPr txBox="{is_tb}"/></xdr:nvSpPr>'
     return (

@@ -130,6 +130,18 @@ def _text_effects(obj: Any, params: StyleObjectsParams) -> dict[str, Any]:
     return {} if new == now else {"text_effects": new or None}
 
 
+def _with_text(member: Any, params: StyleObjectsParams) -> Any:
+    """A copy of a group's ``member``, and of the members of that, with the text settings."""
+    out = member.clone()
+    if member.kind != "image":
+        for name, value in _text_effects(member, params).items():
+            setattr(out, name, value)
+        if params.text is not None:
+            out.text_color = params.text.upper()
+    out.children = [_with_text(o, params) for o in member.children]
+    return out
+
+
 def _check_color(value: str | None, what: str, none: bool = True) -> None:
     if value is None or (none and value == "none") or _HEX.fullmatch(value):
         return
@@ -202,6 +214,8 @@ def style_objects(session: DocumentSession, params: StyleObjectsParams) -> dict[
         values[obj.id] = {**common, **({} if obj.kind == "image" else shape_only)}
         if letters and obj.kind != "image":
             values[obj.id] |= _text_effects(obj, params)
+            if obj.children:
+                values[obj.id]["children"] = [_with_text(o, params) for o in obj.children]
         if params.arrows is not None and is_line(obj):
             values[obj.id] |= _arrowheads(obj, params.arrows)
         if params.effect is not None:

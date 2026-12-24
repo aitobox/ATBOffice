@@ -56,6 +56,21 @@ class CellAnchorPoint:
         )
 
 
+def _plain_effects(effects: dict[str, Any] | None) -> dict[str, Any]:
+    """WordArt styling without its fill, which is not plain data."""
+    return {k: dict(v) for k, v in (effects or {}).items() if k != "fill"}
+
+
+def _plain_runs(text_runs: dict[str, Any]) -> dict[str, Any]:
+    def plain(fmt: dict[str, Any]) -> dict[str, Any]:
+        effects = _plain_effects(fmt.get("effects"))
+        rest = {k: v for k, v in fmt.items() if k != "effects"}
+        return {**rest, "effects": effects} if effects else rest
+
+    lines = [{**line, "runs": [plain(r) for r in line["runs"]]} for line in text_runs["lines"]]
+    return {"base": plain(text_runs["base"]), "lines": lines}
+
+
 @dataclass
 class FloatingObject:
     """Floating graphic element anchored over a worksheet."""
@@ -243,8 +258,8 @@ class FloatingObject:
         if not self.text_wrap:
             d["text_wrap"] = False
         if self.text_runs is not None:
-            d["text_runs"] = copy.deepcopy(self.text_runs)
-        effects = {k: dict(v) for k, v in (self.text_effects or {}).items() if k != "fill"}
+            d["text_runs"] = _plain_runs(self.text_runs)
+        effects = _plain_effects(self.text_effects)
         if effects:
             d["text_effects"] = effects
         if self.xfrm_size is not None:

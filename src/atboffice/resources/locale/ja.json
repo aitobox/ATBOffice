@@ -8714,5 +8714,6 @@
   "Protect and Share Workbook": "ブックの保護と共有",
   "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": "ATBOffice では、1 つのブックを複数のユーザーが同時に編集することはできません。代わりに変更箇所を表示し、1 つずつ承諾または元に戻すことができます。",
   "Share Workbook...": "ブックの共有...",
-  "Protect and Share Workbook...": "ブックの保護と共有..."
+  "Protect and Share Workbook...": "ブックの保護と共有...",
+  "Protect Workbook...": "ブックの保護..."
 }

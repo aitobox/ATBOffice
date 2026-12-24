@@ -8714,5 +8714,6 @@
   "Protect and Share Workbook": "통합 문서 보호 및 공유",
   "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": "ATBOffice에서는 여러 사람이 한 통합 문서를 동시에 편집할 수 없습니다. 대신 변경 내용을 표시한 다음 하나씩 적용하거나 취소할 수 있습니다.",
   "Share Workbook...": "통합 문서 공유...",
-  "Protect and Share Workbook...": "통합 문서 보호 및 공유..."
+  "Protect and Share Workbook...": "통합 문서 보호 및 공유...",
+  "Protect Workbook...": "통합 문서 보호..."
 }

@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import copy
 import io
+import json
 import zipfile
 
 import pytest
+from PySide6.QtCore import QRect
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QColorDialog, QDialog, QMessageBox
 
 from atboffice.control.commands import CommandError
@@ -19,7 +22,9 @@ from atboffice.modules.spreadsheet.commands.object_style import StyleObjectsPara
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
 from atboffice.modules.spreadsheet.models.floating_object import AnchorType, FloatingObject
+from atboffice.modules.spreadsheet.models.shape_text import make_text_runs, retext, text_lines
 from atboffice.modules.spreadsheet.models.tracked_changes import is_tracking
+from atboffice.modules.spreadsheet.views.object_layer import SpreadsheetObjectLayer
 from atboffice.ui.shell import ledger_ribbon_tools as tools
 from atboffice.ui.shell.ledger_ribbon import build_ledger_ribbon_spec
 from atboffice.ui.shell.ledger_window import LedgerWindow
@@ -207,3 +212,124 @@ def test_share_dialog_is_translated(window) -> None:
         assert dialog.notice.wordWrap()
     finally:
         load_locale("zh-CN")
+
+
+# -- text whose runs differ ------------------------------------------------------------------
+
+
+def _run(text: str, size: float, color: str, **more) -> dict:
+    return {"text": text, "size": size, "family": "Arial", "bold": False, "italic": False} | {
+        "color": color,
+        **more,
+    }
+
+
+def _mixed(win: LedgerWindow, *runs: dict, **fields) -> FloatingObject:
+    """A box read with ``runs``: the whole-text fields describe the last one."""
+    last = runs[-1]
+    effects = last.get("effects")
+    obj = _add(win, text_color=last["color"], text_effects=effects, **fields)
+    obj.text, obj.font_family, obj.font_size = "".join(r["text"] for r in runs), "Arial", 28
+    obj.fill_type, obj.line_visible = "none", False
+    obj.text_runs = make_text_runs(obj, [{"align": "left", "runs": list(runs)}])
+    assert obj.text_runs is not None
+    return obj
+
+
+GREEN = {"color": "#00B050", "alpha": 1.0, "width": 1.0}
+PLAIN = _run("Plain ", 11.0, "#FF0000")
+ART = _run("Art", 28.0, "#000000", effects={"fill": GRADIENT, "line": GREEN})
+
+
+def _saved_runs(win: LedgerWindow) -> list[dict]:
+    return text_lines(_reread(win))[0]["runs"]
+
+
+def test_wordart_of_one_run_is_not_given_to_the_others(window) -> None:
+    _mixed(window, copy.deepcopy(PLAIN), copy.deepcopy(ART))
+    tools.style_objects(window, fill="#FFFFFF")  # writes the drawing anew
+    plain, art = _saved_runs(window)
+    assert "effects" not in plain and plain["color"] == "#FF0000"
+    assert art["effects"]["line"] == GREEN and art["effects"]["fill"].stops == GRADIENT.stops
+
+
+def test_runs_that_differ_only_in_wordart_are_kept_apart(window) -> None:
+    same = _run("Plain ", 28.0, "#000000")
+    _mixed(window, same, copy.deepcopy(ART))
+    plain, art = _saved_runs(window)
+    assert "effects" not in plain and art["effects"]["line"] == GREEN
+
+
+def test_an_outline_for_all_the_text_leaves_the_runs_their_own_format(window) -> None:
+    _mixed(window, copy.deepcopy(PLAIN), copy.deepcopy(ART))
+    tools.style_objects(window, text_line="#0000FF")
+    plain, art = _saved_runs(window)
+    assert (plain["size"], plain["color"], art["size"]) == (11.0, "#FF0000", 28.0)
+    assert plain["effects"]["line"]["color"] == art["effects"]["line"]["color"] == "#0000FF"
+    assert "fill" not in plain["effects"] and "fill" in art["effects"]
+    tools.style_objects(window, text="#7030A0")
+    assert [r["color"] for r in _saved_runs(window)] == ["#7030A0"] * 2
+    assert all("fill" not in r["effects"] for r in _saved_runs(window))
+
+
+def test_typing_keeps_the_wordart_of_a_run(window) -> None:
+    obj = _mixed(window, copy.deepcopy(PLAIN), copy.deepcopy(ART))
+    retext(obj, "Plain Arts")
+    plain, art = text_lines(obj)[0]["runs"]
+    assert (plain["text"], art["text"]) == ("Plain ", "Arts")
+    assert "effects" not in plain and art["effects"]["line"] == GREEN
+    json.dumps(obj.to_dict())
+
+
+def _paint(obj: FloatingObject) -> QImage:
+    image = QImage(220, 120, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    painter = QPainter(image)
+    SpreadsheetObjectLayer._paint_object_text(painter, obj, QRect(0, 0, 220, 120))
+    painter.end()
+    return image
+
+
+def _ink(image: QImage, wanted) -> set[tuple[int, int]]:
+    return {
+        (x, y)
+        for x in range(image.width())
+        for y in range(image.height())
+        if wanted(image.pixelColor(x, y))
+    }
+
+
+def test_mixed_text_with_an_outline_keeps_its_sizes_on_screen(window) -> None:
+    obj = _mixed(window, _run("small ", 9.0, "#000000"), _run("Big", 30.0, "#0000FF"))
+    before = _ink(_paint(obj), lambda c: c.lightness() < 200)
+    tools.style_objects(window, text_line="#00FF00")
+    image = _paint(_shape(window))
+    after = _ink(image, lambda c: c.lightness() < 200)
+    green = _ink(image, lambda c: c.green() > 180 and c.red() < 120 and c.blue() < 160)
+
+    def height(ink: set[tuple[int, int]]) -> int:
+        return max(y for _x, y in ink) - min(y for _x, y in ink)
+
+    assert green and abs(height(after) - height(before)) <= 3
+    assert _ink(image, lambda c: c.blue() > 180 and c.red() < 90 and c.green() < 90)
+
+
+@pytest.mark.parametrize("vert", ["vert", "vert270"])
+def test_vertical_text_shows_its_outline(window, vert: str) -> None:
+    obj = _add(window, text_vert=vert, font_size=28)
+    tools.style_objects(window, text_line="#00FF00")
+    green = _ink(_paint(obj), lambda c: c.green() > 180 and c.red() < 120 and c.blue() < 120)
+    xs, ys = [x for x, _y in green], [y for _x, y in green]
+    assert green and max(ys) - min(ys) > max(xs) - min(xs)  # still turned
+
+
+def test_text_settings_reach_the_shapes_of_a_group(window) -> None:
+    group = _add(window)
+    group.kind, group.text = "group", ""
+    group.children = [FloatingObject(id=2, kind="textbox", text="a"), FloatingObject(id=3)]
+    tools.style_objects(window, text="#FF0000", text_line="#0000FF")
+    for member in _shape(window).children:
+        assert member.text_color == "#FF0000"
+        assert member.text_effects["line"]["color"] == "#0000FF"
+    window.spreadsheet_view.grid.undo()
+    assert [m.text_effects for m in _shape(window).children] == [None, None]

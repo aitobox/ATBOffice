@@ -58,6 +58,7 @@ from atboffice.modules.spreadsheet.views.object_painting import (
     paint_image,
     paint_outer_effects,
     paint_slicer,
+    paint_wordart_text,
     simple_path,
 )
 from atboffice.modules.spreadsheet.views.shape_text_painting import natural_width, paint_text_lines
@@ -856,7 +857,9 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 flags |= int(Qt.TextFlag.TextDontClip)
 
             def draw(box: QRectF) -> None:
-                if lines is None:
+                if lines is None and obj.text_effects:
+                    paint_wordart_text(painter, obj, box, font, flags)
+                elif lines is None:
                     painter.drawText(box, flags, obj.text)
                 else:
                     paint_text_lines(painter, lines, box, font, flags=flags, dpi=dpi)
@@ -874,10 +877,6 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     float(text_rect.width()),
                 )
                 draw(swapped)
-            elif getattr(obj, "text_effects", None):
-                from atboffice.modules.spreadsheet.views.object_painting import paint_wordart_text
-
-                paint_wordart_text(painter, obj, text_rect, font, flags)
             else:
                 draw(text_rect)
         finally:

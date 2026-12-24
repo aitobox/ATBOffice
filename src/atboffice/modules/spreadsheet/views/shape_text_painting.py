@@ -8,7 +8,16 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QTextCharFormat, QTextLayout, QTextOption
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPainterPath,
+    QTextCharFormat,
+    QTextLayout,
+    QTextLine,
+    QTextOption,
+)
 
 
 def run_font(run: dict[str, Any], dpi: float) -> QFont:
@@ -42,7 +51,8 @@ def _layout(line: dict[str, Any], default: QFont, width: float | None, dpi: floa
         span.length = len(run["text"].encode("utf-16-le")) // 2
         fmt = QTextCharFormat()
         fmt.setFont(run_font(run, dpi))
-        fmt.setForeground(QColor(run["color"]))
+        # Letters with WordArt styling are painted as outlines instead (_paint_styled_runs).
+        fmt.setForeground(QColor(0, 0, 0, 0) if run.get("effects") else QColor(run["color"]))
         span.format = fmt
         ranges.append(span)
         start += span.length
@@ -64,6 +74,29 @@ def natural_width(lines: list[dict[str, Any]], default: QFont, dpi: float) -> fl
         layout = _layout(line, default, None, dpi)
         widths += [layout.lineAt(i).naturalTextWidth() for i in range(layout.lineCount())]
     return max(widths)
+
+
+def _paint_styled_runs(
+    painter: QPainter, line: dict[str, Any], layout: QTextLayout, row: QTextLine, origin: QPointF
+) -> None:
+    """Draw the runs of ``row`` that have WordArt styling."""
+    from atboffice.modules.spreadsheet.views.object_painting import paint_text_path
+
+    start = 0
+    for run in line["runs"]:
+        end = start + len(run["text"].encode("utf-16-le")) // 2
+        first = max(start, row.textStart())
+        count = min(end, row.textStart() + row.textLength()) - first
+        start = end
+        if not run.get("effects") or count <= 0:
+            continue
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.WindingFill)
+        for glyphs in layout.glyphRuns(first, count):
+            face = glyphs.rawFont()
+            for index, at in zip(glyphs.glyphIndexes(), glyphs.positions(), strict=True):
+                path.addPath(face.pathForGlyph(index).translated(origin + at))
+        paint_text_path(painter, path, run["effects"], run["color"])
 
 
 def paint_text_lines(
@@ -89,6 +122,7 @@ def paint_text_lines(
             row = layout.lineAt(i)
             spare = rect.width() - row.naturalTextWidth()
             shift = {"center": spare / 2.0, "right": spare}.get(line["align"], 0.0)
+            _paint_styled_runs(painter, line, layout, row, QPointF(rect.left() + shift, y))
             row.draw(painter, QPointF(rect.left() + shift, y))
         if layout.lineCount():
             last = layout.lineAt(layout.lineCount() - 1)

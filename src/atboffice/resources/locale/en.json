@@ -47368,5 +47368,10 @@
     "where": [
       "src/atboffice/ui/shell/ledger_workbook_tools.py"
     ]
+  },
+  "Protect Workbook...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_workbook_tools.py"
+    ]
   }
 }

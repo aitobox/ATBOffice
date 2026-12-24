@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
@@ -53,7 +54,8 @@ def _fill_xml(fill: Any, color: str) -> str:
     return f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
 
 
-def _run_xml(run: dict[str, Any], effects: dict[str, Any], effects_xml: str) -> str:
+def _run_xml(run: dict[str, Any], effect_list: Callable[[dict[str, Any]], str]) -> str:
+    effects = run.get("effects") or {}
     face = quoteattr(str(run["family"]))
     flags = "".join(
         f' {attr}="1"' for attr, key in (("b", "bold"), ("i", "italic")) if run.get(key)
@@ -61,7 +63,7 @@ def _run_xml(run: dict[str, Any], effects: dict[str, Any], effects_xml: str) -> 
     return (
         f'<a:r><a:rPr lang="en-US" sz="{round(float(run["size"]) * 100)}"{flags}>'
         f"{_outline_xml(effects.get('line'))}{_fill_xml(effects.get('fill'), _hex(run['color']))}"
-        f"{effects_xml}<a:latin typeface={face}/><a:ea typeface={face}/></a:rPr>"
+        f"{effect_list(effects)}<a:latin typeface={face}/><a:ea typeface={face}/></a:rPr>"
         f"<a:t>{escape(run['text'])}</a:t></a:r>"
     )
 
@@ -85,15 +87,17 @@ def _body_pr_xml(obj: Any) -> str:
     return f"<a:bodyPr {' '.join(attrs)}/>"
 
 
-def shape_text_body_xml(obj: Any, effects_xml: str = "") -> str:
+def shape_text_body_xml(
+    obj: Any, effect_list: Callable[[dict[str, Any]], str] = lambda _effects: ""
+) -> str:
     """The text of ``obj``: one paragraph per line, one run per format.
 
-    ``effects_xml`` is the ``a:effectLst`` of its text, which every run gets.
+    ``effect_list`` makes the ``a:effectLst`` of a run's WordArt styling.
     """
-    effects = obj.text_effects or {}
     lines = text_lines(obj)
     if lines is None:
         whole = {key: getattr(obj, name) for key, name in RUN_FIELDS.items()}
+        whole["effects"] = obj.text_effects
         lines = [
             {"align": obj.text_align, "runs": [{"text": text, **whole}]}
             for text in (obj.text or "").split("\n")
@@ -101,7 +105,7 @@ def shape_text_body_xml(obj: Any, effects_xml: str = "") -> str:
     paragraphs = []
     for line in lines:
         algn = _ALGN.get(line["align"])
-        runs = "".join(_run_xml(run, effects, effects_xml) for run in line["runs"])
+        runs = "".join(_run_xml(run, effect_list) for run in line["runs"])
         p_pr = f'<a:pPr algn="{algn}"/>' if algn else ""
         paragraphs.append(f"<a:p>{p_pr}{runs}</a:p>")
     return f"<xdr:txBody>{_body_pr_xml(obj)}<a:lstStyle/>{''.join(paragraphs)}</xdr:txBody>"
