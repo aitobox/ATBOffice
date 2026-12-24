@@ -1048,7 +1048,13 @@ class PptxShapeParserMixin:
                         for rid, rel in rel_map.items()
                         if str(getattr(rel, "type", "")).endswith("diagramDrawing")
                     ]
-                    if len(drawing_rels) == 1:
+                    # With other diagrams on the slide the drawing may be one of theirs.
+                    diagrams = [
+                        rel
+                        for rel in rel_map.values()
+                        if str(getattr(rel, "type", "")).endswith("diagramData")
+                    ]
+                    if len(drawing_rels) == 1 and len(diagrams) == 1:
                         drawing_rid = drawing_rels[0][0]
                 if drawing_rid and drawing_rid in rel_map:
                     drw_rel = rel_map[drawing_rid]

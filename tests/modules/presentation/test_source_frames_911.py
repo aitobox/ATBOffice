@@ -19,6 +19,8 @@ from atboffice.modules.presentation.io.pptx_writer import write_pptx
 from atboffice.modules.presentation.models.presentation import Presentation
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import TextBody
+from atboffice.modules.presentation.views.chart_item import ChartGraphicsItem
+from atboffice.modules.presentation.views.shape_clipboard import shapes_from_mime, shapes_to_mime
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import SourcePackage
 
@@ -188,6 +190,31 @@ def test_frame_moved_to_a_new_deck_brings_its_parts(kind: str) -> None:
     assert wanted <= {_part(saved, n) for n in _names(saved)}
 
 
+def test_smartart_in_a_scaled_group_counts_as_untouched() -> None:
+    grouped = io.BytesIO()
+    head = (
+        '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="40" name="Group"/><p:cNvGrpSpPr/><p:nvPr/>'
+        '</p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4572000" cy="3429000"/>'
+        '<a:chOff x="0" y="0"/><a:chExt cx="9144000" cy="6858000"/></a:xfrm></p:grpSpPr>'
+    )
+    with zipfile.ZipFile(io.BytesIO(_with_drawing())) as src:
+        with zipfile.ZipFile(grouped, "w") as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == SLIDE:
+                    data = data.replace(b"<p:graphicFrame>", head.encode() + b"<p:graphicFrame>")
+                    data = data.replace(b"</p:graphicFrame>", b"</p:graphicFrame></p:grpSp>")
+                dst.writestr(name, data)
+    source = grouped.getvalue()
+    pres = read_pptx(source)
+    diagram = pres.slides[0].shapes[0].kids[0]
+    assert diagram.sa and diagram.w == pytest.approx(4333884 / 12700 / 2, abs=0.1)
+    _add_textbox(pres)
+    saved = write_pptx(pres)
+    assert _names(saved) == _names(source)
+    assert b":relIds " in _part(saved, SLIDE)
+
+
 def test_edited_smartart_is_written_from_the_model() -> None:
     pres = read_pptx(SMARTART)
     shape = _frame(pres)
@@ -258,3 +285,145 @@ def test_scatter_axis_bounds_and_marker_round_trip(kind: str) -> None:
         assert {name: again.ax[key][name] for name in wanted} == wanted
     if kind == "scatter":
         assert again.series[0].marker == series.marker
+
+
+def _rewrite(source: bytes, changes: dict[str, bytes | None], renames: dict | None = None) -> bytes:
+    """``source`` with parts replaced, added or (None) removed, and some renamed."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(source)) as src, zipfile.ZipFile(out, "w") as dst:
+        for name in src.namelist():
+            if name not in changes:
+                dst.writestr((renames or {}).get(name, name), src.read(name))
+        for name, data in changes.items():
+            if data is not None:
+                dst.writestr(name, data)
+    return out.getvalue()
+
+
+def _linked_to_slide() -> bytes:
+    data = _part(SMARTART.read_bytes(), "ppt/diagrams/data1.xml")
+    link = (
+        b'<a:rPr><a:hlinkClick xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/'
+        b'relationships" r:id="rId1" action="ppaction://hlinksldjump"/></a:rPr><a:t>'
+    )
+    assert b"<a:t>" in data
+    root = ET.fromstring(data)
+    run = next(el for el in root.iter() if el.tag.endswith("}r"))
+    for props in [el for el in run if el.tag.endswith("}rPr")]:
+        run.remove(props)
+    data = ET.tostring(root).replace(b"<a:r><a:t>", b"<a:r>" + link, 1)
+    assert b"hlinkClick" in data
+    rels = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+        'relationships/slide" Target="../slides/slide1.xml"/></Relationships>'
+    )
+    return _rewrite(
+        SMARTART.read_bytes(),
+        {"ppt/diagrams/data1.xml": data, "ppt/diagrams/_rels/data1.xml.rels": rels.encode()},
+    )
+
+
+def test_copied_diagram_with_a_slide_link_does_not_copy_the_deck() -> None:
+    source = _linked_to_slide()
+    pres = read_pptx(source)
+    twin = _frame(pres).clone()
+    twin.id = "twin"
+    pres.slides[0].shapes.append(twin)
+    saved = write_pptx(pres)
+    _assert_no_dangling_rels(saved)
+    added = _names(saved) - _names(source)
+    assert added and all(name.startswith("ppt/diagrams/") for name in added), added
+    targets = SourcePackage.from_bytes(saved).get_relationships("ppt/diagrams/data1_2.xml")
+    assert [r.resolve_target("ppt/diagrams/data1_2.xml") for r in targets] == [SLIDE]
+
+    deck = Presentation()
+    deck.add_slide(layout="blank").shapes.append(copy.deepcopy(_frame(read_pptx(source))))
+    moved = write_pptx(deck)
+    _assert_no_dangling_rels(moved)
+    assert sum(n.startswith("ppt/slides/slide") for n in _names(moved)) == 1
+    data = next(n for n in _names(moved) if n.startswith("ppt/diagrams/data"))
+    assert b"hlinkClick" not in _part(moved, data)
+
+
+@pytest.mark.parametrize("position", [0, 99])
+def test_a_resized_copy_leaves_the_original_diagram_its_drawing(position: int) -> None:
+    source = _with_drawing()
+    pres = read_pptx(source)
+    twin = _frame(pres).clone()
+    twin.id = "twin"
+    twin.w *= 1.5
+    pres.slides[0].shapes.insert(position, twin)
+    saved = write_pptx(pres)
+    _assert_no_dangling_rels(saved)
+    drawings = [
+        (r.id, r.target)
+        for r in SourcePackage.from_bytes(saved).get_relationships(SLIDE)
+        if r.type == REL_DRAWING
+    ]
+    assert drawings == [("rId6", "../diagrams/drawing1.xml")]
+    diagrams = [s for s in read_pptx(saved).slides[0].shapes if s.sa]
+    assert sorted(bool(s.sa.get("from_drawing")) for s in diagrams) == [False, True]
+
+
+def test_a_new_chart_does_not_take_a_kept_charts_workbook() -> None:
+    old = "ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx"
+    new = "ppt/embeddings/Microsoft_Excel_Worksheet2.xlsx"
+    rels = "ppt/charts/_rels/chart1.xml.rels"
+    raw = SCATTER.read_bytes()
+    source = _rewrite(
+        raw, {rels: _part(raw, rels).replace(b"Worksheet1.xlsx", b"Worksheet2.xlsx")}, {old: new}
+    )
+    pres = read_pptx(source)
+    sample = ChartData.create_sample().to_dict()
+    pres.slides[0].shapes.append(Shape(id="new_chart", type="chart", chart=sample))
+    saved = write_pptx(pres)
+    _assert_no_dangling_rels(saved)
+    assert _part(saved, new) == _part(source, new)
+    package = SourcePackage.from_bytes(saved)
+    books = [
+        r.target
+        for part in package.parts()
+        if part.startswith("ppt/charts/chart")
+        for r in package.get_relationships(part)
+    ]
+    assert len(books) == len(set(books)) == 2
+
+
+def test_showing_an_unreadable_chart_does_not_replace_it(qapp) -> None:
+    source = _rewrite(SCATTER.read_bytes(), {"ppt/charts/chart1.xml": b"<c:chartSpace"})
+    pres = read_pptx(source)
+    shape = _frame(pres)
+    assert shape.chart is None
+    item = ChartGraphicsItem(shape)
+    assert item.chart_data.series  # sample data on screen only
+    _add_textbox(pres)
+    saved = write_pptx(pres)
+    assert _names(saved) == _names(source)
+    assert _part(saved, "ppt/charts/chart1.xml") == b"<c:chartSpace"
+
+
+@pytest.mark.parametrize("kind", SOURCES)
+def test_cut_and_pasted_frame_keeps_its_parts(qapp, kind: str) -> None:
+    source = SOURCES[kind]()
+    pres = read_pptx(source)
+    slide = pres.slides[0]
+    shape = _frame(pres)
+    mime = shapes_to_mime([shape], pres, slide, cut=True)
+    slide.shapes.remove(shape)
+    clip = shapes_from_mime(mime, pres)
+    assert clip is not None
+    if kind == "chart":
+        assert clip.shapes[0].chart["embedded_workbook"] == shape.chart["embedded_workbook"]
+    slide.shapes += clip.shapes
+    saved = write_pptx(pres)
+    assert _names(saved) == _names(source)
+    for name in filter(_is_frame_part, _names(source)):
+        assert _part(saved, name) == _part(source, name), name
+
+
+@pytest.mark.parametrize("size", [float("nan"), float("inf"), "x"])
+def test_a_malformed_marker_size_does_not_stop_saving(size) -> None:
+    series = SeriesData(name="S", vals=[1.0], xs=[1.0], marker={"sym": "circle", "size": size})
+    xml = chart_to_xml(ChartData(kind="scatter", series=[series]))
+    assert '<c:symbol val="circle"/></c:marker>' in xml

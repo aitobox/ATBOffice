@@ -314,6 +314,7 @@ class PptxWriter:
 
             resolver = self._make_media_resolver(slide, slide_part, s_rels)
             s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
+            self._source_frames.finish_slide(slide_part, s_rels)
             self.pkg_writer.replace_part(slide_part, s_xml.encode("utf-8"), content_type=CT_SLIDE)
 
             # Speaker Notes
@@ -668,8 +669,7 @@ class PptxWriter:
                 kept = self._source_frames.relationships(chart_shape, slide_part, slide_rels)
                 if kept is not None:
                     return kept["chart"]
-                c_idx = self._chart_counter
-                self._chart_counter += 1
+                c_idx = self._free_chart_number()
                 c_data = chart_shape.chart if chart_shape and chart_shape.chart else {}
                 from atboffice.modules.presentation.chart.io import (
                     chart_to_xml,
@@ -763,6 +763,17 @@ class PptxWriter:
             return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
 
         return media_resolver
+
+    def _free_chart_number(self) -> int:
+        """A number no chart and no chart's workbook uses, kept charts' included."""
+        taken = {name.lower() for name in self.pkg_writer.part_names()}
+        while (
+            f"ppt/charts/chart{self._chart_counter}.xml" in taken
+            or f"ppt/embeddings/microsoft_excel_worksheet{self._chart_counter}.xlsx" in taken
+        ):
+            self._chart_counter += 1
+        self._chart_counter += 1
+        return self._chart_counter - 1
 
     def _object_rel(self, ole: dict[str, Any], slide_rels: RelationshipBuilder) -> str:
         """Relationship to an object's file: linked, already in the deck, or added now."""
@@ -1016,6 +1027,7 @@ class PptxWriter:
 
             resolver = self._make_media_resolver(slide, slide_part, s_rels)
             s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
+            self._source_frames.finish_slide(slide_part, s_rels)
             self.pkg_writer.replace_part(part_name, s_xml.encode("utf-8"), content_type=CT_SLIDE)
 
             self._write_lossless_notes(slide, part_name, s_rels)

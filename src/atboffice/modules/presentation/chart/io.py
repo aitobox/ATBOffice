@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import io
 import logging
+import math
 import zipfile
 from collections.abc import Sequence
 from typing import Any
@@ -25,7 +26,7 @@ from atboffice.modules.presentation.chart.axis_xml import (
     axis_title_xml,
     x_axis_xml,
 )
-from atboffice.modules.presentation.chart.model import ChartData, SeriesData
+from atboffice.modules.presentation.chart.model import ChartData, SeriesData, safe_size
 from atboffice.modules.presentation.chart.point_format import (
     labels_xml,
     lift_common_labels,
@@ -105,8 +106,8 @@ def _marker_xml(s: SeriesData) -> str:
     symbol = str((s.marker or {}).get("sym") or "")
     if not symbol:
         return ""
-    size = (s.marker or {}).get("size")
-    size_xml = f'<c:size val="{max(2, min(72, round(float(size))))}"/>' if size else ""
+    size = safe_size((s.marker or {}).get("size"))
+    size_xml = f'<c:size val="{max(2, min(72, round(size)))}"/>' if size else ""
     return f'<c:marker><c:symbol val="{html.escape(symbol)}"/>{size_xml}</c:marker>'
 
 
@@ -1193,6 +1194,8 @@ def _read_axis_bounds(
             value = float(node.get("val", ""))
         except ValueError:
             logger.debug("Ignoring malformed axis %s %r", name, node.get("val"))
+            continue
+        if not math.isfinite(value):
             continue
         ax_styles.setdefault(key, {})[name] = value
 

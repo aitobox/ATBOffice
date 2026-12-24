@@ -116,7 +116,11 @@ def paint_picture(
 
 
 _SHRUNK_CACHE: dict[tuple[int, int, int], QImage | QPixmap] = {}
-_SHRUNK_CACHE_SIZE = 64
+_SHRUNK_CACHE_BYTES = 64 * 1024 * 1024
+
+
+def _byte_size(picture: QImage | QPixmap) -> int:
+    return picture.width() * picture.height() * 4
 
 
 def shrunk_for(painter: QPainter, picture: QImage | QPixmap, target: QRectF) -> QImage | QPixmap:
@@ -146,8 +150,9 @@ def shrunk_for(painter: QPainter, picture: QImage | QPixmap, target: QRectF) -> 
             Qt.AspectRatioMode.IgnoreAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
-        while len(_SHRUNK_CACHE) >= _SHRUNK_CACHE_SIZE:
-            del _SHRUNK_CACHE[next(iter(_SHRUNK_CACHE))]
+        used = sum(_byte_size(entry) for entry in _SHRUNK_CACHE.values())
+        while _SHRUNK_CACHE and used + _byte_size(small) > _SHRUNK_CACHE_BYTES:
+            used -= _byte_size(_SHRUNK_CACHE.pop(next(iter(_SHRUNK_CACHE))))
     _SHRUNK_CACHE[key] = small  # last in, last out
     return small
 

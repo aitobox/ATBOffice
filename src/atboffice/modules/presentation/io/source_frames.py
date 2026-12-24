@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import posixpath
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from atboffice.modules.presentation.io.xml_utils import RelationshipBuilder
@@ -25,6 +25,17 @@ CT_RELS = "application/vnd.openxmlformats-package.relationships+xml"
 DRAWING = "drawing"
 _NS_DSP = "http://schemas.microsoft.com/office/drawing/2008/diagram"
 _EXT_TAG = f"{{{_NS_DSP}}}dataModelExt"
+_NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+#: Relationship kinds that lead back into the deck, such as a hyperlink to a slide.
+_DECK_KINDS = (
+    "/slide",
+    "/slideLayout",
+    "/slideMaster",
+    "/notesSlide",
+    "/notesMaster",
+    "/handoutMaster",
+    "/officeDocument",
+)
 _SIZE_TOLERANCE = 0.05  # points; the model rounds frames to 0.01
 
 
@@ -81,6 +92,10 @@ class SourceFrame:
     def __deepcopy__(self, memo: dict[int, Any]) -> SourceFrame:
         return self  # never changes, and the package is large
 
+    def sized(self, shape: Any) -> SourceFrame:
+        """The same source with the size ``shape`` has now as the loaded one."""
+        return replace(self, size=(shape.w, shape.h))
+
     def unedited(self, shape: Any) -> bool:
         return self.content == content_key(shape)
 
@@ -117,6 +132,7 @@ class SourceFrameWriter:
         self._writer = writer
         self._target = target
         self._claimed: set[str] = set()
+        self._stale: list[tuple[str, str, str]] = []  # slide, relationship type, part
 
     def relationships(
         self, shape: Any, slide_part: str, slide_rels: RelationshipBuilder
@@ -136,15 +152,20 @@ class SourceFrameWriter:
             }
         return self._copy(frame, slide_part, slide_rels, drop_drawing=stale)
 
+    def finish_slide(self, slide_part: str, slide_rels: RelationshipBuilder) -> None:
+        """Drop the drawings of resized diagrams, once every frame of the slide is written.
+
+        The diagram a resized copy was made from may still use the drawing.
+        """
+        for owner, rel_type, part in self._stale:
+            if owner == slide_part and part not in self._claimed:
+                slide_rels.remove_target(rel_type, part, slide_part)
+        self._stale = [entry for entry in self._stale if entry[0] != slide_part]
+
     def _in_place(self, frame: SourceFrame, slide_part: str) -> bool:
         """True when the file being saved holds these very parts and nothing else took them."""
-        target = self._target
-        if target is None or slide_part != frame.slide_part:
-            return False
-        return all(
-            part not in self._claimed
-            and target.has_part(part)
-            and target.read_part(part) == frame.package.read_part(part)
+        return slide_part == frame.slide_part and all(
+            part not in self._claimed and self._same_part(frame.package, part)
             for _type, part in frame.parts.values()
         )
 
@@ -169,7 +190,7 @@ class SourceFrameWriter:
         for role, (rel_type, part) in frame.parts.items():
             if role == DRAWING and drop_drawing:
                 if slide_part == frame.slide_part:
-                    slide_rels.remove_target(rel_type, part, slide_part)
+                    self._stale.append((slide_part, rel_type, part))
                 continue
             new_part = self._copy_part(frame.package, part, copied)
             rids[role] = self._link(slide_rels, slide_part, rel_type, new_part)
@@ -194,18 +215,45 @@ class SourceFrameWriter:
             new_part, package.read_part(part), content_type=package.get_content_type(part)
         )
         rels = RelationshipBuilder()
+        dropped: set[str] = set()
         for rel in package.get_relationships(part):
             target = rel.target
             if not rel.is_external:
                 child = _resolve(part, rel.target)
                 if not package.has_part(child):
                     continue
-                child = self._copy_part(package, child, copied)
+                if rel.type.endswith(_DECK_KINDS):
+                    if not self._same_part(package, child):
+                        dropped.add(rel.id)  # a link into the deck this was copied from
+                        continue
+                else:
+                    child = self._copy_part(package, child, copied)
                 target = posixpath.relpath(child, posixpath.dirname(new_part))
             rels.add(rel.type, target, target_mode=rel.target_mode, rel_id=rel.id)
         if rels._relationships:
             self._writer.replace_part(get_rels_path(new_part), rels.to_xml(), content_type=CT_RELS)
+        if dropped:
+            data = _without_links(self._writer.read_part(new_part), dropped)
+            self._writer.set_content(new_part, data)
         return new_part
+
+    def _same_part(self, package: SourcePackage, part: str) -> bool:
+        """True when the file being saved was loaded with this very part."""
+        target = self._target
+        return (
+            target is not None
+            and target.has_part(part)
+            and target.read_part(part) == package.read_part(part)
+        )
+
+
+def _without_links(data: bytes, rids: set[str]) -> bytes:
+    """``data`` without the hyperlinks that use one of the relationships ``rids``."""
+    root = ET.fromstring(data)
+    for el in list(root.iter()):
+        if el.get(f"{{{_NS_R}}}id") in rids and "}hlink" in str(el.tag):
+            el.getparent().remove(el)
+    return bytes(ET.tostring(root, encoding="UTF-8", xml_declaration=True))
 
 
 def _with_drawing(data: bytes, rid: str | None) -> bytes:

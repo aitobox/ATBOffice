@@ -22,7 +22,7 @@ from typing import Any
 
 from PySide6.QtCore import QByteArray, QMimeData
 
-from atboffice.modules.presentation.models.shape import Shape
+from atboffice.modules.presentation.models.shape import Shape, iter_shapes
 
 SHAPES_MIME = "application/x-atboffice-lectern-shapes"
 _FORMAT_VERSION = 1
@@ -95,6 +95,32 @@ def _restore_fill_images(shape: Shape, images: list[Any]) -> None:
         _restore_fill_images(kid, images)
 
 
+def _source_frames(shapes: list[Shape]) -> list[Any]:
+    """Where each shape was loaded from, in tree order; the clipboard text cannot hold it."""
+    return [shape.source_frame for shape in iter_shapes(shapes)]
+
+
+# The nonce and source frames of the last copy, for pasting in this process (#912, #913).
+_last_copy: tuple[str, list[Any]] = ("", [])
+
+
+def _bytes_to_text(value: Any) -> str:
+    if isinstance(value, bytes):  # a chart's workbook
+        return base64.b64encode(value).decode("ascii")
+    raise TypeError(f"{type(value).__name__} cannot be copied")
+
+
+def _restore_workbooks(shapes: list[Shape]) -> None:
+    for shape in iter_shapes(shapes):
+        chart = shape.chart
+        if isinstance(chart, dict) and isinstance(chart.get("embedded_workbook"), str):
+            try:
+                data = base64.b64decode(chart["embedded_workbook"], validate=True)
+                chart["embedded_workbook"] = data
+            except (binascii.Error, ValueError):
+                del chart["embedded_workbook"]
+
+
 def shapes_to_mime(
     shapes: list[Shape], presentation: Any, slide: Any, *, cut: bool = False, text: str = ""
 ) -> QMimeData:
@@ -115,7 +141,10 @@ def shapes_to_mime(
         "media": {key: base64.b64encode(source_media[key]).decode("ascii") for key in sorted(used)},
     }
     mime = QMimeData()
-    mime.setData(SHAPES_MIME, QByteArray(json.dumps(payload).encode("utf-8")))
+    encoded = json.dumps(payload, default=_bytes_to_text).encode("utf-8")
+    mime.setData(SHAPES_MIME, QByteArray(encoded))
+    global _last_copy
+    _last_copy = (str(payload["nonce"]), _source_frames(shapes))
     if text:
         mime.setText(text)
     return mime
@@ -181,6 +210,12 @@ def shapes_from_mime(mime: QMimeData | None, presentation: Any) -> ShapeClip | N
     images = list(images) if isinstance(images, list) else []
     for sh in shapes:
         _restore_fill_images(sh, images)
+    _restore_workbooks(shapes)
+    nonce, frames = _last_copy
+    pasted = list(iter_shapes(shapes))
+    if nonce and nonce == payload.get("nonce") and len(pasted) == len(frames):
+        for sh, frame in zip(pasted, frames, strict=True):
+            sh.source_frame = frame
     return ShapeClip(
         shapes=shapes,
         source_slide=str(payload.get("source_slide", "")),
