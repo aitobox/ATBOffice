@@ -875,6 +875,17 @@ def fit_skipped_widths(table: Table) -> None:
             pr.w_after_type = "dxa"
 
 
+def set_column_widths(table: Table, widths: list[float]) -> None:
+    """Give the columns ``widths`` points and every cell the width of its columns."""
+    table.grid = [round(w, 2) for w in widths]
+    for row in table_map(table):
+        for entry in row:
+            width = sum(table.grid[entry.col_idx : entry.col_idx + entry.span])
+            entry.cell.tc_pr.w = round(width, 2)
+            entry.cell.tc_pr.w_type = "dxa"
+    fit_skipped_widths(table)
+
+
 def scale_table(table: Table, width: float | None, row_heights: dict[int, float]) -> None:
     """Make ``table`` ``width`` points wide, its columns in proportion, and set the least
     height of the rows in ``row_heights``. ``width`` None keeps the columns."""
@@ -926,6 +937,8 @@ def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, co
     table.tbl_pr.borders = tp.borders
     table.tbl_pr.shd = tp.shd
     table.tbl_pr.cell_mar = tp.cell_mar
+    table.tbl_pr.tblp = tp.tblp
+    table.tbl_pr.overlap = tp.overlap
 
     # Row level
     r_idx = min(row_idx, len(table.rows) - 1) if table.rows else 0
@@ -946,7 +959,9 @@ def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, co
             cell.tc_pr.tc_mar = cp.tc_mar
 
     # Column level grid adjustment
-    if cw is not None and table.grid:
+    if props.get("grid") is not None:  # the columns followed their text until now (#939)
+        set_column_widths(table, props["grid"])
+    elif cw is not None and table.grid:
         c_idx = min(col_idx, len(table.grid) - 1)
         if 0 <= c_idx < len(table.grid):
             table.grid[c_idx] = round(cw, 2)

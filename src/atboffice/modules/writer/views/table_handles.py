@@ -18,8 +18,13 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.layout.table_autofit import columns_follow_text
 from atboffice.modules.writer.models.document import Paragraph, Table, info
-from atboffice.modules.writer.models.table import float_table_at, scale_table
+from atboffice.modules.writer.models.table import (
+    float_table_at,
+    scale_table,
+    set_column_widths,
+)
 from atboffice.modules.writer.views import float_edit
 from atboffice.ui.styles.luna_2003 import theme_tokens
 
@@ -65,6 +70,15 @@ def _page_tables(page: Any) -> Iterator[tuple[Any, Any]]:
             for frag in col.fragments:
                 if frag.table_layout is not None:
                     yield col, frag
+
+
+def shown_grid(canvas: Any, table: Table) -> list[float] | None:
+    """The column widths ``table`` is laid out with."""
+    for page in canvas.pagination.pages:
+        for _col, frag in _page_tables(page):
+            if frag.table_layout.table is table:
+                return list(frag.table_layout.grid[: len(table.grid)])
+    return None
 
 
 def table_boxes(canvas: Any, page_idx: int) -> list[TableBox]:
@@ -332,6 +346,10 @@ def _resize(canvas: Any, drag: TableDrag) -> None:
     heights = _row_heights(canvas, box.table) if fy != 1.0 else {}
 
     def mutate() -> None:
+        if fx != 1.0 and columns_follow_text(box.table):  # keep the columns' proportions
+            widths = shown_grid(canvas, box.table)
+            if widths is not None:
+                set_column_widths(box.table, widths)
         scale_table(
             box.table,
             box.w * fx if fx != 1.0 else None,

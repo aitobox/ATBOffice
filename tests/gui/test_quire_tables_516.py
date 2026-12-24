@@ -257,7 +257,7 @@ def test_table_properties_keep_indent_spacing_layout_and_shading(tmp_path: Path,
     dlg.spin_table_indent.setValue(36.0)
     dlg._cell_spacing = 2.0
     dlg._auto_resize = False
-    assert not dlg.group_table_wrap.isVisibleTo(dlg)
+    assert dlg.radio_wrap_none.isChecked()
     dlg.apply_to_table(tbl)
     assert tbl.tbl_pr.ind == pytest.approx(36.0)
     assert tbl.tbl_pr.cell_spacing == pytest.approx(2.0)

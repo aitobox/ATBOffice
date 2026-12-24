@@ -67,6 +67,7 @@ from atboffice.modules.writer.views import (
     QuireNavDock,
     ViewMode,
     doc_actions,
+    table_handles,
 )
 from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.object_menus import shape_gallery_menu
@@ -1288,6 +1289,8 @@ class QuireWindow(BaseOfficeWindow):
             row_idx=ctx["row_idx"],
             col_idx=ctx["col_idx"],
             cell_props=ctx["cell"].tc_pr,
+            shown_grid=table_handles.shown_grid(canvas, ctx["tbl"]),
+            can_float=not canvas.in_nested_table(),
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_dialog(lambda: dlg.apply_to_table(ctx["tbl"]))

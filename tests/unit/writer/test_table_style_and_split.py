@@ -218,6 +218,7 @@ def test_docx_roundtrip_tblstylepr_tbllook_tblshd_gridbefore_and_diagonals(tmp_p
         f"    <w:tblPr>"
         f'      <w:tblStyle w:val="CustomBand"/>'
         f'      <w:shd w:val="clear" w:color="auto" w:fill="FFF2CC"/>'
+        f'      <w:tblLayout w:type="fixed"/>'
         f'      <w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" '
         f'w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>'
         f"    </w:tblPr>"

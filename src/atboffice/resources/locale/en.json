@@ -2599,6 +2599,11 @@
       "quire/js/dialogs2.js:412"
     ]
   },
+  "&Lock anchor": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py"
+    ]
+  },
   "&Locked": {
     "where": [
       "ledger/js/dialogs.js:301",
@@ -3403,6 +3408,11 @@
       "quire/js/dialogs.js:204",
       "quire/js/dialogs2.js:59",
       "quire/js/dialogs2.js:256"
+    ]
+  },
+  "&Positioning...": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/table_properties.py"
     ]
   },
   "&Precedents": {
@@ -7388,6 +7398,11 @@
     "where": [
       "src/atboffice/modules/writer/views/reading_toolbar.py:87",
       "src/atboffice/modules/writer/views/reading_toolbar.py:125"
+    ]
+  },
+  "Allow o&verlap": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py"
     ]
   },
   "Allow only this type of editing in the document:": {
@@ -18791,6 +18806,11 @@
       "lectern/js/dialogs.js:989"
     ]
   },
+  "Fix position on page": {
+    "where": [
+      "src/atboffice/modules/writer/views/layout_options.py"
+    ]
+  },
   "Fixed": {
     "where": [
       "src/atboffice/modules/presentation/dialogs/header_footer.py:85",
@@ -23283,6 +23303,11 @@
       "runtime:LecternWindow:slide_master"
     ]
   },
+  "Layout in table &cell": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py"
+    ]
+  },
   "Layout inserted": {
     "where": [
       "runtime:LecternWindow:slide_master"
@@ -25624,6 +25649,13 @@
   "Move up among siblings (Alt+Shift+Up)": {
     "where": [
       "src/atboffice/modules/presentation/smartart/text_pane.py:231"
+    ]
+  },
+  "Move with text": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py",
+      "src/atboffice/modules/writer/dialogs/table_positioning.py",
+      "src/atboffice/modules/writer/views/layout_options.py"
     ]
   },
   "Movies and sounds are not supported in this edition. Pictures, charts, tables and diagrams are available from the Insert menu.": {
@@ -34462,6 +34494,11 @@
       "src/atboffice/ui/shell/base_window.py:1600"
     ]
   },
+  "See more...": {
+    "where": [
+      "src/atboffice/modules/writer/views/layout_options.py"
+    ]
+  },
   "See the keyboard shortcuts": {
     "where": [
       "common/scout/assistant.js:55"
@@ -38770,6 +38807,11 @@
   "Table Placeholder": {
     "where": [
       "lectern/js/model.js:498"
+    ]
+  },
+  "Table Positioning": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/table_positioning.py"
     ]
   },
   "Table Properties": {

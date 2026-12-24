@@ -497,6 +497,11 @@ class CanvasEditingMixin:
                 }
         return None
 
+    def in_nested_table(self) -> bool:
+        """Whether the caret's table is itself in a cell."""
+        inf = info(self.doc, self.controller.pos.para_id) or {}
+        return len(inf.get("parents") or ()) > 1
+
     @_undoable("插入表格")
     def insert_table(
         self,

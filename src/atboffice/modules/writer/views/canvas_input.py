@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.layout.table_autofit import columns_follow_text
 from atboffice.modules.writer.models.document import (
     Paragraph,
     Story,
@@ -46,7 +47,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     RunProperties,
 )
-from atboffice.modules.writer.models.table import fit_skipped_widths
+from atboffice.modules.writer.models.table import fit_skipped_widths, set_column_widths
 from atboffice.modules.writer.models.text_links import hand_over_text, relink_copies, story_owner
 from atboffice.modules.writer.views import layout_options, table_handles, wrap_points
 from atboffice.modules.writer.views.caret_controller import (
@@ -188,6 +189,7 @@ class CanvasInputMixin:
                                     "index": c_idx,
                                     "start_pt": vp_pt,
                                     "initial_size": col_w,
+                                    "grid": list(tl.grid),
                                 }
 
                         # Test horizontal row dividers
@@ -513,7 +515,12 @@ class CanvasInputMixin:
                         delta_pt = self.px_to_pt(pos_pt.x() - info_["start_pt"].x())
                         if not 0 <= idx < len(table.grid) or abs(delta_pt) < 0.5:
                             return False
-                        table.grid[idx] = max(12.0, round(init_sz + delta_pt, 2))
+                        width = max(12.0, round(init_sz + delta_pt, 2))
+                        if columns_follow_text(table):  # from now on they are as dragged
+                            widths = info_["grid"][: len(table.grid)]
+                            set_column_widths(table, [*widths[:idx], width, *widths[idx + 1 :]])
+                            return True
+                        table.grid[idx] = width
                         fit_skipped_widths(table)
                         return True
                     delta_pt = self.px_to_pt(pos_pt.y() - info_["start_pt"].y())

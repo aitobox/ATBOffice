@@ -284,7 +284,7 @@ def test_table_complex_spans_and_margins() -> None:
     pkg_bytes = _make_docx_package({"word/document.xml": doc_xml})
     doc = read_docx(pkg_bytes)
 
-    assert len(doc.main.blocks) == 1
+    assert len(doc.main.blocks) == 2  # and the paragraph after the last table (#933)
     tbl = doc.main.blocks[0]
     assert isinstance(tbl, Table)
 

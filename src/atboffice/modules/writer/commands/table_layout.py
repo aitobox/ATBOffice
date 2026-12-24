@@ -19,18 +19,21 @@ from atboffice.control.session import DocumentSession
 from atboffice.modules.writer.commands._common import quire
 from atboffice.modules.writer.commands.session import WRITER, QuireSession
 from atboffice.modules.writer.commands.tables import _caret_table, table_of
+from atboffice.modules.writer.layout.table_autofit import (
+    MAX_SIZE,
+    MIN_COL_WIDTH,
+    columns_follow_text,
+    fit_to_contents,
+)
 from atboffice.modules.writer.models.document import Cell, Document, Paragraph, Table, info
 from atboffice.modules.writer.models.table import (
     CellMapEntry,
     cell_coords,
-    fit_skipped_widths,
+    set_column_widths,
     table_map,
 )
 
-#: Narrowest column and shortest row a command sets, in points.
-MIN_COL_WIDTH = 6.0
-MIN_ROW_HEIGHT = 1.0
-MAX_SIZE = 1584.0  # Word's limit, 22 inches
+MIN_ROW_HEIGHT = 1.0  # shortest row a command sets, in points
 
 _SIDES = (("left", "l"), ("top", "t"), ("right", "r"), ("bottom", "b"))
 
@@ -111,17 +114,6 @@ def _cells(table: Table, rows: range, cols: range) -> Iterator[Cell]:
 # -- column widths -------------------------------------------------------------------
 
 
-def _set_grid(table: Table, widths: list[float]) -> None:
-    """Give the columns ``widths`` points and every cell the width of its columns."""
-    table.grid = [round(w, 2) for w in widths]
-    for row in table_map(table):
-        for entry in row:
-            width = sum(table.grid[entry.col_idx : entry.col_idx + entry.span])
-            entry.cell.tc_pr.w = round(width, 2)
-            entry.cell.tc_pr.w_type = "dxa"
-    fit_skipped_widths(table)
-
-
 def _container_width(doc: Document, table: Table) -> float:
     """Width of the text column, or of the cell, that holds ``table``."""
     first = next(
@@ -146,54 +138,6 @@ def _container_width(doc: Document, table: Table) -> float:
     return max(72.0, sect.pg_w - sect.ml - sect.mr - sect.gutter)
 
 
-def _content_widths(doc: Document, cell: Cell) -> tuple[float, float]:
-    """(narrowest, widest) text width ``cell`` can use: its longest word and longest line."""
-    from atboffice.modules.writer.layout.portions import layout_paragraph
-    from atboffice.modules.writer.models.styles import resolve_p_props_readonly
-
-    narrow = wide = 0.0
-    for block in cell.blocks:
-        if isinstance(block, Table):
-            total = sum(block.grid)
-            narrow, wide = max(narrow, total), max(wide, total)
-            continue
-        ind = resolve_p_props_readonly(doc, block).ind
-        extra = max(0.0, ind.left + ind.right)
-        layout = layout_paragraph(
-            p=block, container_width=MAX_SIZE, section_props=doc.sect, doc=doc
-        )
-        for line in layout.lines:
-            words = [po.width for po in line.portions if po.text.strip() or po.data is not None]
-            wide = max(wide, sum(po.width for po in line.portions) + extra)
-            narrow = max(narrow, max(words, default=0.0) + extra)
-    return narrow, wide
-
-
-def _fit_to_contents(doc: Document, table: Table) -> list[float]:
-    """Column widths that hold the text of every cell, within the width available."""
-    n = len(table.grid)
-    least, best = [MIN_COL_WIDTH] * n, [MIN_COL_WIDTH] * n
-    entries = [e for row in table_map(table) for e in row if not e.is_hidden]
-    # Cells of one column first, so a merged cell only adds what its columns lack.
-    for entry in sorted(entries, key=lambda e: e.span):
-        mar = {**table.tbl_pr.cell_mar, **entry.cell.tc_pr.tc_mar}
-        pad = mar.get("l", 0.0) + mar.get("r", 0.0) + 1.0
-        cols = range(entry.col_idx, min(n, entry.col_idx + entry.span))
-        for widths, need in zip((least, best), _content_widths(doc, entry.cell), strict=True):
-            lack = need + pad - sum(widths[c] for c in cols)
-            if lack > 0:
-                for c in cols:
-                    widths[c] += lack / len(cols)
-    room = _container_width(doc, table)
-    if sum(best) <= room:
-        return best
-    if sum(least) >= room:
-        return [w * room / sum(least) for w in least]
-    # Share what is left beyond the longest words by how much more each column wants.
-    share = (room - sum(least)) / (sum(best) - sum(least))
-    return [lo + (hi - lo) * share for lo, hi in zip(least, best, strict=True)]
-
-
 @dataclass
 class AutofitParams:
     """AutoFit a table to its ``contents`` or the ``window``, or keep ``fixed`` widths."""
@@ -212,14 +156,14 @@ def autofit(session: DocumentSession, params: AutofitParams) -> dict[str, Any]:
     def mutate() -> None:
         pr = table.tbl_pr
         if params.mode == "contents":
-            _set_grid(table, _fit_to_contents(doc, table))
+            set_column_widths(table, fit_to_contents(doc, table, _container_width(doc, table)))
             pr.layout, pr.w, pr.w_type = "autofit", 0.0, "auto"
         elif params.mode == "window":
             factor = _container_width(doc, table) / sum(table.grid)
-            _set_grid(table, [w * factor for w in table.grid])
+            set_column_widths(table, [w * factor for w in table.grid])
             pr.layout, pr.w, pr.w_type = "autofit", 5000.0, "pct"
         else:
-            _set_grid(table, list(table.grid))
+            set_column_widths(table, list(table.grid))
             pr.layout, pr.w, pr.w_type = "fixed", round(sum(table.grid), 2), "dxa"
 
     q.edit(mutate, "自动调整")
@@ -264,10 +208,13 @@ def set_size(session: DocumentSession, params: CellSizeParams) -> dict[str, Any]
             if tr_pr.h_rule != "exact":
                 tr_pr.h_rule = "atLeast"
         if len(cols):
+            now_wide = table.grid
+            if columns_follow_text(table):  # the other columns stay as they are seen
+                now_wide = fit_to_contents(q.document, table, _container_width(q.document, table))
             widths = [
-                float(params.width or 0.0) if c in cols else w for c, w in enumerate(table.grid)
+                float(params.width or 0.0) if c in cols else w for c, w in enumerate(now_wide)
             ]
-            _set_grid(table, widths)
+            set_column_widths(table, widths)
             table.tbl_pr.w, table.tbl_pr.w_type = round(sum(table.grid), 2), "dxa"
 
     q.edit(mutate, "单元格大小")

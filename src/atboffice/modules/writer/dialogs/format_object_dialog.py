@@ -82,6 +82,8 @@ _ALIGN_V: tuple[tuple[str, str], ...] = (
     ("居中", "center"),
     ("底端", "bottom"),
 )
+#: What an object is placed from when it moves with its text.
+_MOVES_WITH_TEXT = ("paragraph", "line")
 _CROP_LABELS = ("左", "上", "右", "下")
 _DIST_LABELS = ("上(&T):", "下(&B):", "左(&L):", "右(&R):")
 
@@ -96,9 +98,17 @@ def _normalize_hex(color: str | None, fallback: str) -> str:
 class FormatObjectDialog(QDialog):
     """Word 2003 Luna Format Object dialog for Quire drawing objects."""
 
-    def __init__(self, obj: Any, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        obj: Any,
+        parent: QWidget | None = None,
+        tops: tuple[float, float] | None = None,
+    ) -> None:
+        """``tops`` is the height of a floating object and of its paragraph on the page:
+        with it, changing what the object moves with leaves it where it is."""
         super().__init__(parent)
         self.obj = obj
+        self._tops = tops
         self.setObjectName("QuireFormatObjectDialog")
         self.setModal(True)
         self.setMinimumWidth(380)
@@ -264,6 +274,22 @@ class FormatObjectDialog(QDialog):
         self.combo_align_v, self.spin_pos_v, self.combo_rel_v = self._position_row(
             form_wrap, self.lbl_pos_v, getattr(fp, "pos_v", None), _REL_V, _ALIGN_V, "V"
         )
+        # The wp:anchor options.
+        self.chk_move_with_text = QCheckBox(self.grp_wrap)
+        self.chk_move_with_text.setObjectName("FormatObjectMoveWithTextCheck")
+        self.chk_move_with_text.toggled.connect(self._on_move_with_text)
+        self.chk_lock_anchor = QCheckBox(self.grp_wrap)
+        self.chk_lock_anchor.setObjectName("FormatObjectLockAnchorCheck")
+        self.chk_lock_anchor.setChecked(bool(getattr(fp, "locked", False)))
+        self.chk_allow_overlap = QCheckBox(self.grp_wrap)
+        self.chk_allow_overlap.setObjectName("FormatObjectAllowOverlapCheck")
+        self.chk_allow_overlap.setChecked(bool(getattr(fp, "allow_overlap", True)))
+        self.chk_layout_in_cell = QCheckBox(self.grp_wrap)
+        self.chk_layout_in_cell.setObjectName("FormatObjectLayoutInCellCheck")
+        self.chk_layout_in_cell.setChecked(bool(getattr(fp, "layout_in_cell", True)))
+        form_wrap.addRow(self.chk_move_with_text, self.chk_allow_overlap)
+        form_wrap.addRow(self.chk_lock_anchor, self.chk_layout_in_cell)
+        self.combo_rel_v.currentIndexChanged.connect(self._sync_float_controls)
         self.combo_wrap.currentIndexChanged.connect(self._sync_float_controls)
         self.combo_align_h.currentIndexChanged.connect(self._sync_float_controls)
         self.combo_align_v.currentIndexChanged.connect(self._sync_float_controls)
@@ -496,18 +522,41 @@ class FormatObjectDialog(QDialog):
         return align_combo, spin, combo
 
     def _sync_float_controls(self) -> None:
-        """Wrap side and distances apply to wrapping floats; position to every float."""
+        """Enable what the wrapping mode uses: text keeps a distance only where it wraps."""
         mode = str(self.combo_wrap.currentData() or "")
         floating = mode != WrapMode.INLINE.value
         wraps = mode in (WrapMode.SQUARE.value, WrapMode.TIGHT.value, WrapMode.THROUGH.value)
         self.combo_side.setEnabled(wraps)
-        for spin in self.dist_spins:
-            spin.setEnabled(floating)
-        for widget in (self.combo_align_h, self.combo_rel_h, self.combo_align_v, self.combo_rel_v):
+        above_below = wraps or mode == WrapMode.TOP_BOTTOM.value
+        for spin, enabled in zip(
+            self.dist_spins, (above_below, above_below, wraps, wraps), strict=True
+        ):
+            spin.setEnabled(enabled)
+        for widget in (
+            self.combo_align_h,
+            self.combo_rel_h,
+            self.combo_align_v,
+            self.combo_rel_v,
+            self.chk_move_with_text,
+            self.chk_lock_anchor,
+            self.chk_allow_overlap,
+            self.chk_layout_in_cell,
+        ):
             widget.setEnabled(floating)
+        blocked = self.chk_move_with_text.blockSignals(True)
+        self.chk_move_with_text.setChecked(self.combo_rel_v.currentData() in _MOVES_WITH_TEXT)
+        self.chk_move_with_text.blockSignals(blocked)
         # An aligned position has no offset of its own.
         self.spin_pos_h.setEnabled(floating and not self.combo_align_h.currentData())
         self.spin_pos_v.setEnabled(floating and not self.combo_align_v.currentData())
+
+    def _on_move_with_text(self, on: bool) -> None:
+        """The box stands for a vertical position from the paragraph instead of the page."""
+        if self._tops is not None:
+            top, para_top = self._tops
+            self.combo_align_v.setCurrentIndex(self.combo_align_v.findData(""))
+            self.spin_pos_v.setValue(top - para_top if on else top)
+        self.combo_rel_v.setCurrentIndex(self.combo_rel_v.findData("paragraph" if on else "page"))
 
     def _apply_theme(self) -> None:
         tok = theme_tokens()
@@ -629,6 +678,9 @@ class FormatObjectDialog(QDialog):
                 str(self.combo_rel_v.currentData()),
                 str(self.combo_align_v.currentData() or "") or None,
             ),
+            "locked": self.chk_lock_anchor.isChecked(),
+            "allow_overlap": self.chk_allow_overlap.isChecked(),
+            "layout_in_cell": self.chk_layout_in_cell.isChecked(),
             "alt_text": self.edit_alt_text.toPlainText().strip(),
         }
         if self._is_picture and self._natural is not None:
@@ -667,6 +719,10 @@ class FormatObjectDialog(QDialog):
         self.lbl_dist.setText(safe_tr("距正文"))
         for lbl, key in zip(self.dist_labels, _DIST_LABELS, strict=True):
             lbl.setText(safe_tr(key))
+        self.chk_move_with_text.setText(safe_tr("对象随文字移动(&M)"))
+        self.chk_lock_anchor.setText(safe_tr("锁定标记(&L)"))
+        self.chk_allow_overlap.setText(safe_tr("允许重叠(&V)"))
+        self.chk_layout_in_cell.setText(safe_tr("表格单元格中的版式(&C)"))
         self.lbl_pos_h.setText(safe_tr("水平位置"))
         self.lbl_pos_v.setText(safe_tr("垂直位置"))
         for rel_lbl in self._rel_label:

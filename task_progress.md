@@ -12,4 +12,4 @@ One branch, one PR; issue-scoped commits.
 | #936 | Reflow around floats placed higher on the page, anchors that change page | done |
 | #938 | simplePos, character/line anchors, inside/outside margins, overlap, cells | done |
 | #937 | Vertical distances of outlines, concave outlines, Edit Wrap Points | done |
-| #939 | Table text wrapping, AutoFit to contents, Format Object, Layout Options | in progress |
+| #939 | Table text wrapping, AutoFit to contents, Format Object, Layout Options | done |

@@ -177,7 +177,8 @@ def test_docx_table_roundtrip() -> None:
     data = write_docx(doc)
     doc_read = read_docx(data)
 
-    assert len(doc_read.main.blocks) == 1
+    # A paragraph always follows the last table (#933).
+    assert [type(b) for b in doc_read.main.blocks] == [Table, Paragraph]
     t = doc_read.main.blocks[0]
     assert isinstance(t, Table)
     assert t.tbl_pr.jc == "center"

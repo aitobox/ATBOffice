@@ -21,6 +21,7 @@ from atboffice.modules.writer.layout.portions import (
     layout_paragraph,
     spacing_between,
 )
+from atboffice.modules.writer.layout.table_autofit import columns_follow_text, fit_to_contents
 from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box
 from atboffice.modules.writer.models.document import (
     Cell,
@@ -43,7 +44,7 @@ from atboffice.modules.writer.models.styles import (
     merge_r_props,
     style_resolution_scope,
 )
-from atboffice.modules.writer.models.table import table_map
+from atboffice.modules.writer.models.table import CellMapEntry, table_map
 from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 
 _TEXT_WRAPS = (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH, WrapMode.TOP_BOTTOM)
@@ -550,6 +551,18 @@ def _layout_table_impl(
 
     m = table_map(table)
     num_rows = len(table.rows)
+    if columns_follow_text(table):
+        n_cols = len(table.grid)
+
+        def cell_context(entry: CellMapEntry) -> dict[str, Any]:
+            style = resolve_cell_style(
+                table, style_props, entry.row_idx, entry.col_idx, num_rows, n_cols
+            )
+            return {"tbl_p_pr": style["p_pr"], "tbl_r_pr": style["r_pr"]}
+
+        resolved_grid = [
+            round(w, 2) for w in fit_to_contents(doc, table, container_width, cell_context)
+        ]
     row_max_cols = max(
         (
             max(0, int(getattr(row.tr_pr, "grid_before", 0) or 0))
