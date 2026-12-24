@@ -20,6 +20,7 @@ import re
 import subprocess
 import time
 import zipfile
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -305,6 +306,97 @@ def row_height_changes(source: Path, saved: Path) -> list[str]:
             if old != new:
                 changes.append(f"{sheet}:{r}:{old} -> {new}")
     return changes
+
+
+_NOTE_SHAPE_RE = re.compile(r"<v:shape\b[^>]*>.*?</v:shape>", re.DOTALL)
+
+
+def _note_field(shape: str, tag: str) -> list[int]:
+    m = re.search(rf"<x:{tag}>([^<]*)</x:{tag}>", shape)
+    return [int(v) for v in re.findall(r"-?\d+", m.group(1))] if m else []
+
+
+def _column_letters(col: int) -> str:
+    letters = ""
+    col += 1
+    while col:
+        col, rest = divmod(col - 1, 26)
+        letters = chr(65 + rest) + letters
+    return letters
+
+
+def _comment_facts(path: Path) -> dict[str, dict[str, Any]]:
+    """Per part, by cell: the VML ``x:Anchor`` of each note, the ``<r>`` runs of each comment."""
+    out: dict[str, dict[str, Any]] = {}
+    with zipfile.ZipFile(path) as zf:
+        for name in zf.namelist():
+            if re.fullmatch(r"xl/drawings/[^/]+\.vml", name):
+                notes = out.setdefault(name, {})
+                vml = zf.read(name).decode("utf-8", errors="replace")
+                for shape in _NOTE_SHAPE_RE.findall(vml):
+                    row, col = _note_field(shape, "Row"), _note_field(shape, "Column")
+                    if 'ObjectType="Note"' in shape and row and col:
+                        ref = f"{_column_letters(col[0])}{row[0] + 1}"
+                        notes[ref] = _note_field(shape, "Anchor")
+            elif re.fullmatch(r"xl/comments[^/]*\.xml", name):
+                texts = out.setdefault(name, {})
+                for comment in LET.fromstring(zf.read(name)).iter("{*}comment"):
+                    runs = comment.findall("{*}text/{*}r")
+                    texts[comment.get("ref") or ""] = [
+                        LET.tostring(run, method="c14n", with_tail=False) for run in runs
+                    ]
+    return out
+
+
+def comment_changes(source: Path, saved: Path, edited: Collection[str] = ()) -> list[str]:
+    """Comments whose note box or rich text runs differ in ``saved``, but for ``edited`` cells.
+
+    Excel opens a file whose notes lost their ``x:Anchor`` or their runs without complaint
+    and draws them over A1 in plain text (#901), so reopening it cannot tell.
+    """
+    after = _comment_facts(saved)
+    changes = []
+    for part, facts in _comment_facts(source).items():
+        what = "anchor" if part.endswith(".vml") else "rich text"
+        for ref, old in facts.items():
+            new = after.get(part, {}).get(ref)
+            if ref not in edited and new != old:
+                changes.append(f"{part}:{ref}:{what} {'missing' if new is None else 'changed'}")
+    # Whatever was edited, no note may be left without a place.
+    changes += [
+        f"{part}:{ref}:no anchor"
+        for part, facts in after.items()
+        for ref, anchor in facts.items()
+        if part.endswith(".vml") and len(anchor) != 8
+    ]
+    return changes
+
+
+def edited_comments(ops: list[dict[str, Any]]) -> set[str]:
+    """The cells whose comment a scenario edits itself."""
+    return {
+        str(op.get("params", {}).get("cell", "")).upper()
+        for op in ops
+        if str(op.get("cmd", "")).startswith("ledger.comment.")
+    }
+
+
+def validation_changes(source: Path, saved: Path) -> list[str]:
+    """Worksheet parts whose data validation rules differ in ``saved``."""
+
+    def rules(path: Path) -> dict[str, list[bytes]]:
+        with zipfile.ZipFile(path) as zf:
+            return {
+                name: [
+                    LET.tostring(rule, method="c14n", with_tail=False)
+                    for rule in LET.fromstring(zf.read(name)).iter("{*}dataValidation")
+                ]
+                for name in zf.namelist()
+                if re.fullmatch(r"xl/worksheets/[^/]+\.xml", name)
+            }
+
+    before, after = rules(source), rules(saved)
+    return [part for part, found in before.items() if after.get(part) != found]
 
 
 COMMENT_MARKS = ("commentRangeStart", "commentRangeEnd", "commentReference")
@@ -853,6 +945,18 @@ def run_paired_scenarios(
             if rec["row_height_changes"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("row_heights_changed")
+        if verify.get("data_validations"):
+            rec["validation_changes"] = validation_changes(fixture, atb_saved)
+            if rec["validation_changes"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("data_validations_changed")
+        if profile.key == "excel":
+            rec["comment_changes"] = comment_changes(
+                fixture, atb_saved, edited_comments(sc["atb_ops"])
+            )
+            if rec["comment_changes"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("comments_changed")
         if profile.key == "word" and rec["xml_semantics"]["ok"]:
             rec["comment_mark_drops"] = comment_mark_drops(fixture, atb_saved)
             if rec["comment_mark_drops"]:

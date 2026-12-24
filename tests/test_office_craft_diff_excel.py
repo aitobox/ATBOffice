@@ -211,3 +211,85 @@ def test_ledger_is_captured_at_100_percent_like_excel(tmp_path: Path) -> None:
         first.pixel(x, y) != second.pixel(x, y) for y in range(0, 300, 3) for x in range(0, 700, 3)
     )
     assert differing < 100, "at 160 % every grid line would be somewhere else"
+
+
+ROUND5 = json.loads((SCENARIOS_DIR / "excel_round5.json").read_text(encoding="utf-8"))
+R5_TOPICS = ("macros_vba", "embeddings", "slicers_timelines", "data_validation", "comments")
+
+
+def test_round5_covers_the_remaining_topics() -> None:
+    assert [s["topic"] for s in ROUND5] == list(R5_TOPICS)
+    for topic in R5_TOPICS:
+        assert any(s in ROUND5 for s in load_scenarios("excel", tier=f"focus:{topic}"))
+
+
+@pytest.mark.parametrize("scenario", ROUND5, ids=[s["id"] for s in ROUND5])
+def test_round5_scenario_keeps_its_topic(scenario: dict[str, Any], tmp_path: Path) -> None:
+    src = craft.REPO_ROOT / scenario["fixture"]
+    if not src.is_file():
+        pytest.skip("the full corpus is not in the repository")
+    dst = tmp_path / f"out{src.suffix}"
+    res = _apply_atb_ops_and_save(craft.get_app_profile("excel"), src, dst, scenario["atb_ops"])
+    assert res["ok"], res
+    semantics = inspect_ooxml_semantics("excel", dst, scenario["verify"]["xml_checks"])
+    assert semantics["ok"], semantics
+    edited = paired_actions.edited_comments(scenario["atb_ops"])
+    assert paired_actions.comment_changes(src, dst, edited) == []
+    assert paired_actions.validation_changes(src, dst) == []
+    assert paired_actions.row_height_changes(src, dst) == []
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst) as after:
+        kept = set(after.namelist())
+        for name in before.namelist():
+            if craft.is_critical_part("excel", name):
+                assert name in kept
+            if name.startswith(("xl/vbaProject", "xl/embeddings/", "xl/slicer")):
+                assert after.read(name) == before.read(name)
+        if src.suffix == ".xlsm":
+            assert b"macroEnabled.main+xml" in after.read("[Content_Types].xml")
+
+
+NOTES = craft.REPO_ROOT / "tests/docs/excel/xlsx/poi__SimpleWithComments.xlsx"
+
+
+def _edited_copy(src: Path, dst: Path, part: str, old: bytes, new: bytes) -> Path:
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
+        for name in before.namelist():
+            data = before.read(name)
+            if name == part:
+                assert old in data
+                data = data.replace(old, new, 1)
+            after.writestr(name, data)
+    return dst
+
+
+def test_changed_comments_are_reported(tmp_path: Path) -> None:
+    vml, xml = "xl/drawings/vmlDrawing1.vml", "xl/comments1.xml"
+    changes = paired_actions.comment_changes
+    assert changes(NOTES, NOTES) == []
+    moved = _edited_copy(NOTES, tmp_path / "a.xlsx", vml, b"2, 15, 1, 7,", b"0, 0, 0, 0,")
+    assert changes(NOTES, moved) == [f"{vml}:B3:anchor changed"]
+    assert changes(NOTES, moved, {"B3"}) == []
+    plain = _edited_copy(NOTES, tmp_path / "b.xlsx", xml, b"<b/>", b"")
+    assert changes(NOTES, plain) == [f"{xml}:B1:rich text changed"]
+    lost = _edited_copy(NOTES, tmp_path / "c.xlsx", vml, b"x:Anchor>", b"x:Other>")
+    assert f"{vml}:B1:no anchor" in changes(NOTES, lost, {"B1"})
+
+
+def test_a_changed_comment_fails_the_scenario(tmp_path: Path, monkeypatch: Any) -> None:
+    scenario = {**ROUND5[4], "verify": {"compare_saved_archives": False}}
+
+    def run(name: str) -> dict[str, Any]:
+        return paired_actions.run_paired_scenarios(
+            "excel",
+            [scenario],
+            work_root=tmp_path / name,
+            office_exe=tmp_path / "none.exe",
+            skip_ms_live=True,
+        )
+
+    good = run("good")["scenarios"][0]
+    assert good["comment_changes"] == [] and good["xml_semantics"]["ok"]
+    monkeypatch.setattr(paired_actions, "comment_changes", lambda *_a: ["B3"])
+    bad = run("bad")["scenarios"][0]
+    assert not bad["xml_semantics"]["ok"]
+    assert "comments_changed" in bad["xml_semantics"]["issues"]
