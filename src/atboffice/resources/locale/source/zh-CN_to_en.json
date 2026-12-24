@@ -10135,5 +10135,6 @@
   "(没有已定义的名称)": "(No names are defined)",
   "以选定区域创建名称": "Create Names from Selection",
   "明细数据的下方(&B)": "Summary rows &below detail",
-  "明细数据的右侧(&R)": "Summary columns to the &right of detail"
+  "明细数据的右侧(&R)": "Summary columns to the &right of detail",
+  "将所选对象的边缘对齐，或均匀分布它们": "Line up the edges of the selected objects, or space them evenly"
 }

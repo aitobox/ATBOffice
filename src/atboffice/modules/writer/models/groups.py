@@ -91,6 +91,24 @@ def shifted(fp: FloatProperties, x: float, y: float, dx: float, dy: float) -> Fl
     return out
 
 
+def move_object(item: Any, x: float, y: float, dx: float, dy: float) -> None:
+    """Move a floating object by ``dx``, ``dy`` points, keeping its anchor relation.
+
+    ``x``, ``y`` is where it is on the page now. Aligned (left/center/…), percentage and
+    character-relative positions become offsets from the page's corner, as Word does
+    once an aligned picture is dragged.
+    """
+    fp = item.float_pr
+    if fp is None:
+        return
+    for axis, at, delta, fixed in ((fp.pos_h, x, dx, "character"), (fp.pos_v, y, dy, "line")):
+        if axis.align or axis.percent is not None or axis.rel == fixed:
+            axis.rel, axis.align, axis.percent = "page", None, None
+            axis.offset = round(at + delta, 2)
+        else:
+            axis.offset = round(axis.offset + delta, 2)
+
+
 def member_place(group: ShapeItem, child: ShapeChild) -> tuple[float, float]:
     """Top left corner of ``child`` in the group's box, once flipped and turned with it."""
     x, y = child.x, child.y

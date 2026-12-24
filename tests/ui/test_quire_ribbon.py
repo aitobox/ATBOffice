@@ -91,7 +91,7 @@ def test_quire_references_tab_and_classic_promotions(qapp: QApplication) -> None
             "gotoTOC",
             "envelopes",
             "insertCells",
-            "draw_align_center",
+            "alignObjects",
         }
         all_cmds = _collect_spec_cmds(rb.spec)
         missing = promoted - all_cmds

@@ -8636,5 +8636,6 @@
   "&Object in:": "物件位於(&O):",
   "(No names are defined)": "(沒有已定義的名稱)",
   "Create Names from Selection": "以選取範圍建立名稱",
-  "Summary columns to the &right of detail": "摘要欄置於詳細資料右方(&R)"
+  "Summary columns to the &right of detail": "摘要欄置於詳細資料右方(&R)",
+  "Line up the edges of the selected objects, or space them evenly": "將所選物件的邊緣對齊，或均勻分配它們"
 }

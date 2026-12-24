@@ -47,6 +47,12 @@ _DASH_NAMES = {
     "lgDashDot": "长划线-点",
     "lgDashDotDot": "长划线-点-点",
 }
+#: Arrange > Align: objects a row needs, its commands.
+_ALIGN_ROWS: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (1, ("draw_align_left", "draw_align_center", "draw_align_right")),
+    (1, ("draw_align_top", "draw_align_middle", "draw_align_bottom")),
+    (3, ("draw_distribute_h", "draw_distribute_v")),
+)
 _PICTURE_FILTER = "*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.emf *.wmf *.svg"
 
 
@@ -168,6 +174,29 @@ def align_text_menu(window: QuireWindow) -> Callable[[], QMenu]:
     return build
 
 
+def align_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Arrange > Align: the commands for the objects selected on the page."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        chosen = window.writer_view.canvas_view.selected_floats()
+        floating = sum(1 for item in chosen if item.float_pr is not None)
+        for needed, aids in _ALIGN_ROWS:
+            if menu.actions():
+                menu.addSeparator()
+            for aid in aids:
+                source = window.action_registry.get_action(aid)
+                if source is None:
+                    continue
+                act = menu.addAction(source.icon(), source.text())
+                act.setToolTip(source.toolTip())
+                act.setEnabled(floating >= needed)
+                act.triggered.connect(source.trigger)
+        return menu
+
+    return build
+
+
 def object_size_box(window: QuireWindow, which: str) -> Callable[[QWidget | None], QWidget]:
     """A Shape Height / Shape Width box in centimetres that follows the selection."""
     is_height = which == "height"
@@ -264,6 +293,7 @@ def install_object_tools(window: QuireWindow) -> None:
         ("shapeOutline", "形状轮廓", outline_menu, "lineColor", "选择形状轮廓的颜色、宽度和线型"),
         ("shapeEffects", "形状效果", effects_menu, "shadowStyle", "对形状应用阴影或发光"),
         ("alignObjectText", "对齐文本", align_text_menu, "alignTop", "更改形状中文本的垂直位置"),
+        ("alignObjects", "对齐", align_menu, "alignL", "将所选对象的边缘对齐，或均匀分布它们"),
         ("pictureBorder", "图片边框", outline_menu, "lineColor", "选择图片边框的颜色、宽度和线型"),
         ("pictureEffects", "图片效果", effects_menu, "shadowStyle", "对图片应用阴影或发光"),
     ):
@@ -298,6 +328,7 @@ def install_object_tools(window: QuireWindow) -> None:
 
 
 __all__ = [
+    "align_menu",
     "align_text_menu",
     "effects_menu",
     "fill_menu",

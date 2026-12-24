@@ -27,6 +27,7 @@ from atboffice.ui.shell.quire_layout_tools import (
     theme_effects_menu,
 )
 from atboffice.ui.shell.quire_object_tools import (
+    align_menu,
     align_text_menu,
     effects_menu,
     fill_menu,
@@ -530,6 +531,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         "draw_order_front",
                         "draw_order_back",
+                        RibbonItemSpec(
+                            cmd="alignObjects",
+                            label="对齐",
+                            drop=True,
+                            menu_builder=align_menu(window),
+                        ),
                         "selectionPane",
                         RibbonItemSpec(
                             cmd="objectGroup",
@@ -944,6 +951,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 ),
                                 "draw_order_front",
                                 "draw_order_back",
+                                RibbonItemSpec(
+                                    cmd="alignObjects",
+                                    label="对齐",
+                                    drop=True,
+                                    menu_builder=align_menu(window),
+                                ),
                                 "picRotate",
                                 "selectionPane",
                                 RibbonItemSpec(
@@ -1055,7 +1068,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             items=(
                                 "draw_order_front",
                                 "draw_order_back",
-                                "draw_align_center",
+                                RibbonItemSpec(
+                                    cmd="alignObjects",
+                                    label="对齐",
+                                    drop=True,
+                                    menu_builder=align_menu(window),
+                                ),
                                 "selectionPane",
                                 RibbonItemSpec(
                                     cmd="objectGroup",

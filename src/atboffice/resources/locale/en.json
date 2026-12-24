@@ -47193,5 +47193,6 @@
   "&Object in:": "&Object in:",
   "(No names are defined)": "(No names are defined)",
   "Create Names from Selection": "Create Names from Selection",
-  "Summary columns to the &right of detail": "Summary columns to the &right of detail"
+  "Summary columns to the &right of detail": "Summary columns to the &right of detail",
+  "Line up the edges of the selected objects, or space them evenly": "Line up the edges of the selected objects, or space them evenly"
 }

@@ -18,6 +18,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.writer.models.drawing import AnchorHandle, WrapDist, drag_handle_resize
+from atboffice.modules.writer.models.groups import move_object as apply_move
 from atboffice.platform.cursors import get_safe_cursor
 
 HANDLE_PT = 3.5  # half size of a sizing handle, in points
@@ -373,29 +374,6 @@ def preview_box(drag: FloatDrag) -> tuple[float, float, float, float]:
         x = x0 + w0 - w if "w" in drag.handle else x0
         y = y0 + h0 - h if "n" in drag.handle else y0
     return x, y, w, h
-
-
-def apply_move(item: Any, fb_x: float, fb_y: float, dx: float, dy: float) -> None:
-    """Move a floating object by (dx, dy) points, keeping its anchor relation.
-
-    Aligned (left/center/…), percentage and character-relative horizontal positions
-    become absolute page offsets, like Word does once you drag an aligned picture.
-    """
-    fp = item.float_pr
-    if fp is None:
-        return
-    h = fp.pos_h
-    if h.align or h.percent is not None or h.rel == "character":
-        h.rel, h.align, h.percent = "page", None, None
-        h.offset = round(fb_x + dx, 2)
-    else:
-        h.offset = round(h.offset + dx, 2)
-    v = fp.pos_v
-    if v.align or v.percent is not None or v.rel == "line":
-        v.rel, v.align, v.percent = "page", None, None
-        v.offset = round(fb_y + dy, 2)
-    else:
-        v.offset = round(v.offset + dy, 2)
 
 
 def apply_drag(drag: FloatDrag, end: QPointF, lock_aspect: bool = False) -> bool:

@@ -8579,5 +8579,6 @@
   "&Object in:": "&Имеющемся:",
   "(No names are defined)": "(Нет определённых имён)",
   "Create Names from Selection": "Создание имён из выделенного диапазона",
-  "Summary columns to the &right of detail": "Итоги в столбцах сп&рава от данных"
+  "Summary columns to the &right of detail": "Итоги в столбцах сп&рава от данных",
+  "Line up the edges of the selected objects, or space them evenly": "Выровнять края выбранных объектов или распределить их равномерно"
 }

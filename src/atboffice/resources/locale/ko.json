@@ -8579,5 +8579,6 @@
   "&Object in:": "워크시트에 삽입(&O):",
   "(No names are defined)": "(정의된 이름 없음)",
   "Create Names from Selection": "선택 영역에서 이름 만들기",
-  "Summary columns to the &right of detail": "하위 수준 오른쪽에(&R)"
+  "Summary columns to the &right of detail": "하위 수준 오른쪽에(&R)",
+  "Line up the edges of the selected objects, or space them evenly": "선택한 개체의 가장자리를 맞추거나 균등하게 배치합니다"
 }

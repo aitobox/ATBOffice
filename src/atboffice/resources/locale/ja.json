@@ -8579,5 +8579,6 @@
   "&Object in:": "オブジェクト(&O):",
   "(No names are defined)": "(名前は定義されていません)",
   "Create Names from Selection": "選択範囲から名前を作成",
-  "Summary columns to the &right of detail": "詳細データの右(&R)"
+  "Summary columns to the &right of detail": "詳細データの右(&R)",
+  "Line up the edges of the selected objects, or space them evenly": "選択したオブジェクトの端を揃えるか、等間隔に配置します"
 }

@@ -8579,5 +8579,6 @@
   "&Object in:": "&Objekt in:",
   "(No names are defined)": "(Keine Namen definiert)",
   "Create Names from Selection": "Namen aus Auswahl erstellen",
-  "Summary columns to the &right of detail": "Hauptspalten &rechts von Detaildaten"
+  "Summary columns to the &right of detail": "Hauptspalten &rechts von Detaildaten",
+  "Line up the edges of the selected objects, or space them evenly": "Kanten der ausgewählten Objekte ausrichten oder sie gleichmäßig verteilen"
 }

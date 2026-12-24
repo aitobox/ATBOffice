@@ -72,6 +72,7 @@ from atboffice.ui.dialogs.find_replace_dialog import FindReplaceDialog
 from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell.base_window import BaseOfficeWindow, UnsupportedSaveFormatError
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
+from atboffice.ui.shell.quire_layout_tools import selected_objects
 from atboffice.ui.shell.quire_ribbon_commands import (
     sync_table_layout_checks,
     sync_table_options,
@@ -2771,17 +2772,26 @@ class QuireWindow(BaseOfficeWindow):
 
     def align_selected_objects(self, alignment: str) -> None:
         """Align selected drawing objects ('left', 'center', 'right', 'top', etc.)."""
-        done = bool(self.writer_view.canvas_view.align_selected_objects(alignment))
-        name = safe_tr(self._STATUS_NAMES.get(alignment, "对齐"))
-        self._object_status(done, safe_tr("对齐对象: {0}", name))
+        numbers = selected_objects(self)
+        if not numbers:
+            self._object_status(False, "")
+            return
+        result = self.run_command(
+            "quire.object.align", {"objects": numbers, "alignment": alignment}
+        )
+        if result is not None and result.ok:
+            name = safe_tr(self._STATUS_NAMES.get(alignment, "对齐"))
+            self._object_status(True, safe_tr("对齐对象: {0}", name))
 
     def distribute_selected_objects(self, axis: str) -> None:
         """Space three or more selected objects evenly ('horizontal' / 'vertical')."""
-        canvas = self.writer_view.canvas_view
-        if canvas.distribute_selected_objects(axis):
-            self.show_status_message(safe_tr("分布对象"))
-        else:
+        numbers = selected_objects(self)
+        if len(numbers) < 3:
             self.show_status_message(safe_tr("请选择至少三个浮动对象"))
+            return
+        result = self.run_command("quire.object.distribute", {"objects": numbers, "axis": axis})
+        if result is not None and result.ok:
+            self.show_status_message(safe_tr("分布对象"))
 
     def rotate_selected_object(self, angle: float) -> None:
         """Rotate selected drawing object by angle in degrees."""
