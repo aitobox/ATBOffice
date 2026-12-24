@@ -46,6 +46,7 @@ from atboffice.drawing.preset_geometries.action_buttons import (
 )
 from atboffice.drawing.scene3d import (
     extrusion_vector,
+    lit_front_color,
     paint_extrusion_walls,
     scene3d_transform,
 )
@@ -719,6 +720,11 @@ class ShapeGraphicsItem(QGraphicsObject):
             fill_obj = getattr(self.model, "fill", None)
             if s3d and not is_open:
                 self._paint_3d_extrusion(painter, path, s3d, fill_obj)
+                if fill_obj is not None and fill_obj.type == "solid":
+                    face = self._resolve_color(fill_obj.color)
+                    lit = lit_front_color(face, s3d)
+                    if lit != face:
+                        fill_obj = dataclasses.replace(fill_obj, color=lit.name())
             line_obj = getattr(self.model, "line", None)
             line_pen = self._build_line_pen(line_obj)
             self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen)
