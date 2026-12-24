@@ -75,6 +75,7 @@ from atboffice.modules.spreadsheet.models.conditional_format import (
     IconSetRule,
 )
 from atboffice.modules.spreadsheet.models.excel_units import (
+    COL_WIDTH_TEXT,
     default_col_px,
     excel_mdw,
     font_row_pt,
@@ -1583,6 +1584,7 @@ def _parse_worksheet(
     col_style_ranges: list[tuple[int, int, int]] = []
     cols_el = _find_child(root, "cols")
     if cols_el is not None:
+        width_texts = sheet.extra.setdefault(COL_WIDTH_TEXT, {})
         for col_el in _find_children(cols_el, "col"):
             min_c_str = _attr(col_el, "min")
             max_c_str = _attr(col_el, "max")
@@ -1596,9 +1598,6 @@ def _parse_worksheet(
                     c1 = max(0, int(min_c_str) - 1)
                     c2 = max(c1, int(max_c_str) - 1)
                     w_px = width_to_px(float(width_str), mdw) if width_str else None
-                    if w_px is not None and not float(mdw).is_integer():
-                        texts = sheet.extra.setdefault("xlsx_col_width_text", {})
-                        texts.setdefault(w_px, str(width_str).strip())
                     col_outline = 0
                     if col_outline_str:
                         try:
@@ -1624,6 +1623,7 @@ def _parse_worksheet(
                     for c in range(c1, min(c2 + 1, sheet.geometry.max_cols)):
                         if w_px is not None:
                             sheet.geometry.set_col_width(c, w_px)
+                            width_texts[c] = (max(0, w_px), str(width_str).strip())
                         if hidden:
                             sheet.geometry.hidden_cols.add(c)
                         if col_outline > 0:

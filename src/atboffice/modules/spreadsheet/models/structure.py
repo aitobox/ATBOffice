@@ -31,6 +31,7 @@ from atboffice.modules.spreadsheet.calc.references import (
     rename_sheet,
 )
 from atboffice.modules.spreadsheet.calc.tokens import AreaRefNode, ASTNode, CellRefNode
+from atboffice.modules.spreadsheet.models.excel_units import COL_WIDTH_TEXT
 from atboffice.modules.spreadsheet.models.row_heights import ROW_KEYS, remap_rows
 
 logger = logging.getLogger(__name__)
@@ -62,7 +63,7 @@ _CELL_ATTRS = frozenset(
 )
 # Sheet-level settings that commands such as Page Setup or Freeze Panes change.
 _STATE_ATTRS = ("freeze_rows", "freeze_cols", "view_state", "pivot_reports")
-_STATE_EXTRA_KEYS = ("print_setup", *ROW_KEYS)
+_STATE_EXTRA_KEYS = ("print_setup", COL_WIDTH_TEXT, *ROW_KEYS)
 
 
 class StructureError(ValueError):
@@ -441,6 +442,8 @@ def _shift_lines(sheet: Any, op: _Op) -> None:
         geo.custom_col_widths = _remap_dict(geo.custom_col_widths, op.mv)
         geo.hidden_cols = {y for x in geo.hidden_cols if (y := op.mv(x)) is not None}
         key = "outline_cols"
+        if COL_WIDTH_TEXT in sheet.extra:
+            sheet.extra[COL_WIDTH_TEXT] = _remap_dict(sheet.extra[COL_WIDTH_TEXT], op.mv)
     if key in sheet.extra:
         sheet.extra[key] = _remap_dict(sheet.extra[key], op.mv)
 

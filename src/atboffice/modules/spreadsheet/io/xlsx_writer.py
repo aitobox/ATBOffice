@@ -48,7 +48,11 @@ from atboffice.modules.spreadsheet.models.color_utils import (
     normalize_hex_color,
     resolve_color_spec,
 )
-from atboffice.modules.spreadsheet.models.excel_units import DEFAULT_MDW, px_to_width
+from atboffice.modules.spreadsheet.models.excel_units import (
+    COL_WIDTH_TEXT,
+    DEFAULT_MDW,
+    px_to_width,
+)
 from atboffice.modules.spreadsheet.models.pivot_model import write_pivots_to_package
 from atboffice.modules.spreadsheet.models.row_heights import THICK, height_attrs
 from atboffice.modules.spreadsheet.models.sheet_background import MEDIA_EXT, background_of
@@ -1574,7 +1578,7 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
         return ""
     mdw = float(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
     # The file's own text for the widths it had: pixels do not always convert back to it.
-    stored_widths: dict[int, str] = sheet.extra.get("xlsx_col_width_text") or {}
+    stored_widths: dict[int, tuple[int, str]] = sheet.extra.get(COL_WIDTH_TEXT) or {}
     style_cache: dict[int, int] = {}
 
     def col_attrs(c: int) -> tuple[str, ...]:
@@ -1590,9 +1594,11 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
             style = src_styles[c]
         # Excel writes a width on every <col>; a formatted column keeps its current one.
         if c in sheet.geometry.custom_col_widths or style:
-            px = sheet.geometry.col_size(c)
-            width = stored_widths.get(px)
-            attrs.append(f'width="{width or f"{px_to_width(px, mdw):.8g}"}"')
+            # A hidden column keeps the width it has when it is shown again.
+            px = sheet.geometry.custom_col_widths.get(c, sheet.geometry.default_col_width)
+            stored_px, text = stored_widths.get(c, (None, ""))
+            width = text if stored_px == px and text else f"{px_to_width(px, mdw):.8g}"
+            attrs.append(f'width="{width}"')
         if c in sheet.geometry.custom_col_widths:
             attrs.append('customWidth="1"')
         if style:

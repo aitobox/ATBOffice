@@ -107,6 +107,11 @@ _EA_ROW_PT_AT_11: dict[str, float] = {
 
 DEFAULT_MDW = 7
 
+#: ``sheet.extra`` key of ``{column: (px, width text)}``: the widths a file states, as it
+#: writes them. An entry counts only while its column is still ``px`` wide, so resizing a
+#: column drops the text and undoing that brings it back (as ``row_heights`` does for rows).
+COL_WIDTH_TEXT = "xlsx_col_width_text"
+
 _screen_scale = 1.0
 _scale_pinned = False
 
