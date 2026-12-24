@@ -2111,10 +2111,13 @@ class DocxWriter:
     def _build_fonts_xml(self) -> bytes:
         """Serialize fonts into word/fontTable.xml."""
         root = ET.Element(_w("fonts"))
+        classes = self.doc.props.get("font_classes", {})
         fonts = self.doc.props.get("fonts", ["Times New Roman", "Arial", "SimSun", "Calibri"])
         for font_name in fonts:
             f_elem = ET.SubElement(root, _w("font"))
             f_elem.set(_w("name"), font_name)
+            if font_name in classes:
+                ET.SubElement(f_elem, _w("family")).set(_w("val"), classes[font_name])
         return serialize_xml(root, standalone=True)
 
     def _build_drawing_container(

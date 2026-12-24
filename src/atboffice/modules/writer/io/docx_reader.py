@@ -1854,19 +1854,29 @@ class DocxReader:
             )
 
     def _parse_fonts(self) -> None:
-        """Parse word/fontTable.xml into doc.props['fonts']."""
+        """Parse word/fontTable.xml into doc.props['fonts'] and ['font_classes']."""
         fonts_path = self._rel_target("fontTable") or "word/fontTable.xml"
         if not self.pkg.has_part(fonts_path):
             return
 
+        from atboffice.modules.writer.layout.portions import forget_measured_families
+        from atboffice.utils.font_registry import declare_font_classes
+
         try:
             root = ET.fromstring(self.pkg.read_part(fonts_path))
             fonts: list[str] = []
+            classes: dict[str, str] = {}
             for font_elem in _findall_elems(root, "font", W_NAMESPACES):
                 name = _get_w_attr(font_elem, "name", _W_NAME)
                 if name:
                     fonts.append(name)
+                    family = _find_elem(font_elem, "family", W_NAMESPACES)
+                    stated = _get_w_attr(family, "val", _W_VAL) if family is not None else None
+                    if stated and stated != "auto":
+                        classes[name] = stated
             self.doc.props["fonts"] = fonts
+            self.doc.props["font_classes"] = classes
+            forget_measured_families(declare_font_classes(classes))
         except Exception:
             logger.warning("Could not read the font table part", exc_info=True)
 

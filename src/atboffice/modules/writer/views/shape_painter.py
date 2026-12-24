@@ -56,6 +56,7 @@ from atboffice.modules.writer.layout.shape_text import (
 from atboffice.modules.writer.layout.shape_text import (
     shape_view as shape_view,
 )
+from atboffice.modules.writer.layout.shape_text import text_clip
 from atboffice.modules.writer.models.drawing import ShapeItem
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
@@ -161,9 +162,12 @@ def paint_shape(
         text_blocks = layout_shape_text(shape, doc)
         if not text_blocks:
             return
-        if not fits_text(shape):
-            # A text box that does not grow to fit hides the text past its frame (#761).
-            painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        # A text box that does not grow to fit hides the text past its insets (#761, #895).
+        clip = (
+            None
+            if fits_text(shape)
+            else QRectF(*(v * scale for v in text_clip(shape, text_blocks)))
+        )
         if text_dir in ("vert", "eaVert", "vert270"):
             painter.save()
             try:
@@ -174,6 +178,8 @@ def paint_shape(
                     painter.translate(rect.right(), rect.top())
                     painter.rotate(90.0)
                 origin = QPointF(0.0, 0.0)
+                if clip is not None:
+                    painter.setClipRect(clip, Qt.ClipOperation.IntersectClip)
                 for tb in text_blocks:
                     if tb.kind == "line":
                         paint_line(painter, origin, tb.layout, tb.x, tb.y)
@@ -183,6 +189,8 @@ def paint_shape(
                 painter.restore()
             return
         origin = rect.topLeft()
+        if clip is not None:
+            painter.setClipRect(clip.translated(origin), Qt.ClipOperation.IntersectClip)
         for tb in text_blocks:
             if tb.kind == "line":
                 paint_line(painter, origin, tb.layout, tb.x, tb.y)

@@ -301,6 +301,34 @@ class CanvasPaintMixin:
             y += step_px
         painter.restore()
 
+    def _header_footer_ink(self, page_rect: QRectF, page: Page) -> QPainterPath:
+        """Where the header and footer have tables and text lines, in device units (#895).
+
+        A tall header reaches down past the corner of the text area. Its cells have no
+        fill, so a crop mark painted before it would show through.
+        """
+        ink = QPainterPath()
+        ink.setFillRule(Qt.FillRule.WindingFill)
+
+        def add(x: float, y: float, w: float, h: float) -> None:
+            left, top = page_rect.left() + self.pt_to_px(x), page_rect.top() + self.pt_to_px(y)
+            # One pixel more: a table's border is drawn along the edge of its box.
+            ink.addRect(
+                QRectF(left, top, self.pt_to_px(w), self.pt_to_px(h)).adjusted(-1, -1, 1, 1)
+            )
+
+        for hf in (page.header, page.footer):
+            for frag in hf.fragments if hf is not None else ():
+                table = frag.table_layout
+                if table is not None:
+                    add(page.body_left + table.x, hf.y + frag.top, table.width, table.height)
+                    continue
+                for line in frag.lines:
+                    if line.width > 0:
+                        x = page.body_left + line.indent_left
+                        add(x, hf.y + frag.top + line.top, line.width, line.height)
+        return ink
+
     def _paint_page_crop_marks(
         self,
         painter: QPainter,
@@ -337,6 +365,11 @@ class CanvasPaintMixin:
 
         painter.save()
         try:
+            behind = self._header_footer_ink(page_rect, page)
+            if not behind.isEmpty():
+                around = QPainterPath()
+                around.addRect(page_rect)
+                painter.setClipPath(around.subtracted(behind), Qt.ClipOperation.IntersectClip)
             painter.setPen(QPen(crop_color, 1.0))
             # Top-left corner (┘ pointing outward into margin)
             painter.drawLine(

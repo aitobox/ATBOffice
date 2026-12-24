@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QGuiApplication
@@ -884,7 +885,32 @@ def font_design(family: str) -> str:
         return "mono"
     if "serif" in low or any(h in low for h in _SERIF_NAME_HINTS):
         return "serif"
-    return "sans"
+    return _DECLARED_DESIGNS.get(low, "sans")
+
+
+#: Font family classes of a document's font table that Word replaces with Times New Roman.
+_SERIF_CLASSES = frozenset({"roman", "decorative"})
+#: Casefolded family name -> design, from the font tables of the documents opened so far.
+_DECLARED_DESIGNS: dict[str, str] = {}
+
+
+def declare_font_classes(classes: Mapping[str, str]) -> list[str]:
+    """Take note of the ``w:family`` classes a document states for its fonts (#895).
+
+    A face that is not installed and whose name says nothing, such as Algerian, then
+    falls back to a serif face when it is "roman" or "decorative". The names stay known
+    for the process. Returns the names whose stand-in changed.
+    """
+    changed = []
+    for name, family_class in classes.items():
+        key = name.casefold()
+        if family_class not in _SERIF_CLASSES or font_design(name) == "serif":
+            continue
+        _DECLARED_DESIGNS[key] = "serif"
+        if font_design(name) == "serif":
+            changed.append(name)
+            _TEXT_FAMILIES_CACHE.pop(name, None)
+    return changed
 
 
 def text_font_families(family: str) -> list[str]:

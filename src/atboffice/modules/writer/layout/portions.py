@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -1119,6 +1120,12 @@ def _measured_family(font_family: str) -> str | None:
     resolved = resolve_font_family(font_family)
     _measured_family_cache[font_family] = resolved
     return resolved
+
+
+def forget_measured_families(names: Iterable[str]) -> None:
+    """Look up the stand-ins of ``names`` again: a font table said more about them."""
+    for name in names:
+        _measured_family_cache.pop(name, None)
 
 
 def _em_cache_key(

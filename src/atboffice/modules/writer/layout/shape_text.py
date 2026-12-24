@@ -83,6 +83,9 @@ def shape_view(item: Any) -> ShapeItem:
     return view
 
 
+# How much of its last line may stick out before the text counts as too high for its box.
+_FIT_TOLERANCE = 0.25
+
 # Container width used to measure text that must not wrap (bodyPr wrap="none").
 _NO_WRAP_WIDTH = 100000.0
 
@@ -203,6 +206,26 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     shape._text_content_height = y  # type: ignore[attr-defined]
     shape._text_layout_cache = (key, blocks)  # type: ignore[attr-defined]
     return blocks
+
+
+def text_clip(shape: ShapeItem, blocks: list[TextBlock]) -> tuple[float, float, float, float]:
+    """``(x, y, width, height)`` in points of the part of the text area that shows (#895).
+
+    Word cuts text that does not fit at the insets, in the middle of a line if need be.
+    Text that is too high by a sliver only because a stand-in font is taller is not cut
+    there. Lines that never wrap and tables reach past the insets, up to the frame.
+    """
+    vertical = (getattr(shape, "text_dir", "horz") or "horz") != "horz"
+    box_w, box_h = (shape.height, shape.width) if vertical else (shape.width, shape.height)
+    left, top, right, bottom = shape.insets
+    height = float(getattr(shape, "_text_content_height", 0.0))
+    last = blocks[-1].layout.height if blocks and blocks[-1].kind == "line" else 0.0
+    if height <= box_h - top - bottom + last * _FIT_TOLERANCE:
+        top = bottom = 0.0
+    hanging = any(tb.kind == "table" or tb.x < left for tb in blocks)
+    if hanging or shape.text_wrap == "none":
+        left = right = 0.0
+    return left, top, max(0.0, box_w - left - right), max(0.0, box_h - top - bottom)
 
 
 def fits_text(shape: ShapeItem) -> bool:
