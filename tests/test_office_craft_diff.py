@@ -26,6 +26,7 @@ from scripts.office_diff.paired_actions import (
     added_parts,
     comment_mark_drops,
     inspect_ooxml_semantics,
+    layout_markup_drops,
     load_scenarios,
     paired_reopen_failures,
     prepare_office_ops,
@@ -424,6 +425,52 @@ def test_round5_word_scenario_keeps_its_topic(scenario, tmp_path) -> None:
     assert text in "".join(new.itertext())
 
 
+WORD_R6 = json.loads((SCENARIOS_DIR / "word_round6.json").read_text(encoding="utf-8"))
+
+
+def test_round6_word_covers_macros_and_activex() -> None:
+    assert [s["topic"] for s in WORD_R6] == ["macros_vba", "activex"]
+    for scenario in WORD_R6:
+        assert scenario in load_scenarios("word", tier=f"focus:{scenario['topic']}")
+        assert (craft.REPO_ROOT / scenario["fixture"]).is_file()
+        assert all(op["params"]["at_end"] is True for op in scenario["atb_ops"])
+    assert {s["id"] for s in WORD_R6} <= {s["id"] for s in load_scenarios("word", tier="all")}
+
+
+@pytest.mark.parametrize("scenario", WORD_R6, ids=[s["id"] for s in WORD_R6])
+def test_round6_word_scenario_keeps_its_topic(scenario, tmp_path) -> None:
+    src = craft.REPO_ROOT / scenario["fixture"]
+    dst = tmp_path / f"out{src.suffix}"
+    profile = craft.get_app_profile("word")
+    res = _apply_atb_ops_and_save(profile, src, dst, scenario["atb_ops"])
+    assert res["ok"], res
+    assert inspect_ooxml_semantics("word", dst, scenario["verify"]["xml_checks"])["ok"]
+    assert paired_actions._verify_atb_reopen(profile, dst)["ok"]
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst) as after:
+        critical = {n for n in before.namelist() if craft.is_critical_part("word", n)}
+        assert critical <= set(after.namelist())
+        own = ("word/vba", "word/_rels/vba", "word/activeX/", "word/media/")
+        kept = [n for n in before.namelist() if n.startswith(own)]
+        assert kept and all(before.read(n) == after.read(n) for n in kept)
+        types = [z.read("[Content_Types].xml") for z in (before, after)]
+        macros = [b"document.macroEnabled.main" in t for t in types]
+        assert macros == [src.suffix == ".docm"] * 2
+        old, new = (z.read("word/document.xml") for z in (before, after))
+    assert new.count(b"<w:control ") == old.count(b"<w:control ")
+    assert scenario["atb_ops"][0]["params"]["text"].strip().encode() in new
+
+
+@pytest.mark.parametrize("scenario", load_scenarios("word", tier="all"), ids=lambda s: s["id"])
+def test_word_scenarios_keep_the_layout_markup(scenario, tmp_path) -> None:
+    src = craft.REPO_ROOT / scenario["fixture"]
+    if not src.is_file():
+        pytest.skip("the full corpus is not in the repository")
+    dst = tmp_path / f"out{src.suffix}"
+    profile = craft.get_app_profile("word")
+    assert _apply_atb_ops_and_save(profile, src, dst, scenario["atb_ops"])["ok"]
+    assert layout_markup_drops(src, dst) == []
+
+
 def _without(src: Path, dst: Path, part: str, pattern: bytes) -> Path:
     with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
         for name in before.namelist():
@@ -467,6 +514,59 @@ def test_a_dropped_comment_mark_fails_the_scenario(tmp_path, monkeypatch) -> Non
     summary = run("bad")
     assert summary["failed"] == 1
     assert "comment_marks_dropped" in summary["scenarios"][0]["xml_semantics"]["issues"]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "pattern", "drop"),
+    [
+        (WORD_R5[3], rb"<w:docGrid [^>]*/>", "docGrid:1 -> 0"),
+        (WORD_R5[2], rb' w:after="0"', 'spacing/after="0":'),
+        (WORD_R4[1], rb"<w:wBefore [^>]*/>", "wBefore:"),
+        (WORD_R4[1], rb"<w:wAfter [^>]*/>", "wAfter:"),
+    ],
+    ids=("docGrid", "zero spacing", "wBefore", "wAfter"),
+)
+def test_dropped_layout_markup_fails_the_scenario(
+    scenario, pattern, drop, tmp_path, monkeypatch
+) -> None:
+    def save_without(_profile, src, dst, _ops) -> dict:
+        _without(src, dst, "word/document.xml", pattern)
+        return {"ok": True}
+
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_without)
+    summary = run_paired_scenarios(
+        "word",
+        [{**scenario, "verify": {"compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    assert summary["failed"] == 1
+    record = summary["scenarios"][0]
+    assert "layout_markup_dropped" in record["xml_semantics"]["issues"]
+    assert len(record["layout_markup_drops"]) == 1
+    assert record["layout_markup_drops"][0].startswith(drop)
+
+
+def test_the_walkthrough_waits_for_a_late_window(monkeypatch) -> None:
+    monkeypatch.setattr(craft.time, "sleep", lambda _s: None)
+    late = RuntimeError("Process 42 has no windows open")
+    running = MagicMock(poll=MagicMock(return_value=None))
+    read = MagicMock(side_effect=[late, late, {"nodes": 1}])
+    assert craft._once_window_is_open(running, read) == {"nodes": 1}
+    assert read.call_count == 3
+
+    for proc, error in (
+        (MagicMock(poll=MagicMock(return_value=1)), late),  # it ended
+        (running, RuntimeError("access denied")),
+    ):
+        read = MagicMock(side_effect=error)
+        with pytest.raises(RuntimeError):
+            craft._once_window_is_open(proc, read)
+        assert read.call_count == 1
+    read = MagicMock(side_effect=late)
+    with pytest.raises(RuntimeError, match="no windows open"):
+        craft._once_window_is_open(running, read, timeout=0.0)
 
 
 def test_suite_counts_come_from_the_result_lists() -> None:

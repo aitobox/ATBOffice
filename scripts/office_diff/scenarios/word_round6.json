@@ -1,0 +1,64 @@
+[
+  {
+    "id": "wd-focus-r6-01-vba-macros-insert",
+    "tier": "focus:macros_vba",
+    "topic": "macros_vba",
+    "title": "Text after a document with a VBA project",
+    "fixture": "tests/docs/word/craft/libreoffice__0210ca94f2c9__testTables.docm",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Macro project round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Macro project round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml",
+        "word/vbaProject.bin",
+        "word/vbaData.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r6-02-activex-checkbox-insert",
+    "tier": "focus:activex",
+    "topic": "activex",
+    "title": "Text after an ActiveX check box",
+    "fixture": "tests/docs/word/craft/libreoffice__0cd0c682608c__activex_checkbox.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " ActiveX control round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " ActiveX control round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml",
+        "word/activeX/activeX1.xml",
+        "word/activeX/activeX1.bin"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  }
+]
