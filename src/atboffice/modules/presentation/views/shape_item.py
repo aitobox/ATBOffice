@@ -745,11 +745,16 @@ class ShapeGraphicsItem(QGraphicsObject):
         if empty_ph and show_prompts:
             if not self.is_editing_text:
                 self._paint_placeholder_prompt(painter, w, h)
-            outline_pen = QPen(PLACEHOLDER_OUTLINE_COLOR, 1.0, Qt.PenStyle.DashLine)
+            # The layout's own prompt text gets a solid frame at the very edge, as in
+            # PowerPoint; these boxes often fit their one line exactly (#915).
+            own_prompt = self._has_layout_prompt()
+            style = Qt.PenStyle.SolidLine if own_prompt else Qt.PenStyle.DashLine
+            outline_pen = QPen(PLACEHOLDER_OUTLINE_COLOR, 1.0, style)
             outline_pen.setCosmetic(True)
             painter.setPen(outline_pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(QRectF(0.5, 0.5, max(0.0, w - 1.0), max(0.0, h - 1.0)))
+            inset = 0.0 if own_prompt else 0.5
+            painter.drawRect(QRectF(inset, inset, max(0.0, w - 2 * inset), max(0.0, h - 2 * inset)))
 
         # 4. Selection bounding ring
         if self.isSelected() and not self.model.is_connector:
@@ -964,6 +969,11 @@ class ShapeGraphicsItem(QGraphicsObject):
         """True for a placeholder whose text body exists but holds no text."""
         text_body = self.model.text
         return self.model.placeholder is not None and text_body is not None and text_body.is_empty()
+
+    def _has_layout_prompt(self) -> bool:
+        """True when the layout gives this empty placeholder a prompt of its own."""
+        prompt = self.model.text.prompt_run if self.model.text else None
+        return prompt is not None and bool(prompt.text)
 
     def _shows_placeholder_prompts(self) -> bool:
         """Prompts belong to the edit canvas only; scenes opt in explicitly."""

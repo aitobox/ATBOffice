@@ -21,7 +21,7 @@ from action_suite_common import (
     write_json_report,
 )
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox
 
@@ -42,6 +42,7 @@ from atboffice.modules.presentation.dialogs.wordart_gallery_dialog import EditWo
 from atboffice.modules.presentation.models.text import TextRun
 from atboffice.modules.presentation.tools import table_ops
 from atboffice.modules.spreadsheet.dialogs.sheet_spelling_dialog import SheetSpellingDialog
+from atboffice.modules.writer.dialogs.font_dialog import FontDialog
 from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 from atboffice.modules.writer.dialogs.reference_dialogs import HyperlinkDialog, SymbolDialog
 from atboffice.ui.dialogs.document_properties_dialog import DocumentPropertiesDialog
@@ -302,8 +303,19 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 editor.commit_and_finish()
 
             _select_shape(ws, tb)
-            with h.patch_font_dialog(QFont("Arial", 20, QFont.Weight.Bold)):
+            with h.patch_dialog(
+                FontDialog,
+                lambda d: (
+                    d.combo_latin_font.setCurrentText("Arial"),
+                    d.combo_size.setCurrentIndex(d.combo_size.findData(20.0)),
+                    d.combo_style.setCurrentIndex(0),
+                ),
+            ):
                 h.trigger(win, "format_font")
+            runs = [r for para in tb.text.paragraphs for r in para.runs if r.text]
+            assert runs and all((r.font, r.size, r.bold) == ("Arial", 20.0, False) for r in runs), (
+                f"format_font did not apply: {[(r.font, r.size, r.bold) for r in runs]}"
+            )
             with h.patch_dialog(LecternParagraphDialog, lambda d: d.spin_space_after.setValue(6.0)):
                 h.trigger(win, "format_paragraph")
             with h.patch_dialog(SymbolDialog):

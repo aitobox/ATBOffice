@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Lectern (presentations)**: PowerPoint parity round 5 (Epic #911, fixes #912–#917):
+  - Charts and SmartArt that nobody edited keep their parts unchanged when another object on the slide is edited. Copies on the same or another slide keep their full content too.
+  - Edited scatter and bubble charts keep one colour per series, a numeric X axis, and fixed axis limits.
+  - Pictures shown much smaller than they are, such as ActiveX control previews, no longer lose thin strokes.
+  - An empty placeholder with the layout's own prompt has a thin solid frame, and text in Tw Cen MT is shown in Arial where the font is missing, as in PowerPoint.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

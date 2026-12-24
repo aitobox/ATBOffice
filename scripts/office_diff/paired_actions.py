@@ -430,6 +430,17 @@ def comment_mark_drops(source: Path, saved: Path) -> list[str]:
     ]
 
 
+def added_parts(source: Path, saved: Path, prefixes: Collection[str]) -> list[str]:
+    """Parts under ``prefixes`` that ``saved`` has and ``source`` has not.
+
+    A chart or diagram nobody edited keeps its parts, so a new one is a copy of it
+    written anew from the model (#912, #913).
+    """
+    with zipfile.ZipFile(source) as before, zipfile.ZipFile(saved) as after:
+        added = set(after.namelist()) - set(before.namelist())
+    return sorted(name for name in added if name.startswith(tuple(prefixes)))
+
+
 def compare_paired_saves(
     app: str,
     orig_path: Path,
@@ -950,6 +961,13 @@ def run_paired_scenarios(
             if rec["validation_changes"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("data_validations_changed")
+        if verify.get("forbid_added_prefixes"):
+            rec["forbidden_added"] = added_parts(
+                fixture, atb_saved, verify["forbid_added_prefixes"]
+            )
+            if rec["forbidden_added"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("untouched_parts_duplicated")
         if profile.key == "excel":
             rec["comment_changes"] = comment_changes(
                 fixture, atb_saved, edited_comments(sc["atb_ops"])

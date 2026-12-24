@@ -962,13 +962,20 @@ def text_font_families(family: str, design: str | None = None) -> list[str]:
 
 #: Sans faces that PowerPoint 2010 shows in Courier New where they are not installed (#863).
 _COURIER_STAND_IN = ("poppins",)
+#: Sans faces it shows in Arial, not the narrower Calibri or Carlito (#915).
+_ARIAL_STAND_IN = ("tw cen mt",)
 
 
 def slide_font_families(family: str) -> list[str]:
     """:func:`text_font_families` with the stand-ins PowerPoint picks, for slide text."""
     out = text_font_families(family)
-    if family.casefold().startswith(_COURIER_STAND_IN) and QGuiApplication.instance() is not None:
+    if QGuiApplication.instance() is None:
+        return out
+    name = family.casefold()
+    if name.startswith(_COURIER_STAND_IN):
         out[1:1] = [f for f in text_font_families("Courier New")[:2] if f not in out]
+    elif name.startswith(_ARIAL_STAND_IN):
+        out[1:1] = [f for f in text_font_families("Arial")[:2] if f not in out]
     return out
 
 

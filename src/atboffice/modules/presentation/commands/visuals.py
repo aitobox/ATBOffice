@@ -132,8 +132,10 @@ class UpdateChartParams:
 def update_chart(session: DocumentSession, params: UpdateChartParams) -> dict[str, Any]:
     s = lectern(session)
     shape = shape_of(slide_of(s.presentation, params.slide), params.shape_id)
-    if shape.type != "chart" or shape.chart is None:
+    if shape.type != "chart":
         raise invalid(f"shape {shape.id!r} is not a chart", type=shape.type)
+    if shape.chart is None and params.chart is None:
+        raise invalid(f"the data of chart {shape.id!r} could not be read; give a whole chart")
     if params.kind is not None and params.kind not in CHART_KINDS:
         raise invalid(f"unknown chart kind {params.kind!r}", kinds=list(CHART_KINDS))
     source = params.chart if params.chart is not None else shape.chart

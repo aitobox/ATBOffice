@@ -82,6 +82,7 @@ from atboffice.modules.presentation.models.shape import (
     Fill,
     Shape,
     ensure_unique_shape_ids,
+    iter_shapes,
 )
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.vfs import etree as ET
@@ -236,6 +237,10 @@ class PptxReader(
                         for sh in slide.shapes:
                             if sh.alt_content is not None:
                                 sh.alt_content.fingerprint = mce.shape_fingerprint(sh)
+                        for sh in iter_shapes(slide.shapes):
+                            if sh.source_frame is not None:
+                                # A group has scaled its members by now.
+                                sh.source_frame = sh.source_frame.sized(sh)
                         num_id = sld_id_elem.get("id")
                         if num_id and num_id.isdigit():
                             slide.pres_slide_id = int(num_id)

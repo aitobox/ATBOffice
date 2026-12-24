@@ -36,6 +36,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
+from atboffice.modules.presentation.io.source_frames import source_frame
 from atboffice.modules.presentation.models.designs import (
     COLOR_SLOT_MAP,
     ColorScheme,
@@ -861,8 +862,10 @@ class PptxShapeParserMixin:
         if chart_elem is not None:
             r_id = _get_attr(chart_elem, "id")
             chart_dict = None
+            frame_rels: dict[str, Any] = {}
             if r_id and rel_map and r_id in rel_map:
                 rel = rel_map[r_id]
+                frame_rels["chart"] = rel
                 chart_target = rel.target if hasattr(rel, "target") else str(rel)
                 chart_path = _resolve_path(slide_path, chart_target)
                 if self.package.has_part(chart_path):
@@ -899,7 +902,7 @@ class PptxShapeParserMixin:
                         )
                         chart_dict = None
 
-            return Shape(
+            chart_shape = Shape(
                 id=frame_id or "chart_1",
                 type="chart",
                 name=frame_name or "Chart",
@@ -910,6 +913,10 @@ class PptxShapeParserMixin:
                 rot=rot,
                 chart=chart_dict,
             )
+            chart_shape.source_frame = source_frame(
+                chart_shape, self.package, slide_path, frame_rels
+            )
+            return chart_shape
 
         # 1.4 An embedded or linked file, shown by its picture
         ole_elem = _get_child(graphic_data, "oleObj")
@@ -946,11 +953,15 @@ class PptxShapeParserMixin:
             font_limits: dict[str, float] = {}
             dm_xml_root: ET.Element | None = None
             cs_xml_root: ET.Element | None = None
+            diag_rels: dict[str, Any] = {}
             if rel_ids_elem is not None and rel_map is not None:
                 dm_rid = ""
                 lo_rid = ""
                 cs_rid = ""
                 for k, v in rel_ids_elem.attrib.items():
+                    role = _local_tag(k)
+                    if role in ("dm", "lo", "qs", "cs"):
+                        diag_rels[role] = rel_map.get(v)
                     if k.endswith("dm"):
                         dm_rid = v
                     elif k.endswith("lo"):
@@ -1037,10 +1048,17 @@ class PptxShapeParserMixin:
                         for rid, rel in rel_map.items()
                         if str(getattr(rel, "type", "")).endswith("diagramDrawing")
                     ]
-                    if len(drawing_rels) == 1:
+                    # With other diagrams on the slide the drawing may be one of theirs.
+                    diagrams = [
+                        rel
+                        for rel in rel_map.values()
+                        if str(getattr(rel, "type", "")).endswith("diagramData")
+                    ]
+                    if len(drawing_rels) == 1 and len(diagrams) == 1:
                         drawing_rid = drawing_rels[0][0]
                 if drawing_rid and drawing_rid in rel_map:
                     drw_rel = rel_map[drawing_rid]
+                    diag_rels["drawing"] = drw_rel
                     drw_target = drw_rel.target if hasattr(drw_rel, "target") else str(drw_rel)
                     drw_path = _resolve_path(slide_path, drw_target)
                     if self.package.has_part(drw_path):
@@ -1126,6 +1144,8 @@ class PptxShapeParserMixin:
                         LoadWarning(scope="smartart", location=slide_path, message=str(exc))
                     )
                     diagram.kids = []
+            if "dm" in diag_rels and "lo" in diag_rels:
+                diagram.source_frame = source_frame(diagram, self.package, slide_path, diag_rels)
             return diagram
 
         # 2. Find table in graphicData

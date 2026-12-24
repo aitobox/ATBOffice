@@ -5,11 +5,21 @@
 
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QImage,
+    QPaintEngine,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
@@ -96,11 +106,55 @@ def paint_picture(
     if getattr(shape, "clr_change", None):
         picture = with_transparent_color(picture, shape.clr_change)
     picture = apply_picture_adjustments(picture, shape)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    picture = shrunk_for(painter, picture, target)
     if isinstance(picture, QPixmap):
         painter.drawPixmap(target, picture, QRectF(picture.rect()))
     else:
         painter.drawImage(target, picture, QRectF(picture.rect()))
     painter.restore()
+
+
+_SHRUNK_CACHE: dict[tuple[int, int, int], QImage | QPixmap] = {}
+_SHRUNK_CACHE_BYTES = 64 * 1024 * 1024
+
+
+def _byte_size(picture: QImage | QPixmap) -> int:
+    return picture.width() * picture.height() * 4
+
+
+def shrunk_for(painter: QPainter, picture: QImage | QPixmap, target: QRectF) -> QImage | QPixmap:
+    """``picture`` averaged down to about the pixels ``target`` covers on the device (#916).
+
+    The painter's smoothing reads four source pixels for each one it draws, so a picture
+    shrunk to less than half, such as a rasterized control or a large logo, loses thin
+    strokes. The result has at least the device's pixels, so nothing is enlarged.
+    """
+    engine = painter.paintEngine()
+    if engine is None or engine.type() != QPaintEngine.Type.Raster:
+        return picture  # printers and files keep the full picture
+    xf = painter.deviceTransform()
+    width = math.ceil(target.width() * math.hypot(xf.m11(), xf.m12()))
+    height = math.ceil(target.height() * math.hypot(xf.m21(), xf.m22()))
+    if width < 1 or height < 1:
+        return picture
+    if picture.width() <= 2 * width and picture.height() <= 2 * height:
+        return picture
+    width, height = min(width, picture.width()), min(height, picture.height())
+    key = (picture.cacheKey(), width, height)
+    small = _SHRUNK_CACHE.pop(key, None)
+    if small is None:
+        small = picture.scaled(
+            width,
+            height,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        used = sum(_byte_size(entry) for entry in _SHRUNK_CACHE.values())
+        while _SHRUNK_CACHE and used + _byte_size(small) > _SHRUNK_CACHE_BYTES:
+            used -= _byte_size(_SHRUNK_CACHE.pop(next(iter(_SHRUNK_CACHE))))
+    _SHRUNK_CACHE[key] = small  # last in, last out
+    return small
 
 
 _TRANSPARENT_CACHE: dict[tuple[int, str], QPixmap] = {}

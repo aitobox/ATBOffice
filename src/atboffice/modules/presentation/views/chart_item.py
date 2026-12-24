@@ -28,9 +28,9 @@ class ChartGraphicsItem(ShapeGraphicsItem):
     """Interactive canvas item representing a vector DrawingML chart."""
 
     def __init__(self, shape: Shape, parent: QGraphicsItem | None = None) -> None:
-        if not shape.chart:
-            shape.chart = ChartData.create_sample().to_dict()
         super().__init__(shape, parent)
+        # A chart that could not be read shows sample data; the model stays as it is, so
+        # that saving keeps the chart of the file.
         self._chart_data = ChartData.from_dict(shape.chart)
 
     @property

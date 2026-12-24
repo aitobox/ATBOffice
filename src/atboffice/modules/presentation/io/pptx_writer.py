@@ -21,6 +21,7 @@ from atboffice.modules.presentation.io.layout_parts import (
     footer_kinds,
     sync_master_footers,
 )
+from atboffice.modules.presentation.io.source_frames import SourceFrameWriter
 from atboffice.modules.presentation.io.writer_patch import (
     patch_master_bg_xml,
     patch_pres_props_xml,
@@ -158,6 +159,7 @@ class PptxWriter:
         self._created_notes_master = False
         self._written_theme_parts: set[str] = set()
         self._slide_parts: dict[str, str] = {}
+        self._source_frames = SourceFrameWriter(self.pkg_writer, self.source_pkg)
         self._layouts = LayoutPartWriter(
             presentation, self.pkg_writer, self.source_pkg, self._make_media_resolver
         )
@@ -312,6 +314,7 @@ class PptxWriter:
 
             resolver = self._make_media_resolver(slide, slide_part, s_rels)
             s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
+            self._source_frames.finish_slide(slide_part, s_rels)
             self.pkg_writer.replace_part(slide_part, s_xml.encode("utf-8"), content_type=CT_SLIDE)
 
             # Speaker Notes
@@ -609,8 +612,13 @@ class PptxWriter:
                 prefix, shape_id = media_key.split(":", 1)
                 diag_kind = prefix.split("_", 1)[1]
                 if shape_id not in media_cache:
-                    target_shape = next((sh for sh in slide.shapes if sh.id == shape_id), None)
-                    if target_shape and getattr(target_shape, "sa", None):
+                    target_shape = next(
+                        (sh for sh in iter_shapes(slide.shapes) if sh.id == shape_id), None
+                    )
+                    kept = self._source_frames.relationships(target_shape, slide_part, slide_rels)
+                    if kept is not None:
+                        media_cache[shape_id] = kept
+                    elif target_shape and getattr(target_shape, "sa", None):
                         self._diagram_counter += 1
                         slide_num = "".join(ch for ch in slide_part if ch.isdigit()) or "1"
                         diag_tag = f"diag_s{slide_num}_{self._diagram_counter}"
@@ -655,9 +663,13 @@ class PptxWriter:
 
             if media_key.startswith("chart:"):
                 chart_id = media_key.split(":", 1)[1]
-                c_idx = self._chart_counter
-                self._chart_counter += 1
-                chart_shape = next((sh for sh in slide.shapes if sh.id == chart_id), None)
+                chart_shape = next(
+                    (sh for sh in iter_shapes(slide.shapes) if sh.id == chart_id), None
+                )
+                kept = self._source_frames.relationships(chart_shape, slide_part, slide_rels)
+                if kept is not None:
+                    return kept["chart"]
+                c_idx = self._free_chart_number()
                 c_data = chart_shape.chart if chart_shape and chart_shape.chart else {}
                 from atboffice.modules.presentation.chart.io import (
                     chart_to_xml,
@@ -751,6 +763,17 @@ class PptxWriter:
             return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
 
         return media_resolver
+
+    def _free_chart_number(self) -> int:
+        """A number no chart and no chart's workbook uses, kept charts' included."""
+        taken = {name.lower() for name in self.pkg_writer.part_names()}
+        while (
+            f"ppt/charts/chart{self._chart_counter}.xml" in taken
+            or f"ppt/embeddings/microsoft_excel_worksheet{self._chart_counter}.xlsx" in taken
+        ):
+            self._chart_counter += 1
+        self._chart_counter += 1
+        return self._chart_counter - 1
 
     def _object_rel(self, ole: dict[str, Any], slide_rels: RelationshipBuilder) -> str:
         """Relationship to an object's file: linked, already in the deck, or added now."""
@@ -1004,6 +1027,7 @@ class PptxWriter:
 
             resolver = self._make_media_resolver(slide, slide_part, s_rels)
             s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
+            self._source_frames.finish_slide(slide_part, s_rels)
             self.pkg_writer.replace_part(part_name, s_xml.encode("utf-8"), content_type=CT_SLIDE)
 
             self._write_lossless_notes(slide, part_name, s_rels)

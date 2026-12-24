@@ -15,6 +15,7 @@ from atboffice.modules.presentation.models.designs import (
 )
 from atboffice.modules.presentation.models.shape import Fill, Line, Shadow
 from atboffice.vfs import etree as ET
+from atboffice.vfs.opc import resolve_part_uri
 
 # Standard Namespaces
 NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -221,6 +222,14 @@ class RelationshipBuilder:
         removed = self.targets_of(rel_type)
         self._rels = [r for r in self._rels if r["type"] != rel_type]
         return removed
+
+    def remove_target(self, rel_type: str, part: str, owner: str) -> None:
+        """Drop the relationships of ``rel_type`` from ``owner`` to the part ``part``."""
+        self._rels = [
+            r
+            for r in self._rels
+            if r["type"] != rel_type or resolve_part_uri(owner, r["target"]) != part
+        ]
 
     def to_xml(self) -> bytes:
         """Serialize relationship list into .rels XML bytes."""

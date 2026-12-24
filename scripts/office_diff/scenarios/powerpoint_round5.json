@@ -1,0 +1,134 @@
+[
+  {
+    "id": "ppt-focus-r5-01-text-gradfill",
+    "tier": "focus:text_gradfill",
+    "topic": "text_gradfill",
+    "title": "Text box beside text with a gradient fill",
+    "fixture": "tests/docs/full_corpus/powerpoint/libreoffice__0972e8e49ba6__tdf125554.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R5 text gradfill check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R5 text gradfill check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/"
+      ]
+    }
+  },
+  {
+    "id": "ppt-focus-r5-02-activex",
+    "tier": "focus:activex",
+    "topic": "activex",
+    "title": "Text box beside 26 ActiveX check boxes",
+    "fixture": "tests/docs/powerpoint/craft/libreoffice__25ebbdaea528__control_background_color.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R5 activex check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R5 activex check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/"
+      ]
+    }
+  },
+  {
+    "id": "ppt-focus-r5-03-scene3d",
+    "tier": "focus:scene3d",
+    "topic": "scene3d",
+    "title": "Text box beside a shape in an oblique 3-D scene",
+    "fixture": "tests/docs/powerpoint/craft/libreoffice__f56ab5384ade__Scene3d_legacyObliqueBottomRight.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R5 scene3d check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R5 scene3d check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/"
+      ]
+    }
+  }
+]

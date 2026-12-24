@@ -101,7 +101,7 @@ def compare_evidence_bundles(
             str(newer_bundle.resolve()),
         ],
         craft_cli=craft_cli,
-        clean_room=True,
+        clean_room=False,  # the command refuses the flag
     )
 
 
