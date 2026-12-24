@@ -8601,5 +8601,20 @@
   "Update Table": "Verzeichnis aktualisieren",
   "Update the table of figures to include all entries in the document": "Das Abbildungsverzeichnis aktualisieren, sodass es alle Einträge des Dokuments enthält",
   "The document has no table of figures": "Das Dokument enthält kein Abbildungsverzeichnis",
-  "&Include label and number": "Kategorie und Nummer &einschließen"
+  "&Include label and number": "Kategorie und Nummer &einschließen",
+  "Select two text boxes": "Wählen Sie zwei Textfelder aus",
+  "Both text boxes must be in the same part of the document": "Beide Textfelder müssen sich im selben Teil des Dokuments befinden",
+  "This text box is already linked to another one. Break that link first.": "Dieses Textfeld ist bereits mit einem anderen verknüpft. Heben Sie diese Verknüpfung zuerst auf.",
+  "The target text box is already part of another link": "Das Zieltextfeld gehört bereits zu einer anderen Verknüpfung",
+  "The target text box must be empty": "Das Zieltextfeld muss leer sein",
+  "This text box is not linked to a next one": "Dieses Textfeld ist nicht mit einem nächsten verknüpft",
+  "Create Link": "Verknüpfung erstellen",
+  "Link two text boxes so that text flows from one into the other": "Zwei Textfelder verknüpfen, sodass der Text vom einen in das andere fließt",
+  "This picture cannot be read": "Dieses Bild kann nicht gelesen werden",
+  "No background that can be removed was found in this picture": "In diesem Bild wurde kein entfernbarer Hintergrund gefunden",
+  "Picture Corrections Options...": "Optionen für Bildkorrekturen...",
+  "Improve the brightness or contrast of the picture": "Helligkeit oder Kontrast des Bilds verbessern",
+  "Add artistic effects to the picture": "Dem Bild künstlerische Effekte hinzufügen",
+  "Add a caption to the picture and group the two": "Dem Bild eine Beschriftung hinzufügen und beide gruppieren",
+  "Automatically remove unwanted portions of the picture": "Unerwünschte Teile des Bilds automatisch entfernen"
 }

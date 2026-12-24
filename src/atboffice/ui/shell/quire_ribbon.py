@@ -29,10 +29,14 @@ from atboffice.ui.shell.quire_layout_tools import (
 from atboffice.ui.shell.quire_object_tools import (
     align_menu,
     align_text_menu,
+    artistic_menu,
+    corrections_menu,
     effects_menu,
     fill_menu,
     object_size_box,
     outline_menu,
+    picture_layout_menu,
+    text_link_menu,
 )
 from atboffice.ui.shell.quire_reference_tools import add_text_menu, next_note_menu
 from atboffice.ui.shell.quire_ribbon_commands import (
@@ -920,6 +924,21 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             label="调整",
                             items=(
                                 RibbonItemSpec(
+                                    cmd="picRemoveBackground", size="large", label="删除背景"
+                                ),
+                                RibbonItemSpec(
+                                    cmd="picCorrections",
+                                    label="更正",
+                                    drop=True,
+                                    menu_builder=corrections_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="picArtistic",
+                                    label="艺术效果",
+                                    drop=True,
+                                    menu_builder=artistic_menu(window),
+                                ),
+                                RibbonItemSpec(
                                     row=(
                                         "picMoreBright",
                                         "picLessBright",
@@ -952,6 +971,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     label="图片效果",
                                     drop=True,
                                     menu_builder=effects_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="picLayout",
+                                    label="图片版式",
+                                    drop=True,
+                                    menu_builder=picture_layout_menu(window),
                                 ),
                             ),
                         ),
@@ -1078,6 +1103,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     label="对齐文本",
                                     drop=True,
                                     menu_builder=align_text_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="createLink",
+                                    label="创建链接",
+                                    split=True,
+                                    menu_builder=text_link_menu(window),
                                 ),
                             ),
                         ),

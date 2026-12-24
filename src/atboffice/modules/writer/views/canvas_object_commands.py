@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QDialog, QWidget
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
+from atboffice.modules.writer.commands.object_format import _show_bytes
 from atboffice.modules.writer.io.drawing_patch import (
     FILL,
     LINE_COLOR,
@@ -31,6 +32,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapSide,
     crop_object,
 )
+from atboffice.modules.writer.models.picture_style import PICTURE_SOURCE_KEY
 
 OBJECT_HINT = "请先在文档中选择图片或图形对象"
 
@@ -402,6 +404,9 @@ def pic_reset(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bo
         raw = getattr(item, "raw_data", None)
         if isinstance(raw, dict):
             raw["color_mode"] = "auto"
+            source = raw.get(PICTURE_SOURCE_KEY)
+            if source is not None:  # artistic effects and Remove Background (#897)
+                _show_bytes(item, source["bytes"], source["ext"])
         if hasattr(item, "crop") and item.crop is not None:
             item.crop = Crop()
         nat_w = float(getattr(item, "natural_width", 0.0) or 0.0)

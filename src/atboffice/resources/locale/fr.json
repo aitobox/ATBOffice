@@ -8601,5 +8601,20 @@
   "Update Table": "Mettre à jour la table",
   "Update the table of figures to include all entries in the document": "Mettre à jour la table des illustrations pour inclure toutes les entrées du document",
   "The document has no table of figures": "Le document ne contient aucune table des illustrations",
-  "&Include label and number": "&Inclure l’étiquette et le numéro"
+  "&Include label and number": "&Inclure l’étiquette et le numéro",
+  "Select two text boxes": "Sélectionnez deux zones de texte",
+  "Both text boxes must be in the same part of the document": "Les deux zones de texte doivent se trouver dans la même partie du document",
+  "This text box is already linked to another one. Break that link first.": "Cette zone de texte est déjà liée à une autre. Rompez d’abord cette liaison.",
+  "The target text box is already part of another link": "La zone de texte cible fait déjà partie d’une autre liaison",
+  "The target text box must be empty": "La zone de texte cible doit être vide",
+  "This text box is not linked to a next one": "Cette zone de texte n’est pas liée à une zone suivante",
+  "Create Link": "Créer un lien",
+  "Link two text boxes so that text flows from one into the other": "Lier deux zones de texte pour que le texte passe de l’une à l’autre",
+  "This picture cannot be read": "Impossible de lire cette image",
+  "No background that can be removed was found in this picture": "Aucun arrière-plan à supprimer n’a été trouvé dans cette image",
+  "Picture Corrections Options...": "Options de corrections des images...",
+  "Improve the brightness or contrast of the picture": "Améliorer la luminosité ou le contraste de l’image",
+  "Add artistic effects to the picture": "Ajouter des effets artistiques à l’image",
+  "Add a caption to the picture and group the two": "Ajouter une légende à l’image et les grouper",
+  "Automatically remove unwanted portions of the picture": "Supprimer automatiquement les parties indésirables de l’image"
 }

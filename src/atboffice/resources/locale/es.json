@@ -8601,5 +8601,20 @@
   "Update Table": "Actualizar tabla",
   "Update the table of figures to include all entries in the document": "Actualizar la tabla de ilustraciones para incluir todas las entradas del documento",
   "The document has no table of figures": "El documento no tiene tabla de ilustraciones",
-  "&Include label and number": "&Incluir etiqueta y número"
+  "&Include label and number": "&Incluir etiqueta y número",
+  "Select two text boxes": "Seleccione dos cuadros de texto",
+  "Both text boxes must be in the same part of the document": "Los dos cuadros de texto deben estar en la misma parte del documento",
+  "This text box is already linked to another one. Break that link first.": "Este cuadro de texto ya está vinculado a otro. Rompa primero ese vínculo.",
+  "The target text box is already part of another link": "El cuadro de texto de destino ya forma parte de otro vínculo",
+  "The target text box must be empty": "El cuadro de texto de destino debe estar vacío",
+  "This text box is not linked to a next one": "Este cuadro de texto no está vinculado a otro siguiente",
+  "Create Link": "Crear vínculo",
+  "Link two text boxes so that text flows from one into the other": "Vincular dos cuadros de texto para que el texto pase de uno a otro",
+  "This picture cannot be read": "No se puede leer esta imagen",
+  "No background that can be removed was found in this picture": "No se encontró en esta imagen ningún fondo que quitar",
+  "Picture Corrections Options...": "Opciones de corrección de imágenes...",
+  "Improve the brightness or contrast of the picture": "Mejorar el brillo o el contraste de la imagen",
+  "Add artistic effects to the picture": "Agregar efectos artísticos a la imagen",
+  "Add a caption to the picture and group the two": "Agregar un título a la imagen y agrupar ambos",
+  "Automatically remove unwanted portions of the picture": "Quitar automáticamente partes no deseadas de la imagen"
 }

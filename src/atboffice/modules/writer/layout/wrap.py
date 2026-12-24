@@ -593,6 +593,9 @@ def flow_linked_text_boxes(
 ) -> TextBoxFlowResult:
     """Flow a story through a sequence of linked text boxes.
 
+    The boxes and the story are left as they are: the first box still holds the whole
+    text, and the others may hold no story at all, as when read from a file (#897).
+
     Args:
         boxes: List of TextBoxItem instances belonging to the chain.
         story: The source Story containing paragraphs to place.
@@ -714,7 +717,6 @@ def flow_linked_text_boxes(
                 break
 
         placed_blocks[box.id] = box_paras
-        box.story.paras = box_paras
 
     is_complete = len(remaining_paras) == 0
     overflow_story = Story(paras=remaining_paras) if remaining_paras else None

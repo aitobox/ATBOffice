@@ -3173,6 +3173,10 @@ def _flow_section_blocks(
 
 def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
     """Flow linked TextBoxItem/ShapeItem chains in ``doc`` via ``flow_linked_text_boxes``."""
+    from atboffice.modules.writer.layout.shape_text import (
+        _TEXTBOX_SECTION,
+        invalidate_shape_text,
+    )
     from atboffice.modules.writer.layout.wrap import flow_linked_text_boxes
     from atboffice.modules.writer.models.drawing import TextBoxItem
 
@@ -3183,6 +3187,9 @@ def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
             if isinstance(blk, Paragraph):
                 for run in blk.runs:
                     if isinstance(run, (TextBoxItem, ShapeItem)):
+                        if hasattr(run, "_linked_flow_story"):  # it may no longer be linked
+                            del run._linked_flow_story
+                            invalidate_shape_text(run)
                         ch = getattr(run, "chain", None)
                         if ch is not None and getattr(ch, "chain_id", ""):
                             chains.setdefault(str(ch.chain_id), []).append(run)
@@ -3206,7 +3213,8 @@ def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
             continue
 
         def _layout_fn(p: Paragraph, w: float) -> ParagraphLayout:
-            return layout_paragraph(p=p, container_width=w, doc=doc)
+            # As the text is drawn: without the line grid of the page (#897).
+            return layout_paragraph(p=p, container_width=w, doc=doc, section_props=_TEXTBOX_SECTION)
 
         flow_res = flow_linked_text_boxes(ordered, src_story, line_layout_fn=_layout_fn)
         results[cid] = flow_res

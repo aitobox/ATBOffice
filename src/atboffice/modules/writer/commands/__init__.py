@@ -24,6 +24,7 @@ def quire_commands() -> list[CommandSpec]:
         object_format,
         objects,
         page_design,
+        picture_tools,
         read,
         references,
         review,
@@ -31,6 +32,7 @@ def quire_commands() -> list[CommandSpec]:
         table_layout,
         tables,
         text,
+        text_boxes,
     )
 
     specs: list[CommandSpec] = []
@@ -43,6 +45,8 @@ def quire_commands() -> list[CommandSpec]:
         object_format,
         objects,
         page_design,
+        picture_tools,
+        text_boxes,
         tables,
         table_layout,
         references,

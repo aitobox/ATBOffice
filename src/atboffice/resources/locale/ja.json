@@ -8601,5 +8601,20 @@
   "Update Table": "図表目次の更新",
   "Update the table of figures to include all entries in the document": "文書内のすべての項目が含まれるように図表目次を更新します",
   "The document has no table of figures": "文書に図表目次がありません",
-  "&Include label and number": "ラベルと番号を含める(&I)"
+  "&Include label and number": "ラベルと番号を含める(&I)",
+  "Select two text boxes": "2 つのテキスト ボックスを選択してください",
+  "Both text boxes must be in the same part of the document": "2 つのテキスト ボックスは文書の同じ部分にある必要があります",
+  "This text box is already linked to another one. Break that link first.": "このテキスト ボックスは既に別のテキスト ボックスにリンクされています。先にリンクを解除してください",
+  "The target text box is already part of another link": "リンク先のテキスト ボックスは既に別のリンクに含まれています",
+  "The target text box must be empty": "リンク先のテキスト ボックスは空である必要があります",
+  "This text box is not linked to a next one": "このテキスト ボックスは次のテキスト ボックスにリンクされていません",
+  "Create Link": "リンクの作成",
+  "Link two text boxes so that text flows from one into the other": "2 つのテキスト ボックスをリンクし、文字列が一方から他方へ流れるようにします",
+  "This picture cannot be read": "この図を読み取れません",
+  "No background that can be removed was found in this picture": "この図には削除できる背景が見つかりません",
+  "Picture Corrections Options...": "図の修整オプション...",
+  "Improve the brightness or contrast of the picture": "図の明るさやコントラストを調整します",
+  "Add artistic effects to the picture": "図にアート効果を追加します",
+  "Add a caption to the picture and group the two": "図に見出しを付けてグループ化します",
+  "Automatically remove unwanted portions of the picture": "図の不要な部分を自動的に削除します"
 }

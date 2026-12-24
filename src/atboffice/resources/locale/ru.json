@@ -8601,5 +8601,20 @@
   "Update Table": "Обновить таблицу",
   "Update the table of figures to include all entries in the document": "Обновить список иллюстраций, включив в него все элементы документа",
   "The document has no table of figures": "В документе нет списка иллюстраций",
-  "&Include label and number": "&Включить подпись и номер"
+  "&Include label and number": "&Включить подпись и номер",
+  "Select two text boxes": "Выберите две надписи",
+  "Both text boxes must be in the same part of the document": "Обе надписи должны находиться в одной части документа",
+  "This text box is already linked to another one. Break that link first.": "Эта надпись уже связана с другой. Сначала разорвите эту связь.",
+  "The target text box is already part of another link": "Целевая надпись уже входит в другую связь",
+  "The target text box must be empty": "Целевая надпись должна быть пустой",
+  "This text box is not linked to a next one": "Эта надпись не связана со следующей",
+  "Create Link": "Создать связь",
+  "Link two text boxes so that text flows from one into the other": "Связать две надписи, чтобы текст переходил из одной в другую",
+  "This picture cannot be read": "Не удаётся прочитать этот рисунок",
+  "No background that can be removed was found in this picture": "В этом рисунке не найден фон, который можно удалить",
+  "Picture Corrections Options...": "Параметры коррекции рисунка...",
+  "Improve the brightness or contrast of the picture": "Улучшить яркость или контрастность рисунка",
+  "Add artistic effects to the picture": "Добавить к рисунку художественные эффекты",
+  "Add a caption to the picture and group the two": "Добавить подпись к рисунку и сгруппировать их",
+  "Automatically remove unwanted portions of the picture": "Автоматически удалить ненужные части рисунка"
 }

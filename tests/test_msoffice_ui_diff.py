@@ -380,3 +380,46 @@ def test_spelling_status_field_matches_office_in_both_languages() -> None:
     for name in ("拼写检查 无错误", "拼写检查 有错误", "Spelling No Errors"):
         assert status(name, field) == "MATCH"
         assert status(name, []) != "MATCH"
+
+
+def test_quire_has_words_remaining_should_priority_controls(qtbot) -> None:
+    """Word 2010 controls of Epic #892, matched against a live Quire window."""
+    from atboffice.ui.shell.quire_ribbon import build_quire_ribbon_spec
+    from atboffice.ui.shell.quire_window import QuireWindow
+    from scripts.office_diff import extract_atboffice_ui as extract
+
+    win = QuireWindow()
+    qtbot.addWidget(win)
+    try:
+        data = {
+            "ribbon": extract.extract_ribbon_tree(win, build_quire_ribbon_spec(win)),
+            "classic_toolbars": extract.extract_classic_toolbars(win),
+            "menubar": extract.extract_menubar(win),
+            "action_registry": extract.extract_action_registry(win),
+        }
+    finally:
+        win.set_modified(False)
+        win.close()
+    picture, drawing = "图片工具 / 格式", "绘图工具 / 格式"
+    controls = [
+        ("ribbon", "页面布局", "排列", "对齐"),
+        ("contextual", picture, "排列", "对齐"),
+        ("contextual", drawing, "排列", "对齐"),
+        ("ribbon", "引用", "目录", "添加文字"),
+        ("ribbon", "引用", "脚注", "下一条脚注"),
+        ("ribbon", "引用", "脚注", "显示备注"),
+        ("ribbon", "引用", "题注", "插入表目录..."),
+        ("ribbon", "引用", "题注", "更新表格"),
+        ("contextual", picture, "调整", "删除背景"),
+        ("contextual", picture, "调整", "更正"),
+        ("contextual", picture, "调整", "艺术效果"),
+        ("contextual", picture, "图片样式", "图片版式"),
+        ("contextual", drawing, "文本", "创建链接"),
+    ]
+    rows = [
+        match_control(
+            app="word", section=section, tab=tab, group=group, control_name=name, atb_data=data
+        )
+        for section, tab, group, name in controls
+    ]
+    assert [r["control_name"] for r in rows if r["status"] != "MATCH"] == []

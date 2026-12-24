@@ -131,7 +131,7 @@ def install_reference_tools(window: QuireWindow) -> None:
         "addText",
         "添加文字",
         lambda: popup(window, add_text_menu(window)),
-        "outline",
+        "promote",
         tip="将当前段落添加为目录中的条目",
         is_drop=True,
     )
@@ -149,7 +149,7 @@ def install_reference_tools(window: QuireWindow) -> None:
             "updateTableOfFigures",
             "更新表格",
             update_tables_of_figures,
-            "refresh",
+            "updateTOC",
             "更新图表目录，使其包括文档中的所有条目",
         ),
     ):

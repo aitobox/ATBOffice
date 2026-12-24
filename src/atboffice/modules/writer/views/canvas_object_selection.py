@@ -27,7 +27,7 @@ from atboffice.modules.writer.commands.object_arrange import (
     align_boxes,
     distribute_boxes,
 )
-from atboffice.modules.writer.models.document import Paragraph, reindex, split_at
+from atboffice.modules.writer.models.document import Paragraph, Story, reindex, split_at
 from atboffice.modules.writer.views import float_edit
 
 _log = logging.getLogger(__name__)
@@ -404,6 +404,10 @@ class CanvasObjectSelectionMixin:
                 item = copy.deepcopy(entry["item"])
                 item.id = 0
                 _fresh_story_ids(item)
+                if getattr(item, "chain", None) is not None:
+                    item.chain = None  # a copy is not part of the original's linked boxes
+                    if item.story is None:
+                        item.story = Story(kind="textbox", blocks=[Paragraph()])
                 fp = getattr(item, "float_pr", None)
                 if fp is not None:
                     fp.pos_h = PositionH(rel="page", offset=round(entry["x"] + shift, 2))

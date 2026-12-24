@@ -46,6 +46,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     RunProperties,
 )
+from atboffice.modules.writer.models.text_links import story_owner
 from atboffice.modules.writer.views import layout_options, table_handles
 from atboffice.modules.writer.views.caret_controller import (
     DocPos,
@@ -1085,6 +1086,9 @@ class CanvasInputMixin:
         """Put the caret into the text of a shape or text box (double-click, Enter, F2)."""
         if not can_edit_text(item) or getattr(item, "float_pr", None) is None:
             return False
+        owner = story_owner(self.doc, item)
+        if owner is not item:  # a linked box shows text that the first box holds (#897)
+            item, point_pt = owner, None
         story = getattr(item, "story", None)
         if story is None or not any(isinstance(b, Paragraph) for b in story.blocks):
 
