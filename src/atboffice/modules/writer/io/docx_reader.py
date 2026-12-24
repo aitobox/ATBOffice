@@ -924,6 +924,22 @@ def _parse_cell_mar(mar_elem: ET.Element) -> dict[str, float]:
     return margins
 
 
+def parse_doc_grid(attrs: dict[str, str]) -> DocGridProperties:
+    """The document grid of ``w:docGrid`` attributes given by local name."""
+    try:
+        char_space = int(attrs.get("charSpace") or 0)
+    except ValueError:
+        logger.debug("Ignoring malformed docGrid charSpace", exc_info=True)
+        char_space = 0
+    return DocGridProperties(
+        # No w:type means the "default" grid: no line snapping (ECMA-376 17.6.5).
+        type=attrs.get("type") or "default",
+        line_pitch=_twips_to_pt(attrs.get("linePitch"), 15.6),
+        char_space=char_space,
+        src=dict(attrs),
+    )
+
+
 def _parse_tbl_width(raw_w: str | None, w_type: str) -> float:
     """Parse OOXML w:tblW / w:tcW value respecting type ('pct' vs 'dxa'/'auto').
 
@@ -3345,14 +3361,9 @@ class DocxReader:
 
         # Document grid
         if doc_grid_elem is not None:
-            dg_attrs = _local_attrs(doc_grid_elem)
-            # No w:type means the "default" grid: no line snapping (ECMA-376 17.6.5).
-            dg_type = dg_attrs.get("type", "default") or "default"
-            dg_pitch = _twips_to_pt(dg_attrs.get("linePitch"), 15.6)
-            dg_char = _twips_to_pt(dg_attrs.get("charSpace"), 0.0)
-            sect.doc_grid = DocGridProperties(type=dg_type, line_pitch=dg_pitch, char_space=dg_char)
+            sect.doc_grid = parse_doc_grid(_local_attrs(doc_grid_elem))
         else:
-            sect.doc_grid = DocGridProperties(type="none", line_pitch=15.6, char_space=0.0)
+            sect.doc_grid = DocGridProperties(type="none", line_pitch=15.6)
 
         return sect
 

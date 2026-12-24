@@ -16,6 +16,7 @@ from atboffice.modules.writer.io.docx_reader import (
     ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
     normalize_strict_namespaces,
+    parse_doc_grid,
 )
 from atboffice.modules.writer.io.drawing_patch import (
     NS_WP14,
@@ -71,6 +72,7 @@ from atboffice.modules.writer.models.drawing import (
 from atboffice.modules.writer.models.omml import OfficeMathItem, serialize_omml
 from atboffice.modules.writer.models.picture_style import color_mode
 from atboffice.modules.writer.models.properties import (
+    DocGridProperties,
     ParagraphProperties,
     RunProperties,
     SectionProperties,
@@ -892,20 +894,26 @@ class DocxWriter:
 
         # Spacing
         sp = p_pr.sp
-        if sp.before or sp.after or sp.line != 1.0 or sp.line_rule != "auto":
+        # An explicit zero (or "off") overrides the style, so it is written too (#926).
+        sp_attrs: dict[str, str] = {}
+        if sp.before or sp.before_explicit:
+            sp_attrs["before"] = str(pt_to_dxa(sp.before))
+        if sp.after or sp.after_explicit:
+            sp_attrs["after"] = str(pt_to_dxa(sp.after))
+        if sp.before_auto or sp.before_auto_explicit:
+            sp_attrs["beforeAutospacing"] = "1" if sp.before_auto else "0"
+        if sp.after_auto or sp.after_auto_explicit:
+            sp_attrs["afterAutospacing"] = "1" if sp.after_auto else "0"
+        if sp.line != 1.0 or sp.line_rule != "auto" or sp.line_explicit:
+            line_val = round(sp.line * 240) if sp.line_rule == "auto" else pt_to_dxa(sp.line)
+            sp_attrs["line"] = str(line_val)
+            sp_attrs["lineRule"] = sp.line_rule
+        elif sp.line_rule_explicit:
+            sp_attrs["lineRule"] = sp.line_rule
+        if sp_attrs:
             sp_elem = ET.SubElement(p_pr_elem, _w("spacing"))
-            if sp.before:
-                sp_elem.set(_w("before"), str(pt_to_dxa(sp.before)))
-            if sp.after:
-                sp_elem.set(_w("after"), str(pt_to_dxa(sp.after)))
-            if sp.before_auto:
-                sp_elem.set(_w("beforeAutospacing"), "1")
-            if sp.after_auto:
-                sp_elem.set(_w("afterAutospacing"), "1")
-            if sp.line != 1.0 or sp.line_rule != "auto":
-                line_val = round(sp.line * 240) if sp.line_rule == "auto" else pt_to_dxa(sp.line)
-                sp_elem.set(_w("line"), str(line_val))
-                sp_elem.set(_w("lineRule"), sp.line_rule)
+            for name, value in sp_attrs.items():
+                sp_elem.set(_w(name), value)
 
         # Indent
         ind = p_pr.ind
@@ -1839,6 +1847,13 @@ class DocxWriter:
 
         if sect.title_pg:
             ET.SubElement(sect_elem, _w("titlePg"))
+
+        # Document grid, last of the elements written here in schema order
+        grid_attrs = _doc_grid_attrs(sect.doc_grid)
+        if grid_attrs is not None:
+            grid_elem = ET.SubElement(sect_elem, _w("docGrid"))
+            for name, value in grid_attrs.items():
+                grid_elem.set(_w(name), value)
 
         return sect_elem
 
@@ -2921,6 +2936,23 @@ class DocxWriter:
             ref_el.set(_w("val"), str(num_def.get("abs") or "0"))
 
         return serialize_xml(root, standalone=True)
+
+
+def _doc_grid_attrs(grid: DocGridProperties) -> dict[str, str] | None:
+    """The w:docGrid attributes of a section, or None when it needs no element.
+
+    A grid nobody edited is written as it was read; a new section with Quire's default
+    grid is left without one, as before.
+    """
+    if grid.src is not None and parse_doc_grid(grid.src) == grid:
+        return dict(grid.src)
+    if grid.type == "none" or grid == DocGridProperties():
+        return None
+    attrs = {} if grid.type == "default" else {"type": grid.type}
+    attrs["linePitch"] = str(pt_to_dxa(grid.line_pitch))
+    if grid.char_space:
+        attrs["charSpace"] = str(grid.char_space)
+    return attrs
 
 
 def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:

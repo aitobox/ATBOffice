@@ -83,9 +83,11 @@ def format_length(pt: float | int, unit: str = "in") -> str:
 class DocGridProperties:
     """East Asian document line grid properties."""
 
-    type: str = "lines"  # "lines", "linesAndChars", "none"
+    type: str = "lines"  # "lines", "linesAndChars", "snapToChars", "default", "none"
     line_pitch: float = 15.6  # Default 15.6 pt (or 18 pt)
-    char_space: float = 0.0
+    char_space: int = 0  # signed, in 1/4096 pt as in the file (ECMA-376 17.6.5)
+    # w:docGrid attributes as read, written back while the grid is unedited (#926)
+    src: dict[str, str] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
