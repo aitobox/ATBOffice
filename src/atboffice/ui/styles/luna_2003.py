@@ -737,6 +737,10 @@ class ThemeTokens:
     page_edge: str = "#979797"
     page_blank: str = "#E6E6E6"
     page_prompt: str = "#969696"
+    #: Worksheet gridlines on screen, as measured in the Excel 2010 captures (#920), and
+    #: those put on paper.
+    gridline: str = "#DADCDD"
+    print_gridline: str = "#C0C0C0"
 
 
 def normalize_theme(theme: str | None) -> str:

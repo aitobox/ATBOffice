@@ -118,7 +118,6 @@ class GridViewport(
 
     # Classic Office / Luna color palette
     # Colours follow ledger/js/render.js COL (Excel 2007-style headers and grid).
-    COLOR_GRIDLINE: Final[QColor] = QColor("#C0C0C0")
     COLOR_HDR_BG: Final[QColor] = QColor("#E4ECF7")
     COLOR_HDR_TOP: Final[QColor] = QColor("#FFFFFF")
     COLOR_HDR_SEL_BG: Final[QColor] = QColor("#F8C55E")
@@ -514,7 +513,11 @@ class GridViewport(
 
         def_fam = getattr(model, "default_font_family", "Arial")
         def_sz = getattr(model, "default_font_size", 10)
-        fallback_h = max(19, int(round(font_row_pt(def_fam, def_sz) / 0.75)))
+        fallback_h = max(
+            19,
+            int(round(font_row_pt(def_fam, def_sz) / 0.75)),
+            int((getattr(model, "extra", None) or {}).get("header_row_height") or 0),
+        )
         rows: set[int] = set()
         for r, _c in getattr(model, "cells", None) or ():
             rows.add(r)

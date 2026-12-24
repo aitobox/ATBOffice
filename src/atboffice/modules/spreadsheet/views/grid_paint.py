@@ -512,7 +512,8 @@ class GridPaintMixin:
         if self._print_gridlines if printing else self.show_grid_lines:
             painter.save()
             painter.setClipRect(pane_clip)
-            painter.setPen(QPen(self.COLOR_GRIDLINE, 1))
+            tokens = current_theme_tokens(self)
+            painter.setPen(QPen(QColor(tokens.print_gridline if printing else tokens.gridline), 1))
 
             # Vertical gridlines
             geo = self.geometry_mapper

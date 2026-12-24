@@ -79,6 +79,8 @@ from atboffice.modules.spreadsheet.models.excel_units import (
     default_col_px,
     excel_mdw,
     font_row_pt,
+    screen_scale,
+    taller_row_pt,
     width_to_px,
 )
 from atboffice.modules.spreadsheet.models.floating_object import (
@@ -87,7 +89,12 @@ from atboffice.modules.spreadsheet.models.floating_object import (
     FloatingObject,
 )
 from atboffice.modules.spreadsheet.models.pivot_model import read_pivots_from_zip
-from atboffice.modules.spreadsheet.models.row_heights import THICK, record_auto, record_stored
+from atboffice.modules.spreadsheet.models.row_heights import (
+    STORED,
+    THICK,
+    record_auto,
+    record_stored,
+)
 from atboffice.modules.spreadsheet.models.sheet_background import image_mime
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
@@ -1313,6 +1320,26 @@ def _auto_fit_loaded_rows(
             record_auto(sheet, r, px)
 
 
+def _grow_stored_rows(sheet: SheetDataModel) -> None:
+    """Show automatic rows as tall as Excel measures them on this screen (#920).
+
+    The file's own height text is kept, so saving does not change it.
+    """
+    stored = sheet.extra.get(STORED) or {}
+    if screen_scale() == 1.0 or not stored:
+        return
+    heights = sheet.geometry.custom_row_heights
+    for (r, _c), cell in sheet.cells.items():
+        px, text, fixed = stored.get(r, (0, "", True))
+        if fixed or heights.get(r) != px:
+            continue
+        grown = taller_row_pt(cell.font_family, cell.font_size, float(text))
+        grown_px = int(round(grown / 0.75))
+        if grown_px > px:
+            sheet.geometry.set_row_height(r, grown_px)
+            record_stored(sheet, r, grown_px, text, fixed=False)
+
+
 _RE_EMPTY_CELL_SAMPLE = re.compile(rb'<c\s+r="[A-Z]+\d+"\s+s="(\d+)"\s*/>')
 _RE_CELL_MISSING_R = re.compile(rb"<c(?=[\s/>])(?![^>]*\br=)")
 
@@ -1547,16 +1574,21 @@ def _parse_worksheet(
     row_h_px = int(round(font_row_pt(def_family, def_size) / 0.75))
     def_col_w: float | None = None
     base_col_w: float | None = None
+    # Column headers are as tall as a row of the default font, whatever the sheet's rows are.
+    sheet.extra["header_row_height"] = row_h_px
     zero_height = False
     sfp = _find_child(root, "sheetFormatPr")
     if sfp is not None:
         zero_height = _attr(sfp, "zeroHeight") in ("1", "true")
         def_row_h = _attr(sfp, "defaultRowHeight")
-        custom_h = _attr(sfp, "customHeight") in ("1", "true") or zero_height
-        if def_row_h and custom_h:
+        fixed_h = _attr(sfp, "customHeight") in ("1", "true")
+        if def_row_h and (fixed_h or zero_height):
             try:
+                def_pt = float(def_row_h)
+                if not fixed_h:
+                    def_pt = taller_row_pt(def_family, def_size, def_pt)
                 # points to pixels: pt * 96 / 72 = pt / 0.75
-                h_px = int(round(float(def_row_h) / 0.75))
+                h_px = int(round(def_pt / 0.75))
                 if h_px > 0:
                     row_h_px = h_px
             except ValueError:
@@ -1902,6 +1934,7 @@ def _parse_worksheet(
         _bulk_add_merges(sheet, merge_rects)
 
     _auto_fit_loaded_rows(sheet, def_family, def_size, base_row_pt, explicit_custom_rows)
+    _grow_stored_rows(sheet)
 
     # 4. Conditional Formatting (<conditionalFormatting>)
     dxfs = getattr(style_deltas, "dxfs", [])

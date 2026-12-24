@@ -15,6 +15,7 @@ from atboffice.modules.presentation.smartart.palettes import color_spec, paint_s
 from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
 from atboffice.modules.spreadsheet.view import SpreadsheetView
 from atboffice.modules.spreadsheet.views.grid_viewport import GridViewport
+from atboffice.ui.styles.luna_2003 import current_theme_tokens
 from atboffice.vfs import etree as ET
 
 # ---------------------------------------------------------------------------
@@ -77,7 +78,7 @@ def test_header_change_resyncs_object_layer(qtbot) -> None:
 
 
 def test_reference_colours(grid: GridViewport) -> None:
-    assert grid.COLOR_GRIDLINE == QColor("#C0C0C0")
+    assert current_theme_tokens(grid).gridline == "#DADCDD"
     assert grid.COLOR_HDR_BORDER == QColor("#9EB6CE")
     assert grid.COLOR_ACTIVE_BORDER == QColor("#000000")
 

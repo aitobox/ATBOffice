@@ -620,7 +620,8 @@ class GridOverlayPaintMixin:
         """Size the headers like render.js RD.frame; return True when they changed.
 
         Row header width fits the last visible row number plus 10px (at least 25px);
-        the column header is as tall as a default row (at least 17px).
+        the column header is as tall as a row of the default font (at least 17px), which a
+        sheet's own default row height does not change (#920).
         """
         model = getattr(self, "model", None)
         geo = getattr(self, "geometry_mapper", None)
@@ -633,7 +634,8 @@ class GridOverlayPaintMixin:
         metrics = QFontMetrics(self._header_font())
         label_w = metrics.horizontalAdvance(str(last_row))
         width = max(self.MIN_ROW_HEADER_WIDTH, math.ceil(label_w + 10))
-        height = max(self.MIN_COL_HEADER_HEIGHT, int(round(geo.default_row_height)))
+        row_h = (getattr(model, "extra", None) or {}).get("header_row_height")
+        height = max(self.MIN_COL_HEADER_HEIGHT, int(round(row_h or geo.default_row_height)))
         if not getattr(self, "show_headers", True):
             width = height = 0  # Tools > Options > View: Row & column headers off
         changed = (width, height) != (self.row_header_width, self.col_header_height)
