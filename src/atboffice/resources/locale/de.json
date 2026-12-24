@@ -8709,5 +8709,11 @@
   "Arrow at End": "Pfeil am Ende",
   "Show or hide objects on the sheet": "Objekte auf dem Blatt ein- oder ausblenden",
   "Change the name an object has in the Selection pane": "Den Namen eines Objekts im Auswahlbereich ändern",
-  "Bring objects forward or to the front, or send them backward or to the back": "Objekte nach vorn oder ganz nach vorn, nach hinten oder ganz nach hinten bringen"
+  "Bring objects forward or to the front, or send them backward or to the back": "Objekte nach vorn oder ganz nach vorn, nach hinten oder ganz nach hinten bringen",
+  "Share Workbook": "Arbeitsmappe freigeben",
+  "Protect and Share Workbook": "Arbeitsmappe schützen und freigeben",
+  "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": "ATBOffice unterstützt nicht, dass mehrere Personen eine Arbeitsmappe gleichzeitig bearbeiten. Sie können stattdessen Änderungen hervorheben und dann einzeln annehmen oder ablehnen.",
+  "Share Workbook...": "Arbeitsmappe freigeben...",
+  "Protect and Share Workbook...": "Arbeitsmappe schützen und freigeben...",
+  "Protect Workbook...": "Arbeitsmappe schützen..."
 }

@@ -23,6 +23,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.modules.spreadsheet.view import SpreadsheetView
+from atboffice.ui.styles.luna_2003 import current_theme_tokens
 
 XLSX_CORPUS = Path("tests/docs/excel/xlsx")
 
@@ -443,7 +444,7 @@ def test_page_layout_form_hides_gridlines_under_filled_column_styles(qtbot):
     view.show()
     qtbot.waitExposed(view)
 
-    gridline = QColor(view.grid.COLOR_GRIDLINE).name()
+    gridline = QColor(current_theme_tokens(view.grid).gridline).name()
     for r, c in ((1, 3), (1, 16), (5, 17)):
         assert _left_edge_colors(view, r, c) == {"#ffffff"}, (r, c)
     assert gridline  # the control test below proves the probe sees gridlines
@@ -463,7 +464,7 @@ def test_gridlines_kept_without_fill_styles_and_follow_row_style_fill(qtbot):
     view.show()
     qtbot.waitExposed(view)
 
-    gridline = QColor(view.grid.COLOR_GRIDLINE).name()
+    gridline = QColor(current_theme_tokens(view.grid).gridline).name()
     assert gridline in _left_edge_colors(view, 3, 3)
 
     sh.col_fills.append((2, 4, "#FFFF00"))

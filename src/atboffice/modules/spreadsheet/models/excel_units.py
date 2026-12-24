@@ -54,11 +54,18 @@ _HALF_EM_DIGITS = frozenset({"宋体", "simsun", "新宋体", "nsimsun", "黑体
 _DIGIT_EM: dict[str, float] = {
     "arial": 0.556,
     "calibri": 0.507,
+    "aptos narrow": 0.507,  # Excel 2010 lacks the face: 7.5px columns (#921)
     "verdana": 0.636,
     **dict.fromkeys(_HALF_EM_DIGITS, 0.5),
 }
+_SIMSUN = ("宋体", "simsun", "新宋体", "nsimsun")
 # Row heights measured in the same captures, where they differ from those at 100%
-_ROW_PT_AT_200: dict[tuple[str, float], float] = {("calibri", 11.0): 14.25}
+_ROW_PT_AT_200: dict[tuple[str, float], float] = {
+    ("calibri", 11.0): 14.25,
+    ("aptos narrow", 11.0): 14.25,  # 18.5px measured, to a whole pixel (#921)
+    # 42 device pixels: the 宋体 12 rows of stress020 and 5c39bbfe2e07e (#920)
+    **{(name, 12.0): 15.75 for name in _SIMSUN},
+}
 
 # Row height (pt) Excel gives the default font at common sizes
 _ROW_PT: dict[str, dict[int, float]] = {
@@ -86,6 +93,8 @@ _ROW_PT: dict[str, dict[int, float]] = {
         20: 26.25,
         24: 31.5,
     },
+    # Other sizes follow the 11pt height below; 12pt is 14.25 in the files Excel saves.
+    **{name: {12: 14.25} for name in _SIMSUN},
 }
 # East Asian faces, from their row height at 11pt in localized Excel workbooks
 _EA_ROW_PT_AT_11: dict[str, float] = {
@@ -106,6 +115,11 @@ _EA_ROW_PT_AT_11: dict[str, float] = {
 }
 
 DEFAULT_MDW = 7
+
+#: ``sheet.extra`` key of ``{column: (px, width text)}``: the widths a file states, as it
+#: writes them. An entry counts only while its column is still ``px`` wide, so resizing a
+#: column drops the text and undoing that brings it back (as ``row_heights`` does for rows).
+COL_WIDTH_TEXT = "xlsx_col_width_text"
 
 _screen_scale = 1.0
 _scale_pinned = False
@@ -178,6 +192,20 @@ def default_col_px(
     digit = round(mdw * _screen_scale)
     device = math.ceil((base * digit + 2 * math.ceil(digit / 4) + 1) / 8) * 8
     return math.floor(device / _screen_scale + 0.5)
+
+
+def taller_row_pt(font_family: str | None, font_size: float | None, stored_pt: float) -> float:
+    """The height Excel gives an automatic row stored as ``stored_pt`` on this screen.
+
+    A file caches automatic heights as measured at 100%. At 200% Excel measures again and
+    gives some fonts taller rows. A height that is not this font's own is left alone.
+    """
+    if _screen_scale != 2.0:
+        return stored_pt
+    name, sz = (font_family or "Arial").strip().lower(), float(font_size or 11)
+    if _ROW_PT.get(name, {}).get(int(sz)) != stored_pt or not sz.is_integer():
+        return stored_pt
+    return max(stored_pt, _ROW_PT_AT_200.get((name, sz), stored_pt))
 
 
 def font_row_pt(font_family: str | None, font_size: float | None) -> float:

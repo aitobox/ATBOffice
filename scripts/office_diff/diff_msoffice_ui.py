@@ -139,6 +139,9 @@ SEMANTIC_ALIASES: dict[str, list[str]] = {
     "全选": ["selectAll"],
     "选择": ["selectObjects", "selectAll"],
     "选项": ["tools_options"],
+    # File tab pages: ATBOffice has the first as a submenu and the second as a dialog.
+    "最近所用文件": ["recent_files"],
+    "信息": ["properties"],
     "退出": ["exit", "file_exit"],
     "帮助": ["help"],
     # Font & Text

@@ -8766,5 +8766,11 @@
   "Arrow at End": "终点箭头",
   "Show or hide objects on the sheet": "显示或隐藏工作表中的对象",
   "Change the name an object has in the Selection pane": "更改对象在选择窗格中的名称",
-  "Bring objects forward or to the front, or send them backward or to the back": "将对象上移、下移、置于顶层或置于底层"
+  "Bring objects forward or to the front, or send them backward or to the back": "将对象上移、下移、置于顶层或置于底层",
+  "Share Workbook": "共享工作簿",
+  "Protect and Share Workbook": "保护并共享工作簿",
+  "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": "ATBOffice 不支持多人同时编辑同一工作簿。可以改为突出显示修订，再逐项接受或拒绝。",
+  "Share Workbook...": "共享工作簿...",
+  "Protect and Share Workbook...": "保护并共享工作簿...",
+  "Protect Workbook...": "保护工作簿..."
 }

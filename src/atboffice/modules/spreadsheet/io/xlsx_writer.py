@@ -12,6 +12,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, BinaryIO
 from urllib.parse import quote
 
@@ -48,7 +49,11 @@ from atboffice.modules.spreadsheet.models.color_utils import (
     normalize_hex_color,
     resolve_color_spec,
 )
-from atboffice.modules.spreadsheet.models.excel_units import DEFAULT_MDW, px_to_width
+from atboffice.modules.spreadsheet.models.excel_units import (
+    COL_WIDTH_TEXT,
+    DEFAULT_MDW,
+    px_to_width,
+)
 from atboffice.modules.spreadsheet.models.pivot_model import write_pivots_to_package
 from atboffice.modules.spreadsheet.models.row_heights import THICK, height_attrs
 from atboffice.modules.spreadsheet.models.sheet_background import MEDIA_EXT, background_of
@@ -1574,7 +1579,7 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
         return ""
     mdw = float(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
     # The file's own text for the widths it had: pixels do not always convert back to it.
-    stored_widths: dict[int, str] = sheet.extra.get("xlsx_col_width_text") or {}
+    stored_widths: dict[int, tuple[int, str]] = sheet.extra.get(COL_WIDTH_TEXT) or {}
     style_cache: dict[int, int] = {}
 
     def col_attrs(c: int) -> tuple[str, ...]:
@@ -1590,9 +1595,11 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
             style = src_styles[c]
         # Excel writes a width on every <col>; a formatted column keeps its current one.
         if c in sheet.geometry.custom_col_widths or style:
-            px = sheet.geometry.col_size(c)
-            width = stored_widths.get(px)
-            attrs.append(f'width="{width or f"{px_to_width(px, mdw):.8g}"}"')
+            # A hidden column keeps the width it has when it is shown again.
+            px = sheet.geometry.custom_col_widths.get(c, sheet.geometry.default_col_width)
+            stored_px, text = stored_widths.get(c, (None, ""))
+            width = text if stored_px == px and text else f"{px_to_width(px, mdw):.8g}"
+            attrs.append(f'width="{width}"')
         if c in sheet.geometry.custom_col_widths:
             attrs.append('customWidth="1"')
         if style:
@@ -2364,7 +2371,9 @@ def _object_xml(
     # Text body
     tx_body = ""
     if getattr(obj, "text", "") or obj.kind == "textbox":
-        tx_body = shape_text_body_xml(obj)
+        tx_body = shape_text_body_xml(
+            obj, lambda effects: _drawing_effects_xml(SimpleNamespace(**effects))
+        )
 
     nv_sp_pr = f'<xdr:nvSpPr>{c_nv_pr}<xdr:cNvSpPr txBox="{is_tb}"/></xdr:nvSpPr>'
     return (
@@ -2877,7 +2886,14 @@ def _serialize_app_props(sheet_names: list[str]) -> bytes:
 
 
 def _serialize_theme() -> bytes:
-    """Serialize standard Office Theme 1 xml."""
+    """Serialize standard Office Theme 1 xml.
+
+    Every ``a:fmtScheme`` list holds three entries (subtle, moderate, intense), the least
+    ECMA-376 allows: Excel 2010 refuses to open a workbook whose lists are shorter (#919).
+    """
+    solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    lines = "".join(f'<a:ln w="{w}">{solid}</a:ln>' for w in (9525, 25400, 38100))
+    effect = "<a:effectStyle><a:effectLst/></a:effectStyle>"
     return (
         f"{XML_HEADER}"
         f'<a:theme xmlns:a="{NS_A}" name="Office Theme">\n'
@@ -2905,18 +2921,10 @@ def _serialize_theme() -> bytes:
         f"      </a:minorFont>\n"
         f"    </a:fontScheme>\n"
         f'    <a:fmtScheme name="Office">\n'
-        f"      <a:fillStyleLst>\n"
-        f'        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>\n'
-        f"      </a:fillStyleLst>\n"
-        f"      <a:lnStyleLst>\n"
-        f'        <a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>\n'
-        f"      </a:lnStyleLst>\n"
-        f"      <a:effectStyleLst>\n"
-        f"        <a:effectStyle><a:effectLst/></a:effectStyle>\n"
-        f"      </a:effectStyleLst>\n"
-        f"      <a:bgFillStyleLst>\n"
-        f'        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>\n'
-        f"      </a:bgFillStyleLst>\n"
+        f"      <a:fillStyleLst>{solid * 3}</a:fillStyleLst>\n"
+        f"      <a:lnStyleLst>{lines}</a:lnStyleLst>\n"
+        f"      <a:effectStyleLst>{effect * 3}</a:effectStyleLst>\n"
+        f"      <a:bgFillStyleLst>{solid * 3}</a:bgFillStyleLst>\n"
         f"    </a:fmtScheme>\n"
         f"  </a:themeElements>\n"
         f"</a:theme>"
@@ -3108,7 +3116,11 @@ def _splice_dirty_worksheet_extras(
     _splice_outline_pr(root, extra.get("outline_pr") or {}, ns)
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet, style_manager), ns)
-    _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
+    protection_xml = _sheet_protection_xml(sheet)
+    stored = find_local(root, "sheetProtection")
+    if protection_xml or (stored is not None and stored.get("sheet") in ("1", "true")):
+        _replace_worksheet_section(root, "sheetProtection", protection_xml, ns)
+    # else: a sheet that is not protected may still state permissions, which stay (#924)
     edit_ranges_xml = edit_ranges.to_xml(sheet.edit_ranges)
     if edit_ranges_xml != sheet.extra.get("edit_ranges_loaded", ""):
         _replace_worksheet_section(root, "protectedRanges", edit_ranges_xml, ns)
@@ -3822,12 +3834,18 @@ def write_xlsx(
     else:
         pkg_writer.add_part(styles_part, style_manager.to_styles_xml(), CT_STYLES)
 
-    # 4. Theme: only generated for workbooks that have none.
+    # 4. Theme: generated for new workbooks. A file that came without one stays without,
+    # unless theme effects were chosen, which need a theme to be stored in (#919).
+    chosen_effects = workbook.extra.get(theme_effects.KEY)
     if not theme_part or not (source_pkg and source_pkg.has_part(theme_part)):
-        theme_part = "xl/theme/theme1.xml"
-        if not (source_pkg and source_pkg.has_part(theme_part)):
+        if source_pkg and source_pkg.has_part("xl/theme/theme1.xml"):
+            theme_part = "xl/theme/theme1.xml"
+        elif wb_from_source and not theme_part and not chosen_effects:
+            theme_part = None
+        else:
+            theme_part = "xl/theme/theme1.xml"
             pkg_writer.add_part(theme_part, _serialize_theme(), CT_THEME)
-    if chosen_effects := workbook.extra.get(theme_effects.KEY):
+    if chosen_effects and theme_part:
         theme_xml = theme_effects.patch_theme(pkg_writer.read_part(theme_part), chosen_effects)
         pkg_writer.add_part(theme_part, theme_xml, CT_THEME)
 
@@ -3890,7 +3908,7 @@ def write_xlsx(
         wb_rels.append(
             (_unique_id(have_ids), REL_STYLES, relative_part_uri(wb_part, styles_part), "")
         )
-    if "theme" not in have_types:
+    if theme_part and "theme" not in have_types:
         wb_rels.append(
             (_unique_id(have_ids), REL_THEME, relative_part_uri(wb_part, theme_part), "")
         )

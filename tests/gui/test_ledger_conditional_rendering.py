@@ -92,3 +92,29 @@ def test_selection_shade_covers_filled_cells_but_not_the_merged_active_cell(make
     assert shaded.blue() > shaded.red() and shaded != white
     merged_active = _pixel(view, 0, 6)
     assert (merged_active.red(), merged_active.green(), merged_active.blue()) == (255, 255, 255)
+
+
+def test_selection_shade_is_the_excel_highlight(make_view) -> None:
+    """The colours of 5ba20cb53b837.xlsx in Excel 2010 (#923)."""
+    sheet = _sheet("A1", "D1", "D1:H10")
+    fills = {4: "#FFFFFF", 5: "#FFC000"}
+    for c, fill in fills.items():
+        for r in range(0, 12):
+            sheet.set_cell(r, c, CellData(bg_color=fill))
+    view = make_view(WorkbookModel(sheets=[sheet]))
+    view.grid.viewport().repaint()
+    for c, expected in ((4, (165, 207, 241)), (5, (165, 166, 75))):
+        shown = _pixel(view, 5, c)
+        got = (shown.red(), shown.green(), shown.blue())
+        assert all(abs(a - b) <= 2 for a, b in zip(got, expected, strict=True)), got
+
+
+def test_first_scroll_starts_at_the_first_visible_column(make_view) -> None:
+    """Hidden leading columns take no room, and no part of a column is cut off."""
+    sheet = _sheet("B6", "D1", "D1:Q26")
+    sheet.geometry.hidden_cols.update({0, 1})
+    sheet.geometry.set_col_width(2, 17)
+    view = make_view(WorkbookModel(sheets=[sheet]))
+    assert view.grid.horizontalScrollBar().value() == 0 == sheet.geometry.col_pos(2)
+    assert view.grid.cell_rect(0, 2).left() == view.grid.row_header_width
+    assert view.grid.cell_rect(0, 2).width() == 17

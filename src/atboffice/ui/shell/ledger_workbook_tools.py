@@ -6,7 +6,7 @@
 - Chart Tools: Lines, Up/Down Bars, Save as Template (and applying one).
 - Drawing Tools > Format: Edit Shape.
 - Data: Connections, Edit Links. Page Layout: Theme Effects.
-- Review: Allow Users to Edit Ranges, Track Changes.
+- Review: Allow Users to Edit Ranges, Track Changes, and what stands in for Share Workbook.
 
 Each asks what it needs to and then runs a ``ledger.*`` command.
 """
@@ -17,14 +17,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QLineEdit,
     QMenu,
     QMessageBox,
@@ -518,6 +521,61 @@ def track_changes_menu(window: LedgerWindow) -> Callable[[], QMenu]:
     return _menu(window, fill)
 
 
+# -- Review > Share Workbook ----------------------------------------------------------------
+
+
+class ShareWorkbookDialog(QDialog):
+    """Says that a workbook has one editor at a time, and offers what Ledger has instead.
+
+    Excel's shared workbooks merge the edits of several people into one file. Ledger does
+    not, so it changes nothing here rather than mark a file as shared.
+    """
+
+    def __init__(self, window: LedgerWindow, *, protect: bool = False) -> None:
+        super().__init__(window)
+        self.window_ = window
+        self.protect = protect
+        self.notice = QLabel(self)
+        self.notice.setWordWrap(True)
+        self.track = QCheckBox(self)
+        self.lock = QPushButton(self)
+        self.lock.setAutoDefault(False)
+        self.lock.setVisible(protect)
+        self.lock.clicked.connect(lambda: window.action_registry.trigger_action("protectWorkbook"))
+        self.box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        self.box.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.notice)
+        layout.addWidget(self.track)
+        layout.addWidget(self.lock, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addStretch(1)
+        layout.addWidget(self.box)
+        self.setMinimumWidth(420)
+        self.retranslate_ui()
+        self._sync()
+        self.track.clicked.connect(self._toggle)
+
+    def _sync(self) -> None:
+        from atboffice.modules.spreadsheet.models.tracked_changes import is_tracking
+
+        self.track.setChecked(is_tracking(self.window_.spreadsheet_view.workbook))
+
+    def _toggle(self) -> None:
+        toggle_tracking(self.window_)
+        self._sync()  # the person may have kept tracking on when asked
+
+    def retranslate_ui(self) -> None:
+        self.setWindowTitle(safe_tr("保护并共享工作簿" if self.protect else "共享工作簿"))
+        self.notice.setText(
+            safe_tr(
+                "ATBOffice 不支持多人同时编辑同一工作簿。可以改为突出显示修订，再逐项接受或拒绝。"
+            )
+        )
+        self.track.setText(safe_tr("突出显示修订"))
+        self.lock.setText(safe_tr("保护工作簿..."))
+        self.box.button(QDialogButtonBox.StandardButton.Close).setText(safe_tr("关闭"))
+
+
 def install_ledger_workbook_tools(window: LedgerWindow) -> None:
     """Register the commands above on ``window``."""
     drop: Callable[[LedgerWindow], Any] = lambda _w: None  # noqa: E731 - the menu does the work
@@ -532,6 +590,13 @@ def install_ledger_workbook_tools(window: LedgerWindow) -> None:
         ("editLinks", "编辑链接", "hyperlink", lambda w: EditLinksDialog(w).exec()),
         ("allowEditRanges", "允许用户编辑区域...", "protect", lambda w: EditRangesDialog(w).exec()),
         ("trackChangesMenu", "修订", "trackChanges", drop),
+        ("shareWorkbook", "共享工作簿...", "protect", lambda w: ShareWorkbookDialog(w).exec()),
+        (
+            "protectShareWorkbook",
+            "保护并共享工作簿...",
+            "protect",
+            lambda w: ShareWorkbookDialog(w, protect=True).exec(),
+        ),
     )
     for aid, label, icon, handler in commands:
         _register(window, aid, label, lambda h=handler: h(window), icon=get_office_icon(icon))

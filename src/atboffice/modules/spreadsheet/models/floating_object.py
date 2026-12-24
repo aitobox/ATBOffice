@@ -56,6 +56,21 @@ class CellAnchorPoint:
         )
 
 
+def _plain_effects(effects: dict[str, Any] | None) -> dict[str, Any]:
+    """WordArt styling without its fill, which is not plain data."""
+    return {k: dict(v) for k, v in (effects or {}).items() if k != "fill"}
+
+
+def _plain_runs(text_runs: dict[str, Any]) -> dict[str, Any]:
+    def plain(fmt: dict[str, Any]) -> dict[str, Any]:
+        effects = _plain_effects(fmt.get("effects"))
+        rest = {k: v for k, v in fmt.items() if k != "effects"}
+        return {**rest, "effects": effects} if effects else rest
+
+    lines = [{**line, "runs": [plain(r) for r in line["runs"]]} for line in text_runs["lines"]]
+    return {"base": plain(text_runs["base"]), "lines": lines}
+
+
 @dataclass
 class FloatingObject:
     """Floating graphic element anchored over a worksheet."""
@@ -120,7 +135,7 @@ class FloatingObject:
     # bodyPr wrap="none": one line per paragraph, drawn past the box rather than wrapped
     text_wrap: bool = True
     # WordArt styling of the text (#772): "fill" (a DmlFill), "line" (colour, alpha,
-    # width px), "shadow", "glow". Read from the file; not part of to_dict().
+    # width px), "shadow", "glow". to_dict() leaves out the fill, which is not plain data.
     text_effects: dict[str, Any] | None = None
     # Runs of text that differ in font, size or colour (models.shape_text); None when the
     # fields above describe all of the text.
@@ -243,7 +258,10 @@ class FloatingObject:
         if not self.text_wrap:
             d["text_wrap"] = False
         if self.text_runs is not None:
-            d["text_runs"] = copy.deepcopy(self.text_runs)
+            d["text_runs"] = _plain_runs(self.text_runs)
+        effects = _plain_effects(self.text_effects)
+        if effects:
+            d["text_effects"] = effects
         if self.xfrm_size is not None:
             d["xfrm_size"] = list(self.xfrm_size)
         if self.children:
@@ -326,6 +344,7 @@ class FloatingObject:
             text_vert=str(data.get("text_vert", "horz") or "horz"),
             text_wrap=bool(data.get("text_wrap", True)),
             text_runs=copy.deepcopy(data.get("text_runs")),
+            text_effects=copy.deepcopy(data.get("text_effects")),
             text_insets=(
                 tuple(int(v) for v in data["text_insets"])  # type: ignore[arg-type]
                 if data.get("text_insets")

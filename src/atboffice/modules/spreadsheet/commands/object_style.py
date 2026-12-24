@@ -56,6 +56,8 @@ class StyleObjectsParams:
         arrows: Arrowheads of the lines and connectors among the objects.
         effect: A shadow or a glow, "none" for neither, or "no_shadow" to keep a glow.
         text: Text colour, "#RRGGBB".
+        text_line: Outline of the letters, "#RRGGBB" or "none".
+        text_effect: Shadow or glow of the letters, with the names of ``effect``.
         sheet: Sheet name; the active sheet when omitted.
     """
 
@@ -90,7 +92,54 @@ class StyleObjectsParams:
         | None
     ) = None
     text: str | None = None
+    text_line: str | None = None
+    text_effect: (
+        Literal[
+            "none",
+            "no_shadow",
+            "shadow_bottom_right",
+            "shadow_center",
+            "shadow_bottom",
+            "glow_blue",
+            "glow_orange",
+        ]
+        | None
+    ) = None
     sheet: str | None = None
+
+
+#: Outline of letters that had none, in pixels: Office's 0.75 pt.
+TEXT_LINE_WIDTH = 1.0
+
+
+def _text_effects(obj: Any, params: StyleObjectsParams) -> dict[str, Any]:
+    """The change to the letters of ``obj``: their own fill, outline, shadow and glow."""
+    now = dict(obj.text_effects or {})
+    new = dict(now)
+    if params.text is not None:
+        new.pop("fill", None)  # a plain colour takes the place of a gradient or picture
+    if params.text_line == "none":
+        new.pop("line", None)
+    elif params.text_line is not None:
+        old = now.get("line") or {"width": TEXT_LINE_WIDTH}
+        new["line"] = {**old, "color": params.text_line.upper(), "alpha": 1.0}
+    if params.text_effect is not None:
+        shadow, glow = effect_parts(params.text_effect, now.get("glow"))
+        new |= {"shadow": shadow, "glow": glow}
+    new = {key: value for key, value in new.items() if value}
+    return {} if new == now else {"text_effects": new or None}
+
+
+def _with_text(member: Any, params: StyleObjectsParams) -> Any:
+    """A copy of a group's ``member``, and of the members of that, with the text settings."""
+    out = member.clone()
+    if member.kind != "image":
+        for name, value in _text_effects(member, params).items():
+            setattr(out, name, value)
+        if params.text is not None:
+            out.text_color = params.text.upper()
+    out.children = [_with_text(o, params) for o in member.children]
+    return out
 
 
 def _check_color(value: str | None, what: str, none: bool = True) -> None:
@@ -138,6 +187,7 @@ def style_objects(session: DocumentSession, params: StyleObjectsParams) -> dict[
     _check_color(params.fill, "fill")
     _check_color(params.line, "line")
     _check_color(params.text, "text", none=False)
+    _check_color(params.text_line, "text_line")
     if params.line_width is not None and not 0 < params.line_width <= MAX_LINE_WIDTH:
         raise _invalid("line_width must be more than 0 points", line_width=params.line_width)
     if params.arrows is not None and not any(is_line(o) for o in objs):
@@ -150,19 +200,28 @@ def style_objects(session: DocumentSession, params: StyleObjectsParams) -> dict[
         shape_only = {"fill_type": "solid", "fill_color": params.fill.upper(), "fill_alpha": 1.0}
     if params.text is not None:
         shape_only["text_color"] = params.text.upper()
-    if not common and not shape_only and params.arrows is None and params.effect is None:
+    letters = any(v is not None for v in (params.text, params.text_line, params.text_effect))
+    others = params.arrows is not None or params.effect is not None
+    if not (common or shape_only or letters or others):
         raise _invalid(
-            "say what to change: fill, line, line_width, line_dash, arrows, effect or text"
+            "say what to change: fill, line, line_width, line_dash, arrows, effect, text, "
+            "text_line or text_effect"
         )
+    if letters and all(o.kind == "image" for o in objs):
+        raise _invalid("only shapes and text boxes have a fill and text")
     values: dict[int, dict[str, Any]] = {}
     for obj in objs:
         values[obj.id] = {**common, **({} if obj.kind == "image" else shape_only)}
+        if letters and obj.kind != "image":
+            values[obj.id] |= _text_effects(obj, params)
+            if obj.children:
+                values[obj.id]["children"] = [_with_text(o, params) for o in obj.children]
         if params.arrows is not None and is_line(obj):
             values[obj.id] |= _arrowheads(obj, params.arrows)
         if params.effect is not None:
             shadow, glow = effect_parts(params.effect, obj.glow)
             values[obj.id] |= {"shadow": shadow, "glow": glow}
-    if not any(values.values()):
+    if not letters and not any(values.values()):
         raise _invalid("only shapes and text boxes have a fill and text")
     record_all(session, sheet, "设置对象格式", values)
     return {"sheet": sheet.name, "object_ids": [o.id for o in objs]}
@@ -213,7 +272,7 @@ def commands() -> list[CommandSpec]:
             run=style_objects,
             params_model=StyleObjectsParams,
             kind=SPREADSHEET,
-            summary="设置形状和图片的填充、轮廓、效果和文字颜色",
+            summary="设置形状和图片的填充、轮廓、效果，以及文字的颜色、轮廓和效果",
         ),
         CommandSpec(
             name="ledger.object.turn",

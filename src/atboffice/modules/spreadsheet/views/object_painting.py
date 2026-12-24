@@ -682,8 +682,12 @@ def paint_wordart_text(
 ) -> None:
     """Shape text with WordArt styling (#772): its shadow or glow, then its gradient,
     picture or solid fill, then its outline."""
-    eff = obj.text_effects or {}
     path = wordart_text_path(obj.text, font, rect, flags)
+    paint_text_path(painter, path, obj.text_effects or {}, obj.text_color)
+
+
+def paint_text_path(painter: QPainter, path: QPainterPath, eff: dict[str, Any], color: str) -> None:
+    """The letters ``path`` with the WordArt styling ``eff``, else filled with ``color``."""
     if path.isEmpty():
         return
     painter.save()
@@ -698,7 +702,7 @@ def paint_wordart_text(
     if fill is not None:
         paint_dml_fill(painter, path, path.boundingRect(), fill)
     else:
-        painter.fillPath(path, QColor(obj.text_color))
+        painter.fillPath(path, QColor(color))
     line = eff.get("line")
     if line:
         pen = QPen(_color(str(line.get("color", "#000000")), float(line.get("alpha", 1.0))))

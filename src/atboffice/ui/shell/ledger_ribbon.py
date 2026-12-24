@@ -60,6 +60,9 @@ from atboffice.ui.shell.ledger_ribbon_tools import (
     rotate_menu,
     shape_height_box,
     shape_width_box,
+    text_effects_menu,
+    text_fill_menu,
+    text_outline_menu,
 )
 from atboffice.ui.shell.ledger_workbook_tools import (
     chart_lines_menu,
@@ -866,6 +869,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="protectSheet", size="large", label="保护工作表"),
                         RibbonItemSpec(cmd="protectWorkbook", size="large", label="保护工作簿"),
+                        "shareWorkbook",
+                        "protectShareWorkbook",
                         "allowEditRanges",
                         RibbonItemSpec(
                             cmd="trackChangesMenu",
@@ -1221,6 +1226,30 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             label="形状样式",
                             launcher="formatObject",
                             items=_shape_style_items(),
+                        ),
+                        RibbonGroupSpec(
+                            label="艺术字样式",
+                            icon="wordart",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="textFill",
+                                    label="文本填充",
+                                    drop=True,
+                                    menu_builder=text_fill_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="textOutline",
+                                    label="文本轮廓",
+                                    drop=True,
+                                    menu_builder=text_outline_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="textEffects",
+                                    label="文本效果",
+                                    drop=True,
+                                    menu_builder=text_effects_menu(window),
+                                ),
+                            ),
                         ),
                         RibbonGroupSpec(
                             label="排列",

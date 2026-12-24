@@ -11,6 +11,9 @@ runs of a file differ, ``FloatingObject.text_runs`` also keeps each run::
 
 ``base`` lets commands go on setting the whole-text fields: a field that no longer has its
 base value was changed for the whole text, so it applies to every run.
+
+A run (and ``base``) with WordArt styling also has ``"effects"``, as in
+``FloatingObject.text_effects``; each part of it (fill, outline...) follows the same rule.
 """
 
 from __future__ import annotations
@@ -31,10 +34,23 @@ def make_text_runs(obj: Any, lines: list[dict[str, Any]]) -> dict[str, Any] | No
     """``text_runs`` for ``obj`` from parsed ``lines``; None when one format covers them all."""
     styles = {tuple(run[key] for key in RUN_FIELDS) for line in lines for run in line["runs"]}
     aligns = {line["align"] for line in lines if line["runs"]}
-    if len(styles) <= 1 and len(aligns) <= 1:
+    effects = [run.get("effects") or {} for line in lines for run in line["runs"]]
+    if len(styles) <= 1 and len(aligns) <= 1 and all(e == effects[0] for e in effects):
         return None
     base = {key: getattr(obj, name) for key, name in RUN_FIELDS.items()}
+    if obj.text_effects:
+        base["effects"] = dict(obj.text_effects)
     return {"base": {**base, "align": obj.text_align}, "lines": lines}
+
+
+def _run_effects(run: dict[str, Any], base: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """The WordArt styling of ``run`` after changes to the whole text, which has ``now``."""
+    out = dict(run.get("effects") or {})
+    old = base.get("effects") or {}
+    for part in {*old, *now}:
+        if old.get(part) != now.get(part):
+            out[part] = now.get(part)
+    return {part: value for part, value in out.items() if value}
 
 
 def text_lines(obj: Any) -> list[dict[str, Any]] | None:
@@ -55,10 +71,19 @@ def text_lines(obj: Any) -> list[dict[str, Any]] | None:
         if getattr(obj, name) != base.get(key)
     }
     align = obj.text_align if obj.text_align != base.get("align") else None
-    return [
-        {"align": align or line["align"], "runs": [{**run, **changed} for run in line["runs"]]}
-        for line in lines
-    ]
+    now = obj.text_effects or {}
+    out = []
+    for line in lines:
+        runs = []
+        for run in line["runs"]:
+            new = {**run, **changed}
+            effects = _run_effects(run, base, now)
+            if "color" in changed:
+                effects.pop("fill", None)  # a colour for all the text covers gradients too
+            new.pop("effects", None)
+            runs.append({**new, "effects": effects} if effects else new)
+        out.append({"align": align or line["align"], "runs": runs})
+    return out
 
 
 def retext(obj: Any, new_text: str) -> None:
@@ -73,11 +98,12 @@ def retext(obj: Any, new_text: str) -> None:
         obj.text_runs = None
         return
     whole = {key: getattr(obj, name) for key, name in RUN_FIELDS.items()}
+    whole["effects"] = obj.text_effects
     # One (format, alignment) per character of the old text, line breaks included.
     formats: list[tuple[dict[str, Any], str]] = []
     for i, line in enumerate(lines):
         for run in line["runs"]:
-            style = {key: run[key] for key in RUN_FIELDS}
+            style = {key: run.get(key) for key in (*RUN_FIELDS, "effects")}
             formats += [(style, line["align"])] * len(run["text"])
         if i < len(lines) - 1:
             formats.append((formats[-1][0] if formats else whole, line["align"]))
@@ -100,10 +126,10 @@ def retext(obj: Any, new_text: str) -> None:
     for text in new_text.split("\n"):
         runs: list[dict[str, Any]] = []
         for ch, (style, _align) in zip(text, formats[pos : pos + len(text)], strict=True):
-            if runs and all(runs[-1][key] == style[key] for key in RUN_FIELDS):
+            if runs and all(runs[-1].get(key) == style[key] for key in style):
                 runs[-1]["text"] += ch
             else:
-                runs.append({"text": ch, **style})
+                runs.append({"text": ch, **{k: v for k, v in style.items() if v is not None}})
         out.append({"align": formats[min(pos, len(formats) - 1)][1], "runs": runs})
         pos += len(text) + 1
     obj.text_runs = make_text_runs(obj, out)

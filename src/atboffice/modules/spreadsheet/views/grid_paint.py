@@ -424,7 +424,7 @@ class GridPaintMixin:
         painter.save()
         painter.setClipRect(pane_clip)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(self.COLOR_SELECTION))
+        painter.setBrush(QBrush(QColor(current_theme_tokens(self).cell_selection)))
 
         # Like render.js: single cells are not shaded and the active cell stays white.
         act_r, act_c = self.selection.active_cell
@@ -512,7 +512,8 @@ class GridPaintMixin:
         if self._print_gridlines if printing else self.show_grid_lines:
             painter.save()
             painter.setClipRect(pane_clip)
-            painter.setPen(QPen(self.COLOR_GRIDLINE, 1))
+            tokens = current_theme_tokens(self)
+            painter.setPen(QPen(QColor(tokens.print_gridline if printing else tokens.gridline), 1))
 
             # Vertical gridlines
             geo = self.geometry_mapper
@@ -1587,7 +1588,7 @@ class GridPaintMixin:
             and eff_h in ("left", "general", "right", "center", "centerContinuous")
         )
         header_button = pivot_header_button(self.model, r, c)
-        if header_button is not None:
+        if header_button:
             can_spill = False
         if can_spill:
             left_c, right_c = self.calculate_spill_bounds(

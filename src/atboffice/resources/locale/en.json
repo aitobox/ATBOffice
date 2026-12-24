@@ -47343,5 +47343,35 @@
     "where": [
       "src/atboffice/modules/spreadsheet/commands/object_arrange.py"
     ]
+  },
+  "Share Workbook": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_workbook_tools.py"
+    ]
+  },
+  "Protect and Share Workbook": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_workbook_tools.py"
+    ]
+  },
+  "ATBOffice cannot have several people edit one workbook at the same time. You can highlight changes instead, then accept or reject each one.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_workbook_tools.py"
+    ]
+  },
+  "Share Workbook...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_workbook_tools.py"
+    ]
+  },
+  "Protect and Share Workbook...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_workbook_tools.py"
+    ]
+  },
+  "Protect Workbook...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_workbook_tools.py"
+    ]
   }
 }

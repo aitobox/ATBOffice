@@ -185,6 +185,21 @@ def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if "}" in tag else tag
 
 
+FMT_SCHEME_LISTS = ("fillStyleLst", "lnStyleLst", "effectStyleLst", "bgFillStyleLst")
+
+
+def short_theme_lists(theme: Any) -> list[str]:
+    """The style lists of a theme part with fewer than the three entries ECMA-376 asks for.
+
+    Excel 2010 refuses to open a workbook with such a theme (#919).
+    """
+    scheme = next(theme.iter("{*}fmtScheme"), None)
+    if scheme is None:
+        return ["fmtScheme:missing"]
+    counts = {_local_name(el.tag): len(el) for el in scheme if isinstance(el.tag, str)}
+    return [f"{name}:{counts.get(name, 0)}" for name in FMT_SCHEME_LISTS if counts.get(name, 0) < 3]
+
+
 def inspect_ooxml_semantics(
     app: str, saved_path: Path, expected_prefixes: list[str] | tuple[str, ...] = ()
 ) -> dict[str, Any]:
@@ -231,6 +246,9 @@ def inspect_ooxml_semantics(
                     issues.append("missing_part:xl/workbook.xml")
                 elif not any(_local_name(child.tag) == "sheets" for child in wb_el):
                     issues.append("excel_workbook_missing_sheets")
+                for member, root in xml_docs.items():
+                    if re.fullmatch(r"xl/theme/theme[^/]*\.xml", member):
+                        issues += [f"theme_list_too_short:{s}" for s in short_theme_lists(root)]
             elif profile.key == "powerpoint":
                 pres_el = xml_docs.get("ppt/presentation.xml")
                 if pres_el is None:
@@ -306,6 +324,35 @@ def row_height_changes(source: Path, saved: Path) -> list[str]:
             if old != new:
                 changes.append(f"{sheet}:{r}:{old} -> {new}")
     return changes
+
+
+def col_width_changes(source: Path, saved: Path) -> list[str]:
+    """Columns whose ``<col width>`` text differs in ``saved``.
+
+    Excel keeps the text of a column nobody resized; rounded, it moves every column after
+    it (#922).
+    """
+
+    def widths(path: Path) -> dict[str, dict[int, str]]:
+        out: dict[str, dict[int, str]] = {}
+        with zipfile.ZipFile(path) as zf:
+            for name in zf.namelist():
+                if not re.fullmatch(r"xl/worksheets/[^/]+\.xml", name):
+                    continue
+                cols = out.setdefault(name, {})
+                for col in LET.fromstring(zf.read(name)).iter("{*}col"):
+                    if col.get("width") is not None:
+                        span = range(int(col.get("min")), int(col.get("max")) + 1)
+                        cols.update(dict.fromkeys(span, col.get("width")))
+        return out
+
+    before, after = widths(source), widths(saved)
+    return [
+        f"{sheet}:{_column_letters(c - 1)}:{width} -> {after.get(sheet, {}).get(c)}"
+        for sheet, cols in before.items()
+        for c, width in cols.items()
+        if after.get(sheet, {}).get(c) != width
+    ]
 
 
 _NOTE_SHAPE_RE = re.compile(r"<v:shape\b[^>]*>.*?</v:shape>", re.DOTALL)
@@ -734,6 +781,10 @@ def _edit_and_save(app, pids, wd):
                     if rng.Comment is not None:
                         rng.Comment.Delete()
                     rng.AddComment(str(op.get("text", "")))
+                elif kind == "unprotect_sheet":
+                    ws.Unprotect()
+                elif kind == "protect_sheet":
+                    ws.Protect(DrawingObjects=True, Contents=True, Scenarios=True)
                 elif kind == "set_bold":
                     ws.Range(str(op.get("range", "Z1"))).Font.Bold = bool(op.get("bold", True))
             doc.SaveAs(str(office_saved))
@@ -968,6 +1019,11 @@ def run_paired_scenarios(
             if rec["forbidden_added"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("untouched_parts_duplicated")
+        if profile.key == "excel" and not verify.get("resizes_columns"):
+            rec["col_width_changes"] = col_width_changes(fixture, atb_saved)
+            if rec["col_width_changes"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("col_widths_changed")
         if profile.key == "excel":
             rec["comment_changes"] = comment_changes(
                 fixture, atb_saved, edited_comments(sc["atb_ops"])

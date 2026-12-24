@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -293,3 +294,92 @@ def test_a_changed_comment_fails_the_scenario(tmp_path: Path, monkeypatch: Any) 
     bad = run("bad")["scenarios"][0]
     assert not bad["xml_semantics"]["ok"]
     assert "comments_changed" in bad["xml_semantics"]["issues"]
+
+
+ROUND6 = json.loads((SCENARIOS_DIR / "excel_round6.json").read_text(encoding="utf-8"))
+R6_TOPICS = ("page_setup", "protection", "header_footer", "slicer_pivot_pair")
+
+
+def test_round6_covers_workbook_level_topics() -> None:
+    assert [s["topic"] for s in ROUND6] == list(R6_TOPICS)
+    for topic in R6_TOPICS:
+        assert any(s in ROUND6 for s in load_scenarios("excel", tier=f"focus:{topic}"))
+
+
+@pytest.mark.parametrize("scenario", ROUND6, ids=[s["id"] for s in ROUND6])
+def test_round6_scenario_passes_headless(scenario: dict[str, Any], tmp_path: Path) -> None:
+    src = craft.REPO_ROOT / scenario["fixture"]
+    if not src.is_file():
+        pytest.skip("the full corpus is not in the repository")
+    offline = {**scenario, "verify": {**scenario["verify"], "compare_saved_archives": False}}
+    summary = paired_actions.run_paired_scenarios(
+        "excel", [offline], work_root=tmp_path, office_exe=tmp_path / "none.exe", skip_ms_live=True
+    )
+    result = summary["scenarios"][0]
+    assert result["status"] == "PASS_HEADLESS", result
+    assert result["col_width_changes"] == [] and result["row_height_changes"] == []
+    saved = tmp_path / "paired_actions" / "saves" / f"{scenario['id']}_atb{src.suffix}"
+
+    def settings(path: Path) -> list[list[bytes]]:
+        with zipfile.ZipFile(path) as zf:
+            sheets = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet"))
+            return [
+                re.findall(rb"<headerFooter.*?</headerFooter>|<pageMargins[^>]*>", zf.read(n), re.S)
+                for n in sheets
+            ]
+
+    assert settings(saved) == settings(src)
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(saved) as after:
+        kept = set(after.namelist())
+        assert not [
+            n for n in before.namelist() if craft.is_critical_part("excel", n) and n not in kept
+        ]
+        protected = b"<sheetProtection" in before.read("xl/worksheets/sheet1.xml")
+        assert (b"<sheetProtection" in after.read("xl/worksheets/sheet1.xml")) is protected
+        if scenario["topic"] == "header_footer":  # permissions of a sheet not protected now
+            stored = b'<sheetProtection deleteColumns="0" deleteRows="0"/>'
+            assert stored in after.read("xl/worksheets/sheet1.xml")
+
+
+MACROS = (
+    craft.REPO_ROOT / "tests/docs/excel/craft/libreoffice__4353ee73ebbf__VariousTestMacros.xlsm"
+)
+
+
+def test_rounded_column_widths_are_reported(tmp_path: Path) -> None:
+    changes = paired_actions.col_width_changes
+    assert changes(MACROS, MACROS) == []
+    sheet = "xl/worksheets/sheet1.xml"
+    rounded = _edited_copy(MACROS, tmp_path / "a.xlsm", sheet, b'"9.06640625"', b'"9"')
+    assert changes(MACROS, rounded) == [f"{sheet}:{c}:9.06640625 -> 9" for c in "BC"]
+    lost = _edited_copy(MACROS, tmp_path / "b.xlsm", sheet, b'width="9.06640625"', b"")
+    assert changes(MACROS, lost) == [f"{sheet}:{c}:9.06640625 -> None" for c in "BC"]
+
+
+def test_a_theme_excel_2010_cannot_open_is_reported(tmp_path: Path) -> None:
+    assert inspect_ooxml_semantics("excel", MACROS)["ok"]
+    with zipfile.ZipFile(MACROS) as zf:
+        theme = zf.read("xl/theme/theme1.xml")
+    lines = re.search(rb"<a:lnStyleLst>.*?</a:lnStyleLst>", theme, re.S)[0]
+    one = b"<a:lnStyleLst><a:ln/></a:lnStyleLst>"
+    short = _edited_copy(MACROS, tmp_path / "a.xlsm", "xl/theme/theme1.xml", lines, one)
+    semantics = inspect_ooxml_semantics("excel", short)
+    assert semantics["issues"] == ["theme_list_too_short:lnStyleLst:1"] and not semantics["ok"]
+
+
+def test_a_changed_column_width_fails_the_scenario(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setattr(paired_actions, "col_width_changes", lambda *_a: ["B"])
+    scenario = {**ROUND6[2], "verify": {"compare_saved_archives": False}}
+
+    def issues(**verify: Any) -> list[str]:
+        summary = paired_actions.run_paired_scenarios(
+            "excel",
+            [{**scenario, "verify": {**scenario["verify"], **verify}}],
+            work_root=tmp_path,
+            office_exe=tmp_path / "none.exe",
+            skip_ms_live=True,
+        )
+        return summary["scenarios"][0]["xml_semantics"]["issues"]
+
+    assert issues() == ["col_widths_changed"]
+    assert issues(resizes_columns=True) == []

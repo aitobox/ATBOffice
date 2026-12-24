@@ -737,6 +737,13 @@ class ThemeTokens:
     page_edge: str = "#979797"
     page_blank: str = "#E6E6E6"
     page_prompt: str = "#969696"
+    #: Worksheet gridlines on screen, as measured in the Excel 2010 captures (#920), and
+    #: those put on paper.
+    gridline: str = "#DADCDD"
+    print_gridline: str = "#C0C0C0"
+    #: Shade over selected cells (#AARRGGBB): Excel 2010 lays the system highlight, blue
+    #: 0078D7 in the captures, over the cells at 35 % (#923).
+    cell_selection: str = "#590078D7"
 
 
 def normalize_theme(theme: str | None) -> str:

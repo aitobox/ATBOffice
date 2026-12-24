@@ -610,6 +610,63 @@ def effects_menu(window: LedgerWindow) -> Callable[[], QMenu]:
     )
 
 
+def _shape_with_text(window: LedgerWindow) -> Any | None:
+    kinds = ("chart", "image")
+    return next((o for o in selected_objects(window) if o.kind not in kinds), None)
+
+
+def text_fill_menu(window: LedgerWindow) -> Callable[[], QMenu]:
+    """Text Fill: the colour of the letters in the selected shapes."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        obj = _shape_with_text(window)
+        object_menus.add_colors(
+            menu,
+            window,
+            lambda color: style_objects(window, text=color),
+            now=obj.text_color if obj is not None else None,
+            title="文本填充",
+        )
+        return menu
+
+    return build
+
+
+def text_outline_menu(window: LedgerWindow) -> Callable[[], QMenu]:
+    """Text Outline: a line round the letters."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        obj = _shape_with_text(window)
+        line = ((obj.text_effects or {}).get("line") or {}) if obj is not None else {}
+        object_menus.add_colors(
+            menu,
+            window,
+            lambda color: style_objects(window, text_line=color),
+            now=line.get("color", object_menus.NONE) if obj is not None else None,
+            none="无轮廓",
+            title="文本轮廓",
+        )
+        return menu
+
+    return build
+
+
+def text_effects_menu(window: LedgerWindow) -> Callable[[], QMenu]:
+    """Text Effects: a shadow or a glow of the letters."""
+
+    def build() -> QMenu:
+        obj = _shape_with_text(window)
+        now = (obj.text_effects or {}) if obj is not None else {}
+        effect = effect_of(now.get("shadow"), now.get("glow")) if obj is not None else None
+        return object_menus.effects_menu(
+            window, ObjectLook(effect=effect), lambda key: style_objects(window, text_effect=key)
+        )
+
+    return build
+
+
 def calc_options_menu(window: LedgerWindow) -> Callable[[], QMenu]:
     return _actions_menu(window, ("calcAutomatic", "calcManual"))
 
@@ -648,6 +705,9 @@ def install_ledger_ribbon_tools(window: LedgerWindow) -> None:
         ("shapeFill", "形状填充", "fillColor"),
         ("shapeOutline", "形状轮廓", "lineColor"),
         ("shapeEffects", "形状效果", "shadowStyle"),
+        ("textFill", "文本填充", "fontColor"),
+        ("textOutline", "文本轮廓", "lineColor"),
+        ("textEffects", "文本效果", "shadowStyle"),
     ):
         _register(window, aid, label, lambda: None, icon=get_office_icon(icon))
     for aid, label, icon, where in (

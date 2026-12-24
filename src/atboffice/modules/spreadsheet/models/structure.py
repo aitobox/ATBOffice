@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from atboffice.modules.spreadsheet.calc.references import (
@@ -31,6 +32,7 @@ from atboffice.modules.spreadsheet.calc.references import (
     rename_sheet,
 )
 from atboffice.modules.spreadsheet.calc.tokens import AreaRefNode, ASTNode, CellRefNode
+from atboffice.modules.spreadsheet.models.excel_units import COL_WIDTH_TEXT
 from atboffice.modules.spreadsheet.models.row_heights import ROW_KEYS, remap_rows
 
 logger = logging.getLogger(__name__)
@@ -54,7 +56,8 @@ _SHEET_ATTRS = (
     "edit_ranges",
     "change_base",
 )
-_OUTLINE_KEYS = ("outline_rows", "outline_cols")
+# Records of plain values, which a shallow copy keeps
+_OUTLINE_KEYS = ("outline_rows", "outline_cols", COL_WIDTH_TEXT)
 # Attributes that hold cell content; a light capture (``cells=False``) skips them.
 _CELL_ATTRS = frozenset(
     {"cells", "merges", "comments", "links", "conditional_formats", "data_validations", "tables"}
@@ -441,6 +444,8 @@ def _shift_lines(sheet: Any, op: _Op) -> None:
         geo.custom_col_widths = _remap_dict(geo.custom_col_widths, op.mv)
         geo.hidden_cols = {y for x in geo.hidden_cols if (y := op.mv(x)) is not None}
         key = "outline_cols"
+        if COL_WIDTH_TEXT in sheet.extra:
+            sheet.extra[COL_WIDTH_TEXT] = _remap_dict(sheet.extra[COL_WIDTH_TEXT], op.mv)
     if key in sheet.extra:
         sheet.extra[key] = _remap_dict(sheet.extra[key], op.mv)
 
@@ -477,7 +482,16 @@ def _shift_pivot_views(sheet: Any, op: _Op) -> None:
         dr, dc = top[0] - view.r1, top[1] - view.c1
         if (bottom[0] - view.r2, bottom[1] - view.c2) != (dr, dc):
             continue  # rows or columns went in or out inside the table
-        kept.append(view.moved(dr, dc) if (dr or dc) else view)
+        filters = [(cell, op.point(*cell)) for cell in view.page_cells]
+        if dr or dc:
+            view = view.moved(dr, dc)
+        if any(new != (r + dr, c + dc) for (r, c), new in filters):
+            # a row or column went in or out between the report filters and the table
+            old = {(r + dr, c + dc) for (r, c), _new in filters}
+            pages = [new for _cell, new in filters if new is not None]
+            others = [cell for cell in view.filter_cells if cell not in old]
+            view = replace(view, page_cells=pages, filter_cells=others + pages)
+        kept.append(view)
     if hasattr(sheet, "pivot_views"):
         sheet.pivot_views = kept
 
