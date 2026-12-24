@@ -3,7 +3,8 @@
 
 """Layout-critical DOCX markup survives a save.
 
-``w:docGrid`` and explicit zero ``w:spacing`` (#926).
+``w:docGrid`` and explicit zero ``w:spacing`` (#926); ``w:wBefore``, ``w:wAfter`` and
+``w:tcW w:type="auto"`` (#927).
 """
 
 from __future__ import annotations
@@ -14,15 +15,18 @@ from pathlib import Path
 
 import pytest
 
+from atboffice.modules.writer.commands.table_layout import _set_grid
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
-from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
+from atboffice.modules.writer.models.document import Document, Paragraph, Table, TextItem
 from atboffice.modules.writer.models.properties import DocGridProperties
+from atboffice.modules.writer.models.table import scale_table
 from atboffice.vfs import etree as ET
 
 CRAFT = Path(__file__).parents[3] / "docs" / "word" / "craft"
 CROSS_TABLE = CRAFT / "openxml-sdk__14121c8fe842__crossTableComment.docx"
 SMART_ART = CRAFT / "libreoffice__29c21b956cb4__tdf149840_SmartArtBackground.docx"
+FLOAT_TABLE = CRAFT / "libreoffice__02220d7bc652__floattable-overlap-cell.docx"
 NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W = f"{{{NS}}}"
 
@@ -156,3 +160,58 @@ def test_unset_spacing_is_not_written() -> None:
     doc = Document()
     doc.main.blocks = [Paragraph(runs=[TextItem(text="plain")])]
     assert _all(_document(write_docx(doc)), "spacing") == []
+
+
+# -- table widths (#927) ---------------------------------------------------------------
+
+
+def test_floattable_keeps_skipped_and_auto_widths() -> None:
+    source = _document(FLOAT_TABLE)
+    before = _all(source, "gridBefore", "wBefore", "gridAfter", "wAfter", "tcW")
+    widths = {(tag, a["w"]) for tag, a in before if tag in ("wBefore", "wAfter")}
+    assert widths >= {("wBefore", "426"), ("wAfter", "426"), ("wAfter", "709")}
+    assert ("tcW", {"w": "0", "type": "auto"}) in before
+    saved = _document(write_docx(read_docx(FLOAT_TABLE)))
+    for tag in ("gridBefore", "wBefore", "gridAfter", "wAfter", "tcW"):
+        assert _all(saved, tag) == _all(source, tag)
+
+
+def _staggered(tr_pr: str, grid: str = "400,1000,600") -> str:
+    cols = "".join(f'<w:gridCol w:w="{w}"/>' for w in grid.split(","))
+    return (
+        f"<w:tbl><w:tblPr/><w:tblGrid>{cols}</w:tblGrid><w:tr><w:trPr>{tr_pr}</w:trPr>"
+        '<w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>'
+        "<w:p/><w:sectPr/>"
+    )
+
+
+def test_w_before_and_w_after_follow_the_grid_elements_in_order() -> None:
+    parts = (
+        '<w:gridBefore w:val="1"/><w:gridAfter w:val="1"/><w:wBefore w:w="400" w:type="dxa"/>'
+        '<w:wAfter w:w="1250" w:type="pct"/><w:trHeight w:val="300" w:hRule="exact"/>'
+        "<w:tblHeader/><w:cantSplit/>"
+    )
+    saved = _saved(_staggered(parts))
+    expected = ET.fromstring(f'<w:trPr xmlns:w="{NS}">{parts}</w:trPr>')
+    (tr_pr,) = saved.iter(W + "trPr")
+    assert [(c.tag, _attrs(c)) for c in tr_pr] == [(c.tag, _attrs(c)) for c in expected]
+
+
+def test_rows_without_w_before_get_none() -> None:
+    saved = _saved(_staggered('<w:gridBefore w:val="1"/>'))
+    assert _all(saved, "wBefore", "wAfter") == []
+
+
+def test_w_before_follows_resized_columns() -> None:
+    row = (
+        '<w:gridBefore w:val="1"/><w:gridAfter w:val="1"/>'
+        '<w:wBefore w:w="400" w:type="dxa"/><w:wAfter w:w="600" w:type="dxa"/>'
+    )
+    doc = read_docx(io.BytesIO(_with_body(_staggered(row))))
+    table = next(b for b in doc.main.blocks if isinstance(b, Table))
+    pr = table.rows[0].tr_pr
+    assert (pr.w_before, pr.w_after) == (20.0, 30.0)
+    scale_table(table, 200.0, {})
+    assert (pr.w_before, pr.w_after) == (40.0, 60.0)
+    _set_grid(table, [25.0, 50.0, 35.0])
+    assert (pr.w_before, pr.w_after) == (25.0, 35.0)

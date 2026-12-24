@@ -536,6 +536,12 @@ class RowProperties:
     cant_split: bool = False
     grid_before: int = 0
     grid_after: int = 0
+    # w:wBefore / w:wAfter: width of the columns skipped by grid_before / grid_after (pt,
+    # fiftieths of a percent for "pct"); None = not written (#927)
+    w_before: float | None = None
+    w_before_type: str = "dxa"
+    w_after: float | None = None
+    w_after_type: str = "dxa"
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
@@ -547,6 +553,8 @@ class CellProperties:
 
     w: float = 0.0
     w_type: str = "dxa"
+    # True when w:tcW was written, so a zero ("auto") width survives the round trip (#927)
+    w_explicit: bool = field(default=False, repr=False, compare=False)
     grid_span: int = 1
     v_merge: str | None = None  # "restart", "continue", None
     v_align: str = "top"  # "top", "center", "bottom"

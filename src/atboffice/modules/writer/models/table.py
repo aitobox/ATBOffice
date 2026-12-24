@@ -776,6 +776,18 @@ def float_table_at(table: Table, x: float, y: float, vert_anchor: str) -> None:
     table.tbl_pr.tblp = tblp
 
 
+def fit_skipped_widths(table: Table) -> None:
+    """Give each row's w:wBefore / w:wAfter the width of the columns it now skips."""
+    for row in table.rows:
+        pr = row.tr_pr
+        if pr.w_before is not None and pr.grid_before > 0:
+            pr.w_before = round(sum(table.grid[: pr.grid_before]), 2)
+            pr.w_before_type = "dxa"
+        if pr.w_after is not None and pr.grid_after > 0:
+            pr.w_after = round(sum(table.grid[-pr.grid_after :]), 2)
+            pr.w_after_type = "dxa"
+
+
 def scale_table(table: Table, width: float | None, row_heights: dict[int, float]) -> None:
     """Make ``table`` ``width`` points wide, its columns in proportion, and set the least
     height of the rows in ``row_heights``. ``width`` None keeps the columns."""
@@ -787,6 +799,7 @@ def scale_table(table: Table, width: float | None, row_heights: dict[int, float]
             for cell in row.cells:
                 if cell.tc_pr.w > 0 and getattr(cell.tc_pr, "w_type", "dxa") != "pct":
                     cell.tc_pr.w = round(cell.tc_pr.w * factor, 2)
+        fit_skipped_widths(table)
         table.tbl_pr.w, table.tbl_pr.w_type = round(sum(table.grid), 2), "dxa"
     for i, height in row_heights.items():
         if 0 <= i < len(table.rows):

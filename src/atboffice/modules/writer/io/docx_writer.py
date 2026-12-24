@@ -1625,6 +1625,8 @@ class DocxWriter:
                 or tr_pr.cant_split
                 or grid_before > 0
                 or grid_after > 0
+                or tr_pr.w_before is not None
+                or tr_pr.w_after is not None
                 or tr_pr.cnf
             ):
                 tr_pr_elem = ET.SubElement(tr_elem, _w("trPr"))
@@ -1635,6 +1637,12 @@ class DocxWriter:
                 if grid_after > 0:
                     ga_el = ET.SubElement(tr_pr_elem, _w("gridAfter"))
                     ga_el.set(_w("val"), str(grid_after))
+                for tag, width, w_type in (
+                    ("wBefore", tr_pr.w_before, tr_pr.w_before_type),
+                    ("wAfter", tr_pr.w_after, tr_pr.w_after_type),
+                ):
+                    if width is not None:
+                        _write_width(tr_pr_elem, tag, width, w_type)
                 if tr_pr.h is not None:
                     h_elem = ET.SubElement(tr_pr_elem, _w("trHeight"))
                     h_elem.set(_w("val"), str(pt_to_dxa(tr_pr.h)))
@@ -1670,15 +1678,8 @@ class DocxWriter:
                 tc_pr_elem = ET.SubElement(tc_elem, _w("tcPr"))
                 _write_cnf_style(tc_pr_elem, tc_pr.cnf)
 
-                if tc_pr.w:
-                    tc_w = ET.SubElement(tc_pr_elem, _w("tcW"))
-                    tc_w_val = (
-                        str(int(round(tc_pr.w)))
-                        if tc_pr.w_type == "pct"
-                        else str(pt_to_dxa(tc_pr.w))
-                    )
-                    tc_w.set(_w("w"), tc_w_val)
-                    tc_w.set(_w("type"), tc_pr.w_type)
+                if tc_pr.w or tc_pr.w_explicit:
+                    _write_width(tc_pr_elem, "tcW", tc_pr.w, tc_pr.w_type)
 
                 if tc_pr.grid_span > 1:
                     gs = ET.SubElement(tc_pr_elem, _w("gridSpan"))
@@ -2953,6 +2954,13 @@ def _doc_grid_attrs(grid: DocGridProperties) -> dict[str, str] | None:
     if grid.char_space:
         attrs["charSpace"] = str(grid.char_space)
     return attrs
+
+
+def _write_width(parent: ET.Element, tag: str, width: float, w_type: str) -> None:
+    """Add a CT_TblWidth element: points, or fiftieths of a percent for "pct"."""
+    elem = ET.SubElement(parent, _w(tag))
+    elem.set(_w("w"), str(int(round(width)) if w_type == "pct" else pt_to_dxa(width)))
+    elem.set(_w("type"), w_type)
 
 
 def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:

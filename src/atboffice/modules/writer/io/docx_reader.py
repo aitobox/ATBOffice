@@ -3128,6 +3128,14 @@ class DocxReader:
                             )
                         except ValueError:
                             logger.debug("Ignoring malformed table row gridAfter", exc_info=True)
+                    elif local == "wBefore":
+                        w_attrs = _local_attrs(child)
+                        tr_pr.w_before_type = w_attrs.get("type", "dxa")
+                        tr_pr.w_before = _parse_tbl_width(w_attrs.get("w"), tr_pr.w_before_type)
+                    elif local == "wAfter":
+                        w_attrs = _local_attrs(child)
+                        tr_pr.w_after_type = w_attrs.get("type", "dxa")
+                        tr_pr.w_after = _parse_tbl_width(w_attrs.get("w"), tr_pr.w_after_type)
                 if h_elem is not None:
                     h_attrs = _local_attrs(h_elem)
                     h_val = h_attrs.get("val")
@@ -3202,6 +3210,7 @@ class DocxReader:
                         w_attrs = _local_attrs(w_elem)
                         tc_pr.w_type = w_attrs.get("type", "dxa")
                         tc_pr.w = _parse_tbl_width(w_attrs.get("w", "0"), tc_pr.w_type)
+                        tc_pr.w_explicit = True
                     if gs_elem is not None:
                         tc_pr.grid_span = int(_get_w_attr(gs_elem, "val", _W_VAL, "1") or "1")
                     if vm_elem is not None:
