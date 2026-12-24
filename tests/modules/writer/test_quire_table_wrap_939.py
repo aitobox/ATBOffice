@@ -15,6 +15,7 @@ from atboffice.modules.writer.dialogs.table_positioning import TablePositioningD
 from atboffice.modules.writer.dialogs.table_properties import TablePropertiesDialog
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
+from atboffice.modules.writer.io.html_io import read_html
 from atboffice.modules.writer.layout.table_layout import layout_table
 from atboffice.modules.writer.models.document import (
     Document,
@@ -143,6 +144,21 @@ def test_dragging_a_border_of_an_automatic_table_states_the_widths(view_of, qtbo
     grid = view.pagination.pages[0].regions[0].columns[0].fragments[1].table_layout.grid
     assert grid[0] == pytest.approx(shown[0] + 40.0, abs=1.5)
     assert grid[1] == pytest.approx(shown[1], abs=0.1)
+
+
+def test_even_columns_and_html_widths_are_kept(view_of) -> None:
+    table = _table(("a", "a longer text"))
+    view = view_of(table, Paragraph())
+    shown = view.pagination.pages[0].regions[0].columns[0].fragments[0].table_layout.grid
+    view.controller.set_pos(DocPos(table.rows[0].cells[0].blocks[0].id, 0))
+    view.distribute_table_cols()
+    table = view.doc.main.blocks[0]
+    even = layout_table(table, 400.0, Document()).grid
+    assert even == pytest.approx([sum(shown) / 2] * 2, abs=0.1)
+
+    html = '<table><tr><td width="100pt">a</td><td width="200pt">b</td></tr></table>'
+    table = next(b for b in read_html(html).main.blocks if isinstance(b, Table))
+    assert layout_table(table, 400.0, Document()).grid == pytest.approx([100.0, 200.0])
 
 
 # -- Table Properties -----------------------------------------------------------------

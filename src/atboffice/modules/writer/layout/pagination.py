@@ -2983,23 +2983,27 @@ def _flow_section_blocks(
                 if col is not layout_col and line_offset == 0:
                     _follow_anchor(col)
                 # Another column or page has other floats: break the lines anew for them.
-                if abs(col.width - layout_width) > 0.01 or (
-                    col is not layout_col
-                    and (around_floats or bool(ctx.current_page.wrap_obstacles()))
-                ):
-                    start_char = (
-                        min(
-                            (
-                                pt.char_offset
-                                for ln in lines_to_place
-                                for pt in ln.portions
-                                if pt.length > 0
-                            ),
-                            default=0,
-                        )
-                        if line_offset
-                        else 0
+                start_char = (
+                    min(
+                        (
+                            pt.char_offset
+                            for ln in lines_to_place
+                            for pt in ln.portions
+                            if pt.length > 0
+                        ),
+                        default=None,
                     )
+                    if line_offset
+                    else 0
+                )
+                # Without text left (an empty last line) there is nothing to break anew.
+                if start_char is not None and (
+                    abs(col.width - layout_width) > 0.01
+                    or (
+                        col is not layout_col
+                        and (around_floats or bool(ctx.current_page.wrap_obstacles()))
+                    )
+                ):
                     p_layout = layout_paragraph(
                         p=p_seg,
                         container_width=col.width,

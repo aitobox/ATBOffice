@@ -33,6 +33,7 @@ from atboffice.modules.writer.models.properties import (
     RunProperties,
     ShadingProperties,
 )
+from atboffice.modules.writer.models.table import set_column_widths
 
 logger = logging.getLogger(__name__)
 
@@ -647,6 +648,8 @@ class _HtmlDomParser(HTMLParser):
                 else:
                     grid = [round(avail / num_cols, 2)] * num_cols
                 tbl.grid = grid
+                if grid and self.cell_grid_widths[:num_cols] == grid:
+                    set_column_widths(tbl, grid)  # stated widths win over the contents
 
                 # Restore target_blocks
                 if self.table_stack:

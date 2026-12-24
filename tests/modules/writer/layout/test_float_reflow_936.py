@@ -9,7 +9,13 @@ import pytest
 
 from atboffice.modules.writer.layout import pagination
 from atboffice.modules.writer.layout.pagination import paginate_document
-from atboffice.modules.writer.models.document import Document, Paragraph, TextItem, reindex
+from atboffice.modules.writer.models.document import (
+    BreakItem,
+    Document,
+    Paragraph,
+    TextItem,
+    reindex,
+)
 from atboffice.modules.writer.models.drawing import (
     FloatProperties,
     PositionH,
@@ -162,3 +168,21 @@ def test_a_rolled_back_heading_takes_its_object_along_once() -> None:
     body.p_pr.keep_lines = True
     result = paginate_document(_doc(*[_para(1) for _ in range(on_first - 1)], heading, body))
     assert _homes(result, shape) == [1]
+
+
+def test_an_empty_last_line_moves_on_without_repeating_the_text() -> None:
+    base = [_para(1) for _ in range(100)]
+    on_first = len(paginate_document(_doc(*base)).pages[0].regions[0].columns[0].fragments)
+    shape = _shape("paragraph", 0.0, w=40.0, h=10.0)
+    anchor = Paragraph(runs=[shape, TextItem("one"), BreakItem(break_type="line")])
+    anchor.p_pr.widow_control = False
+    result = paginate_document(_doc(*[_para(1) for _ in range(on_first - 1)], anchor, _para(1)))
+    text = "".join(
+        p.text or ""
+        for page in result.pages
+        for frag in page.regions[0].columns[0].fragments
+        if frag.paragraph is anchor
+        for ln in frag.lines
+        for p in ln.portions
+    )
+    assert text.strip() == "one"

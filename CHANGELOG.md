@@ -8,7 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Quire (word processor)**: Word parity round 5 (Epic #925, #929):
+- **Quire (word processor)**: Tables and text wrapping as in Word 2010 (Epic #932, #937, #939):
+  - Edit Wrap Points: drag, add and delete the points text wraps around. Through wrapping lets text into the open areas of a picture.
+  - Table Properties: Text Wrapping and a Positioning dialog for tables with text around them.
+  - Format Object: Move object with text, Lock anchor, Allow overlap and Layout in table cell. Layout Options has Move with text, Fix position on page and See more.
+ (Epic #925, #929):
   - Home: Phonetic Guide, Enclose Characters, and Asian Layout with Combine Characters, Two Lines in One and Fit Text. Files that already have them now show them.
   - Review: Traditional to Simplified, Simplified to Traditional and Chinese Conversion for the selection or the whole document.
   - Review: Compare shows the differences between two files as tracked changes in a new document. Text and table cells are compared; formatting, headers, footers and notes are not.
@@ -16,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Quire (word processor)**: Tables and text wrapping as in Word 2010 (Epic #932, fixes #933–#936, #938, #939):
+  - A table always has a paragraph after it, so typing can go on below. A table inserted in the middle of text splits the text, and one inserted in a cell is nested in it.
+  - Up and Down go through tall and centred cells line by line and out of the table. They no longer stop at the start of a wrapped line.
+  - Enter at the start of a table that begins the document makes room above it, and Ctrl+Shift+Enter splits the table.
+  - Clicks in nested tables, and to the right of a picture with text on both sides, land where they should.
+  - Text above a picture's anchor wraps around the picture too, and a paragraph that moves to the next page wraps around its picture there.
+  - Text in table cells wraps around pictures in the cell. Pictures that may not overlap are kept apart, and positions relative to a character, a line or the inside margin are followed.
+  - Columns of an automatic table without stated widths are as wide as their contents.
 - **Quire (word processor)**: Word parity round 5 (Epic #925, fixes #926–#928):
   - Saving keeps the document grid, so line spacing and table rows no longer shrink when Word opens the file.
   - Paragraph spacing set to 0 stays 0 instead of falling back to the style.

@@ -16,6 +16,7 @@ from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.drawing.shape_gallery import ARROW_HEAD, new_shape_name
 from atboffice.drawing.shape_style import DmlLine
+from atboffice.modules.writer.layout.table_autofit import columns_follow_text
 from atboffice.modules.writer.models.asian_layout import format_item
 from atboffice.modules.writer.models.document import (
     Paragraph,
@@ -67,9 +68,11 @@ from atboffice.modules.writer.models.table import (
     insert_table_at,
     merge_cells,
     place_table,
+    set_column_widths,
     split_cells,
     table_map,
 )
+from atboffice.modules.writer.views import table_handles
 from atboffice.modules.writer.views.canvas_common import (
     _undoable,
     _undoable_document,
@@ -720,7 +723,10 @@ class CanvasEditingMixin:
         if not ctx:
             return
         tbl = ctx["tbl"]
-        if tbl.grid:
+        if tbl.grid and columns_follow_text(tbl):  # as wide as it is shown, from now on
+            shown = table_handles.shown_grid(self, tbl) or tbl.grid
+            set_column_widths(tbl, [sum(shown) / len(shown)] * len(tbl.grid))
+        elif tbl.grid:
             avg = sum(tbl.grid) / len(tbl.grid)
             tbl.grid = [round(avg, 2)] * len(tbl.grid)
             fit_skipped_widths(tbl)
