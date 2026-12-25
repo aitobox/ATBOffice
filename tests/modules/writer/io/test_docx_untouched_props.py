@@ -14,7 +14,16 @@ import pytest
 
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
-from atboffice.modules.writer.models.document import Document, FieldBeginItem, Paragraph, Table
+from atboffice.modules.writer.models.document import (
+    Document,
+    FieldBeginItem,
+    NoteRefItem,
+    Paragraph,
+    Story,
+    Table,
+    TextItem,
+    reindex,
+)
 from atboffice.modules.writer.models.properties import ShadingProperties
 from atboffice.modules.writer.models.table import insert_rows
 from atboffice.vfs import etree as ET
@@ -298,3 +307,46 @@ def test_bookmark_web_hidden_and_rfonts_of_real_files_survive(name: str) -> None
 
     assert count(after, "hint", "eastAsia") == count(before, "hint", "eastAsia")
     assert count(after, "eastAsia", "SimSun") <= count(before, "eastAsia", "SimSun")
+
+
+# -- the number in the text of a note (#962) -----------------------------------------------
+
+
+def _notes(doc: Document, part: str = "footnotes") -> Any:
+    data = write_docx(doc)
+    return ET.fromstring(zipfile.ZipFile(io.BytesIO(data)).read(f"word/{part}.xml"))
+
+
+def test_notes_keep_the_number_in_front_of_their_text() -> None:
+    doc = read_docx((CRAFT / "atb__footnotes_endnotes.docx").read_bytes())
+    for part, tag, count in (("footnotes", "footnoteRef", 3), ("endnotes", "endnoteRef", 2)):
+        root = _notes(doc, part)
+        marks = list(root.iter(W + tag))
+        assert len(marks) == count
+        for mark in marks:
+            run_el = mark.getparent()
+            style = run_el.find(f"{W}rPr/{W}rStyle").get(W + "val")
+            assert style == tag.capitalize()[:-3] + "Reference"
+            previous = run_el.getprevious()
+            assert previous is not None and previous.tag == W + "pPr"
+
+
+def test_a_note_without_a_number_in_the_file_does_not_get_one() -> None:
+    doc = read_docx((CRAFT / "atb__footnotes_endnotes.docx").read_bytes())
+    doc.fn["2"].number_mark = False
+    assert len(list(_notes(doc).iter(W + "footnoteRef"))) == 2
+
+
+def test_a_new_note_gets_a_number_unless_it_has_a_mark_of_its_own() -> None:
+    doc = Document()
+    doc.main.blocks = [
+        Paragraph(runs=[NoteRefItem(note_id="1"), NoteRefItem(note_id="2", custom_mark="*")])
+    ]
+    for note_id in "12":
+        text = [Paragraph(runs=[TextItem(" note")])]
+        doc.fn[note_id] = Story(kind="footnote", blocks=text)
+    reindex(doc)
+    root = _notes(doc)
+    numbered = [mark.getparent().getparent().getparent() for mark in root.iter(W + "footnoteRef")]
+    assert [note.get(W + "id") for note in numbered] == ["1"]
+    assert next(root.iter(W + "vertAlign")).get(W + "val") == "superscript"

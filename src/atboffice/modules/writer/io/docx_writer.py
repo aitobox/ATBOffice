@@ -827,7 +827,7 @@ class DocxWriter:
 
         # Enforce strict schema ordering on pPr
         if len(p_pr_elem) > 0:
-            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr")
+            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr", skip_ordered=True)
             p_elem.append(p_pr_elem)
 
         # Runs & Inline Items
@@ -1363,7 +1363,7 @@ class DocxWriter:
     @staticmethod
     def _finish_r_pr(run: ET.Element, r_pr_elem: ET.Element) -> None:
         """Put the filled w:rPr into ``run``."""
-        enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
+        enforce_schema_order(r_pr_elem, "wordprocessingml_rpr", skip_ordered=True)
         if len(r_pr_elem) > 0:
             run.insert(0, r_pr_elem)
 
@@ -1588,7 +1588,7 @@ class DocxWriter:
                     setattr(old, key, value)
             old_elem = ET.SubElement(chg, _w("rPr"))
             self._populate_r_pr(old_elem, old)
-            enforce_schema_order(old_elem, "wordprocessingml_rpr")
+            enforce_schema_order(old_elem, "wordprocessingml_rpr", skip_ordered=True)
 
     def _tc_borders_element(self, borders: dict[str, Any]) -> ET.Element:
         """``<w:tcBorders>``; cells share few sets of borders, so each is built once (#960)."""
@@ -1699,7 +1699,7 @@ class DocxWriter:
 
         # CT_TblPrBase is a sequence: Word rejects a part whose tblCellMar comes
         # before tblBorders (#752).
-        enforce_schema_order(tbl_pr_elem, "wordprocessingml_tblpr")
+        enforce_schema_order(tbl_pr_elem, "wordprocessingml_tblpr", skip_ordered=True)
 
         # Table Grid
         if tbl.grid:
@@ -1835,7 +1835,7 @@ class DocxWriter:
                 if tc_pr.borders:
                     tc_pr_elem.append(self._tc_borders_element(tc_pr.borders))
 
-                enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr")
+                enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr", skip_ordered=True)
 
                 # Cell Blocks
                 self._serialize_block_sequence(tc_elem, cell.blocks, hf_id_map)
@@ -2006,13 +2006,13 @@ class DocxWriter:
         p_pr_elem = ET.Element(_w("pPr"))
         self._populate_p_pr(p_pr_elem, st.p_pr)
         if len(p_pr_elem) > 0:
-            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr")
+            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr", skip_ordered=True)
             s_elem.append(p_pr_elem)
 
         r_pr_elem = ET.Element(_w("rPr"))
         self._populate_r_pr(r_pr_elem, st.r_pr)
         if len(r_pr_elem) > 0:
-            enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
+            enforce_schema_order(r_pr_elem, "wordprocessingml_rpr", skip_ordered=True)
             s_elem.append(r_pr_elem)
 
         if st.style_type == "table":
@@ -2031,13 +2031,13 @@ class DocxWriter:
                     cp = ET.Element(_w("pPr"))
                     self._populate_p_pr(cp, cond_entry["p_pr"])
                     if len(cp) > 0:
-                        enforce_schema_order(cp, "wordprocessingml_ppr")
+                        enforce_schema_order(cp, "wordprocessingml_ppr", skip_ordered=True)
                         cond_el.append(cp)
                 if cond_entry.get("r_pr") is not None:
                     cr = ET.Element(_w("rPr"))
                     self._populate_r_pr(cr, cond_entry["r_pr"])
                     if len(cr) > 0:
-                        enforce_schema_order(cr, "wordprocessingml_rpr")
+                        enforce_schema_order(cr, "wordprocessingml_rpr", skip_ordered=True)
                         cond_el.append(cr)
                 if cond_entry.get("tbl_pr"):
                     ctbl = self._serialize_style_tbl_pr(cond_entry["tbl_pr"])
@@ -2924,6 +2924,12 @@ class DocxWriter:
         root_tag = "endnotes" if is_en else "footnotes"
         item_tag = "endnote" if is_en else "footnote"
         notes = self.doc.en if is_en else self.doc.fn
+        custom = {  # notes with a mark of the person's own instead of a number
+            str(item.note_id)
+            for p in self.doc.main.paras
+            for item in p.runs
+            if isinstance(item, NoteRefItem) and item.kind == kind and item.custom_mark
+        }
 
         root = self._story_root(root_tag, part_path)
         for sep_id, sep_type in (("-1", "separator"), ("0", "continuationSeparator")):
@@ -2939,6 +2945,18 @@ class DocxWriter:
             el.set(_w("id"), str(nid))
             blocks = list(getattr(story, "blocks", None) or []) or [Paragraph()]
             self._serialize_block_sequence(el, blocks)
+            mark = getattr(story, "number_mark", None)
+            if mark is None and str(nid) not in custom:  # a note made here
+                mark = RunProperties(vert="superscript")
+            first = next(el.iter(_w("p")), None)
+            if mark and first is not None:
+                # Word shows no number beside the text of a note without this (#962).
+                r_el = ET.Element(_w("r"))
+                r_pr_el = ET.Element(_w("rPr"))
+                self._populate_r_pr(r_pr_el, mark)
+                self._finish_r_pr(r_el, r_pr_el)
+                ET.SubElement(r_el, _w(f"{item_tag}Ref"))
+                first.insert(int(len(first) > 0 and first[0].tag == _w("pPr")), r_el)
 
         # A note must not refer to another note: Word calls such a file corrupt (#788).
         for ref in [*root.iter(_w("footnoteReference")), *root.iter(_w("endnoteReference"))]:

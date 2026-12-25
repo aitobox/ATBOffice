@@ -3525,6 +3525,14 @@ class DocxReader:
                             "Could not read the header or footer part %s", part_path, exc_info=True
                         )
 
+    def _parse_number_mark(self, note: ET.Element) -> RunProperties | bool:
+        """The formatting of the note's own number in its text, or False without one (#962)."""
+        mark = next(note.iter("{*}footnoteRef", "{*}endnoteRef"), None)
+        if mark is None:
+            return False
+        r_pr_elem = _find_elem(mark.getparent(), "rPr", W_NAMESPACES)
+        return self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else _new_r_pr()
+
     def _parse_footnotes(self) -> None:
         """Parse word/footnotes.xml into doc.fn."""
         fn_path = self._rel_target("footnotes") or "word/footnotes.xml"
@@ -3546,7 +3554,9 @@ class DocxReader:
                 self._collect_story_blocks(fn, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
-                self.doc.fn[fn_id] = Story(kind="footnote", blocks=blocks)
+                self.doc.fn[fn_id] = Story(
+                    kind="footnote", blocks=blocks, number_mark=self._parse_number_mark(fn)
+                )
         except Exception:
             logger.warning("Could not read the footnotes part %s", fn_path, exc_info=True)
 
@@ -3571,7 +3581,9 @@ class DocxReader:
                 self._collect_story_blocks(en, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
-                self.doc.en[en_id] = Story(kind="endnote", blocks=blocks)
+                self.doc.en[en_id] = Story(
+                    kind="endnote", blocks=blocks, number_mark=self._parse_number_mark(en)
+                )
         except Exception:
             logger.warning("Could not read the endnotes part %s", en_path, exc_info=True)
 

@@ -478,6 +478,73 @@ def comment_mark_drops(source: Path, saved: Path) -> list[str]:
     ]
 
 
+#: Markup of tables, cells and runs that nobody notices until it is gone (#957, #958, #962).
+UNTOUCHED_TAGS = ("tblW", "noWrap", "hideMark", "webHidden", "bookmarkStart", "bookmarkEnd")
+
+
+def _body_markup(path: Path) -> tuple[dict[str, int], dict[str, tuple[int, int]]]:
+    """Counts of ``UNTOUCHED_TAGS`` in the body, and the font slots of each paragraph.
+
+    Bookmark marks between blocks, rows or cells are counted apart. The second result maps
+    the text of a paragraph to how much of it has ``w:hint="eastAsia"`` and how much names
+    SimSun for East Asian text. Characters are counted, since a save may join equal runs;
+    the paragraph mark counts as one.
+    """
+    with zipfile.ZipFile(path) as zf:
+        root = LET.fromstring(zf.read("word/document.xml"))
+    counts: dict[str, int] = {}
+    for tag in UNTOUCHED_TAGS:
+        for el in root.iter(f"{{*}}{tag}"):
+            outside = tag.startswith("bookmark") and not any(
+                _local_name(up.tag) == "p" for up in el.iterancestors()
+            )
+            name = f"{tag} between blocks" if outside else tag
+            counts[name] = counts.get(name, 0) + 1
+
+    fonts: dict[str, tuple[int, int]] = {}
+    for p in root.iter("{*}p"):
+        text, hinted, simsun = "", 0, 0
+        for r_fonts in p.iterfind("{*}pPr/{*}rPr/{*}rFonts"):
+            slots = {_local_name(str(k)): v for k, v in r_fonts.attrib.items()}
+            hinted += slots.get("hint") == "eastAsia"
+            simsun += slots.get("eastAsia") == "SimSun"
+        for run in p.iter("{*}r"):
+            if next(run.iterancestors("{*}p")) is not p:
+                continue  # in a text box, which has paragraphs of its own
+            own = "".join(t.text or "" for t in run.iterfind("{*}t"))
+            text += own
+            for r_fonts in run.iterfind("{*}rPr/{*}rFonts"):
+                slots = {_local_name(str(k)): v for k, v in r_fonts.attrib.items()}
+                hinted += len(own) * (slots.get("hint") == "eastAsia")
+                simsun += len(own) * (slots.get("eastAsia") == "SimSun")
+        old = fonts.get(text, (0, 0))
+        fonts[text] = (old[0] + hinted, old[1] + simsun)
+    return counts, fonts
+
+
+def untouched_markup_changes(source: Path, saved: Path) -> list[str]:
+    """Markup of the body that ``saved`` lost, or a face it gained, where nothing was edited.
+
+    A paragraph whose text is no longer there was edited; its fonts are not compared.
+    """
+    before, before_fonts = _body_markup(source)
+    after, after_fonts = _body_markup(saved)
+    changes = [
+        f"{name}:{count} -> {after.get(name, 0)}"
+        for name, count in before.items()
+        if after.get(name, 0) < count
+    ]
+    for text, (hinted, simsun) in before_fonts.items():
+        if text not in after_fonts:
+            continue
+        now_hinted, now_simsun = after_fonts[text]
+        if now_hinted < hinted:
+            changes.append(f"rFonts/hint:{hinted} -> {now_hinted} in {text[:40]!r}")
+        if now_simsun > simsun:
+            changes.append(f"rFonts/eastAsia=SimSun:{simsun} -> {now_simsun} in {text[:40]!r}")
+    return changes
+
+
 def layout_markup_drops(source: Path, saved: Path) -> list[str]:
     """Layout markup of the body that ``saved`` has less of than ``source``.
 
@@ -1104,6 +1171,10 @@ def run_paired_scenarios(
             if rec["layout_markup_drops"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("layout_markup_dropped")
+            rec["untouched_markup_changes"] = untouched_markup_changes(fixture, atb_saved)
+            if rec["untouched_markup_changes"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("untouched_markup_changed")
 
         com_res: dict[str, Any] | None = None
         if not skip_ms_live and office_exe.is_file() and BASE_PY.is_file():

@@ -490,6 +490,9 @@ class Story:
     initials: str = ""
     date: str = ""
     parent_id: str = ""
+    # The formatting of the number in the text of a note, False when the file has none
+    # there, None for a note made here (#962).
+    number_mark: RunProperties | bool | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass

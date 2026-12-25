@@ -1330,7 +1330,8 @@ class QuireWindow(BaseOfficeWindow):
         """Apply a dialog's result to the document as one undoable, repainted edit."""
         canvas = self.writer_view.canvas_view
         result = canvas.run_undoable(mutate)
-        self.set_modified(True)
+        if protection.edit_refusal(canvas.doc) is None:
+            self.set_modified(True)
         self._sync_toolbar_states()
         return result
 
