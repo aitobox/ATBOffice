@@ -91,7 +91,9 @@ class FontSource:
             return decode_font(self.data, self.part)
         except FontFormatError as exc:
             logger.warning("Embedded font %s (%s) is not used: %s", self.family, self.part, exc)
-            return None
+        except Exception:  # a font is never worth not opening the document
+            logger.exception("Embedded font %s (%s) is not used", self.family, self.part)
+        return None
 
 
 def _in_gui_thread() -> bool:

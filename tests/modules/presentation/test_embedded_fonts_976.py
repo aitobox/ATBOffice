@@ -146,7 +146,9 @@ def test_other_wrappings_of_embedded_fonts(wrapping: str) -> None:
 
 def test_damaged_embedded_font_is_logged_and_the_deck_opens(caplog) -> None:  # noqa: ANN001
     good = _parts(DECK.read_bytes())[PART]
-    for bad in (b"", b"\0" * 200, good[:9000], good[:400] + b"\xff" * (len(good) - 400)):
+    tables = b"".join(b"%04d" % i + bytes(12) for i in range(5000))
+    crowded = b"\0\1\0\0" + struct.pack(">4H", 5000, 0, 0, 0) + tables
+    for bad in (b"", b"\0" * 200, crowded, good[:9000], good[:400] + b"\xff" * (len(good) - 400)):
         caplog.clear()
         pres = read_pptx(_deck(bad))
         assert len(pres.slides) == 1

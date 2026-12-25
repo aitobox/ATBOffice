@@ -10,6 +10,7 @@ import struct
 TRUETYPE = b"\x00\x01\x00\x00"
 OPENTYPE = b"OTTO"
 COLLECTION = b"ttcf"
+_MAX_TABLES = 256  # fonts have about twenty
 #: The first bytes of the font files Qt reads.
 FONT_TAGS = (TRUETYPE, OPENTYPE, COLLECTION, b"true")
 
@@ -23,8 +24,8 @@ def read_tables(font: bytes) -> dict[bytes, bytes]:
     if len(font) < 12 or font[:4] not in FONT_TAGS or font[:4] == COLLECTION:
         raise FontFormatError("not a single TrueType or OpenType font")
     count = struct.unpack_from(">H", font, 4)[0]
-    if len(font) < 12 + 16 * count:
-        raise FontFormatError("the table directory ends too early")
+    if count > _MAX_TABLES or len(font) < 12 + 16 * count:
+        raise FontFormatError("the table directory is damaged")
     tables: dict[bytes, bytes] = {}
     for i in range(count):
         tag, _checksum, offset, length = struct.unpack_from(">4sIII", font, 12 + 16 * i)
