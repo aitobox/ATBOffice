@@ -188,7 +188,11 @@ def _rev_of_item(item: RunItem) -> tuple[str, RevisionStamp] | None:
 def list_revisions(doc: Document, story: Story | None = None) -> list[RevisionItem]:
     """Return all tracked changes in story order, merging adjacent matching runs."""
     reindex(doc)
-    st = story or doc.main
+    return _story_revisions(story or doc.main)
+
+
+def _story_revisions(st: Story) -> list[RevisionItem]:
+    """The tracked changes of ``st``, whose document has just been indexed."""
     out: list[RevisionItem] = []
 
     for p in st.paras:
@@ -295,8 +299,10 @@ def revision_near(
 def list_authors(doc: Document) -> list[str]:
     """Return all unique authors who contributed revisions or comments."""
     authors: set[str] = set()
+    # Once for all stories: a book with a header and footer per section has hundreds (#1017).
+    reindex(doc)
     for st in all_stories(doc):
-        for r in list_revisions(doc, st):
+        for r in _story_revisions(st):
             if r.stamp.author:
                 authors.add(r.stamp.author)
     for c in doc.comments.values():
