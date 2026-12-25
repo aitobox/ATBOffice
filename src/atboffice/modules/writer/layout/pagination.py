@@ -663,7 +663,7 @@ def _move_anchored_floats(
             anchor_y=para_top,
             odd_page=new_page.page_number % 2 == 1,
         )
-        keep_apart(moved, new_page.wrap_obstacles(), new_page.height)
+        keep_apart(moved, new_page.wrap_obstacles(), new_page)
         new_page.float_boxes.append(moved)
         boxes[i] = moved
 
@@ -2826,7 +2826,7 @@ def _flow_section_blocks(
                             anchor_y=para_top_y,
                             odd_page=ctx.current_page.page_number % 2 == 1,
                         )
-                        keep_apart(fb, ctx.settled_obstacles(), ctx.current_page.height)
+                        keep_apart(fb, ctx.settled_obstacles(), ctx.current_page)
                         placed = next(
                             (e for e in ctx.current_page.float_boxes if e.item is run_item), None
                         )
@@ -2894,7 +2894,7 @@ def _flow_section_blocks(
                         anchor_y=top + ay,
                         odd_page=page.page_number % 2 == 1,
                     )
-                    keep_apart(new, ctx.settled_obstacles(), page.height)
+                    keep_apart(new, ctx.settled_obstacles(), page)
                     given = next((k for k in kept if k.item is fb.item), None)
                     if early is not None:
                         early.wanted[id(fb.item)] = new
