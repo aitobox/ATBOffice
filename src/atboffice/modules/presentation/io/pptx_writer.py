@@ -22,6 +22,7 @@ from atboffice.modules.presentation.io.layout_parts import (
     footer_kinds,
     sync_master_footers,
 )
+from atboffice.modules.presentation.io.source_controls import ControlWriter
 from atboffice.modules.presentation.io.source_frames import SourceFrameWriter
 from atboffice.modules.presentation.io.writer_patch import (
     patch_master_bg_xml,
@@ -1055,7 +1056,12 @@ class PptxWriter:
             slide_part = part_name
 
             resolver = self._make_media_resolver(slide, slide_part, s_rels)
-            s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
+            s_xml = slide_to_xml(
+                slide,
+                design=self.primary_design,
+                media_resolver=resolver,
+                controls=ControlWriter(slide, slide_part, s_rels, self.pkg_writer, self.source_pkg),
+            )
             self._source_frames.finish_slide(slide_part, s_rels)
             self.pkg_writer.replace_part(part_name, s_xml.encode("utf-8"), content_type=CT_SLIDE)
 

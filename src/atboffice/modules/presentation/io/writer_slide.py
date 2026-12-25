@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from atboffice.modules.presentation.io.source_controls import ControlWriter
 from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
 from atboffice.modules.presentation.io.writer_text import LINK_RESOLVER
 from atboffice.modules.presentation.io.writer_timing import timing_to_xml
@@ -54,6 +55,7 @@ def slide_to_xml(
     design: DesignTemplate | None = None,
     media_resolver: Callable[[str], str] | None = None,
     lang: str = "en-US",
+    controls: ControlWriter | None = None,
 ) -> str:
     """Serialize Slide model into a complete PresentationML <p:sld> XML document."""
     next_id_val = 2
@@ -94,12 +96,16 @@ def slide_to_xml(
                 lang=lang,
             )
             for sh in slide.shapes
+            if controls is None or not controls.keeps(sh)
         )
     finally:
         LINK_RESOLVER.reset(token)
 
     sp_tree = f"<p:spTree>{grp_root}{shapes_xml}</p:spTree>"
-    c_sld = f"<p:cSld>{slide_bg_to_xml(slide, design, media_resolver)}{sp_tree}</p:cSld>"
+    controls_xml = controls.to_xml(id_resolver) if controls is not None else ""
+    c_sld = (
+        f"<p:cSld>{slide_bg_to_xml(slide, design, media_resolver)}{sp_tree}{controls_xml}</p:cSld>"
+    )
     clr_map = "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
     trans_xml = transition_to_xml(slide.transition, media_resolver)
     timing_xml = timing_to_xml(slide, resolved_ids, frozenset(_SP_ID.findall(shapes_xml)))
