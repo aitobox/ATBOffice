@@ -842,7 +842,8 @@ def paint_math(
                 scaled_pen = QPen(op.pen)
                 if color is not None:
                     scaled_pen.setColor(color)
-                scaled_pen.setWidthF(max(1.0, op.pen.widthF() * zoom))
+                # The painter is scaled below, and the pen with it: never under one pixel.
+                scaled_pen.setWidthF(max(1.0 / zoom, op.pen.widthF()))
                 painter.setPen(scaled_pen)
                 if op.brush:
                     painter.setBrush(op.brush)

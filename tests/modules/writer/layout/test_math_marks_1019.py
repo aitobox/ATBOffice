@@ -108,3 +108,23 @@ def test_equation_array_lines_up_at_its_marks(qapp: Any) -> None:
     assert len(signs) == 2
     assert signs[0].x == pytest.approx(signs[1].x)
     assert signs[1].y > signs[0].y
+
+
+def test_strokes_grow_with_the_zoom_and_not_faster(qapp: Any) -> None:
+    """The pen used to be scaled twice, which turned marks into blobs when zoomed in."""
+    item = _omml(f'<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>{_run("abc")}</m:e></m:bar>')
+    layout_math_item(item)
+
+    def thickness(zoom: float) -> int:
+        image = QImage(700, 400, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        painter = QPainter(image)
+        paint_math(painter, item, 20.0, 250.0, zoom)
+        painter.end()
+        x = 20 + int(item.layout_box.width * zoom / 2)
+        column = [image.pixelColor(x, y).lightness() < 128 for y in range(400)]
+        first = column.index(True)
+        return column.index(False, first) - first
+
+    assert thickness(8.0) <= 2 * thickness(4.0) + 1
+    assert thickness(8.0) <= 8.0 * 12.0 * 0.06 + 2
