@@ -323,6 +323,8 @@ class Shape:
     alt_content: Any = field(default=None, repr=False, compare=False)
     # SourceFrame of a loaded chart or diagram: its parts are kept while nobody edits it.
     source_frame: Any = field(default=None, repr=False, compare=False)
+    # SourceObject of a loaded embedded or linked file: its frame is kept while nobody edits it.
+    source_object: Any = field(default=None, repr=False, compare=False)
     # SourceControl this picture is the preview of: the ActiveX control is saved, not the picture.
     source_control: Any = field(default=None, repr=False, compare=False)
 

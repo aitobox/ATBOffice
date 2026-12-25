@@ -254,6 +254,9 @@ class PptxReader(
         part_to_id = {part: sid for sid, part in slide_part_map.items()}
         resolve_slide_jumps(pres.slides, part_to_id)
         for slide in pres.slides:
+            for sh in iter_shapes(slide.shapes):
+                if sh.source_object is not None:
+                    sh.source_object.note(sh)  # its link and place are settled now
             slide._original_state = slide.to_dict()
 
         read_deck_lists(pres_xml, pres, slide_by_rid)

@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable
 
 from atboffice.modules.presentation.io.source_controls import ControlWriter
+from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES, ObjectFrameWriter
 from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
 from atboffice.modules.presentation.io.writer_text import LINK_RESOLVER
 from atboffice.modules.presentation.io.writer_timing import timing_to_xml
@@ -56,6 +57,7 @@ def slide_to_xml(
     media_resolver: Callable[[str], str] | None = None,
     lang: str = "en-US",
     controls: ControlWriter | None = None,
+    objects: ObjectFrameWriter | None = None,
 ) -> str:
     """Serialize Slide model into a complete PresentationML <p:sld> XML document."""
     next_id_val = 2
@@ -86,6 +88,7 @@ def slide_to_xml(
     )
 
     token = LINK_RESOLVER.set(media_resolver)
+    objects_token = OBJECT_FRAMES.set(objects)
     try:
         shapes_xml = "".join(
             shape_to_xml(
@@ -99,6 +102,7 @@ def slide_to_xml(
             if controls is None or not controls.keeps(sh)
         )
     finally:
+        OBJECT_FRAMES.reset(objects_token)
         LINK_RESOLVER.reset(token)
 
     sp_tree = f"<p:spTree>{grp_root}{shapes_xml}</p:spTree>"

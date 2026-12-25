@@ -43,6 +43,7 @@ PACKAGE_TYPES = frozenset({"xlsx", "xlsm", "docx", "docm", "pptx", "ppsx"})
 
 _ACCENTS = {"x": "#217346", "d": "#2B579A", "p": "#B7472A"}
 _ICON_W, _ICON_H = 96.0, 72.0  # points
+_MAX_FRAME = 2000.0  # points; a larger frame gets a picture of this size
 
 
 def object_type(name: str) -> str | None:
@@ -51,15 +52,29 @@ def object_type(name: str) -> str | None:
     return ext if ext in OBJECT_TYPES else None
 
 
-def object_picture(name: str) -> bytes:
-    """PNG picture of a document with its file name below, shown in place of the object."""
-    scale = 4
-    img = QImage(int(_ICON_W * scale), int(_ICON_H * scale), QImage.Format.Format_ARGB32)
-    img.fill(QColor("#FFFFFF"))
+def object_picture(name: str, frame: tuple[float, float] | None = None) -> bytes:
+    """PNG picture of a document with its file name below, shown in place of the object.
+
+    With ``frame`` (width and height in points) the document stands in the middle of a
+    see-through picture of that shape, so it is not stretched.
+    """
+    scale = 4.0
+    width, height = _ICON_W, _ICON_H
+    if frame is not None:
+        width, height = (min(max(side, 1.0), _MAX_FRAME) for side in frame)
+        scale = 2.0
+    img = QImage(
+        max(1, int(width * scale)), max(1, int(height * scale)), QImage.Format.Format_ARGB32
+    )
+    img.fill(QColor("#FFFFFF") if frame is None else Qt.GlobalColor.transparent)
     painter = QPainter(img)
     try:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.scale(scale, scale)
+        if frame is not None:
+            fit = min(1.0, width / _ICON_W, height / _ICON_H)
+            painter.translate((width - _ICON_W * fit) / 2, (height - _ICON_H * fit) / 2)
+            painter.scale(fit, fit)
         ext = Path(name).suffix.lstrip(".").lower()
         accent = QColor(_ACCENTS.get(ext[:1], "#605E5C"))
         painter.setPen(QPen(QColor("#8A8886"), 1.0))

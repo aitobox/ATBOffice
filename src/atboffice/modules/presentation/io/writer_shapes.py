@@ -11,6 +11,7 @@ from dataclasses import replace
 
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
+from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
 from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
@@ -400,6 +401,11 @@ def shape_to_xml(
     preserved = render_preserved(shape, id_resolver, media_resolver)
     if preserved is not None:
         return preserved
+
+    objects = OBJECT_FRAMES.get()
+    kept_object = objects.to_xml(shape, id_resolver) if objects is not None else None
+    if kept_object is not None:
+        return kept_object
 
     def body() -> str:
         xml = _shape_body_to_xml(shape, id_resolver, design, media_resolver, lang)
