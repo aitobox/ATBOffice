@@ -448,7 +448,12 @@ def _is_laid_out(ctl: CaretController, inf: dict[str, Any]) -> bool:
 def in_table(ctl: CaretController) -> bool:
     """Whether the caret is in a table that Up and Down can cross row by row."""
     inf = info(ctl.doc, ctl.pos.para_id)
-    return bool(inf and inf["parents"] and _is_laid_out(ctl, inf))
+    if not (inf and inf["parents"] and _is_laid_out(ctl, inf)):
+        return False
+    if inf["story"] is ctl.doc.main:
+        return True
+    # The text of linked boxes flows as paragraphs, without a table layout.
+    return bool(_Walker(ctl, 0.0, True)._layouts(inf["parents"][-1]["tbl"]))
 
 
 def in_floating_table(ctl: CaretController, pos: DocPos) -> bool:

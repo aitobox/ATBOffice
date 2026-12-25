@@ -224,3 +224,16 @@ def test_tables_that_may_not_overlap_are_still_stacked_when_text_is_set_again() 
     a, b = boxes[id(first)], boxes[id(second)]
     assert b.y >= a.y + a.h - 0.01
     assert _hits(result, lambda pg: pg.table_wrap_boxes, first, second) == 0
+
+
+@pytest.mark.parametrize("first_y", ["-1600", "-1000"])
+@pytest.mark.parametrize("second_y", ["3500", "4000", "5000"])
+def test_tables_stay_apart_when_the_text_does_not_settle(first_y, second_y) -> None:
+    first = _floating(rows=4, vertAnchor="text", tblpX="1200", tblpY=first_y)
+    second = _floating(rows=4, vertAnchor="page", tblpX="1000", tblpY=second_y)
+    second.tbl_pr.overlap = "never"
+    blocks = [_para(5), _para(5), _para(5), first, _para(3), second, _para(3), _para(3)]
+    for page in paginate_document(_doc(*blocks)).pages:
+        for a in page.table_wrap_boxes:
+            for b in page.table_wrap_boxes:
+                assert a is b or a.y >= b.y + b.h - 0.6 or b.y >= a.y + a.h - 0.6

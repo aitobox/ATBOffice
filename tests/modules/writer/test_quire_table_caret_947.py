@@ -19,7 +19,13 @@ from atboffice.modules.writer.models.document import (
     ptext,
     reindex,
 )
-from atboffice.modules.writer.models.drawing import FloatProperties, ShapeItem, WrapMode
+from atboffice.modules.writer.models.drawing import (
+    FloatProperties,
+    LinkedTextBoxChain,
+    PositionV,
+    ShapeItem,
+    WrapMode,
+)
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.table import create_simple_table
 
@@ -122,6 +128,30 @@ def test_a_table_in_a_footnote_takes_room_and_can_be_clicked(view_of) -> None:
     at, pt, height = ctl.pos_to_canvas(DocPos(cell.id, 1))
     assert at == 0 and pt.y() > area.y + frag.top + 29.0
     assert ctl.canvas_to_pos(0, QPointF(pt.x(), pt.y() + height / 2)) == DocPos(cell.id, 1)
+
+
+def test_a_footnote_table_too_tall_for_the_page_leaves_the_notes_on_it(view_of) -> None:
+    view = view_of(_story_doc("fn", [_para("note"), _table(40, 2, 40.0), _para("end")]))
+    page = view.pagination.pages[0]
+    area = page.footnote_area
+    assert area.y > page.body_top
+    assert [ptext(f.paragraph) for f in area.fragments] == ["note", "end"]
+
+
+def test_the_caret_goes_through_a_table_in_linked_text_boxes(view_of) -> None:
+    first, last = _para("first"), _para("last")
+    doc = _story_doc("txbx", [first, _table(2), last])
+    head = doc.main.blocks[0].runs[-1]
+    head.chain = LinkedTextBoxChain("c", 0)
+    tail = ShapeItem(width=260.0, height=100.0)
+    tail.float_pr = FloatProperties(wrap=WrapMode.SQUARE, pos_v=PositionV(offset=450.0))
+    tail.story = Story(kind="txbx", blocks=[])
+    tail.chain = LinkedTextBoxChain("c", 1)
+    doc.main.blocks[0].runs.append(tail)
+    view = view_of(doc)
+    view.controller.set_pos(DocPos(first.id, 0))
+    assert "last" in _walk(view, True, 8)
+    assert _walk(view, False, 8)[-1] == "first"
 
 
 def test_a_table_over_many_pages_keeps_every_cell_in_reach(view_of) -> None:

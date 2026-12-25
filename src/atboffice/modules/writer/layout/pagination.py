@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -252,6 +253,11 @@ class Page:
             return self.float_boxes
         return [*self.float_boxes, *self.hf_wrap_boxes, *self.table_wrap_boxes]
 
+
+logger = logging.getLogger(__name__)
+
+#: The share of the page's text height a table in a footnote may take.
+_MAX_NOTE_TABLE = 0.8
 
 #: Room beside an object below this is not used for text, as when lines are broken.
 _MIN_TEXT_SPAN_PT = 18.0
@@ -631,6 +637,19 @@ def _evaluate_hf_paragraph(
 
     p_clone.runs = runs_copy
     return p_clone
+
+
+def _footnote_table(doc: Document, table: Table, page: Page) -> TableLayout | None:
+    """The layout of a table in a footnote, or None if it is too tall for the page.
+
+    A footnote does not go on on the next page, so such a table would push the footnotes
+    off the page.
+    """
+    laid = layout_table(table, container_width=page.body_width, doc=doc)
+    if laid.height <= page.body_height * _MAX_NOTE_TABLE:
+        return laid
+    logger.info("A footnote table %.0f pt high does not fit its page", laid.height)
+    return None
 
 
 def _remove_floats(page: Page, items: list[Any]) -> None:
@@ -2973,11 +2992,8 @@ def _flow_section_blocks(
                                         fn_pl.height + fn_pl.space_before + fn_pl.space_after
                                     )
                                 elif isinstance(fn_b, Table):
-                                    needed_fn_h += layout_table(
-                                        fn_b,
-                                        container_width=ctx.current_page.body_width,
-                                        doc=doc,
-                                    ).height
+                                    fn_tl = _footnote_table(doc, fn_b, ctx.current_page)
+                                    needed_fn_h += fn_tl.height if fn_tl is not None else 0.0
                                 elif isinstance(fn_b, str):
                                     needed_fn_h += 14.0
 
@@ -3288,11 +3304,9 @@ def _flow_section_blocks(
                                         fn_cur_y += h_inc
                                         fn_added_h += h_inc
                                     elif isinstance(fn_b, Table):
-                                        fn_tl = layout_table(
-                                            fn_b,
-                                            container_width=ctx.current_page.body_width,
-                                            doc=doc,
-                                        )
+                                        fn_tl = _footnote_table(doc, fn_b, ctx.current_page)
+                                        if fn_tl is None:
+                                            continue
                                         ctx.current_page.footnote_area.fragments.append(
                                             PageFragment(
                                                 top=fn_cur_y,

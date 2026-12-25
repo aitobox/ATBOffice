@@ -120,6 +120,10 @@ def _homes(pages: list[Page]) -> dict[int, list[int]]:
     return homes
 
 
+def _moved(a: FloatBox, b: FloatBox) -> bool:
+    return abs(a.x - b.x) > _TOLERANCE or abs(a.y - b.y) > _TOLERANCE
+
+
 def settle_floats(
     first: PaginationResult, lay_out: Callable[[EarlyFloats], PaginationResult]
 ) -> PaginationResult:
@@ -148,7 +152,14 @@ def settle_floats(
         }
         given_up |= strays
         settled = not strays
-        if not strays:
+        # A table is drawn where it was put. Away from its place it could cover another
+        # one, so such a layout is only a step on the way.
+        adrift = any(
+            fb.table is not None and _moved(early.wanted.get(id(fb.table), fb), fb)
+            for found in boxes.values()
+            for fb in found
+        )
+        if not strays and not adrift:
             best = result
         following: dict[int, list[FloatBox]] = {}
         known: set[int] = set()
@@ -158,7 +169,7 @@ def settle_floats(
                 if id(fb.owner) in given_up:
                     continue
                 wanted = early.wanted.get(id(fb.owner), fb)
-                if abs(wanted.x - fb.x) > _TOLERANCE or abs(wanted.y - fb.y) > _TOLERANCE:
+                if _moved(wanted, fb):
                     settled = False
                 following.setdefault(i, []).append(wanted)
         for i, page in enumerate(result.pages):
