@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Quire (word processor)**: Formulas show accents, bars, braces, limits and equation arrays, which used to stay invisible (Epic #1016, #1019).
+
+### Changed
+- **Quire (word processor)**: Long documents with many sections open much faster; a 338-page book takes 4 seconds instead of 30 (#1017).
+- **Quire (word processor)**: Comment balloons stand on a pale strip beside the page. Long comments are shortened so that all of them fit, with "..." where text is left out (#1021).
+- **Quire, Ledger and Lectern**: Flat bar and column charts keep the gap width and overlap of the file (#1020).
+
+### Fixed
+- **Quire (word processor)**: Tab and Shift+Tab move between table cells again instead of leaving the document, also in nested tables (#1018).
+- **Quire and Lectern**: SmartArt text on shapes that lie on their side reads level and stays inside them (#1019).
+- **Quire (word processor)**: The space between Chinese characters and Latin text or digits is shown, dot leaders line up, thin character borders are grey, and the labels of Page Setup no longer show "&" (#1022).
+
 ## [1.5.0] - 2026-12-25
 
 ### Added

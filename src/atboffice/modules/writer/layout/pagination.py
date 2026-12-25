@@ -599,7 +599,8 @@ def _evaluate_hf_paragraph(
     )
 
     p_clone = copy.copy(p)
-    runs_copy = copy.deepcopy(p.runs)
+    # The loop below replaces runs and never changes one, so a new list is enough.
+    runs_copy = list(p.runs)
     fstack: list[list[int]] = []
     i = 0
     while i < len(runs_copy):
@@ -1614,10 +1615,14 @@ _HF_RAW_TOTAL_TOKENS = frozenset({"NUMPAGES", "SECTIONPAGES"})
 _HF_RAW_ANY_TOKENS = frozenset({"PAGE", "NUMPAGES", "SECTIONPAGES"})
 
 
-def _classify_hf_story(story: Story | None) -> tuple[bool, bool, bool]:
-    """Return ``(has_any_dynamic, depends_on_total_or_sec_pages, has_styleref)``."""
+def _classify_hf_story(story: Story | None) -> tuple[bool, bool, bool, bool]:
+    """Return ``(has_any_dynamic, depends_on_total_or_sec_pages, has_styleref, counts_only)``.
+
+    ``counts_only``: all it shows are page and section numbers and counts, so it looks the
+    same wherever those are the same.
+    """
     if not story or not story.blocks:
-        return False, False, False
+        return False, False, False, True
 
     from atboffice.modules.writer.models.field import (
         HF_LAYOUT_FIELD_TYPES,
@@ -1627,9 +1632,10 @@ def _classify_hf_story(story: Story | None) -> tuple[bool, bool, bool]:
     has_any = False
     dep_total = False
     has_styleref = False
+    counts_only = True
 
     def _scan_blocks(blocks: list[Any]) -> None:
-        nonlocal has_any, dep_total, has_styleref
+        nonlocal has_any, dep_total, has_styleref, counts_only
         for blk in blocks:
             if isinstance(blk, Paragraph):
                 for run in blk.runs:
@@ -1642,6 +1648,8 @@ def _classify_hf_story(story: Story | None) -> tuple[bool, bool, bool]:
                             dep_total = True
                         if ftype == "STYLEREF":
                             has_styleref = True
+                        if ftype in ("STYLEREF", "PAGEREF"):
+                            counts_only = False
                     elif isinstance(run, TextItem):
                         if run.text in _HF_RAW_ANY_TOKENS:
                             has_any = True
@@ -1661,7 +1669,7 @@ def _classify_hf_story(story: Story | None) -> tuple[bool, bool, bool]:
                             _scan_blocks(cell.blocks)
 
     _scan_blocks(story.blocks)
-    return has_any, dep_total, has_styleref
+    return has_any, dep_total, has_styleref, counts_only
 
 
 def _hf_wrap_boxes(
@@ -1680,7 +1688,7 @@ def _hf_wrap_boxes(
 def _refresh_headers_footers_in_place(
     doc: Document,
     res: PaginationResult,
-    hf_flags: dict[int, tuple[bool, bool, bool]],
+    hf_flags: dict[int, tuple[bool, bool, bool, bool]],
 ) -> bool:
     """Re-layout only headers/footers that depend on final page/section counts.
 
@@ -1792,7 +1800,7 @@ class _PaginationContext:
         *,
         sect_list: list[dict[str, Any]] | None = None,
         block_cache: _BlockLayoutCache | None = None,
-        hf_flags: dict[int, tuple[bool, bool, bool]] | None = None,
+        hf_flags: dict[int, tuple[bool, bool, bool, bool]] | None = None,
         static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]]
         | None = None,
         page_index_offset: int = 0,
@@ -1803,7 +1811,9 @@ class _PaginationContext:
         self.early_floats = early_floats
         self.sect_list = sect_list if sect_list is not None else _web_layout(doc, sections(doc))
         self.block_cache = block_cache
-        self.hf_flags: dict[int, tuple[bool, bool, bool]] = hf_flags if hf_flags is not None else {}
+        self.hf_flags: dict[int, tuple[bool, bool, bool, bool]] = (
+            hf_flags if hf_flags is not None else {}
+        )
         self.static_hf_cache: dict[
             tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]
         ] = static_hf_cache if static_hf_cache is not None else {}
@@ -1881,9 +1891,16 @@ class _PaginationContext:
             flags = _classify_hf_story(story)
             self.hf_flags[sid] = flags
 
-        if not flags[0]:
+        if not flags[0] or flags[3]:
+            # The passes of a layout meet the same page numbers again and again (#1017).
+            numbers = (
+                (page_number, total_pages, page_number_format, section_index, section_pages)
+                if flags[0]
+                else None
+            )
             cache_key = (
                 sid,
+                numbers,
                 kind,
                 round(body_w, 2),
                 round(sect.pg_w, 2),
@@ -3595,7 +3612,7 @@ def _execute_single_pagination_pass(
     doc: Document,
     *,
     block_cache: _BlockLayoutCache | None = None,
-    hf_flags: dict[int, tuple[bool, bool, bool]] | None = None,
+    hf_flags: dict[int, tuple[bool, bool, bool, bool]] | None = None,
     static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]]
     | None = None,
     sect_list: list[dict[str, Any]] | None = None,
@@ -4106,7 +4123,7 @@ def paginate_document(
         compute_lists(doc)
 
         seen_signatures: set[tuple[int, tuple[int, ...]]] = set()
-        hf_flags: dict[int, tuple[bool, bool, bool]] = {}
+        hf_flags: dict[int, tuple[bool, bool, bool, bool]] = {}
         static_hf_cache: dict[
             tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]
         ] = {}

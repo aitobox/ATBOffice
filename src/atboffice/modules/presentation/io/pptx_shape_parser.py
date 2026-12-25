@@ -13,6 +13,7 @@ import posixpath
 import re
 from typing import Any
 
+from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.effect_list import read_effects
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
@@ -1320,14 +1321,28 @@ class PptxShapeParserMixin:
             if tag == "sp":
                 tx_xfrm = _get_child(child, "txXfrm")
                 if tx_xfrm is not None and kid.text is not None:
-                    tx, ty, tw, th, _trot = self._parse_xfrm_element(tx_xfrm)
+                    tx, ty, tw, th, trot = self._parse_xfrm_element(tx_xfrm)
                     l_ins, t_ins, r_ins, b_ins = kid.text.insets
-                    kid.text.insets = (
-                        max(0.0, (tx - kid.x) + l_ins),
-                        max(0.0, (ty - kid.y) + t_ins),
-                        max(0.0, (kid.x + kid.w) - (tx + tw) + r_ins),
-                        max(0.0, (kid.y + kid.h) - (ty + th) + b_ins),
+                    text_dir, extra = diagram_text_frame(
+                        (kid.x, kid.y, kid.w, kid.h), (tx, ty, tw, th), trot
                     )
+                    if text_dir is not None and not kid.text.vert:
+                        kid.text.vert = text_dir
+                        left, top = extra[0] + l_ins, extra[1] + t_ins
+                        right, bottom = extra[2] + r_ins, extra[3] + b_ins
+                        # A slide's insets are those of the shape's sides, not the text's.
+                        kid.text.insets = (
+                            (bottom, left, top, right)
+                            if text_dir == "vert"
+                            else (top, right, bottom, left)
+                        )
+                    else:
+                        kid.text.insets = (
+                            max(0.0, (tx - kid.x) + l_ins),
+                            max(0.0, (ty - kid.y) + t_ins),
+                            max(0.0, (kid.x + kid.w) - (tx + tw) + r_ins),
+                            max(0.0, (kid.y + kid.h) - (ty + th) + b_ins),
+                        )
 
             if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4:
                 new_kx = round(x + (kid.x - chx) * sx, 2)

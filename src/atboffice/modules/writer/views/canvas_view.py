@@ -84,6 +84,7 @@ from atboffice.modules.writer.views.caret_controller import (
 )
 from atboffice.modules.writer.views.float_reflow import FloatReflow
 from atboffice.modules.writer.views.view_modes import ViewMode
+from atboffice.utils.gc_pause import paused_gc
 
 if TYPE_CHECKING:
     from atboffice.modules.writer.views.linked_canvases import CanvasLink
@@ -240,6 +241,7 @@ class WriterCanvasView(
     # Document & Pagination Handling
     # -----------------------------------------------------------------------
 
+    @paused_gc()  # a long document is millions of new objects and hardly any garbage (#1017)
     def set_document(self, doc: Document) -> None:
         """Set a new document and repaginate."""
         if self.link is not None and doc is not self.link.doc:

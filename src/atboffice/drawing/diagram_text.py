@@ -1,0 +1,31 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Where the text of a SmartArt shape stands inside the shape (``dsp:txXfrm``)."""
+
+from __future__ import annotations
+
+Box = tuple[float, float, float, float]  # x, y, width, height
+Insets = tuple[float, float, float, float]  # left, top, right, bottom
+
+
+def diagram_text_frame(shape: Box, text: Box, rotation: float) -> tuple[str | None, Insets]:
+    """Text direction and extra insets that put ``text`` inside ``shape``.
+
+    ``rotation`` (degrees) turns the text against its shape: Office turns a trapezoid on
+    its side and its text back, so that the text still reads level. A quarter turn is the
+    ``vert`` or ``vert270`` text direction, and the insets are those of the turned box.
+    Any other angle keeps the shape's direction (None).
+    """
+    x, y, w, h = shape
+    tx, ty, tw, th = text
+    direction = {90: "vert", 270: "vert270"}.get(round(rotation) % 360)
+    if direction is not None:
+        # The turned box has the shape's centre, with its width and height swapped.
+        x, y, w, h = x + (w - h) / 2.0, y + (h - w) / 2.0, h, w
+    return direction, (
+        max(0.0, tx - x),
+        max(0.0, ty - y),
+        max(0.0, (x + w) - (tx + tw)),
+        max(0.0, (y + h) - (ty + th)),
+    )

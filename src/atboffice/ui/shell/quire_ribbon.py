@@ -698,7 +698,9 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="mmViewData", size="large", label="查看合并数据"),
                         RibbonItemSpec(row=("mmFirst", "mmPrev", "mmNext", "mmLast")),
-                        RibbonItemSpec(row=(RibbonItemSpec(widget_factory=record_box(window)),)),
+                        RibbonItemSpec(
+                            row=(RibbonItemSpec(cmd="mmRecord", widget_factory=record_box(window)),)
+                        ),
                         "mmFindRecipient",
                         "mmCheckErrors",
                     ),

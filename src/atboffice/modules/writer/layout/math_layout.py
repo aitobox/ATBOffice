@@ -762,7 +762,9 @@ def layout_node(node: MathNode, font_sz: float, font_fam: str) -> MathLayoutBox:
             inner.render_ops.append(RenderLine(inner.width, inner.height, 0, inner.height, 1.0))
             inner.render_ops.append(RenderLine(0, inner.height, 0, 0, 1.0))
         return inner
-    return MathLayoutBox()
+    from atboffice.modules.writer.layout.math_marks import layout_marked
+
+    return layout_marked(node, font_sz, font_fam) or MathLayoutBox()
 
 
 # ---------------------------------------------------------------------------
@@ -840,7 +842,8 @@ def paint_math(
                 scaled_pen = QPen(op.pen)
                 if color is not None:
                     scaled_pen.setColor(color)
-                scaled_pen.setWidthF(max(1.0, op.pen.widthF() * zoom))
+                # The painter is scaled below, and the pen with it: never under one pixel.
+                scaled_pen.setWidthF(max(1.0 / zoom, op.pen.widthF()))
                 painter.setPen(scaled_pen)
                 if op.brush:
                     painter.setBrush(op.brush)

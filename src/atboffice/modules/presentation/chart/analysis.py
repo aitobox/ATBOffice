@@ -13,7 +13,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QPainter, QPainterPath, QPen
 
 from atboffice.modules.presentation.chart.analysis_xml import can_analyse
-from atboffice.modules.presentation.chart.renderers.bar_column import bar_slot
+from atboffice.modules.presentation.chart.renderers.bar_column import bar_slot, flat_bar_layout
 from atboffice.modules.presentation.chart.renderers.common import get_series_color
 from atboffice.modules.presentation.chart.renderers.line_area import line_on_edges
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import series_xs, xy_scales
@@ -151,12 +151,15 @@ def draw_analysis(painter: QPainter, chart: Any, plot: QRectF) -> None:
             across = (x - 0.5 + shift) / n_cats
         return QPointF(plot.left() + across * plot.width(), plot.bottom() - up * plot.height())
 
+    share, bar_part, step_part = flat_bar_layout(chart, n_series)
     for si, series in enumerate(chart.series):
         ys = list(series.vals)
         xs = series_xs(series)[: len(ys)] if sx is not None else [i + 1.0 for i in range(len(ys))]
         color = get_series_color(series, si).darker(130)
-        # The middle of this series' bar within its category (the outer fifths are gaps).
-        shift = ((si + 0.5) / n_series - 0.5) * 0.6 if chart.kind in ("col", "bar") else 0.0
+        # The middle of this series' bar within its category.
+        shift = 0.0
+        if chart.kind in ("col", "bar"):
+            shift = ((si * step_part + bar_part / 2.0) - 0.5) * share
         if series.err:
             painter.setPen(QPen(color, 1.0))
             bars = error_amounts(series.err, ys)

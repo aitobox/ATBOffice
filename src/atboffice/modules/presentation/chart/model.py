@@ -141,6 +141,11 @@ def safe_size(value: Any) -> float | None:
     return size if math.isfinite(size) and size > 0.0 else None
 
 
+def _percent(value: Any, low: float, high: float) -> float | None:
+    """``value`` as a number within what the file format allows; None stays None."""
+    return None if value is None else max(low, min(high, float(value)))
+
+
 @dataclass
 class ChartData:
     """Universal DrawingML chart model."""
@@ -186,6 +191,10 @@ class ChartData:
     up_down_bars: bool = False
     # Column shape of the cone / cylinder / pyramid chart types ("box" otherwise)
     bar_shape: str = "box"
+    # Flat bars and columns: the space between categories (``c:gapWidth``) and how far the
+    # bars of one category overlap (``c:overlap``), in percent of a bar; None: not stated
+    gap_width: float | None = None
+    overlap: float | None = None
 
     def title_size(self) -> float:
         """The title's size in points: its own, 120% of the size the chart states for all
@@ -267,6 +276,10 @@ class ChartData:
             d["upDownBars"] = True
         if self.bar_shape != "box":
             d["barShape"] = self.bar_shape
+        if self.gap_width is not None:
+            d["gapWidth"] = self.gap_width
+        if self.overlap is not None:
+            d["overlap"] = self.overlap
         if self.cat_groups:
             d["catGroups"] = [[[i, label] for i, label in level] for level in self.cat_groups]
         return d
@@ -305,6 +318,8 @@ class ChartData:
             high_low_lines=bool(data.get("hiLowLines", False)),
             up_down_bars=bool(data.get("upDownBars", False)),
             bar_shape=str(data.get("barShape", "box")),
+            gap_width=_percent(data.get("gapWidth"), 0.0, 500.0),
+            overlap=_percent(data.get("overlap"), -100.0, 100.0),
             cat_groups=[
                 [(int(i), str(label)) for i, label in level]
                 for level in data.get("catGroups", []) or []

@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.dml import (
     COLOR_TAGS,
     DmlFill,
@@ -127,6 +128,9 @@ def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Stor
             continue
         p_pr_el = child(ap, "pPr")
         sp = SpacingProperties(before=0.0, after=0.0, line=0.9, line_rule="auto")
+        # DrawingML text does not take the spacing of the document's default paragraph.
+        sp.before_explicit = sp.after_explicit = True
+        sp.line_explicit = sp.line_rule_explicit = True
         ln_spc = child(child(p_pr_el, "lnSpc"), "spcPct")
         if ln_spc is not None:
             try:
@@ -166,6 +170,16 @@ def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Stor
             para.r_pr = RunProperties(sz=end_sz)
         elif para.runs:
             para.r_pr = para.runs[0].r_pr
+        # Spacing in percent is of the height of a line.
+        sizes = [run.r_pr.sz for run in para.runs if isinstance(run, TextItem)]
+        line_height = 1.2 * float(max((sz for sz in sizes if sz), default=end_sz or 18.0))
+        for tag, attr in (("spcBef", "before"), ("spcAft", "after")):
+            pct = child(child(p_pr_el, tag), "spcPct")
+            if pct is not None:
+                try:
+                    setattr(sp, attr, line_height * float(pct.get("val", "0")) / 100000.0)
+                except ValueError:
+                    logger.debug("Ignoring malformed diagram paragraph spacing", exc_info=True)
         blocks.append(para)
     if not blocks:
         return None
@@ -284,14 +298,15 @@ def _sp_to_shape(
                 insets[k] = float(raw) / EMU_PER_PT if raw is not None else (7.2, 3.6)[k % 2]
             except ValueError:
                 insets[k] = 0.0
+    text_dir: str | None = None
     tx_el = child(sp, "txXfrm")
     tx = parse_xfrm(_as_sp_pr(tx_el)) if tx_el is not None else None
     if tx is not None and tx.w > 0 and tx.h > 0:
         # The text rectangle may be smaller than the shape (circles, arrows).
-        insets[0] += max(0.0, tx.x - xf.x)
-        insets[1] += max(0.0, tx.y - xf.y)
-        insets[2] += max(0.0, (xf.x + xf.w) - (tx.x + tx.w))
-        insets[3] += max(0.0, (xf.y + xf.h) - (tx.y + tx.h))
+        text_dir, extra = diagram_text_frame(
+            (xf.x, xf.y, xf.w, xf.h), (tx.x, tx.y, tx.w, tx.h), tx.rot
+        )
+        insets = [own + more for own, more in zip(insets, extra, strict=True)]
 
     shape = ShapeItem(
         width=xf.w,
@@ -308,6 +323,7 @@ def _sp_to_shape(
         insets=(insets[0], insets[1], insets[2], insets[3]),
         v_anchor=(body_pr.get("anchor", "ctr") if body_pr is not None else "ctr") or "ctr",
         text_color=(text_colors or {}).get(sp.get("modelId", "")) or font_ref_color(style, theme),
+        text_dir=text_dir or "horz",
     )
     return ShapeChild(item=shape, x=xf.x, y=xf.y)
 
@@ -315,7 +331,7 @@ def _sp_to_shape(
 def _as_sp_pr(txxfrm: ET.Element) -> ET.Element:
     """Wrap ``dsp:txXfrm`` (an xfrm-shaped element) so :func:`parse_xfrm` can read it."""
     holder = ET.Element("spPr")
-    xf = ET.SubElement(holder, "xfrm")
+    xf = ET.SubElement(holder, "xfrm", {"rot": txxfrm.get("rot", "0")})
     for c in txxfrm:
         xf.append(c)
     return holder

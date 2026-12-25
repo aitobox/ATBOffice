@@ -1563,7 +1563,7 @@ class CaretController(QObject):
             return False
         inf = info(self.doc, p.id)
         if inf and inf.get("parents"):
-            for parent in inf["parents"]:
+            for parent in reversed(inf["parents"]):  # the innermost table first
                 if isinstance(parent, dict) and "tbl" in parent:
                     tbl = parent["tbl"]
                     cur_cell = parent.get("cell")

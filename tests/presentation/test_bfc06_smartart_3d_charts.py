@@ -319,6 +319,60 @@ class TestSmartArtDrawingAndLayouts:
         right_bg_pixel = img.pixelColor(410, 120)
         assert right_bg_pixel == QColor("#FFFFFF")
 
+    def test_smartart_text_turned_back_against_its_shape_is_level(
+        self, tmp_path: Path, qapp
+    ) -> None:
+        """The trapezoids of tdf149840 on a slide: their labels read level (#1019)."""
+        source = zipfile.ZipFile(
+            Path(__file__).parents[1]
+            / "docs/word/craft/libreoffice__29c21b956cb4__tdf149840_SmartArtBackground.docx"
+        )
+        parts = {
+            f"ppt/diagrams/{name}1.xml": source.read(f"word/diagrams/{name}1.xml").decode()
+            for name in ("data", "layout", "drawing")
+        }
+        rel_id = parts["ppt/diagrams/data1.xml"].split('relId="')[1].split('"')[0]
+        slide_xml = (
+            f'<p:sld xmlns:p="{_NS_P}" xmlns:a="{_NS_A}" xmlns:r="{_NS_R}"><p:cSld><p:spTree>'
+            '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+            '<p:grpSpPr/><p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="13" name="D"/>'
+            "<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"
+            '<p:xfrm><a:off x="635000" y="1270000"/><a:ext cx="3441700" cy="1812925"/></p:xfrm>'
+            '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram">'
+            f'<dgm:relIds xmlns:dgm="{_NS_DGM}" r:dm="rId2" r:lo="rId3"/>'
+            "</a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>"
+        )
+        drw_rel_type = "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing"
+        rels = "".join(
+            f'<Relationship Id="{rid}" Type="{kind}" Target="../diagrams/{name}1.xml"/>'
+            for rid, kind, name in (
+                ("rId2", f"{_REL_OD}/diagramData", "data"),
+                ("rId3", f"{_REL_OD}/diagramLayout", "layout"),
+                (rel_id, drw_rel_type, "drawing"),
+            )
+        )
+        path = _build_minimal_pptx(
+            tmp_path / "trapezoids.pptx", slide_xml, slide_rels=rels, extra_parts=parts
+        )
+        pres = read_pptx(str(path))
+        kids = pres.slides[0].shapes[0].kids
+        assert [(k.rot, k.text.vert) for k in kids] == [(270.0, "vert")] * 2
+        img = render_slide_high_fidelity(
+            pres.slides[0], pres, width=int(pres.w), height=int(pres.h)
+        )
+        for kid in kids:
+            # On the slide the shape stands on its side about its centre.
+            cx, cy = kid.x + kid.w / 2, kid.y + kid.h / 2
+            ink = [
+                (x, y)
+                for x in range(int(cx - kid.h / 2), int(cx + kid.h / 2))
+                for y in range(int(cy - kid.w / 2), int(cy + kid.w / 2))
+                if (c := img.pixelColor(x, y)).blue() > c.green() + 60 and c.blue() > c.red()
+            ]
+            xs, ys = [x for x, _y in ink], [y for _x, y in ink]
+            assert max(xs) - min(xs) > max(ys) - min(ys)  # wider than high: level
+            assert min(xs) - (cx - kid.h / 2) < 12  # at the left inset of the text
+
     def test_chevron1_layout_without_drawing_xml_renders_chevrons(
         self, tmp_path: Path, qapp
     ) -> None:
