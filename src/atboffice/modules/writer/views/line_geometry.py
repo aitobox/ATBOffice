@@ -83,8 +83,10 @@ class LineVisualGeometry:
         if po.pieces:
             return float(self._k * po.width)
         advance = self._measure(po, po.text) if po.text else 0.0
-        # A phonetic guide may be wider than the text under it.
-        return max(advance, self._k * po.width) if po.ruby_text else advance
+        if po.ruby_text:  # a phonetic guide may be wider than the text under it
+            return max(advance, self._k * po.width)
+        # The gap between ideographs and Latin text or digits follows the glyphs (#1022).
+        return advance + self._k * getattr(po, "autospace", 0.0)
 
     def _build(self, rtl_layout: RtlLayoutFn | None) -> None:
         line = self.line

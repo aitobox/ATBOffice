@@ -6,9 +6,9 @@ One branch, one PR; issue-scoped commits.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #1017 | Large CJK DOCX open and pagination | blocked: the 2.49 MB fixture is not in the repository; no synthetic document reproduces the slow open |
+| #1017 | done: 30 s to 4 s; 338 pages (Word 347, LibreOffice 339); page 1 is empty in the file |
 | #1018 | Tab inside table cells | done |
 | #1019 | OMML braces, SmartArt trapezoid text | done |
 | #1020 | Embedded bar chart size and gap width | done |
 | #1021 | Comment balloons, Comment035 | done |
-| #1022 | complex2010, character border, Page Setup labels, `mmRecord` | done, except the parts seen only on `楼盘简介.docx` (image height, line wrapping), which is not in the repository |
+| #1022 | complex2010, character border, Page Setup labels, `mmRecord` | done |

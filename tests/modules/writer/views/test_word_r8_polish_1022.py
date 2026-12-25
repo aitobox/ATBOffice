@@ -149,3 +149,25 @@ def test_record_box_of_the_ribbon_belongs_to_its_command(qtbot: Any) -> None:
     ]
     boxes = [sub for row in rows for sub in row if getattr(sub, "widget_factory", None)]
     assert [box.cmd for box in boxes] == ["mmRecord"]
+
+
+@pytest.mark.parametrize("jc", ["left", "both"])
+def test_gap_between_ideographs_and_latin_text_is_painted(qtbot: Any, jc: str) -> None:
+    from atboffice.modules.writer.models.document import Document, Paragraph, TextItem, reindex
+    from atboffice.modules.writer.models.properties import ParagraphProperties
+
+    doc = Document()
+    text = "由美国加州最大的建筑设计公司FASHION所设计，采用25万平米简约现代的美式风格" * 3
+    doc.main.blocks = [Paragraph(runs=[TextItem(text)], p_pr=ParagraphProperties(jc=jc))]
+    reindex(doc)
+    canvas = WriterCanvasView(doc)
+    qtbot.addWidget(canvas)
+    line = canvas.pagination.pages[0].regions[0].columns[0].fragments[0].lines[0]
+    slots = canvas._line_geometry(line).slots
+    steps = {}
+    for slot, after in zip(slots, slots[1:], strict=False):
+        steps.setdefault(slot.portion.text, after.x - slot.x)
+    gap = canvas.pt_to_px(next(s.portion.autospace for s in slots if s.portion.autospace))
+    assert gap > 2
+    # 司 stands before FASHION, 公 before another ideograph.
+    assert steps["司"] - steps["公"] == pytest.approx(gap, abs=0.6)
