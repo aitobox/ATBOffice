@@ -706,7 +706,7 @@ def _bar_spacing_xml(c: ChartData) -> str:
     if c.kind in ("col", "bar", "combo"):
         overlap = c.overlap
     else:  # stacked, or Office would draw the parts side by side
-        overlap = None if c.gap_width is None else 100
+        overlap = 100
     if overlap is not None:
         xml += f'<c:overlap val="{round(overlap)}"/>'
     return xml

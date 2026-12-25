@@ -97,3 +97,16 @@ def test_strict_document_keeps_chart_caption_and_diagram_on_page_one(qapp: Any) 
         if any(getattr(r, "children", None) for r in getattr(p, "runs", []))
     )
     assert result.find_para_pages(diagram.id) == [0]
+
+
+def test_a_new_stacked_chart_tells_office_to_stack_its_bars() -> None:
+    assert '<c:overlap val="100"/>' in chart_to_xml(_chart("barStacked"))
+
+
+def test_spacing_from_a_dictionary_is_checked() -> None:
+    chart = ChartData.from_dict({**_chart().to_dict(), "gapWidth": "150", "overlap": -900})
+    assert (chart.gap_width, chart.overlap) == (150.0, -100.0)
+    chart = ChartData.from_dict({**_chart().to_dict(), "gapWidth": -200})
+    assert chart.gap_width == 0.0
+    with pytest.raises(ValueError):
+        ChartData.from_dict({**_chart().to_dict(), "gapWidth": "wide"})
