@@ -79,6 +79,7 @@ from atboffice.modules.spreadsheet.models.excel_units import (
     default_col_px,
     excel_mdw,
     font_row_pt,
+    pivot_indent_px,
     row_header_px,
     screen_scale,
     shorter_row_pt,
@@ -1694,6 +1695,7 @@ def _parse_worksheet(
     # Column headers are as tall as a row of the default font, whatever the sheet's rows are.
     sheet.extra["header_row_height"] = row_h_px
     sheet.extra["row_header_px"] = row_header_px(def_family, def_size)
+    sheet.extra["pivot_indent_px"] = pivot_indent_px(row_family)
     zero_height = False
     sfp = _find_child(root, "sheetFormatPr")
     if sfp is not None:

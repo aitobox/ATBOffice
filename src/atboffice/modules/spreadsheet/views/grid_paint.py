@@ -38,6 +38,7 @@ from atboffice.modules.spreadsheet.models.excel_units import excel_mdw
 from atboffice.modules.spreadsheet.models.pivot_view import (
     filter_button_size,
     pivot_header_button,
+    pivot_indent_px,
     pivot_style_at,
     pivot_text_inset,
 )
@@ -1519,7 +1520,7 @@ class GridPaintMixin:
 
         eff_h = cell.get_effective_align_h()
         eff_v = cell.get_effective_align_v()
-        indent_px = (cell.indent or 0) * 9 + pivot_text_inset(self.model, r, c)
+        indent_px = pivot_indent_px(self.model, r, c) + pivot_text_inset(self.model, r, c)
 
         if cell.rich_runs:
             text_w = int(math.ceil(self._measure_rich_runs_width(cell)))

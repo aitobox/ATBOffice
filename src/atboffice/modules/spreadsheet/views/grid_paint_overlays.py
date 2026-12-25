@@ -31,7 +31,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
-from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size
+from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size, pivot_indent_px
 from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER, current_theme_tokens
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
@@ -1101,7 +1101,10 @@ class GridOverlayPaintMixin:
                 row_h, col_w = geo.row_size(r), geo.col_size(c)
                 if row_h < 9 or col_w < 12:
                     continue
-                x = self.row_header_width + geo.col_pos(c) - psx + 2
+                indent = pivot_indent_px(self.model, r, c)
+                if indent + 12 > col_w:
+                    continue  # the item itself is out of view too
+                x = self.row_header_width + geo.col_pos(c) - psx + 3 + indent
                 y = self.col_header_height + geo.row_pos(r) - psy + (row_h - 9) // 2
                 paint_outline_button(painter, x, y)
             for r, c in view.filter_cells:

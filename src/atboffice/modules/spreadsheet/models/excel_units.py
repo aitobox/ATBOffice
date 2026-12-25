@@ -224,6 +224,14 @@ def row_header_px(font_family: str | None, font_size: float | None) -> int:
     return _ROW_HEADER_PX_AT_200.get(key, 0)
 
 
+def pivot_indent_px(row_face: str) -> int:
+    """Width of one row level of a compact PivotTable on this screen, 0 if not measured.
+
+    28px in Pivot4.xlsx, whose sheet Excel shows in 宋体 (#992).
+    """
+    return 28 if _screen_scale == 2.0 and row_face.strip().lower() in _SIMSUN else 0
+
+
 def body_row_face(font_family: str, hans_face: str) -> str:
     """The face that sizes the rows of a theme body font in Chinese Excel.
 
