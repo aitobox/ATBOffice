@@ -1328,11 +1328,13 @@ class PptxShapeParserMixin:
                     )
                     if text_dir is not None and not kid.text.vert:
                         kid.text.vert = text_dir
+                        left, top = extra[0] + l_ins, extra[1] + t_ins
+                        right, bottom = extra[2] + r_ins, extra[3] + b_ins
+                        # A slide's insets are those of the shape's sides, not the text's.
                         kid.text.insets = (
-                            extra[0] + l_ins,
-                            extra[1] + t_ins,
-                            extra[2] + r_ins,
-                            extra[3] + b_ins,
+                            (bottom, left, top, right)
+                            if text_dir == "vert"
+                            else (top, right, bottom, left)
                         )
                     else:
                         kid.text.insets = (
