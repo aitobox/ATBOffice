@@ -1091,6 +1091,16 @@ def new_hf_story(doc: Any, sect: Any, kind: str, source: Story | None = None) ->
     return story
 
 
+#: What the Page Numbers dialog lists -> w:pgNumType/@w:fmt (#982).
+_PAGE_NUMBER_FORMATS = {
+    "1, 2, 3, ...": "decimal",
+    "a, b, c, ...": "lowerLetter",
+    "A, B, C, ...": "upperLetter",
+    "i, ii, iii, ...": "lowerRoman",
+    "I, II, III, ...": "upperRoman",
+}
+
+
 def apply_page_numbers(canvas: Any, settings: dict[str, Any]) -> None:
     """Insert → Page Numbers: a PAGE field in the header or footer."""
     doc = canvas.doc
@@ -1117,7 +1127,7 @@ def apply_page_numbers(canvas: Any, settings: dict[str, Any]) -> None:
     doc.sect.title_pg = not settings.get("show_first_page", True)
     fmt = settings.get("number_format")
     if fmt:
-        doc.sect.pg_num.fmt = fmt
+        doc.sect.pg_num.fmt = _PAGE_NUMBER_FORMATS.get(fmt, fmt)
     if not settings.get("continue_numbering", True):
         doc.sect.pg_num.start = int(settings.get("start_at", 1))
     else:

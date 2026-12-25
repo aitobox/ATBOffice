@@ -1888,7 +1888,7 @@ class DocxWriter:
                     ftr_ref.set(_w("type"), f_type)
                     ftr_ref.set(_r("id"), hf_id_map[old_id])
 
-        if sect.sect_type and sect.sect_type != "nextPage":
+        if sect.sect_type and (sect.sect_type != "nextPage" or sect.sect_type_explicit):
             type_elem = ET.SubElement(sect_elem, _w("type"))
             type_elem.set(_w("val"), sect.sect_type)
 
@@ -1898,6 +1898,9 @@ class DocxWriter:
         pg_sz.set(_w("h"), str(pt_to_dxa(sect.pg_h)))
         if sect.orient == "landscape":
             pg_sz.set(_w("orient"), "landscape")
+        code = sect.paper_code()
+        if code:
+            pg_sz.set(_w("code"), code)
 
         # Page Margins
         pg_mar = ET.SubElement(sect_elem, _w("pgMar"))
@@ -1930,6 +1933,20 @@ class DocxWriter:
                 if ln_num.get(key) not in (None, ""):
                     ln_elem.set(_w(key), str(ln_num[key]))
 
+        # Page numbers (w:pgNumType, after lnNumType)
+        num = sect.pg_num
+        num_attrs = {
+            "fmt": num.fmt if num.fmt_explicit or num.fmt != "decimal" else None,
+            "start": num.start,
+            "chapStyle": num.chap_style,
+            "chapSep": num.chap_sep,
+        }
+        if sect.pg_num_explicit or any(v is not None for v in num_attrs.values()):
+            num_elem = ET.SubElement(sect_elem, _w("pgNumType"))
+            for key, value in num_attrs.items():
+                if value is not None:
+                    num_elem.set(_w(key), str(value))
+
         # Columns
         cols = sect.cols
         cols_elem = ET.SubElement(sect_elem, _w("cols"))
@@ -1946,8 +1963,19 @@ class DocxWriter:
                 gap = cols.spaces[index] if index < len(cols.spaces) else cols.space
                 col_elem.set(_w("space"), str(pt_to_dxa(gap)))
 
+        if sect.form_prot is not None:
+            prot_elem = ET.SubElement(sect_elem, _w("formProt"))
+            if not sect.form_prot:
+                prot_elem.set(_w("val"), "0")
+
+        if sect.v_align and (sect.v_align != "top" or sect.v_align_explicit):
+            ET.SubElement(sect_elem, _w("vAlign")).set(_w("val"), sect.v_align)
+
         if sect.title_pg:
             ET.SubElement(sect_elem, _w("titlePg"))
+
+        if sect.text_direction:
+            ET.SubElement(sect_elem, _w("textDirection")).set(_w("val"), sect.text_direction)
 
         # Document grid, last of the elements written here in schema order
         grid_attrs = _doc_grid_attrs(sect.doc_grid)
@@ -1956,6 +1984,9 @@ class DocxWriter:
             for name, value in grid_attrs.items():
                 grid_elem.set(_w(name), value)
 
+        for xml in sect.kept_xml.values():
+            sect_elem.append(ET.fromstring(xml))
+        enforce_schema_order(sect_elem, "wordprocessingml_sectpr", skip_ordered=True)
         return sect_elem
 
     def _story_root(self, tag: str, part_path: str) -> ET.Element:

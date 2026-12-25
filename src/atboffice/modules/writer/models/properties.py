@@ -108,6 +108,11 @@ class PageNumberProperties:
 
     fmt: str = "decimal"  # "decimal", "upperRoman", "lowerRoman", etc.
     start: int | None = None
+    # w:chapStyle and w:chapSep (chapter numbers in page numbers), kept as read (#982)
+    chap_style: str | None = None
+    chap_sep: str | None = None
+    # True when w:fmt was written, so an explicit "decimal" survives the round trip (#982)
+    fmt_explicit: bool = field(default=False, repr=False, compare=False)
 
 
 @dataclass
@@ -139,6 +144,26 @@ class SectionProperties:
     # w:lnNumType (Page Layout > Line Numbers): countBy, start, distance (twips) and
     # restart (newPage / newSection / continuous) as written; None for no numbers.
     ln_num: dict[str, str] | None = None
+    # True when the element was written, so one that only says the default is kept (#982)
+    sect_type_explicit: bool = field(default=False, repr=False, compare=False)
+    pg_num_explicit: bool = field(default=False, repr=False, compare=False)
+    v_align_explicit: bool = field(default=False, repr=False, compare=False)
+    # w:pgSz/@w:code, the printer's number for the paper, and the size it was read with. It
+    # is written back while the paper still has that size (#982).
+    pg_sz_code: str | None = None
+    pg_sz_code_size: tuple[float, float] | None = field(default=None, repr=False, compare=False)
+    form_prot: bool | None = None  # w:formProt, None = unset
+    text_direction: str | None = None  # w:textDirection, None = unset
+    # Section elements without a model (w:footnotePr, w:paperSrc, ...) by name, as XML (#982)
+    kept_xml: dict[str, str] = field(default_factory=dict, repr=False)
+
+    def paper_code(self) -> str | None:
+        """``pg_sz_code`` while the paper has the size it stands for, turned or not."""
+        if not self.pg_sz_code or self.pg_sz_code_size is None:
+            return self.pg_sz_code
+        now, read = sorted((self.pg_w, self.pg_h)), sorted(self.pg_sz_code_size)
+        same = all(abs(a - b) <= 0.5 for a, b in zip(now, read))
+        return self.pg_sz_code if same else None
 
 
 @dataclass

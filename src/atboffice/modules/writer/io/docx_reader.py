@@ -363,6 +363,11 @@ _NOT_PLAIN_R_PR = frozenset(
     | {"ins", "del", "moveTo", "moveFrom"}
 )
 
+# Children of w:sectPr without a model, kept as XML (#982).
+_KEPT_SECT_TAGS = frozenset(
+    {"footnotePr", "endnotePr", "paperSrc", "noEndnote", "bidi", "rtlGutter"}
+)
+
 _OBJ_NEW = object.__new__
 _OBJ_SETATTR = object.__setattr__
 _DEFAULT_R_PR_DICT: dict[str, Any] = RunProperties().__dict__.copy()
@@ -3397,12 +3402,23 @@ class DocxReader:
                     if k in ("countBy", "start", "distance", "restart")
                 }
                 sect.ln_num = ln_attrs
+            elif local == "formProt":
+                sect.form_prot = _bool_val(child, True)
+            elif local == "textDirection":
+                sect.text_direction = _get_w_attr(child, "val", _W_VAL) or None
+            elif local == "vAlign":
+                sect.v_align = _get_w_attr(child, "val", _W_VAL) or "top"
+                sect.v_align_explicit = True
+            elif local in _KEPT_SECT_TAGS:
+                sect.kept_xml[local] = _own_xml(child)
 
         if pg_sz_elem is not None:
             sz_attrs = _local_attrs(pg_sz_elem)
             sect.pg_w = _twips_to_pt(sz_attrs.get("w"), 612.0)
             sect.pg_h = _twips_to_pt(sz_attrs.get("h"), 792.0)
             sect.orient = sz_attrs.get("orient", "portrait")
+            sect.pg_sz_code = sz_attrs.get("code") or None
+            sect.pg_sz_code_size = (sect.pg_w, sect.pg_h)
 
         if pg_mar_elem is not None:
             mar_attrs = _local_attrs(pg_mar_elem)
@@ -3442,6 +3458,7 @@ class DocxReader:
 
         if type_elem is not None:
             sect.sect_type = _get_w_attr(type_elem, "val", _W_VAL, "nextPage")
+            sect.sect_type_explicit = True
 
         if title_pg_seen:
             sect.title_pg = True
@@ -3456,7 +3473,14 @@ class DocxReader:
                     start_val = int(start_raw)
                 except ValueError:
                     start_val = None
-            sect.pg_num = PageNumberProperties(fmt=fmt, start=start_val)
+            sect.pg_num = PageNumberProperties(
+                fmt=fmt,
+                start=start_val,
+                chap_style=pn_attrs.get("chapStyle") or None,
+                chap_sep=pn_attrs.get("chapSep") or None,
+                fmt_explicit=bool(pn_attrs.get("fmt")),
+            )
+            sect.pg_num_explicit = True
 
         # Header and Footer References
         refs: dict[str, dict[str, str]] = {"hdr": {}, "ftr": {}}
