@@ -9,13 +9,16 @@ import hashlib
 import io
 import json
 import sys
+import threading
+import time
 import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
-from PySide6.QtWidgets import QMessageBox
+import shiboken6
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from atboffice.core import update_service as us
 from atboffice.core import updater
@@ -762,3 +765,96 @@ def test_update_dialog_in_app_install_flow_success_and_error(qtbot, monkeypatch)
     qtbot.waitUntil(lambda: len(finalized) == 1 and not dlg2._is_installing, timeout=5000)
     assert finalized[0].version == "1.2.0"
     dlg2.close()
+
+
+def _install_dialog(qtbot, install) -> UpdateDialog:
+    """A shown update dialog whose service runs ``install`` in the background."""
+    info = VersionInfo(
+        version="1.2.0",
+        tag_name="v1.2.0",
+        name="ATBOffice v1.2.0",
+        body="New release notes",
+        html_url="https://github.com/aitobox/ATBOffice/releases/tag/v1.2.0",
+        published_at="2026-12-14T08:00:00.000Z",
+        download_url="https://example.com/ATBOffice-1.2.0-linux-x86_64.AppImage",
+        checksum="a" * 64,
+        platform_key="linux-x86_64",
+        package_format="appimage",
+    )
+    service = MagicMock(spec=UpdateService)
+    service.config = _make_config()
+    service.download_and_install.side_effect = install
+    dlg = UpdateDialog(info=info, current_version="0.9.0", update_service=service)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    return dlg
+
+
+def _slow_download(started: threading.Event):
+    """An install that downloads until it is cancelled."""
+
+    def install(_info, on_progress=None, on_status=None, cancel_check=None):
+        on_status("downloading")
+        started.set()
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            if cancel_check():
+                raise UpdateCancelledError("cancelled")
+            time.sleep(0.005)
+        raise AssertionError("nobody cancelled the download")
+
+    return install
+
+
+def test_update_dialog_survives_many_finished_installs(qtbot):
+    """The worker used to be deleted twice, by its thread and by Python, at the same time."""
+    dlg = _install_dialog(qtbot, UpdateCancelledError("cancelled"))  # fails without a log
+    deadline = time.monotonic() + 30.0
+    for _ in range(200):
+        dlg.btn_download.click()
+        thread, worker = dlg._install_thread, dlg._install_worker
+        while dlg._is_installing:  # no pause: the race needs the UI thread to be quick
+            QApplication.processEvents()
+            assert time.monotonic() < deadline, "an install did not finish"
+        assert dlg._install_thread is None and dlg._install_worker is None
+        assert not shiboken6.isValid(thread) or thread.isFinished()
+        assert shiboken6.isValid(worker), "the worker has a second owner"
+
+
+def test_closing_during_a_download_cancels_it_without_a_delay(qtbot):
+    started = threading.Event()
+    dlg = _install_dialog(qtbot, _slow_download(started))
+    dlg.btn_download.click()
+    assert started.wait(5.0)
+    thread = dlg._install_thread
+    begin = time.monotonic()
+    assert dlg.close()
+    assert time.monotonic() - begin < 3.0  # it used to wait for itself, for five seconds
+    assert thread.isFinished()
+    assert dlg._install_thread is None and not dlg._is_installing
+
+
+def test_escape_during_a_download_cancels_it_and_keeps_the_dialog(qtbot):
+    started = threading.Event()
+    dlg = _install_dialog(qtbot, _slow_download(started))
+    dlg.btn_download.click()
+    assert started.wait(5.0)
+    dlg.reject()  # what Esc calls
+    assert dlg.isVisible()
+    qtbot.waitUntil(lambda: not dlg._is_installing, timeout=5000)
+    assert dlg.isVisible() and dlg.btn_download.isEnabled()
+    dlg.reject()
+    assert not dlg.isVisible()
+
+
+def test_dialog_stays_open_while_a_stalled_download_cannot_stop(qtbot, monkeypatch):
+    started = threading.Event()
+    dlg = _install_dialog(qtbot, _slow_download(started))
+    dlg.btn_download.click()
+    assert started.wait(5.0)
+    with monkeypatch.context() as patch:
+        patch.setattr(dlg, "_release_install_thread", lambda: False)
+        assert not dlg.close()
+        assert dlg.isVisible()
+    qtbot.waitUntil(lambda: not dlg._is_installing, timeout=5000)
+    assert dlg.close()

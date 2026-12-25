@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire, Ledger and Lectern**: Flat bar and column charts keep the gap width and overlap of the file (#1020).
 
 ### Fixed
+- **Updates**: The update window no longer crashes the application now and then when an update fails or is cancelled, nor when Esc is pressed during a download; Esc cancels the download. Closing the window during a download no longer freezes it for five seconds.
 - **Quire (word processor)**: Tab and Shift+Tab move between table cells again instead of leaving the document, also in nested tables (#1018).
 - **Quire and Lectern**: SmartArt text on shapes that lie on their side reads level and stays inside them (#1019).
 - **Quire (word processor)**: The space between Chinese characters and Latin text or digits is shown, dot leaders line up, thin character borders are grey, and the labels of Page Setup no longer show "&" (#1022).
