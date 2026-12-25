@@ -1349,27 +1349,35 @@ def _grow_stored_rows(sheet: SheetDataModel) -> None:
 def _shrink_stored_rows(sheet: SheetDataModel, stored: dict[int, tuple[int, str, bool]]) -> None:
     """Show automatic rows Excel measures shorter on this screen at that height (#967)."""
     heights = sheet.geometry.custom_row_heights
-    fonts: dict[int, set[tuple[str | None, float | None]]] = {}
-    keep: set[int] = set()
+    # Only rows with such a font at its cached height are looked at cell by cell.
+    rows = {
+        r
+        for (r, _c), cell in sheet.cells.items()
+        if (kept := stored.get(r)) is not None
+        and not kept[2]
+        and heights.get(r) == kept[0]
+        and shorter_row_pt([(cell.font_family, cell.font_size)], float(kept[1])) is not None
+    }
+    if not rows:
+        return
+    # A merge over rows does not count for their automatic height.
+    tall = [m for m in sheet.merges if m[0] != m[2]]
+    fonts: dict[int, set[tuple[str | None, float | None]]] = {r: set() for r in rows}
     for (r, c), cell in sheet.cells.items():
-        px, _text, fixed = stored.get(r, (0, "", True))
-        if fixed or heights.get(r) != px:
+        if r not in rows or any(m[0] <= r <= m[2] and m[1] <= c <= m[3] for m in tall):
             continue
-        merge = sheet.get_merge_range(r, c) if sheet.merges else None
-        if merge is not None and merge[0] != merge[2]:
-            continue  # a merge over rows does not count for their automatic height
         if cell.wrap_text or cell.text_rotation or cell.rich_runs or "\n" in str(cell.value or ""):
-            keep.add(r)  # as tall as its text, whatever the font
+            fonts.pop(r)  # as tall as its text, whatever the font
+            rows.discard(r)
             continue
-        fonts.setdefault(r, set()).add((cell.font_family, cell.font_size))
+        fonts[r].add((cell.font_family, cell.font_size))
     for r, row_fonts in fonts.items():
-        if r in keep:
-            continue
-        px, text, _fixed = stored[r]
+        text = stored[r][1]
         shorter = shorter_row_pt(row_fonts, float(text))
-        if shorter is not None and (new_px := int(round(shorter / 0.75))) < px:
-            sheet.geometry.set_row_height(r, new_px)
-            record_stored(sheet, r, new_px, text, fixed=False)
+        if shorter is not None:
+            px = int(round(shorter / 0.75))
+            sheet.geometry.set_row_height(r, px)
+            record_stored(sheet, r, px, text, fixed=False)
 
 
 _RE_EMPTY_CELL_SAMPLE = re.compile(rb'<c\s+r="[A-Z]+\d+"\s+s="(\d+)"\s*/>')
