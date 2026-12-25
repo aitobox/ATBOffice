@@ -171,3 +171,53 @@ def test_gap_between_ideographs_and_latin_text_is_painted(qtbot: Any, jc: str) -
     assert gap > 2
     # 司 stands before FASHION, 公 before another ideograph.
     assert steps["司"] - steps["公"] == pytest.approx(gap, abs=0.6)
+
+
+def _spaced_canvas(qtbot: Any, runs: list[Any], **p_kwargs: Any) -> tuple[Any, list[Any]]:
+    from atboffice.modules.writer.models.document import Document, Paragraph, reindex
+    from atboffice.modules.writer.models.properties import ParagraphProperties
+
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=runs, p_pr=ParagraphProperties(**p_kwargs))]
+    reindex(doc)
+    canvas = WriterCanvasView(doc)
+    qtbot.addWidget(canvas)
+    return canvas, canvas.pagination.pages[0].regions[0].columns[0].fragments[0].lines
+
+
+def _glyphs_end(canvas: WriterCanvasView, line: Any) -> float:
+    """Right edge of the last glyph of ``line`` from its start, in pixels."""
+    slot = next(s for s in reversed(canvas._line_geometry(line).slots) if s.portion.text.strip())
+    _font, fm, _color = canvas._get_portion_font_and_metrics(slot.portion)
+    return slot.x + fm.horizontalAdvance(slot.portion.text)
+
+
+@pytest.mark.parametrize("jc", ["both", "right"])
+def test_a_line_broken_at_such_a_gap_reaches_the_margin(qtbot: Any, jc: str) -> None:
+    from atboffice.modules.writer.models.document import TextItem
+
+    canvas, lines = _spaced_canvas(
+        qtbot, [TextItem("中文Word文字测试2024年版本abc内容" * 12)], jc=jc
+    )
+    assert any(ln.portions[-1].autospace for ln in lines[:-1]), "no line breaks at a gap"
+    column = canvas.pagination.pages[0].body_width
+    for line in lines[:-1]:
+        end = canvas.pt_to_px(line.indent_left) + _glyphs_end(canvas, line)
+        full = canvas.pt_to_px(column if jc == "both" else line.indent_left + line.width)
+        assert end == pytest.approx(full, abs=0.6)
+
+
+@pytest.mark.parametrize(("align", "place"), [("right", 1.0), ("center", 0.5)])
+def test_mixed_text_after_a_tab_stays_at_its_stop(qtbot: Any, align: str, place: float) -> None:
+    from atboffice.modules.writer.models.document import TabItem, TextItem
+    from atboffice.modules.writer.models.properties import TabStop
+
+    canvas, lines = _spaced_canvas(
+        qtbot,
+        [TextItem("标题"), TabItem(), TextItem("共10页，第3页abc")],
+        tabs=[TabStop(pos=300.0, align=align, leader="none")],
+    )
+    slots = canvas._line_geometry(lines[0]).slots
+    after = next(i for i, s in enumerate(slots) if s.portion.type.name == "TAB") + 1
+    start, end = slots[after].x, _glyphs_end(canvas, lines[0])
+    assert start + (end - start) * place == pytest.approx(canvas.pt_to_px(300.0), abs=0.6)

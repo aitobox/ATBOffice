@@ -76,6 +76,7 @@ class LineVisualGeometry:
         self.rtl_left = 0.0
         self.rtl_box_width = 0.0
         self.rtl_portions: list[Any] = []
+        self._last_ink: Any = None
         self._build(rtl_layout)
 
     # ------------------------------------------------------------------ build
@@ -85,6 +86,8 @@ class LineVisualGeometry:
         advance = self._measure(po, po.text) if po.text else 0.0
         if po.ruby_text:  # a phonetic guide may be wider than the text under it
             return max(advance, self._k * po.width)
+        if po is self._last_ink:
+            return advance  # nothing follows on this line that the gap could keep apart
         # The gap between ideographs and Latin text or digits follows the glyphs (#1022).
         return advance + self._k * getattr(po, "autospace", 0.0)
 
@@ -93,6 +96,8 @@ class LineVisualGeometry:
         portions = list(line.portions)
         if not portions:
             return
+        ink = trim_trailing_blanks(portions)
+        self._last_ink = ink[-1] if ink else None
         if (
             getattr(line, "is_rtl", False)
             and rtl_layout is not None
@@ -241,7 +246,7 @@ class LineVisualGeometry:
             if sp.type in (PortionType.TAB, PortionType.BREAK):
                 break
             if sp.type in _TEXTUAL and sp.text:
-                seg += self._measure(sp, sp.text)
+                seg += self._advance(sp)
             else:
                 seg += self._k * sp.width
         if align == "right":
