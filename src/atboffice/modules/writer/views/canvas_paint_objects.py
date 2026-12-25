@@ -46,11 +46,13 @@ from atboffice.modules.writer.models.properties import RevisionStamp
 from atboffice.modules.writer.models.revision import comment_order as revision_comment_order
 from atboffice.modules.writer.views import picture_effects, wrap_points
 from atboffice.modules.writer.views.canvas_common import (
+    COLOR_MARKUP_AREA,
     COLOR_PAGE_PAPER,
     COLOR_SHADOW_DARK,
     COLOR_SHADOW_LIGHT,
 )
 from atboffice.modules.writer.views.canvas_paint import _resolve_font_family
+from atboffice.modules.writer.views.comment_balloons import fit_balloon_texts, paint_overflow_pill
 from atboffice.modules.writer.views.shape_painter import outline_pen, paint_shape, shape_view
 from atboffice.modules.writer.views.view_modes import ViewMode
 
@@ -582,6 +584,7 @@ class CanvasObjectPaintMixin:
             return
         from atboffice.modules.writer.layout import revisions
 
+        self._paint_markup_area(painter, page_rect)
         comments_dict = getattr(self.doc, "comments", None) or {}
         format_entries = self._format_change_balloons(page)
         if not comments_dict and not format_entries:
@@ -626,6 +629,7 @@ class CanvasObjectPaintMixin:
         )
 
         entries: list[tuple[str, str, str, float, float, str]] = []
+        body_heights: list[float] = []
         for cid_str, anchor_y_pt in placed_balloons:
             story = comments_dict[cid_str]
             num_val = comment_order.get(cid_str)
@@ -643,7 +647,6 @@ class CanvasObjectPaintMixin:
                 if isinstance(b, Paragraph)
                 and (t := "".join(r.text for r in b.runs if hasattr(r, "text")).strip())
             )
-            body_text = body_text[:400]
             head_h = header_fm.boundingRect(
                 QRectF(0.0, 0.0, text_w_px, 1e6), wrap_flags, head_text
             ).height()
@@ -654,7 +657,8 @@ class CanvasObjectPaintMixin:
                 if body_text
                 else 0.0
             )
-            height = max(head_h, header_fm.height()) + body_h + 2 * pad_px
+            body_heights.append(body_h)
+            height = max(head_h, header_fm.height()) + 2 * pad_px
             anchor_px = page_rect.top() + self.pt_to_px(anchor_y_pt)
             entries.append(
                 (cid_str, head_text, body_text, anchor_px, height, getattr(story, "author", ""))
@@ -665,19 +669,29 @@ class CanvasObjectPaintMixin:
             ).height()
             height = max(head_h, header_fm.height()) + 2 * pad_px
             anchor_px = page_rect.top() + self.pt_to_px(anchor_y_pt)
+            body_heights.append(0.0)
             entries.append((key, head_text, "", anchor_px, height, author))
-        entries.sort(key=lambda e: e[3])
+        # Too much text for the page: the long comments show their first lines only.
+        gap_px = 2.0 * self._zoom
+        page_area = QRectF(0.0, 0.0, text_w_px, 1e6)
+        one, two = (body_fm.boundingRect(page_area, wrap_flags, t).height() for t in ("x", "x\nx"))
+        shown = fit_balloon_texts(
+            [e[4] for e in entries], body_heights, two - one, page_rect.height(), gap_px
+        )
+        order = sorted(range(len(entries)), key=lambda i: entries[i][3])
+        cut = [shown[i] < body_heights[i] for i in order]
+        entries = [(*entries[i][:4], entries[i][4] + shown[i], entries[i][5]) for i in order]
 
         tops = stack_balloons(
             [e[3] for e in entries],
             [e[4] for e in entries],
             page_rect.top(),
             page_rect.bottom(),
-            2.0 * self._zoom,
+            gap_px,
         )
 
-        for (key, head_text, body_text, anchor_y_px, height, author), top_px in zip(
-            entries, tops, strict=True
+        for (key, head_text, body_text, anchor_y_px, height, author), top_px, is_cut in zip(
+            entries, tops, cut, strict=True
         ):
             if key.startswith("fmt:"):  # the colour of the author's other changes (#985)
                 stamp = RevisionStamp(author=author)
@@ -724,8 +738,17 @@ class CanvasObjectPaintMixin:
                     wrap_flags,
                     body_text,
                 )
+            if is_cut:
+                paint_overflow_pill(painter, balloon_rect, border_col, bg_col, self._zoom)
 
         painter.restore()
+
+    def _paint_markup_area(self, painter: QPainter, page_rect: QRectF) -> None:
+        """The pale strip beside the page on which Word 2010 lists the balloons (#1021)."""
+        gutter = self._comment_gutter_px()
+        if gutter > 0 and not getattr(self, "_printing", False):
+            strip = QRectF(page_rect.right() + 1.0, page_rect.top(), gutter, page_rect.height())
+            painter.fillRect(strip, COLOR_MARKUP_AREA)
 
     def _format_change_balloons(self, page: Page) -> list[tuple[str, str, str, float]]:
         """``(key, text, author, anchor y)`` for the formatting changes shown on ``page``."""

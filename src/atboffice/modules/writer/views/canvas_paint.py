@@ -338,11 +338,11 @@ class CanvasPaintMixin:
         ink = QPainterPath()
         ink.setFillRule(Qt.FillRule.WindingFill)
 
-        def add(x: float, y: float, w: float, h: float) -> None:
+        def add(x: float, y: float, w: float, h: float, room: float = 1.0) -> None:
             left, top = page_rect.left() + self.pt_to_px(x), page_rect.top() + self.pt_to_px(y)
             # One pixel more: a table's border is drawn along the edge of its box.
             ink.addRect(
-                QRectF(left, top, self.pt_to_px(w), self.pt_to_px(h)).adjusted(-1, -1, 1, 1)
+                QRectF(left, top, self.pt_to_px(w), self.pt_to_px(h)).adjusted(-room, -1, room, 1)
             )
 
         for hf in (page.header, page.footer):
@@ -350,7 +350,8 @@ class CanvasPaintMixin:
             for frag in hf.fragments if hf is not None else ():
                 table = frag.table_layout
                 if table is not None:
-                    add(page.body_left + table.x, hf.y + frag.top, table.width, table.height)
+                    # A mark that touched a side border would look like a part of it (#1021).
+                    add(page.body_left + table.x, hf.y + frag.top, table.width, table.height, 4.0)
                     above = None
                     continue
                 for line in frag.lines:

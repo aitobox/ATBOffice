@@ -65,6 +65,9 @@ COLOR_FIELD_SHADE = QColor(200, 200, 200)  # Highlight Merge Fields, as Word's f
 COLOR_PAGE_PAPER = QColor(255, 255, 255)  # Pure white paper sheet
 
 
+COLOR_MARKUP_AREA = QColor(240, 240, 240)  # Strip beside the page that holds the balloons
+
+
 COLOR_PAGE_BORDER = QColor(112, 112, 112)  # 1px border around page
 
 
