@@ -152,8 +152,8 @@ class TestLineHeightAndSpacingRules:
         assert res.total_pages == 1
         col = res.pages[0].regions[0].columns[0]
         assert len(col.fragments) == 2
-        # First paragraph at top of page suppresses space_before to 0.0
-        assert col.fragments[0].space_before == 0.0
+        # Word keeps the space before the first paragraph of the document (#985)
+        assert col.fragments[0].space_before == pytest.approx(10.0)
         assert col.fragments[0].space_after == pytest.approx(20.0)
         # Word separates them by the larger of space after (20) and space before (15)
         assert col.fragments[1].space_before == pytest.approx(20.0)

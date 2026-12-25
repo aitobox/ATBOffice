@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A page setup that states no paper size is for Letter paper, as in Excel, no longer A4.
   - The levels of a compact PivotTable step right together with their [-] buttons.
   - Horizontal 3-D bar charts in perspective use the gap width of the file and have light side faces.
+- **Quire (word processor)**: The space before a paragraph at the top of a page is kept where Word keeps it (#985): at the start of the document, after a next-page section break, and, in documents of Word 2010 and older, with Page break before. After the last two, the space after the previous paragraph is taken off it.
 - **Quire (word processor)**: Word parity, round 7 (Epic #981, fixes #982–#987):
   - Saving keeps page numbering, the kind of section break, form protection, text direction, vertical alignment and the paper code of a section.
   - Saving keeps theme fonts and theme colours, "do not check spelling", bold and italic of complex scripts, right-to-left marks and an alignment to the left that overrides the style. It no longer writes a language into every run or cell margins into every table.
