@@ -294,6 +294,6 @@ def layout_marked(node: MathNode, font_sz: float, font_fam: str) -> MathLayoutBo
         lim = layout_sequence(node.lim, max(6.0, font_sz * 0.7), font_fam)
         return _stack(base, lim, gap, above=isinstance(node, MathLimitUpper))
     if isinstance(node, MathAccent):
-        return _stack(base, _mark(node.chr, base.width, font_sz, font_fam), 0.0, above=True)
+        return _stack(base, _mark(node.chr, base.width, font_sz, font_fam), gap, above=True)
     ch = "\u0305" if isinstance(node, MathBar) else node.chr
     return _stack(base, _mark(ch, base.width, font_sz, font_fam), gap, above=node.pos == "top")

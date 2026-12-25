@@ -31,12 +31,17 @@ def _omml(inner: str) -> OfficeMathItem:
     return parse_omml(f"<m:oMath>{inner}</m:oMath>")
 
 
+def _paint(painter: QPainter, item: OfficeMathItem, x: float, y: float, zoom: float) -> None:
+    """Paint ``zoom`` pixels to the point, glyphs included, as the canvas does."""
+    paint_math(painter, item, x, y, zoom, 72.0 / painter.device().logicalDpiY())
+
+
 def _ink_rows(item: OfficeMathItem) -> tuple[int, int]:
     """First and last painted row, relative to the baseline."""
     image = QImage(300, 200, QImage.Format.Format_RGB32)
     image.fill(QColor("white"))
     painter = QPainter(image)
-    paint_math(painter, item, 20.0, 100.0)
+    _paint(painter, item, 20.0, 100.0, 4.0)
     painter.end()
     rows = [
         y
@@ -119,7 +124,7 @@ def test_strokes_grow_with_the_zoom_and_not_faster(qapp: Any) -> None:
         image = QImage(700, 400, QImage.Format.Format_RGB32)
         image.fill(QColor("white"))
         painter = QPainter(image)
-        paint_math(painter, item, 20.0, 250.0, zoom)
+        _paint(painter, item, 20.0, 250.0, zoom)
         painter.end()
         x = 20 + int(item.layout_box.width * zoom / 2)
         column = [image.pixelColor(x, y).lightness() < 128 for y in range(400)]
@@ -128,3 +133,33 @@ def test_strokes_grow_with_the_zoom_and_not_faster(qapp: Any) -> None:
 
     assert thickness(8.0) <= 2 * thickness(4.0) + 1
     assert thickness(8.0) <= 8.0 * 12.0 * 0.06 + 2
+
+
+@pytest.mark.parametrize(
+    "family", ["Cambria Math", "DejaVu Sans", "Liberation Serif", "Noto Sans CJK SC"]
+)
+@pytest.mark.parametrize(
+    "inner",
+    [
+        '<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>{}</m:e></m:bar>',
+        '<m:bar><m:barPr><m:pos m:val="bot"/></m:barPr><m:e>{}</m:e></m:bar>',
+        "<m:acc><m:e>{}</m:e></m:acc>",
+        '<m:acc><m:accPr><m:chr m:val="&#x308;"/></m:accPr><m:e>{}</m:e></m:acc>',
+    ],
+)
+def test_marks_do_not_touch_tall_or_deep_letters(qapp: Any, inner: str, family: str) -> None:
+    """Whatever face stands in for the mathematics font, there is a blank row between."""
+    item = _omml(inner.format(_run("bgd")))
+    layout_math_item(item, 12.0, family)
+    zoom = 8.0
+    image = QImage(400, 400, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    painter = QPainter(image)
+    _paint(painter, item, 20.0, 200.0, zoom)
+    painter.end()
+    rows = [
+        any(image.pixelColor(x, y).lightness() < 250 for x in range(image.width()))
+        for y in range(image.height())
+    ]
+    first, last = rows.index(True), len(rows) - 1 - rows[::-1].index(True)
+    assert not all(rows[first : last + 1])
