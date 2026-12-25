@@ -105,6 +105,7 @@ PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
 PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
 PROP_TEXT_GRAD = QTextFormat.Property.UserProperty + 18
 PROP_TEXT_OUTLINE = QTextFormat.Property.UserProperty + 40
+PROP_TEXT_EFFECTS = QTextFormat.Property.UserProperty + 44  # 41-43: text_underline
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -696,6 +697,12 @@ def _apply_run_cap_and_grad(
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         char_fmt.setTextOutline(pen)
         char_fmt.setProperty(PROP_TEXT_OUTLINE, json.dumps(run.outline))
+
+
+def _effects_from_prop(cf: QTextCharFormat) -> dict[str, str] | None:
+    """Read back the effects that are only kept for saving (#974)."""
+    raw = str(cf.property(PROP_TEXT_EFFECTS)) if cf.hasProperty(PROP_TEXT_EFFECTS) else ""
+    return json.loads(raw) if raw else None
 
 
 def _outline_from_prop(cf: QTextCharFormat) -> dict[str, Any] | None:
@@ -1592,6 +1599,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setFontStrikeOut(True)
                 if getattr(run, "shadow", False):
                     char_fmt.setProperty(PROP_TEXT_SHADOW, True)
+                if run.effects:
+                    char_fmt.setProperty(PROP_TEXT_EFFECTS, json.dumps(run.effects))
                 if run.font_ea:
                     char_fmt.setProperty(PROP_TEXT_FONT_EA, str(run.font_ea))
                 if run.field:
@@ -1830,6 +1839,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             spc=letter_spacing_from_format(cf),
                             grad=grad_val,
                             outline=_outline_from_prop(cf),
+                            effects=_effects_from_prop(cf),
                         )
                     )
                 it += 1

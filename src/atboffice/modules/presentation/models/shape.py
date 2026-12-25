@@ -9,6 +9,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
+from atboffice.drawing.effect_list import effects_from_dict
 from atboffice.modules.presentation.models.media_item import MediaItem
 from atboffice.modules.presentation.models.text import TextBody
 
@@ -284,6 +285,9 @@ class Shape:
     line: Line = field(default_factory=_UnsetLine)
     shadow: Shadow | None = None
     glow: dict[str, Any] | None = None
+    # The other effects (reflection, soft edges, ...) as markup by element name; they are kept
+    # for saving and not drawn. See atboffice.drawing.effect_list.
+    effects: dict[str, str] | None = None
     placeholder: PlaceholderInfo | None = None
     text: TextBody | None = None
     adj: dict[str, Any] | None = None
@@ -423,6 +427,8 @@ class Shape:
             d["effectRef"] = self.effect_ref
         if self.glow:
             d["glow"] = dict(self.glow)
+        if self.effects:
+            d["fx"] = dict(self.effects)
         if self.placeholder:
             d["ph"] = self.placeholder.to_dict()
         if self.text:
@@ -491,6 +497,7 @@ class Shape:
             effect_ref=int(data.get("effectRef") or 0),
             hidden=bool(data.get("hidden", False)),
             glow=dict(data["glow"]) if data.get("glow") else None,
+            effects=effects_from_dict(data.get("fx")),
             placeholder=PlaceholderInfo.from_dict(data.get("ph")),
             text=TextBody.from_dict(data.get("tx")) if "tx" in data else None,
             adj=dict(data.get("adj")) if data.get("adj") else None,

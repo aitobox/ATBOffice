@@ -9,6 +9,7 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 
+from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
@@ -103,7 +104,9 @@ def shape_properties_to_xml(
         embed_rid = media_resolver(shape.fill.image_path)
     fill_xml = fill_to_xml(shape.fill, design=design, embed_rid=embed_rid)
     line_xml = "" if _line_is_inherited(shape) else line_to_xml(shape.line, design=design)
-    shadow_xml = shadow_to_xml(shape.shadow, design=design, glow=getattr(shape, "glow", None))
+    shadow_xml = shadow_to_xml(
+        shape.shadow, design=design, glow=getattr(shape, "glow", None), kept=shape.effects
+    )
 
     xml_3d = (getattr(shape, "scene3d", None) or {}).get("xml", "")
 
@@ -480,7 +483,10 @@ def _shape_body_to_xml(
             f'<a:chOff x="{pt_to_emu(shape.x)}" y="{pt_to_emu(shape.y)}"/>'
             f'<a:chExt cx="{pt_to_emu(shape.w)}" cy="{pt_to_emu(shape.h)}"/>'
         )
-        grp_sp_pr = f"<p:grpSpPr>{transform_to_xml(shape, 'a:xfrm', ext_xml)}</p:grpSpPr>"
+        effects_xml = merged_effects_xml({}, shape.effects)
+        grp_sp_pr = (
+            f"<p:grpSpPr>{transform_to_xml(shape, 'a:xfrm', ext_xml)}{effects_xml}</p:grpSpPr>"
+        )
         kids_xml = "".join(
             shape_to_xml(
                 k,

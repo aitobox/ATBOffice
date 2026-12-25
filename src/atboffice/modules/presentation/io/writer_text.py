@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import Any
 
+from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
@@ -124,14 +125,15 @@ def run_props_to_xml(
 
     shadow = run.shadow if isinstance(run, TextRun) else bool(run.get("shd", run.get("shadow")))
     shadow_fx = run.shadow_fx if isinstance(run, TextRun) else None
-    if shadow and shadow_fx is not None:
-        inner_xml += shadow_to_xml(shadow_fx, design)
-    elif shadow:
-        inner_xml += (
-            '<a:effectLst><a:outerShdw blurRad="38100" dist="38100" dir="2700000" algn="tl">'
-            '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr>'
-            "</a:outerShdw></a:effectLst>"
+    effects = run.effects if isinstance(run, TextRun) else run.get("fx")
+    if shadow and shadow_fx is None:
+        plain_shadow = (
+            '<a:outerShdw blurRad="38100" dist="38100" dir="2700000" algn="tl">'
+            '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw>'
         )
+        inner_xml += merged_effects_xml({"outerShdw": plain_shadow}, effects)
+    else:
+        inner_xml += shadow_to_xml(shadow_fx if shadow else None, design, kept=effects)
 
     if underline and u_cmpd:
         # CT_TextCharacterProperties puts uLn after the fills and effects, before latin.
@@ -290,8 +292,14 @@ def paragraph_to_xml(
                 r_pr = run_props_to_xml(r, tag="a:rPr", design=design, lang=lang)
                 runs_xml.append(f"<a:r>{r_pr}<a:t>{escape_xml(part)}</a:t></a:r>")
 
+    end: TextRun | dict[str, Any] = para.end_props
+    if para.runs and set(para.end_props) <= {"fx"}:
+        # Only its effects are its own; the rest is as in the last run.
+        end = para.runs[-1]
+        if para.end_props:
+            end = replace(end, effects=para.end_props["fx"])
     end_r_pr = run_props_to_xml(
-        para.end_props or (para.runs[-1] if para.runs else {}),
+        end,
         tag="a:endParaRPr",
         design=design,
         lang=lang,

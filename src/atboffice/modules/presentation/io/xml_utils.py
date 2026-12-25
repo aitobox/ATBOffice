@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.models.designs import (
     DesignTemplate,
     resolve_color,
@@ -422,17 +423,19 @@ def shadow_to_xml(
     shadow: Shadow | None,
     design: DesignTemplate | None = None,
     glow: dict[str, Any] | None = None,
+    kept: dict[str, str] | None = None,
 ) -> str:
-    """Generate DrawingML effects XML (<a:effectLst> with outerShdw and/or glow)."""
-    if not shadow and not isinstance(glow, dict):
-        return ""
-    parts: list[str] = []
+    """Generate DrawingML effects XML (<a:effectLst> with outerShdw and/or glow).
+
+    ``kept`` holds the effects without a model (:mod:`atboffice.drawing.effect_list`).
+    """
+    parts: dict[str, str] = {}
     if isinstance(glow, dict):
         rad_emu = pt_to_emu(float(glow.get("rad", 4.0) or 4.0), default=50800)
         g_clr = color_to_xml(
             str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)), design
         )
-        parts.append(f'<a:glow rad="{rad_emu}">{g_clr}</a:glow>')
+        parts["glow"] = f'<a:glow rad="{rad_emu}">{g_clr}</a:glow>'
     if shadow:
         dist_emu = pt_to_emu(shadow.dist, default=12700)
         blur_emu = pt_to_emu(shadow.blur, default=25400)
@@ -446,13 +449,13 @@ def shadow_to_xml(
         if sx != 1.0 or sy != 1.0:
             scale = f' sx="{int(round(sx * 100000))}" sy="{int(round(sy * 100000))}"'
             algn = getattr(shadow, "algn", "b") or "b"
-        parts.append(
+        parts["outerShdw"] = (
             f'<a:outerShdw blurRad="{blur_emu}" dist="{dist_emu}" '
             f'dir="{dir_val}"{scale} algn="{algn}" rotWithShape="0">'
             f"{clr_xml}"
             "</a:outerShdw>"
         )
-    return f"<a:effectLst>{''.join(parts)}</a:effectLst>"
+    return merged_effects_xml(parts, kept)
 
 
 def transform_to_xml(

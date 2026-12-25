@@ -13,6 +13,7 @@ import posixpath
 import re
 from typing import Any
 
+from atboffice.drawing.effect_list import read_effects
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.pptx_common import (
@@ -73,6 +74,9 @@ from atboffice.modules.presentation.models.text import (
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
+
+#: The effects of shapes with a model of their own; the others are kept as they were read.
+SHAPE_EFFECTS = frozenset({"glow", "outerShdw"})
 
 _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "default": "blockList",  # Office's Basic Block List
@@ -587,6 +591,7 @@ class PptxShapeParserMixin:
             line=line,
             shadow=shadow,
             glow=glow,
+            effects=read_effects(sp_pr, SHAPE_EFFECTS),
             placeholder=placeholder,
             text=text_body,
             adj=shape_adj,
@@ -798,6 +803,7 @@ class PptxShapeParserMixin:
             line=pic_line,
             shadow=pic_shadow,
             glow=pic_glow,
+            effects=read_effects(sp_pr, SHAPE_EFFECTS),
             adj=pic_adj,
             custom_path=pic_custom,
             media=media_key,
@@ -1559,6 +1565,7 @@ class PptxShapeParserMixin:
             w=w,
             h=h,
             rot=rot,
+            effects=read_effects(grp_sp_pr),
             kids=kids,
         )
 

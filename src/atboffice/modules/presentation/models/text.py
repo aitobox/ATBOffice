@@ -10,6 +10,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from atboffice.drawing.effect_list import effects_from_dict
+
 
 @dataclass
 class BulletInfo:
@@ -189,6 +191,9 @@ class TextRun:
     outline: dict[str, Any] | None = None
     # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
     shadow_fx: Any = dataclasses.field(default=None, compare=False)
+    # The other effects of the run (glow, reflection, ...) as markup by element name; they
+    # are kept for saving and not drawn. See atboffice.drawing.effect_list.
+    effects: dict[str, str] | None = None
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
     math: Any = dataclasses.field(default=None, repr=False, compare=False)
 
@@ -247,6 +252,8 @@ class TextRun:
             d["shd"] = True
             if self.shadow_fx is not None:
                 d["shdFx"] = self.shadow_fx.to_dict()
+        if self.effects:
+            d["fx"] = dict(self.effects)
         if self.equation is not None:
             d["math"] = _math_to_xml(self.math)
         return d
@@ -277,6 +284,7 @@ class TextRun:
             grad=grad_from_dict(data.get("grad")),
             outline=outline_from_dict(data.get("ln")),
             shadow_fx=_shadow_from_dict(data.get("shdFx")),
+            effects=effects_from_dict(data.get("fx")),
             math=_math_from_xml(data.get("math"), data.get("sz")),
         )
 

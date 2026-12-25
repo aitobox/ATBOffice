@@ -10,6 +10,7 @@ import logging
 import math
 from typing import Any
 
+from atboffice.drawing.effect_list import read_effects
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io.pptx_common import (
     EMUS_PER_PT,
@@ -47,6 +48,9 @@ from atboffice.modules.writer.models.omml import parse_omml
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
+
+#: The effects of text with a model of their own; the others are kept as they were read.
+RUN_EFFECTS = frozenset({"outerShdw"})
 
 
 def _bullet_char(p_pr: Any, bu_char: Any) -> str:
@@ -1128,7 +1132,9 @@ class PptxTextParserMixin:
                 r.field = fld_type
                 runs.append(r)
             elif ltag == "br":
-                runs.append(Run(text="\n"))
+                runs.append(
+                    Run(text="\n", effects=read_effects(_get_child(child, "rPr"), RUN_EFFECTS))
+                )
             elif ltag == "m":  # a14:m inline OMML math zone
                 for zone in child:
                     math_run = self._parse_math_zone(
@@ -1194,6 +1200,9 @@ class PptxTextParserMixin:
                 end_props["sz"] = round(float(end_sz) / 100.0, 1)
             except ValueError:
                 logger.debug("Ignoring malformed end-of-paragraph font size", exc_info=True)
+        end_effects = read_effects(_get_child(p_elem, "endParaRPr"), RUN_EFFECTS)
+        if end_effects:
+            end_props["fx"] = end_effects
 
         return Paragraph(
             level=level,
@@ -1410,4 +1419,5 @@ class PptxTextParserMixin:
             spc=spc,
             grad=grad,
             outline=outline,
+            effects=read_effects(r_pr, RUN_EFFECTS),
         )
