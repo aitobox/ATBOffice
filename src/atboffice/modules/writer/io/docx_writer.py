@@ -43,6 +43,7 @@ from atboffice.modules.writer.io.object_parts import (
 )
 from atboffice.modules.writer.io.sources_part import sync_sources_rel, write_sources
 from atboffice.modules.writer.io.text_link_xml import patch_text_link, write_text_link
+from atboffice.modules.writer.io.vml_pict import join_vml_siblings
 from atboffice.modules.writer.models.asian_layout import EqItem
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
@@ -1113,6 +1114,9 @@ class DocxWriter:
             if isinstance(item, PictureItem) and item.raw_xml:
                 try:
                     elem = self._stored_drawing(item)
+                    if i and join_vml_siblings(p_elem, runs[i - 1], item, elem):
+                        i += 1
+                        continue
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")

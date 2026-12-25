@@ -32,6 +32,11 @@ from atboffice.modules.writer.io.docx_shapes import (
 )
 from atboffice.modules.writer.io.markup_compat import read_ignorable
 from atboffice.modules.writer.io.sources_part import read_sources
+from atboffice.modules.writer.io.vml_pict import (
+    mark_siblings,
+    split_vml_container,
+    top_vml_shapes,
+)
 from atboffice.modules.writer.io.vml_style import (
     VML_LENGTH_KEYS,
     vml_css_length_pt,
@@ -324,20 +329,6 @@ _UNIT_TO_PT: dict[str, float] = {
 _BOOL_FALSE_FAST = frozenset({"0", "false", "off", "no", "False", "FALSE", "OFF", "NO"})
 _BOOL_TRUE_FAST = frozenset({"1", "true", "on", "yes", "True", "TRUE", "ON", "YES"})
 _BOOL_FALSE_LOWER = frozenset({"0", "false", "off", "no"})
-_VML_SHAPE_TAGS = frozenset(
-    {
-        "shape",
-        "rect",
-        "roundrect",
-        "oval",
-        "line",
-        "polyline",
-        "group",
-        "image",
-        "arc",
-        "curve",
-    }
-)
 _BLOCK_CONTAINER_TAGS = frozenset(
     {"sdtContent", "customXml", "ins", "del", "smartTag", "moveTo", "moveFrom"}
 )
@@ -2386,11 +2377,7 @@ class DocxReader:
                     start_len = len(runs)
                     for mc_child in target_container:
                         self._parse_inline_element(mc_child, runs, r_pr, link_info)
-                    raw_str = ET.tostring(child, encoding="unicode")
-                    raw_alt_xml = normalize_strict_namespaces(raw_str)
-                    for r_idx in range(start_len, len(runs)):
-                        if isinstance(runs[r_idx], PictureItem):
-                            runs[r_idx].raw_xml = raw_alt_xml
+                    _store_alternate_xml(child, target_container, runs[start_len:])
 
         elif tag in _INLINE_REV_TAGS:
             rev_attrs = _local_attrs(elem)
@@ -2521,10 +2508,7 @@ class DocxReader:
             start_len = len(runs)
             for child in target_container:
                 self._parse_inline_element(child, runs, inherited_r_pr, link_info)
-            raw_alt_xml = normalize_strict_namespaces(ET.tostring(elem, encoding="unicode"))
-            for r_idx in range(start_len, len(runs)):
-                if isinstance(runs[r_idx], PictureItem):
-                    runs[r_idx].raw_xml = raw_alt_xml
+            _store_alternate_xml(elem, target_container, runs[start_len:])
 
     def _parse_p_pr(self, p_pr_elem: ET.Element) -> ParagraphProperties:
         """Parse <w:pPr> element into ParagraphProperties."""
@@ -4386,90 +4370,93 @@ class DocxReader:
     ) -> None:
         """Parse legacy VML <w:pict> or <w:object> image and shape elements."""
         rels = self.cur_rels if self.cur_rels else self.rels
-        raw_xml = normalize_strict_namespaces(ET.tostring(elem, encoding="unicode"))
+        shapes = top_vml_shapes(elem)
+        # Each item is saved from its own XML, so shapes sharing a container are split.
+        parts = split_vml_container(elem, shapes) if len(shapes) > 1 else [elem]
+        raw_parts = [
+            normalize_strict_namespaces(ET.tostring(part, encoding="unicode", with_tail=False))
+            for part in parts
+        ]
         start_len = len(runs)
         dxa_orig = _get_attr(elem, "dxaOrig")
         dya_orig = _get_attr(elem, "dyaOrig")
         fallback_w = float(dxa_orig) / 20.0 if dxa_orig and str(dxa_orig).isdigit() else 72.0
         fallback_h = float(dya_orig) / 20.0 if dya_orig and str(dya_orig).isdigit() else 72.0
         l_cache = _LOCAL_TAG_CACHE
-        nested: set[int] = set()  # elements already owned by a parsed shape's text box
-        for shape in elem.iter():
-            if id(shape) in nested:
-                continue
+        for shape, raw_xml in zip(shapes, raw_parts, strict=False):
             stag = shape.tag
             tag = l_cache.get(stag)
             if tag is None:
                 tag = _local_tag_str(stag)
-            if tag in _VML_SHAPE_TAGS:
-                style_str = _get_attr(shape, "style", "")
-                props = self._parse_vml_style(style_str)
+            style_str = _get_attr(shape, "style", "")
+            props = self._parse_vml_style(style_str)
 
-                image_part = ""
-                alt_text = ""
-                for child in shape.iter():
-                    ctag = child.tag
-                    c_tag = l_cache.get(ctag)
-                    if c_tag is None:
-                        c_tag = _local_tag_str(ctag)
-                    if c_tag == "imagedata" or (child is shape and tag == "image"):
-                        im_attrs = _local_attrs(child)
-                        # r:id is usual; files converted from older Word formats carry
-                        # the relationship in o:relid (or r:pict) instead.
-                        r_id = next(
-                            (
-                                im_attrs[k]
-                                for k in ("id", "relid", "pict", "href")
-                                if im_attrs.get(k) in rels
-                            ),
-                            None,
-                        )
-                        if r_id and r_id in rels:
-                            rel = rels[r_id]
-                            t = rel.target.lstrip("/")
-                            if not t.startswith("word/") and not t.startswith("docProps/"):
-                                t = f"word/{t}"
-                            image_part = t
-                        alt_text = im_attrs.get("title", "") or _get_attr(shape, "alt", "")
-
-                float_pr = None
-                if (
-                    props.get("position") == "absolute"
-                    or "margin-left" in props
-                    or "margin-top" in props
-                ):
-                    float_pr = vml_float_properties(props, shape)
-
-                if is_vml_shape(shape):
-                    vml_shape = parse_vml_shape(
-                        shape,
-                        props.get("width", fallback_w),
-                        props.get("height", fallback_h),
-                        self._collect_story_blocks,
-                        _get_attr,
+            image_part = ""
+            alt_text = ""
+            for child in shape.iter():
+                ctag = child.tag
+                c_tag = l_cache.get(ctag)
+                if c_tag is None:
+                    c_tag = _local_tag_str(ctag)
+                if c_tag == "imagedata" or (child is shape and tag == "image"):
+                    im_attrs = _local_attrs(child)
+                    # r:id is usual; files converted from older Word formats carry
+                    # the relationship in o:relid (or r:pict) instead.
+                    r_id = next(
+                        (
+                            im_attrs[k]
+                            for k in ("id", "relid", "pict", "href")
+                            if im_attrs.get(k) in rels
+                        ),
+                        None,
                     )
-                    vml_shape.float_pr = float_pr
-                    vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
-                    vml_shape.raw_xml = raw_xml
-                    vml_shape.hidden = props.get("visibility") == "hidden"
-                    if vml_shape.autofit == "shape":
-                        self._fit_text_shapes.append(vml_shape)
-                    runs.append(vml_shape)
-                    nested.update(id(d) for d in shape.iter() if d is not shape)
-                    continue
+                    if r_id and r_id in rels:
+                        rel = rels[r_id]
+                        t = rel.target.lstrip("/")
+                        if not t.startswith("word/") and not t.startswith("docProps/"):
+                            t = f"word/{t}"
+                        image_part = t
+                    alt_text = im_attrs.get("title", "") or _get_attr(shape, "alt", "")
 
-                pic = PictureItem(
-                    width=props.get("width", fallback_w),
-                    height=props.get("height", fallback_h),
-                    rotation=vml_rotation_deg(str(props.get("rotation", ""))),
-                    float_pr=float_pr,
-                    r_pr=r_pr if r_pr is not None else _new_r_pr(),
-                    image_part=image_part,
-                    alt_text=alt_text,
-                    raw_xml=raw_xml,
+            float_pr = None
+            if (
+                props.get("position") == "absolute"
+                or "margin-left" in props
+                or "margin-top" in props
+            ):
+                float_pr = vml_float_properties(props, shape)
+
+            if is_vml_shape(shape):
+                vml_shape = parse_vml_shape(
+                    shape,
+                    props.get("width", fallback_w),
+                    props.get("height", fallback_h),
+                    self._collect_story_blocks,
+                    _get_attr,
                 )
-                pic.hidden = props.get("visibility") == "hidden"
-                runs.append(pic)
+                vml_shape.float_pr = float_pr
+                vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
+                vml_shape.raw_xml = raw_xml
+                vml_shape.hidden = props.get("visibility") == "hidden"
+                if vml_shape.autofit == "shape":
+                    self._fit_text_shapes.append(vml_shape)
+                runs.append(vml_shape)
+                continue
+
+            pic = PictureItem(
+                width=props.get("width", fallback_w),
+                height=props.get("height", fallback_h),
+                rotation=vml_rotation_deg(str(props.get("rotation", ""))),
+                float_pr=float_pr,
+                r_pr=r_pr if r_pr is not None else _new_r_pr(),
+                image_part=image_part,
+                alt_text=alt_text,
+                raw_xml=raw_xml,
+            )
+            pic.hidden = props.get("visibility") == "hidden"
+            runs.append(pic)
+        if len(shapes) > 1:
+            mark_siblings(runs[start_len:])
 
         # If no specific shape matched inside <w:pict>, retain the entire pict raw XML
         # in a fallback PictureItem
@@ -4478,7 +4465,7 @@ class DocxReader:
                 width=0.0,
                 height=0.0,
                 r_pr=r_pr if r_pr is not None else _new_r_pr(),
-                raw_xml=raw_xml,
+                raw_xml=raw_parts[0],
             )
             if not any(isinstance(child.tag, str) for child in elem):
                 pic.empty_container = True
@@ -4511,6 +4498,29 @@ class DocxReader:
             except ValueError:
                 res[k] = v
         return res
+
+
+def _store_alternate_xml(elem: ET.Element, branch: ET.Element, items: list[RunItem]) -> None:
+    """Keep ``mc:AlternateContent`` as the XML of the drawing read from its ``branch``.
+
+    Each drawing is saved from its own XML, so when the branch holds several, each gets the
+    branch with only itself; the other branches stay with the first one.
+    """
+    drawings = [item for item in items if isinstance(item, PictureItem)]
+    if len(drawings) == 1:
+        drawings[0].raw_xml = normalize_strict_namespaces(ET.tostring(elem, encoding="unicode"))
+        return
+    for i, item in enumerate(drawings):
+        if branch is elem or not item.raw_xml:
+            continue
+        own = ET.Element(elem.tag, elem.attrib, nsmap=elem.nsmap)
+        for child in elem:
+            if child is branch:
+                kept = ET.SubElement(own, child.tag, child.attrib, nsmap=child.nsmap)
+                kept.append(ET.fromstring(item.raw_xml))
+            elif i == 0:
+                own.append(copy.deepcopy(child))
+        item.raw_xml = normalize_strict_namespaces(ET.tostring(own, encoding="unicode"))
 
 
 def _copy_styles(styles: dict[str, Style]) -> dict[str, Style]:

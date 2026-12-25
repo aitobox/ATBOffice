@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from atboffice.modules.writer.io.vml_pict import VML_SHAPE_TAGS
 from atboffice.modules.writer.io.vml_style import (
     DML_ARROW_TO_VML,
     NS_W10,
@@ -102,9 +103,6 @@ _VML_DASH = {
     "dashDotDot": "longdashdotdot",
     "lgDashDotDot": "longdashdotdot",
 }
-_VML_SHAPE_TAGS = frozenset(
-    {"shape", "rect", "roundrect", "oval", "line", "polyline", "group", "image", "arc", "curve"}
-)
 _VML_FLOAT_KEYS = (
     "position",
     "left",
@@ -820,7 +818,7 @@ def _top_vml_shape(pict: Any) -> Any | None:
         if (
             isinstance(child.tag, str)
             and child.tag.startswith(f"{{{NS_V}}}")
-            and _local(child.tag) in _VML_SHAPE_TAGS
+            and _local(child.tag) in VML_SHAPE_TAGS
         ):
             return child
     return None
