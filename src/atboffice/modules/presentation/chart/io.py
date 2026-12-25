@@ -703,8 +703,12 @@ def _parse_overlap(el: ET.Element | None) -> float | None:
 def _bar_spacing_xml(c: ChartData) -> str:
     """``c:gapWidth`` and ``c:overlap`` of flat bars, where the chart states them."""
     xml = "" if c.gap_width is None else f'<c:gapWidth val="{round(c.gap_width)}"/>'
-    if c.overlap is not None:
-        xml += f'<c:overlap val="{round(c.overlap)}"/>'
+    if c.kind in ("col", "bar", "combo"):
+        overlap = c.overlap
+    else:  # stacked, or Office would draw the parts side by side
+        overlap = None if c.gap_width is None else 100
+    if overlap is not None:
+        xml += f'<c:overlap val="{round(overlap)}"/>'
     return xml
 
 
@@ -1162,7 +1166,10 @@ def parse_chart_xml(
             setattr(chart, name, _wall_fill(wall_el, ns, dml_theme))
     if chart_type_elem is not None and chart_type_elem.tag == f"{{{NS_C}}}barChart":
         chart.gap_width = _parse_gap_width(chart_type_elem.find("c:gapWidth", ns)).get("gap")
-        chart.overlap = _parse_overlap(chart_type_elem.find("c:overlap", ns))
+        # Stacked bars always overlap fully; kept, it would pile the bars up on one spot
+        # once the chart is made a clustered one.
+        if kind in ("col", "bar", "combo"):
+            chart.overlap = _parse_overlap(chart_type_elem.find("c:overlap", ns))
     parse_series_lines(chart, plot_elem, ns)
     lift_common_labels(chart)
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):

@@ -49,7 +49,17 @@ def test_bars_fill_the_band_as_office_does(
     assert got * width * gap / 100 == pytest.approx(1 - share)  # the gap is in bar widths
 
 
-@pytest.mark.parametrize("kind", ["col", "colStacked", "bar", "barPct", "combo"])
+def test_a_stacked_chart_made_clustered_has_its_bars_side_by_side() -> None:
+    xml = chart_to_xml(_chart("colStacked", gap_width=80.0))
+    assert '<c:gapWidth val="80"/><c:overlap val="100"/>' in xml
+    chart = parse_chart_xml(xml)
+    assert (chart.gap_width, chart.overlap) == (80.0, None)
+    chart.kind = "col"
+    _share, width, step = flat_bar_layout(chart, 3)
+    assert step == pytest.approx(width)
+
+
+@pytest.mark.parametrize("kind", ["col", "bar", "combo"])
 def test_spacing_survives_writing_and_the_dictionary(kind: str) -> None:
     chart = _chart(kind, gap_width=219.0, overlap=-27.0)
     if kind == "combo":
