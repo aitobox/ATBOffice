@@ -9,7 +9,7 @@ version: ${APP_VERSION}
 release: 1
 section: editors
 priority: optional
-maintainer: AiToBox <aitobox@outlook.com>
+maintainer: AiToBox <office@aitobox.com>
 vendor: AiToBox
 homepage: https://github.com/aitobox/ATBOffice
 license: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial

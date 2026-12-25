@@ -164,7 +164,7 @@ def test_nfpm_yaml_and_referenced_files_exist() -> None:
     data = yaml.safe_load(nfpm_path.read_text(encoding="utf-8"))
     assert data["name"] == "atboffice"
     assert data["vendor"] == "AiToBox"
-    assert "aitobox@outlook.com" in data["maintainer"]
+    assert "office@aitobox.com" in data["maintainer"]
 
     for item in data["contents"]:
         src = item["src"]

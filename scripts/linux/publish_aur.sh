@@ -8,7 +8,7 @@
 #   AUR_PACKAGE_NAME      AUR package name (default: atboffice-bin).
 #   AUR_REPO_URL          AUR git remote URL (default: ssh://aur@aur.archlinux.org/<pkg>.git).
 #   AUR_GIT_USER_NAME     Git committer name (default: AiToBox Release Bot).
-#   AUR_GIT_USER_EMAIL    Git committer email (default: aitobox@outlook.com).
+#   AUR_GIT_USER_EMAIL    Git committer email (default: office@aitobox.com).
 #   AUR_SSH_KNOWN_HOSTS   Optional pre-populated known_hosts content (skips ssh-keyscan).
 #   AUR_DRY_RUN           Set to 1 to commit locally without pushing.
 
@@ -40,7 +40,7 @@ VERSION="${VERSION:-unknown}"
 AUR_PACKAGE_NAME="${AUR_PACKAGE_NAME:-atboffice-bin}"
 AUR_REPO_URL="${AUR_REPO_URL:-ssh://aur@aur.archlinux.org/${AUR_PACKAGE_NAME}.git}"
 AUR_GIT_USER_NAME="${AUR_GIT_USER_NAME:-AiToBox Release Bot}"
-AUR_GIT_USER_EMAIL="${AUR_GIT_USER_EMAIL:-aitobox@outlook.com}"
+AUR_GIT_USER_EMAIL="${AUR_GIT_USER_EMAIL:-office@aitobox.com}"
 AUR_DRY_RUN="${AUR_DRY_RUN:-0}"
 
 if [ -z "${AUR_SSH_PRIVATE_KEY:-}" ]; then

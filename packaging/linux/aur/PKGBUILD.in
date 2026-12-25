@@ -1,4 +1,4 @@
-# Maintainer: AiToBox <aitobox@outlook.com>
+# Maintainer: AiToBox <office@aitobox.com>
 # Rendered by scripts/linux/render_aur_pkgbuild.py for each release.
 pkgname=atboffice-bin
 pkgver=@PKGVER@
