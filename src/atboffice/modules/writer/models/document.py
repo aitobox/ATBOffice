@@ -608,6 +608,15 @@ def insert_index(p: Paragraph, o: int) -> int:
     return i
 
 
+def next_note_id(doc: Document, kind: str) -> str:
+    """A free number for a new footnote (``fn``) or endnote (``en``).
+
+    The separators of a file have numbers too, and a note must not take one of them (#984).
+    """
+    used = [*(doc.en if kind == "en" else doc.fn), *(doc.keep.get(f"{kind}_special") or {})]
+    return str(max([0, *(int(n) for n in used if str(n).lstrip("-").isdigit())]) + 1)
+
+
 def normalize(p: Paragraph) -> Paragraph:
     """Merge adjacent TextItems with equal formatting, and remove empty TextItems."""
     out: list[RunItem] = []

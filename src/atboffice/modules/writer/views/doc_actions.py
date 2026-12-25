@@ -40,6 +40,7 @@ from atboffice.modules.writer.models.document import (
     TextItem,
     ilen,
     info,
+    next_note_id,
     paras_between,
     plen,
     reindex,
@@ -370,8 +371,7 @@ def insert_footnote(canvas: Any, settings: dict[str, Any]) -> None:
         return
     kind = "en" if settings.get("type") == "endnote" else "fn"
     notes = canvas.doc.en if kind == "en" else canvas.doc.fn
-    numeric = [int(k) for k in notes if str(k).lstrip("-").isdigit()]
-    note_id = str(max([n for n in numeric if n > 0], default=0) + 1)
+    note_id = next_note_id(canvas.doc, kind)
     mark = settings.get("custom_mark", "") or ""
     p = current_paragraph(canvas)
     if p is None:

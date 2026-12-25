@@ -3023,7 +3023,15 @@ class DocxWriter:
         }
 
         root = self._story_root(root_tag, part_path)
-        for sep_id, sep_type in (("-1", "separator"), ("0", "continuationSeparator")):
+        kept: dict[str, str] = self.doc.keep.get(f"{kind}_special") or {}
+        if not kept.keys().isdisjoint(str(nid) for nid in notes):
+            logger.warning("A note uses the number of a separator in %s.xml", root_tag)
+            kept = {}
+        for xml in kept.values():
+            root.append(ET.fromstring(xml))
+        for sep_id, sep_type in (
+            () if kept else (("-1", "separator"), ("0", "continuationSeparator"))
+        ):
             sep_el = ET.SubElement(root, _w(item_tag))
             sep_el.set(_w("type"), sep_type)
             sep_el.set(_w("id"), sep_id)

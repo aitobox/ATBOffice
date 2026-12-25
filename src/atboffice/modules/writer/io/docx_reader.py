@@ -368,6 +368,9 @@ _KEPT_SECT_TAGS = frozenset(
     {"footnotePr", "endnotePr", "paperSrc", "noEndnote", "bidi", "rtlGutter"}
 )
 
+# Notes that are the lines Word draws above the notes. Kept as XML by number (#984).
+_NOTE_SPECIALS = frozenset({"separator", "continuationSeparator", "continuationNotice"})
+
 _THEME_FONT_ATTRS = ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")
 
 _OBJ_NEW = object.__new__
@@ -3589,7 +3592,8 @@ class DocxReader:
                 if _local_tag(fn) != "footnote":
                     continue
                 fn_type = _get_attr(fn, "type", "normal")
-                if fn_type in ("separator", "continuationSeparator", "continuationNotice"):
+                if fn_type in _NOTE_SPECIALS:
+                    self.doc.keep.setdefault("fn_special", {})[_get_attr(fn, "id")] = _own_xml(fn)
                     continue
                 fn_id = _get_attr(fn, "id")
                 if not fn_id:
@@ -3616,7 +3620,8 @@ class DocxReader:
                 if _local_tag(en) != "endnote":
                     continue
                 en_type = _get_attr(en, "type", "normal")
-                if en_type in ("separator", "continuationSeparator", "continuationNotice"):
+                if en_type in _NOTE_SPECIALS:
+                    self.doc.keep.setdefault("en_special", {})[_get_attr(en, "id")] = _own_xml(en)
                     continue
                 en_id = _get_attr(en, "id")
                 if not en_id:
