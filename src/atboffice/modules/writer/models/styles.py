@@ -240,7 +240,8 @@ def builtin_styles() -> dict[str, Style]:
     add("Emphasis", "Emphasis", "character", based_on=None, r_pr=RunProperties(i=True))
 
     # Table Styles
-    add("TableNormal", "Normal Table", "table", based_on=None, is_default=True)
+    plain = add("TableNormal", "Normal Table", "table", based_on=None, is_default=True)
+    plain.tbl_pr = {"cell_mar": {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}}
     add("TableGrid", "Table Grid", "table", based_on="TableNormal")
 
     return styles

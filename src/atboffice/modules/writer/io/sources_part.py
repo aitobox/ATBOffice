@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 NS_B = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography"
+NS_B_STRICT = "http://purl.oclc.org/ooxml/officeDocument/bibliography"
 _NS_DS = "http://schemas.openxmlformats.org/officeDocument/2006/customXml"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 REL_CUSTOM_XML = f"{_REL}/customXml"
@@ -80,7 +81,7 @@ def read_sources(pkg: SourcePackage, main_part: str) -> tuple[str, Bibliography]
         part = rel.resolve_target(main_part)
         if not pkg.has_part(part):
             continue
-        data = pkg.read_part(part)
+        data = _transitional(pkg.read_part(part))
         if NS_B.encode() not in data:
             continue
         try:
@@ -92,8 +93,13 @@ def read_sources(pkg: SourcePackage, main_part: str) -> tuple[str, Bibliography]
             continue
         sources = [_read_source(el) for el in root.iter(f"{_B}Source")]
         style = root.get("StyleName") or root.get("SelectedStyle") or ""
-        return part, Bibliography([s for s in sources if s.tag], style)
+        return part, Bibliography(sources, style)
     return None
+
+
+def _transitional(data: bytes) -> bytes:
+    """``data`` with the namespace of a Strict document put as Word 2010 writes it."""
+    return data.replace(NS_B_STRICT.encode(), NS_B.encode())
 
 
 def _set(el: Any, name: str, value: str) -> None:
@@ -155,7 +161,7 @@ def _set_authors(el: Any, source: Source) -> None:
 
 def _build(bibliography: Bibliography, original: bytes | None) -> bytes:
     if original is not None:
-        root = ET.fromstring(original)
+        root = ET.fromstring(_transitional(original))
         for el in root.findall(f"{_B}Source"):
             root.remove(el)
     else:

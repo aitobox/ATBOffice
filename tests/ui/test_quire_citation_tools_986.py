@@ -303,7 +303,81 @@ def test_bibliography_part_keeps_what_the_dialog_does_not_show() -> None:
     assert "customXml/item2.xml" not in zipfile.ZipFile(io.BytesIO(saved)).namelist()
 
 
+def test_bibliography_sources_of_the_file_never_block_an_edit(quire):
+    """Word's placeholders have no title, and a file may repeat a tag or leave it out."""
+    _fill(quire, "x")
+    doc = _canvas(quire).doc
+    odd = [Source("Placeholder1", kind="Misc"), Source("T", title="a"), Source("T", title="b")]
+    odd.append(Source("", title="no tag"))
+    doc.bibliography.sources = list(odd)
+    listed = _run(quire, "quire.reference.list_sources")["sources"]
+    _run(quire, "quire.reference.set_sources", {"sources": [*listed, KNUTH]})
+    assert _canvas(quire).doc.bibliography.sources[:4] == odd
+    assert citation_text(doc.bibliography, "CITATION Placeholder1") == "(Placeholder1, n.d.)"
+
+
+def test_citation_of_an_untouched_source_keeps_its_text(quire):
+    from atboffice.modules.writer.commands.insert import field_items
+    from atboffice.modules.writer.models.properties import RunProperties
+
+    p = _fill(quire, "")[0]
+    p.runs = field_items("CITATION Lost", "(As Word wrote it)", RunProperties())
+    reindex(_canvas(quire).doc)
+    _run(quire, "quire.reference.set_sources", {"sources": [KNUTH]})
+    assert _text(quire) == ["(As Word wrote it)"]
+
+
+def test_bibliography_part_of_a_strict_file() -> None:
+    from atboffice.modules.writer.io.sources_part import NS_B_STRICT
+
+    data = _with_sources([Source("T1", title="Old")])
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as z:
+        for name in src.namelist():
+            z.writestr(name, src.read(name).replace(NS_B.encode(), NS_B_STRICT.encode()))
+    doc = read_docx(out.getvalue())
+    assert [s.title for s in doc.bibliography.sources] == ["Old"]
+    doc.bibliography.sources = [*doc.bibliography.sources, Source("T2", title="New")]
+    saved = write_docx(doc)
+    assert "customXml/item2.xml" not in zipfile.ZipFile(io.BytesIO(saved)).namelist()
+    assert [s.title for s in read_docx(saved).bibliography.sources] == ["Old", "New"]
+
+
 # -- the index ---------------------------------------------------------------------------
+
+
+def test_index_keeps_the_sections_word_puts_it_in(quire):
+    from atboffice.modules.writer.models.document import (
+        FieldBeginItem,
+        FieldEndItem,
+        FieldSeparateItem,
+    )
+    from atboffice.modules.writer.models.properties import SectionProperties
+
+    _fill(quire, "apple", "")
+    _run(quire, "quire.reference.mark_index_entry", {"text": "apple", "range": {"start": [0, 5]}})
+    doc = _canvas(quire).doc
+    before = SectionProperties(sect_type="oddPage")
+    columns = SectionProperties(sect_type="continuous")
+    columns.cols.num = 2
+    begin = FieldBeginItem(field_type="INDEX", instr=' INDEX \\e "\t" \\c "2" ')
+    doc.main.blocks[1:] = [
+        Paragraph(runs=[begin, FieldSeparateItem()], sect=before),
+        Paragraph(runs=[TextItem("old, 1")]),
+        Paragraph(runs=[TextItem("older, 1")], sect=columns),
+        Paragraph(runs=[FieldEndItem(), TextItem("after")]),
+    ]
+    reindex(doc)
+    for _ in range(2):  # a second update finds the same places
+        _run(quire, "quire.reference.update_index")
+        doc = _canvas(quire).doc
+        assert _text(quire) == ["apple", "", "apple\t1", "after"]
+        kinds = [p.sect.sect_type if p.sect else None for p in doc.main.paras]
+        assert kinds == [None, "oddPage", "continuous", None]
+    width = columns.pg_w - columns.ml - columns.mr
+    assert doc.main.paras[2].p_pr.tabs[0].pos == pytest.approx((width - 36) / 2, abs=0.1)
+    sections = _part(write_docx(doc), "word/document.xml").count(b"<w:sectPr")
+    assert sections == 3
 
 
 def test_index_entry_code() -> None:
@@ -551,6 +625,26 @@ def test_mail_merge_result_has_its_text_and_tables(quire):
     ids = [p.id for p in merged.main.paras]
     assert len(ids) == len(set(ids))
     assert _cells(doc) == [["«Name»"]]  # the letter itself is as it was
+
+
+def test_mail_merge_starts_only_the_letters_on_new_pages(quire):
+    from atboffice.modules.writer.models.properties import SectionProperties
+
+    first = _fill(quire, "", "two columns")[0]
+    first.runs = _field()
+    first.r_pr.sz = 30.0
+    first.sect = SectionProperties()
+    doc = _canvas(quire).doc
+    doc.sect.sect_type = "continuous"
+    merged = _engine(quire, "Ann", "Bob", "Cy").build_merged_document(doc)
+    kinds = [p.sect.sect_type for p in merged.main.paras if p.sect] + [merged.sect.sect_type]
+    assert kinds == ["nextPage", "continuous"] * 3
+    assert merged.main.paras[0].r_pr.sz == 30.0
+
+    first.sect = None  # one continuous section: each letter still gets its page
+    merged = quire.writer_view.mailmerge_engine.build_merged_document(doc)
+    kinds = [p.sect.sect_type for p in merged.main.paras if p.sect] + [merged.sect.sect_type]
+    assert kinds == ["continuous", "nextPage", "nextPage"]
 
 
 def test_mail_merge_check_errors(quire, monkeypatch):

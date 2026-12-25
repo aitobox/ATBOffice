@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Collection
 from typing import Any
 
 from atboffice.modules.writer.layout.figures import fields_where, replace_entries
@@ -78,9 +79,16 @@ def _show(p: Paragraph, begin: FieldBeginItem, text: str) -> None:
     p.runs[sep + 1 : end] = [TextItem(text, r_pr)]
 
 
-def refresh_citations(doc: Document, empty_text: str, missing_text: str) -> None:
-    """Show the sources as they are now in every citation and bibliography."""
+def refresh_citations(
+    doc: Document, changed: Collection[str], empty_text: str, missing_text: str
+) -> None:
+    """Show the sources as they are now in every bibliography and the citations of ``changed``.
+
+    The other citations keep their text, also one whose source is not in the file.
+    """
+    wanted = {tag.lower() for tag in changed}
     for p, begin in citations(doc):
-        _show(p, begin, citation_text(doc.bibliography, begin.instr) or missing_text)
+        if not wanted.isdisjoint(tag.lower() for tag in cited_tags(begin.instr)):
+            _show(p, begin, citation_text(doc.bibliography, begin.instr) or missing_text)
     for blocks, first, begin in bibliography_fields(doc):
         replace_entries(blocks, first, begin, build_bibliography(doc, begin, empty_text))

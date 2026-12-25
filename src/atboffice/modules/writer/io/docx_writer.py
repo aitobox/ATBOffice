@@ -19,6 +19,7 @@ from atboffice.modules.writer.io.comment_marks import LIFT, lift_comment_marks
 from atboffice.modules.writer.io.docx_reader import (
     _CELL_BORDER_SIDES,
     ASIAN_TYPOGRAPHY_TAGS,
+    THEME_FONT_SLOTS,
     comments_signature,
     normalize_strict_namespaces,
     parse_doc_grid,
@@ -251,13 +252,6 @@ _R_PR_VALUES = attrgetter(
 
 
 _DEFAULT_CELL_MAR = TableProperties().cell_mar
-
-# The w:rFonts attributes behind RunProperties.font, font_ea and font_cs.
-_FONT_SLOTS = (
-    ("ascii", "hAnsi", "asciiTheme", "hAnsiTheme"),
-    ("eastAsia", "eastAsiaTheme"),
-    ("cs", "cstheme"),
-)
 
 
 @lru_cache(maxsize=2048)
@@ -993,8 +987,12 @@ class DocxWriter:
         # An explicit "left" overrides the style, so it is written too (#983).
         if p_pr.jc and (p_pr.jc != "left" or p_pr.jc_explicit):
             src = p_pr.jc_src
-            jc_elem = ET.SubElement(p_pr_elem, _w("jc"))
-            jc_elem.set(_w("val"), src[1] if src and src[0] == p_pr.jc else p_pr.jc)
+            jc = p_pr.jc
+            if src and src[0] == jc:
+                jc = src[1]
+            elif p_pr.bidi:  # Word swaps left and right in a right-to-left paragraph
+                jc = {"left": "end", "right": "start"}.get(jc, jc)
+            ET.SubElement(p_pr_elem, _w("jc")).set(_w("val"), jc)
 
         # Outline Level
         if p_pr.outline_level is not None:
@@ -1510,7 +1508,7 @@ class DocxWriter:
             # Theme fonts stay bound to the theme until the person picks another face.
             faces, read = r_pr.font_theme
             now = (r_pr.font, r_pr.font_ea, r_pr.font_cs)
-            for slots, face, was in zip(_FONT_SLOTS, now, faces):
+            for (_name, slots), face, was in zip(THEME_FONT_SLOTS, now, faces):
                 if face == was:
                     fonts.update({slot: None for slot in slots})
                     fonts.update({slot: value for slot, value in read if slot in slots})

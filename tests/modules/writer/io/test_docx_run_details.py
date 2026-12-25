@@ -15,7 +15,13 @@ import pytest
 
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
-from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
+from atboffice.modules.writer.models.document import (
+    Document,
+    NoteRefItem,
+    Paragraph,
+    Story,
+    TextItem,
+)
 from atboffice.modules.writer.models.table import create_simple_table
 from atboffice.vfs import etree as ET
 from atboffice.vfs.order import SCHEMA_ORDERS
@@ -218,3 +224,71 @@ def test_no_proof_theme_and_lang_of_the_fixtures(name: str, expected: dict[str, 
         k: v for k, v in expected.items() if k != "lang"
     }
     assert langs[1] == expected.get("lang", langs[1])
+
+
+@pytest.mark.parametrize(
+    ("xml", "face", "value", "slots"),
+    [
+        ('w:eastAsiaTheme="minorEastAsia"', "font", "Times New Roman", ("ascii", "hAnsi")),
+        ('w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"', "font_ea", "SimSun", ("eastAsia",)),
+    ],
+)
+def test_theme_font_beside_a_chosen_default_face(
+    xml: str, face: str, value: str, slots: tuple[str, ...]
+) -> None:
+    """Picking the face Quire starts with is an edit too, when the run did not name one."""
+    doc = read_docx(with_body(f"<w:p>{run(f'<w:rFonts {xml}/>')}</w:p>"))
+    r_pr = doc.main.blocks[0].runs[0].r_pr
+    setattr(r_pr, face, value)
+    setattr(r_pr, f"{face}_explicit", True)
+    [saved] = props(body_of(write_docx(doc)), "rPr")
+    assert [saved["rFonts"].get(slot) for slot in slots] == [value] * len(slots)
+    assert any(name.endswith("Theme") for name in saved["rFonts"])
+
+
+def test_paragraph_bidi_alignment_that_is_chosen() -> None:
+    """Word swaps left and right in a right-to-left paragraph, but not start and end."""
+    doc = read_docx(with_body("<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"))
+    for jc, written in (("right", "start"), ("left", "end"), ("center", "center")):
+        doc.main.blocks[0].p_pr.jc = jc
+        doc.main.blocks[0].p_pr.jc_explicit = True
+        data = write_docx(doc)
+        assert props(body_of(data), "pPr")[0]["jc"] == {"val": written}
+        assert read_docx(data).main.blocks[0].p_pr.jc == jc
+
+
+def test_new_document_keeps_the_cell_margins_in_the_table_style() -> None:
+    root = ET.fromstring(
+        zipfile.ZipFile(io.BytesIO(write_docx(Document()))).read("word/styles.xml")
+    )
+    style = next(el for el in root if el.get(W + "styleId") == "TableNormal")
+    margins = {el.tag.replace(W, ""): el.get(W + "w") for el in next(style.iter(W + "tblCellMar"))}
+    assert margins == {"top": "0", "left": "108", "bottom": "0", "right": "108"}
+
+
+def test_kept_xml_of_a_strict_file_is_transitional() -> None:
+    """The parts are saved in the transitional namespace, so what is kept has to be too."""
+    strict = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+    note = Document()
+    note.main.blocks = [Paragraph(runs=[TextItem("x"), NoteRefItem(kind="fn", note_id="1")])]
+    note.fn["1"] = Story(kind="footnote", blocks=[Paragraph(runs=[TextItem("n")])])
+    kept = b'<w:footnotePr><w:numFmt w:val="lowerRoman"/></w:footnotePr>'
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(write_docx(note))) as src,
+        zipfile.ZipFile(out, "w") as z,
+    ):
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "word/document.xml":
+                data = data.replace(
+                    b"<w:pgSz ",
+                    kept + b"<w:pgSz ",
+                )
+            z.writestr(name, data.replace(W[1:-1].encode(), strict.encode()))
+    saved = write_docx(read_docx(out.getvalue()))
+    with zipfile.ZipFile(io.BytesIO(saved)) as z:
+        for name in ("word/document.xml", "word/footnotes.xml"):
+            assert strict.encode() not in z.read(name)
+        assert b"lowerRoman" in z.read("word/document.xml")
+        assert b"<w:separator" in z.read("word/footnotes.xml")

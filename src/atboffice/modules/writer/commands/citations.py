@@ -75,11 +75,22 @@ def _missing_text() -> str:
     return safe_tr("指定的源无效。")
 
 
+def _plain(p: SourceParams) -> Source:
+    return Source(**{k: v for k, v in vars(p).items() if k != "old_tag"})
+
+
 def _checked(params: SetSourcesParams, now: Bibliography) -> list[Source]:
     known = {s.tag for s in now.sources}
     taken = {p.tag.strip() for p in params.sources if p.tag.strip()}
     out: list[Source] = []
+    unused = list(now.sources)
     for p in params.sources:
+        # What the file has stays as it is, also a placeholder without a title.
+        same = next((s for s in unused if s == _plain(p)), None)
+        if same is not None:
+            unused.remove(same)
+            out.append(same)
+            continue
         if not p.title.strip():
             raise _invalid(safe_tr("请输入源的标题"))
         old = now.find(p.old_tag or p.tag) if p.old_tag or p.tag else None
@@ -115,12 +126,14 @@ def set_sources(session: DocumentSession, params: SetSourcesParams) -> dict[str,
     sources = _checked(params, doc.bibliography)
     # Another style's citations keep the text they have; Word writes them again.
     refresh = doc.bibliography.is_ours
+    before = doc.bibliography.sources
+    changed = {s.tag for s in (*sources, *before) if s not in sources or s not in before}
 
     def mutate() -> None:
         doc.bibliography = Bibliography(sources, doc.bibliography.style)
         if refresh:
             caret = q.pos
-            refresh_citations(doc, _empty_text(), _missing_text())
+            refresh_citations(doc, changed, _empty_text(), _missing_text())
             reindex(doc)
             if not info(doc, caret.para_id):
                 q.set_selection(DocPos(bibliography_fields(doc)[0][1].id, 0))

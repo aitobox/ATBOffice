@@ -553,6 +553,7 @@ class MailMergeEngine:
         """
         new_p = Paragraph(
             p_pr=copy.deepcopy(src_p.p_pr),
+            r_pr=copy.deepcopy(src_p.r_pr),
             sect=copy.deepcopy(src_p.sect) if src_p.sect else None,
         )
         if hasattr(src_p, "_was_address_block"):
@@ -642,14 +643,20 @@ class MailMergeEngine:
             # In letters mode, a section break ends the letter of each recipient.
             record[0] += 1
             if self.doc_type != "directory" and record[0] < len(active_recs):
-                if not blocks or not isinstance(blocks[-1], Paragraph):
-                    blocks.append(Paragraph())
-                sec = copy.deepcopy(src_doc.sect)
-                sec.sect_type = "nextPage"
-                blocks[-1].sect = sec
+                last = blocks[-1] if blocks else None
+                if not isinstance(last, Paragraph) or last.sect is not None:
+                    last = Paragraph()
+                    blocks.append(last)
+                last.sect = copy.deepcopy(src_doc.sect)
+            if merged and self.doc_type != "directory":
+                # The type of a section says how it starts itself, so the first one of a
+                # letter puts it on a new page; those after it start as in the letter.
+                own = (b.sect for b in blocks if isinstance(b, Paragraph) and b.sect is not None)
+                first = next(own, merged_doc.sect)
+                if first.sect_type not in ("nextPage", "oddPage", "evenPage"):
+                    first.sect_type = "nextPage"
             merged.extend(blocks)
 
-        merged_doc.sect.sect_type = "nextPage"
         merged_doc.main.blocks = merged or [Paragraph()]
         reindex(merged_doc)
         return merged_doc

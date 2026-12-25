@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
@@ -32,6 +33,8 @@ from atboffice.modules.writer.models.styles import ensure_builtin_style
 
 if TYPE_CHECKING:
     from atboffice.modules.writer.layout.pagination import PaginationResult
+
+logger = logging.getLogger(__name__)
 
 STYLE = "TableofFigures"
 #: Fields that show one paragraph for each entry.
@@ -265,6 +268,14 @@ def replace_entries(
     """Put ``new``, which holds the field again, where the field ``begin`` starts is now."""
     at = next(i for i, b in enumerate(blocks) if b is first)
     last, end = field_end(blocks, at, begin)
+    # Word puts an index in columns between two section breaks: one in the paragraph the
+    # field starts in, which ends the text before it, and one in the last entry (#986).
+    breaks = [b.sect for b in blocks[at:last] if isinstance(b, Paragraph) and b.sect is not None]
+    opening = getattr(first, "sect", None) if last > at else None
+    if opening is not None:
+        breaks = breaks[1:]
+    if len(breaks) > 1:
+        logger.warning("%d section breaks between entries were joined", len(breaks) - 1)
     head = first.runs[: next(i for i, it in enumerate(first.runs) if it is begin)]
     before, tail = [], []
     if end is not None:
@@ -275,10 +286,20 @@ def replace_entries(
         # Word closes the field in the paragraph after the entries: that one is not an entry.
         new[-1].runs.pop()
         _carry_over(blocks[at:last], head, new)
+        new[-1].sect = breaks[-1] if breaks else None
         blocks[at:last] = new
     else:
         _carry_over(blocks[at : last + 1], [*head, *tail], new)
         new[-1].runs += tail
         new[-1].sect = getattr(blocks[last], "sect", None)
+        if new[-1].sect is None and breaks:
+            new[-1].sect = breaks[-1]
         blocks[at : last + 1] = new
-    new[0].runs[0:0] = head
+    if opening is not None:
+        marks = [*head, *new[0].runs[:2]]  # the field and its separator
+        del new[0].runs[:2]
+        start = Paragraph(p_pr=first.p_pr, r_pr=first.r_pr, runs=marks, sect=opening)
+        blocks.insert(at, start)
+        start.p_pr.sdts, new[0].p_pr.sdts = new[0].p_pr.sdts, []
+    else:
+        new[0].runs[0:0] = head

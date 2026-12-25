@@ -368,7 +368,7 @@ class RunProperties:
     font_src: tuple[str, str | None, str | None] | None = field(default=None, repr=False)
     # The w:rFonts attributes as read, when one is a theme font, behind the three faces they
     # were read as. Each is written back while its face is unedited (#983).
-    font_theme: tuple[tuple[str, str, str], tuple[tuple[str, str], ...]] | None = field(
+    font_theme: tuple[tuple[str | None, ...], tuple[tuple[str, str], ...]] | None = field(
         default=None, repr=False
     )
     # The w:color attributes of a theme colour or a written "auto", which overrides the style,

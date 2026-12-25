@@ -33,7 +33,7 @@ def cited_tags(instr: str) -> list[str]:
 def _short_names(source: Source) -> str:
     last = [name for name, _first in people(source)]
     if not last:
-        return source.title
+        return source.title or source.tag  # a placeholder has only a tag
     if len(last) > 2:
         return f"{last[0]} et al."
     return " & ".join(last)
@@ -78,14 +78,15 @@ def _all_names(source: Source) -> str:
 def entry_parts(source: Source) -> list[tuple[str, bool]]:
     """One bibliography entry as ``(text, italic)`` pieces."""
     names = _all_names(source)
+    title = source.title or ("" if names else source.tag)
     year = f" ({source.year or 'n.d.'}). "
     in_journal = source.kind == "JournalArticle"
     out: list[tuple[str, bool]] = []
     if names:
         out.append((names if names.endswith(".") else f"{names}.", False))
-        out += [(year, False), (source.title, not in_journal), (". ", False)]
+        out += [(year, False), (title, not in_journal), (". ", False)]
     else:  # the title takes the place of the author
-        out += [(source.title, not in_journal), (".", False), (year, False)]
+        out += [(title, not in_journal), (".", False), (year, False)]
     if in_journal:
         out += [(source.container, True), ("." if source.container else "", False)]
     elif source.kind == "InternetSite":

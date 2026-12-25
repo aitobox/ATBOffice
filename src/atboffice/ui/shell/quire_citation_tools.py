@@ -64,6 +64,8 @@ def citation_menu(window: QuireWindow) -> Callable[[], QMenu]:
     def build() -> QMenu:
         menu = QMenu(window)
         for source in _doc(window).bibliography.sources:
+            if not source.tag:
+                continue
             text = "".join(part for part, _italic in entry_parts(source))
             shown = text if len(text) <= _MAX_LISTED else text[: _MAX_LISTED - 1] + "…"
             act = menu.addAction(shown.replace("&", "&&"))

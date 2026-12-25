@@ -234,11 +234,18 @@ def _heading(text: str) -> str:
 
 
 def build_index(
-    doc: Document, begin: FieldBeginItem, pages: PaginationResult | None, empty_text: str
+    doc: Document,
+    begin: FieldBeginItem,
+    pages: PaginationResult | None,
+    empty_text: str,
+    width: float | None = None,
 ) -> list[Paragraph]:
-    """The paragraphs of an index, with the field around their text."""
+    """The paragraphs of an index, with the field around their text.
+
+    ``width`` is that of the column it is in, by default the width of the page.
+    """
     f = parse_field_instruction(begin.instr)
-    width = printable_width(doc)
+    width = printable_width(doc) if width is None else width
     entries = _sorted(_collect(doc, f, pages).children)
     heading = f.sw.get(r"\h")
     out: list[Paragraph] = []
@@ -258,10 +265,26 @@ def build_index(
     return out
 
 
+def _column_width(doc: Document, blocks: list[Any], first: Paragraph) -> float:
+    """The width of the column the entries are in; Word gives an index its own section."""
+    at = next(i for i, b in enumerate(blocks) if b is first)
+    start = at + (first.sect is not None)
+    after = (b.sect for b in blocks[start:] if isinstance(b, Paragraph) and b.sect is not None)
+    sect = next(after, doc.sect)
+    width = sect.pg_w - sect.ml - sect.mr - (sect.gutter or 0.0)
+    cols = sect.cols
+    if cols.num > 1:
+        if not cols.equal_width and cols.widths:
+            return cols.widths[0]
+        width = (width - cols.space * (cols.num - 1)) / cols.num
+    return width if width > 0 else printable_width(doc)
+
+
 def rebuild_index(
     doc: Document, begin: FieldBeginItem, pages: PaginationResult | None, empty_text: str
 ) -> None:
     """Collect the entries of one index again; what is around the field stays."""
     found = next(((bs, p) for bs, p, item in index_fields(doc) if item is begin), None)
     if found is not None:
-        replace_entries(*found, begin, build_index(doc, begin, pages, empty_text))
+        width = _column_width(doc, *found)
+        replace_entries(*found, begin, build_index(doc, begin, pages, empty_text, width))

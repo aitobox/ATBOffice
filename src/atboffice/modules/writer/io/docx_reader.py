@@ -372,6 +372,12 @@ _KEPT_SECT_TAGS = frozenset(
 # Notes that are the lines Word draws above the notes. Kept as XML by number (#984).
 _NOTE_SPECIALS = frozenset({"separator", "continuationSeparator", "continuationNotice"})
 
+#: The fields of RunProperties for the faces, and the w:rFonts attributes behind them.
+THEME_FONT_SLOTS = (
+    ("font", ("ascii", "hAnsi", "asciiTheme", "hAnsiTheme")),
+    ("font_ea", ("eastAsia", "eastAsiaTheme")),
+    ("font_cs", ("cs", "cstheme")),
+)
 _THEME_FONT_ATTRS = ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")
 
 _OBJ_NEW = object.__new__
@@ -954,7 +960,8 @@ def _own_xml(elem: ET.Element) -> str:
     alone = copy.deepcopy(elem)
     alone.tail = None
     ET.cleanup_namespaces(alone)
-    return str(ET.tostring(alone, encoding="unicode"))
+    text = str(ET.tostring(alone, encoding="unicode"))
+    return normalize_strict_namespaces(text) or text
 
 
 def _eq_item(state: dict[str, Any]) -> EqItem | None:
@@ -2721,7 +2728,7 @@ class DocxReader:
             shd=p_shd,
             adjust_right_ind=adjust_right_ind,
             jc_explicit=jc_explicit,
-            jc_src=(jc, raw_jc) if raw_jc is not None and raw_jc != jc else None,
+            jc_src=(jc, raw_jc) if raw_jc is not None and (bidi or raw_jc != jc) else None,
             cnf=cnf,
         )
         return p_pr, r_pr_elem, sect_elem
@@ -2846,7 +2853,11 @@ class DocxReader:
                     d["font_cs_explicit"] = True
                 d["font_hint"] = f_attrs.get("hint") or None
                 if any(f_attrs.get(name) for name in _THEME_FONT_ATTRS):
-                    faces = (d["font"], d["font_ea"], d["font_cs"])
+                    # None for a face the element does not mention: a choice of it is an edit.
+                    faces = tuple(
+                        d[face] if any(f_attrs.get(slot) for slot in slots) else None
+                        for face, slots in THEME_FONT_SLOTS
+                    )
                     d["font_theme"] = (faces, tuple(f_attrs.items()))
             elif tag == "sz":
                 d["sz"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL), 12.0)
