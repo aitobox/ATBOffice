@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import os
@@ -117,7 +118,7 @@ from atboffice.modules.presentation.smartart.io import (
 from atboffice.modules.presentation.tools.embedded_objects import OBJECT_TYPES, PACKAGE_TYPES
 from atboffice.modules.presentation.tools.transition_sounds import builtin_sound
 from atboffice.vfs import etree as ET
-from atboffice.vfs.opc import PackageWriter, SourcePackage
+from atboffice.vfs.opc import PackageWriter, SourcePackage, resolve_part_uri
 from atboffice.vfs.order import enforce_schema_order
 from atboffice.vfs.strict_ooxml import restore_strict
 
@@ -152,6 +153,7 @@ class PptxWriter:
             else presentation.get_design_for_slide(None)
         )
         self._media_counter = 1
+        self._written_images: dict[tuple[str, str], str] = {}
         self._sound_files: dict[str, str] = {}
         self._object_counter = 0
         self._chart_counter = 1
@@ -540,20 +542,21 @@ class PptxWriter:
                     if raw_media is None:
                         raw_media = b""
 
-                    m_ext = m_item.extension if m_item else "mp4"
-                    m_filename = f"media{self._media_counter}.{m_ext}"
-                    self._media_counter += 1
-                    m_part = f"ppt/media/{m_filename}"
-                    ct = (m_item.content_type if m_item else None) or guess_media_content_type(
-                        m_filename
-                    )
-                    self.pkg_writer.replace_part(m_part, raw_media, content_type=ct)
-
-                    p14_rid = slide_rels.add(REL_MEDIA, f"../media/{m_filename}")
-                    if m_item and m_item.is_audio:
-                        file_rid = slide_rels.add(REL_AUDIO, f"../media/{m_filename}")
+                    if m_item and self._is_source_media(m_item.media_path, raw_media):
+                        m_part = str(m_item.media_path)
                     else:
-                        file_rid = slide_rels.add(REL_VIDEO, f"../media/{m_filename}")
+                        m_ext = m_item.extension if m_item else "mp4"
+                        m_filename = f"media{self._media_counter}.{m_ext}"
+                        self._media_counter += 1
+                        m_part = f"ppt/media/{m_filename}"
+                        ct = (m_item.content_type if m_item else None) or guess_media_content_type(
+                            m_filename
+                        )
+                        self.pkg_writer.replace_part(m_part, raw_media, content_type=ct)
+
+                    p14_rid = self._media_rel(slide_rels, slide_part, REL_MEDIA, m_part)
+                    file_type = REL_AUDIO if m_item and m_item.is_audio else REL_VIDEO
+                    file_rid = self._media_rel(slide_rels, slide_part, file_type, m_part)
 
                     # 2. Poster image Part
                     raw_poster = m_item.poster_bytes if m_item else None
@@ -588,11 +591,14 @@ class PptxWriter:
                         if cand in ("png", "jpg", "jpeg", "gif", "bmp", "webp"):
                             p_ext = cand
 
-                    p_filename = f"image{self._media_counter}.{p_ext}"
-                    self._media_counter += 1
-                    p_part = f"ppt/media/{p_filename}"
-                    self.pkg_writer.replace_part(p_part, raw_poster, content_type=f"image/{p_ext}")
-                    poster_rid = slide_rels.add(REL_IMAGE, f"../media/{p_filename}")
+                    p_key = (m_item.poster_path if m_item else None) or (
+                        target_shape.media if target_shape else None
+                    )
+                    if self._is_source_media(p_key, raw_poster):
+                        p_part = str(p_key)
+                    else:
+                        p_part = self._write_image(raw_poster, p_ext, f"image/{p_ext}")
+                    poster_rid = self._media_rel(slide_rels, slide_part, REL_IMAGE, p_part)
 
                     media_cache[shape_id] = {
                         "poster": poster_rid,
@@ -729,17 +735,13 @@ class PptxWriter:
             decoded = decode_data_uri(media_key)
             if decoded is not None:
                 uri_bytes, uri_ext = decoded
-                m_filename = f"image{self._media_counter}.{uri_ext}"
-                self._media_counter += 1
-                self.pkg_writer.replace_part(
-                    f"ppt/media/{m_filename}",
-                    uri_bytes,
-                    content_type=image_content_type(uri_ext),
-                )
-                return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
+                part = self._write_image(uri_bytes, uri_ext, image_content_type(uri_ext))
+                return self._media_rel(slide_rels, slide_part, REL_IMAGE, part)
 
             media_map = self.pres.props.get("_media_map", {})
             raw_bytes = media_map.get(media_key)
+            if self._is_source_media(media_key, raw_bytes):
+                return self._media_rel(slide_rels, slide_part, REL_IMAGE, media_key)
             if raw_bytes is None and os.path.exists(media_key):
                 try:
                     raw_bytes = Path(media_key).read_bytes()
@@ -756,13 +758,40 @@ class PptxWriter:
             if "." in media_key:
                 ext = media_key.rsplit(".", 1)[-1].lower()
 
-            m_filename = f"image{self._media_counter}.{ext}"
-            self._media_counter += 1
-            m_part = f"ppt/media/{m_filename}"
-            self.pkg_writer.replace_part(m_part, raw_bytes, content_type=f"image/{ext}")
-            return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
+            part = self._write_image(raw_bytes, ext, f"image/{ext}")
+            return self._media_rel(slide_rels, slide_part, REL_IMAGE, part)
 
         return media_resolver
+
+    def _is_source_media(self, key: str | None, data: bytes | None) -> bool:
+        """True when ``key`` names media of the loaded file that still has its bytes (#951)."""
+        return (
+            self.source_pkg is not None
+            and key is not None
+            and key.startswith("ppt/media/")
+            and self.source_pkg.has_part(key)
+            and (data is None or data == self.source_pkg.read_part(key))
+        )
+
+    def _write_image(self, data: bytes, ext: str, content_type: str) -> str:
+        """Write a new picture, once per save however often the deck shows it; its part name."""
+        key = (ext, hashlib.sha256(data).hexdigest())
+        part = self._written_images.get(key)
+        if part is None:
+            part = f"ppt/media/image{self._media_counter}.{ext}"
+            self._media_counter += 1
+            self.pkg_writer.replace_part(part, data, content_type=content_type)
+            self._written_images[key] = part
+        return part
+
+    @staticmethod
+    def _media_rel(rels: RelationshipBuilder, owner: str, rel_type: str, part: str) -> str:
+        """The id of the relationship from ``owner`` to the media ``part``, added if missing."""
+        for rel in rels._relationships:
+            if rel.type == rel_type and rel.target_mode == "Internal":
+                if resolve_part_uri(owner, rel.target) == part:
+                    return str(rel.id)
+        return rels.add(rel_type, posixpath.relpath(part, posixpath.dirname(owner)))
 
     def _free_chart_number(self) -> int:
         """A number no chart and no chart's workbook uses, kept charts' included."""
