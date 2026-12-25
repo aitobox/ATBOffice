@@ -940,7 +940,7 @@ def _eq_item(state: dict[str, Any]) -> EqItem | None:
     begin: FieldBeginItem = state["item"]
     if begin.field_type != "EQ" or begin.locked or begin.dirty or begin.ff_data:
         return None
-    parts = [(text, r_pr) for text, r_pr in state.get("parts", []) if text]
+    parts = [(text, r_pr) for text, r_pr in state["item"].instr_parts or [] if text]
     return EqItem(parts, begin.r_pr) if parse_eq(begin.instr) is not None else None
 
 
@@ -2138,6 +2138,9 @@ class DocxReader:
                 if fl is not None:
                     r_pr.link = dict(fl)  # type: ignore[attr-defined]
 
+            if first_is_rpr and n_children == 1 and self._fstack:
+                self._keep_instr_part("", r_pr)
+
             it = iter(elem)
             if first_is_rpr:
                 next(it)
@@ -2237,15 +2240,7 @@ class DocxReader:
                 elif c_tag == "instrText" or c_tag == "delInstrText":
                     text = child.text or ""
                     if self._fstack:
-                        top = self._fstack[-1]
-                        instr_depth = sum(1 for f in self._fstack if f.get("phase") == "instr")
-                        if (
-                            top.get("phase") == "instr"
-                            and not top.get("nested")
-                            and (c_tag == "delInstrText" or instr_depth == 1)
-                        ):
-                            top["item"].instr += text
-                            top.setdefault("parts", []).append((text, r_pr))
+                        self._keep_instr_part(text, r_pr, deleted=c_tag == "delInstrText")
                     elif runs and isinstance(runs[-1], FieldBeginItem):
                         runs[-1].instr += text
                 elif c_tag == "pgNum":
@@ -2299,15 +2294,9 @@ class DocxReader:
                     c_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
                     runs.append(CommentRefItem(comment_id=str(c_id), r_pr=r_pr))
                 elif c_tag == "bookmarkStart":
-                    bm_attrs = _local_attrs(child)
-                    name = bm_attrs.get("name", "")
-                    b_id = int(bm_attrs.get("id", "0") or "0")
-                    runs.append(BookmarkStartItem(name=name, bookmark_id=b_id, r_pr=_new_r_pr()))
-                    if name:
-                        self.doc.props.setdefault("bookmarks", {})[name] = b_id
+                    self._parse_bookmark_mark(child, True, runs)
                 elif c_tag == "bookmarkEnd":
-                    b_id = int(_get_w_attr(child, "id", _W_ID, "0") or "0")
-                    runs.append(BookmarkEndItem(bookmark_id=b_id, r_pr=_new_r_pr()))
+                    self._parse_bookmark_mark(child, False, runs)
                 elif c_tag == "r":
                     self._parse_inline_element(child, runs, r_pr, link_info)
                 elif c_tag in _ALT_CONTENT_TAGS:
@@ -2394,16 +2383,10 @@ class DocxReader:
             runs.append(NoteRefItem(kind="en", note_id=n_id, r_pr=inherited_r_pr or _new_r_pr()))
 
         elif tag == "bookmarkStart":
-            bm_attrs = _local_attrs(elem)
-            name = bm_attrs.get("name", "")
-            b_id = int(bm_attrs.get("id", "0") or "0")
-            runs.append(BookmarkStartItem(name=name, bookmark_id=b_id, r_pr=_new_r_pr()))
-            if name:
-                self.doc.props.setdefault("bookmarks", {})[name] = b_id
+            self._parse_bookmark_mark(elem, True, runs)
 
         elif tag == "bookmarkEnd":
-            b_id = int(_get_w_attr(elem, "id", _W_ID, "0") or "0")
-            runs.append(BookmarkEndItem(bookmark_id=b_id, r_pr=_new_r_pr()))
+            self._parse_bookmark_mark(elem, False, runs)
 
         elif tag == "commentRangeStart":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
@@ -2724,6 +2707,31 @@ class DocxReader:
             space=space,
         )
 
+    def _keep_instr_part(self, text: str, r_pr: RunProperties, deleted: bool = False) -> None:
+        """Add one run of field code to the field that is being read, if it is in its code."""
+        top = self._fstack[-1]
+        if top.get("phase") != "instr" or top.get("nested"):
+            return
+        if deleted or sum(1 for f in self._fstack if f.get("phase") == "instr") == 1:
+            item = top["item"]
+            item.instr += text
+            if item.instr_parts is None:
+                item.instr_parts = []
+            item.instr_parts.append((text, r_pr))
+
+    def _parse_bookmark_mark(self, elem: ET.Element, start: bool, runs: list[RunItem]) -> None:
+        """Append a bookmark start or end, inline or tucked in by ``tuck_comment_marks``."""
+        attrs = dict(_local_attrs(elem))
+        lift = int(attrs.pop(LIFT, 0))
+        b_id = int(attrs.pop("id", "0") or "0")
+        if not start:
+            runs.append(BookmarkEndItem(b_id, _new_r_pr(), lift=lift, attrs=attrs or None))
+            return
+        name = attrs.pop("name", "")
+        runs.append(BookmarkStartItem(name, b_id, _new_r_pr(), lift=lift, attrs=attrs or None))
+        if name:
+            self.doc.props.setdefault("bookmarks", {})[name] = b_id
+
     def _parse_r_pr(self, r_pr_elem: ET.Element) -> RunProperties:
         """Parse <w:rPr> element into RunProperties."""
         return self._parse_r_pr_inner(r_pr_elem, False)[0]
@@ -2762,6 +2770,13 @@ class DocxReader:
                 if ascii_f:
                     d["font"] = ascii_f
                     d["font_explicit"] = True
+                    # A slot that names no face, or a theme font without one, stays unset.
+                    latin = (
+                        tf.resolve(f_attrs.get("asciiTheme")) or f_attrs.get("ascii"),
+                        tf.resolve(f_attrs.get("hAnsiTheme")) or f_attrs.get("hAnsi"),
+                    )
+                    if latin[0] != latin[1]:
+                        d["font_src"] = (ascii_f, *latin)
                 ea_f = tf.resolve(f_attrs.get("eastAsiaTheme")) or f_attrs.get("eastAsia")
                 if ea_f:
                     d["font_ea"] = ea_f
@@ -2770,6 +2785,7 @@ class DocxReader:
                 if cs_f:
                     d["font_cs"] = cs_f
                     d["font_cs_explicit"] = True
+                d["font_hint"] = f_attrs.get("hint") or None
             elif tag == "sz":
                 d["sz"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL), 12.0)
                 d["sz_explicit"] = True
@@ -2827,6 +2843,8 @@ class DocxReader:
                 v_val = _bool_val(child, True)
                 d["vanish"] = v_val
                 d["vanish_off"] = not v_val
+            elif tag == "webHidden":
+                d["web_hidden"] = _bool_val(child, True)
             elif tag == "highlight":
                 d["highlight"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "shd":

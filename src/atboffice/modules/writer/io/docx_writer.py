@@ -1140,11 +1140,13 @@ class DocxWriter:
             bm_s = ET.SubElement(parent, _w("bookmarkStart"))
             bm_s.set(_w("id"), str(item.bookmark_id))
             bm_s.set(_w("name"), item.name)
+            _finish_bookmark(bm_s, item)
             return
 
         if isinstance(item, BookmarkEndItem):
             bm_e = ET.SubElement(parent, _w("bookmarkEnd"))
             bm_e.set(_w("id"), str(item.bookmark_id))
+            _finish_bookmark(bm_e, item)
             return
 
         if isinstance(item, MoveRangeItem):
@@ -1261,11 +1263,21 @@ class DocxWriter:
             ff_data = getattr(item, "ff_data", None)
             if isinstance(ff_data, dict) and ff_data:
                 self._serialize_ff_data(fc, ff_data)
-            if item.instr:
-                r_instr = ET.SubElement(parent, _w("r"))
-                instr_elem = ET.SubElement(r_instr, _w("instrText"))
-                instr_elem.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-                instr_elem.text = item.instr
+            parts: list[tuple[str, RunProperties | None]] = [(item.instr, None)]
+            if item.instr_parts and "".join(t for t, _ in item.instr_parts) == item.instr:
+                parts = list(item.instr_parts)
+            for text, part_pr in parts:
+                r_instr = ET.Element(_w("r"))
+                if part_pr is not None:
+                    part_pr_elem = ET.Element(_w("rPr"))
+                    self._populate_r_pr(part_pr_elem, part_pr)
+                    self._finish_r_pr(r_instr, part_pr_elem)
+                if text:
+                    instr_elem = ET.SubElement(r_instr, _w("instrText"))
+                    instr_elem.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                    instr_elem.text = text
+                if len(r_instr) > 0:
+                    parent.append(r_instr)
 
         elif isinstance(item, FieldSeparateItem):
             fc = ET.SubElement(r_elem, _w("fldChar"))
@@ -1396,23 +1408,23 @@ class DocxWriter:
             r_style = ET.SubElement(r_pr_elem, _w("rStyle"))
             r_style.set(_w("val"), r_pr.style)
 
-        font_changed = (
-            r_pr.font != "Times New Roman"
-            or r_pr.font_ea != "SimSun"
-            or r_pr.font_cs != "Times New Roman"
-            or r_pr.font_explicit
-            or r_pr.font_ea_explicit
-            or r_pr.font_cs_explicit
-        )
-        if font_changed:
+        # Only the slots that are set: naming the default face in another one would override
+        # the face it inherits (#958).
+        fonts: dict[str, str | None] = {}
+        if r_pr.font_explicit or r_pr.font != "Times New Roman":
+            src = r_pr.font_src
+            same = src is not None and src[0] == r_pr.font
+            fonts["ascii"], fonts["hAnsi"] = src[1:] if src and same else (r_pr.font, r_pr.font)
+        if r_pr.font_ea_explicit or r_pr.font_ea != "SimSun":
+            fonts["eastAsia"] = r_pr.font_ea
+        if r_pr.font_cs_explicit or r_pr.font_cs != "Times New Roman":
+            fonts["cs"] = r_pr.font_cs
+        fonts["hint"] = r_pr.font_hint
+        if any(fonts.values()):
             r_fonts = ET.SubElement(r_pr_elem, _w("rFonts"))
-            if r_pr.font:
-                r_fonts.set(_w("ascii"), r_pr.font)
-                r_fonts.set(_w("hAnsi"), r_pr.font)
-            if r_pr.font_ea:
-                r_fonts.set(_w("eastAsia"), r_pr.font_ea)
-            if r_pr.font_cs:
-                r_fonts.set(_w("cs"), r_pr.font_cs)
+            for slot, face in fonts.items():
+                if face:
+                    r_fonts.set(_w(slot), face)
 
         for on, off, tag in (
             (r_pr.b, r_pr.b_off, "b"),
@@ -1458,6 +1470,11 @@ class DocxWriter:
             ET.SubElement(r_pr_elem, _w("vanish"))
         elif getattr(r_pr, "vanish_off", False):
             ET.SubElement(r_pr_elem, _w("vanish")).set(_w("val"), "0")
+
+        if r_pr.web_hidden is not None:
+            web_elem = ET.SubElement(r_pr_elem, _w("webHidden"))
+            if not r_pr.web_hidden:
+                web_elem.set(_w("val"), "0")
 
         if r_pr.kern:
             kern_elem = ET.SubElement(r_pr_elem, _w("kern"))
@@ -2985,6 +3002,14 @@ def _doc_grid_attrs(grid: DocGridProperties) -> dict[str, str] | None:
     if grid.char_space:
         attrs["charSpace"] = str(grid.char_space)
     return attrs
+
+
+def _finish_bookmark(mark: ET.Element, item: BookmarkStartItem | BookmarkEndItem) -> None:
+    """Add the attributes the model has no field for, and the note where the mark belongs."""
+    for name, value in (item.attrs or {}).items():
+        mark.set(_w(name), value)
+    if item.lift:
+        mark.set(LIFT, str(item.lift))
 
 
 def _write_width(parent: ET.Element, tag: str, width: float, w_type: str) -> None:

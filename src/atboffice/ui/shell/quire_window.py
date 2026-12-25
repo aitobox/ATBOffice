@@ -1088,6 +1088,8 @@ class QuireWindow(BaseOfficeWindow):
             def apply(r_pr: Any) -> None:
                 for name in fields:
                     setattr(r_pr, name, copy.deepcopy(getattr(new, name)))
+                    if name in ("font", "font_ea", "font_cs"):  # also when it is the default face
+                        setattr(r_pr, f"{name}_explicit", True)
 
             self._apply_dialog(lambda: canvas.format_range(apply))
         return dlg

@@ -95,31 +95,54 @@ class SymbolItem(RunItem):
 
 @dataclass
 class BookmarkStartItem(RunItem):
-    """Bookmark start marker."""
+    """Bookmark start marker.
+
+    ``lift`` is set when the file has the marker outside the paragraph; see
+    ``writer/io/comment_marks.py``. ``attrs`` are its other attributes by local name
+    (displacedByCustomXml, colFirst, colLast).
+    """
 
     name: str = ""
     bookmark_id: int = 0
+    lift: int = 0
+    attrs: dict[str, str] | None = None
 
     def __init__(
         self,
         name: str = "",
         bookmark_id: int = 0,
         r_pr: RunProperties | None = None,
+        *,
+        lift: int = 0,
+        attrs: dict[str, str] | None = None,
     ) -> None:
         super().__init__(t="bs", r_pr=r_pr or RunProperties())
         self.name = name
         self.bookmark_id = bookmark_id
+        self.lift = lift
+        self.attrs = attrs
 
 
 @dataclass
 class BookmarkEndItem(RunItem):
-    """Bookmark end marker."""
+    """Bookmark end marker, with ``lift`` and ``attrs`` as in ``BookmarkStartItem``."""
 
     bookmark_id: int = 0
+    lift: int = 0
+    attrs: dict[str, str] | None = None
 
-    def __init__(self, bookmark_id: int = 0, r_pr: RunProperties | None = None) -> None:
+    def __init__(
+        self,
+        bookmark_id: int = 0,
+        r_pr: RunProperties | None = None,
+        *,
+        lift: int = 0,
+        attrs: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(t="be", r_pr=r_pr or RunProperties())
         self.bookmark_id = bookmark_id
+        self.lift = lift
+        self.attrs = attrs
 
 
 @dataclass
@@ -132,6 +155,11 @@ class FieldBeginItem(RunItem):
     fid: str = ""
     dirty: bool = False
     ff_data: dict[str, Any] | None = None
+    # The code as read, run by run with its formatting. Written back while it still
+    # spells ``instr`` (#958).
+    instr_parts: list[tuple[str, RunProperties]] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def __init__(
         self,
@@ -151,6 +179,7 @@ class FieldBeginItem(RunItem):
         self.fid = fid
         self.dirty = dirty
         self.ff_data = ff_data
+        self.instr_parts = None
 
 
 @dataclass

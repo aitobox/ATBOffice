@@ -327,6 +327,12 @@ class RunProperties:
     w_scale: int = 100  # w:rPr/w:w horizontal text scaling percentage (100 = normal)
     position: float = 0.0  # w:rPr/w:position vertical offset in pt (positive = raised)
     vanish: bool = False  # w:rPr/w:vanish hidden text
+    # w:webHidden (None = unset) and w:rFonts/@w:hint, kept for the round trip (#958)
+    web_hidden: bool | None = None
+    font_hint: str | None = None
+    # The w:ascii and w:hAnsi faces as read, when they are not one and the same. They are
+    # written back while ``font`` is still the face they were read as (#958).
+    font_src: tuple[str, str | None, str | None] | None = field(default=None, repr=False)
     lang: str = "en-US"
     lang_ea: str = "zh-CN"
     rtl: bool = False
