@@ -25,9 +25,11 @@ from scripts.office_diff.paired_actions import (
     _apply_atb_ops_and_save,
     added_parts,
     comment_mark_drops,
+    duplicated_media,
     inspect_ooxml_semantics,
     layout_markup_drops,
     load_scenarios,
+    missing_xml_elements,
     paired_reopen_failures,
     prepare_office_ops,
     run_paired_scenarios,
@@ -311,6 +313,71 @@ def test_a_duplicated_chart_or_diagram_fails_the_scenario(scenario, tmp_path, mo
     record = summary["scenarios"][0]
     assert record["forbidden_added"] == [f"{prefix}copy2.xml"]
     assert "untouched_parts_duplicated" in record["xml_semantics"]["issues"]
+
+
+PPT_R6 = json.loads((SCENARIOS_DIR / "powerpoint_round6.json").read_text(encoding="utf-8"))
+ACTIVEX = next(s for s in PPT_R5 if s["topic"] == "activex")
+
+
+def _run_headless(scenario: dict, tmp_path: Path) -> tuple[dict, Path]:
+    summary = run_paired_scenarios(
+        "powerpoint",
+        [{**scenario, "verify": {**scenario["verify"], "compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    return summary["scenarios"][0], next(tmp_path.rglob("*_atb.ppt?"))
+
+
+def test_round6_powerpoint_covers_macros_and_flipped_gradients() -> None:
+    assert [s["topic"] for s in PPT_R6] == ["macros_vba", "gradfill_flip"]
+    for scenario in [*PPT_R6, ACTIVEX]:
+        assert scenario in load_scenarios("powerpoint", tier=f"focus:{scenario['topic']}")
+        assert "ppt/media/" in scenario["verify"]["forbid_added_prefixes"]
+
+
+@pytest.mark.parametrize("scenario", [*PPT_R6, ACTIVEX], ids=lambda s: s["id"])
+def test_round6_powerpoint_scenario_passes_headless(scenario, tmp_path) -> None:
+    record, saved = _run_headless(scenario, tmp_path)
+    assert record["status"] == "PASS_HEADLESS", record
+    with zipfile.ZipFile(record["fixture"]) as before, zipfile.ZipFile(saved) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        slides = [z.read("ppt/slides/slide1.xml") for z in (before, after)]
+        if "ppt/vbaProject.bin" in before.namelist():
+            assert before.read("ppt/vbaProject.bin") == after.read("ppt/vbaProject.bin")
+            assert b"macroEnabled" in after.read("[Content_Types].xml")
+    for mark in (b"<p:control ", b"<a:gradFill", b'rotWithShape="0"', b' flipH="1"'):
+        assert slides[0].count(mark) == slides[1].count(mark), mark
+
+
+def test_dropped_controls_and_copied_media_fail_the_scenario(tmp_path, monkeypatch) -> None:
+    def save_as_before(_profile, src, dst, _ops) -> dict:
+        """What a save did before #950 and #951."""
+        with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
+            for name in before.namelist():
+                data = before.read(name)
+                if name == "ppt/slides/slide1.xml":
+                    head, rest = data.split(b"<p:controls>")
+                    data = head + rest.split(b"</p:controls>")[1]
+                after.writestr(name, data)
+            after.writestr("ppt/media/image27.wmf", before.read("ppt/media/image1.wmf"))
+            after.writestr("ppt/media/image28.wmf", b"a new picture")
+        return {"ok": True}
+
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_as_before)
+    record, saved = _run_headless(ACTIVEX, tmp_path)
+    assert record["status"] == "FAIL"
+    assert record["missing_elements"] == ["ppt/slides/slide1.xml:controls"]
+    assert record["duplicated_media"] == ["ppt/media/image27.wmf"]
+    assert record["forbidden_added"] == ["ppt/media/image27.wmf", "ppt/media/image28.wmf"]
+    assert set(record["xml_semantics"]["issues"]) == {
+        "required_elements_missing",
+        "untouched_media_duplicated",
+        "untouched_parts_duplicated",
+    }
+    assert duplicated_media(Path(record["fixture"]), Path(record["fixture"])) == []
+    assert missing_xml_elements(saved, {"ppt/none.xml": ["a"]}) == ["ppt/none.xml:a"]
 
 
 def test_ui_audit_sets_the_style_again_before_each_walkthrough(tmp_path, monkeypatch) -> None:

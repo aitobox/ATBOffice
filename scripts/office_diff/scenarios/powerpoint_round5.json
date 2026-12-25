@@ -83,8 +83,14 @@
       "forbid_added_prefixes": [
         "ppt/charts/",
         "ppt/diagrams/",
-        "ppt/embeddings/"
-      ]
+        "ppt/embeddings/",
+        "ppt/media/"
+      ],
+      "require_xml_elements": {
+        "ppt/slides/slide1.xml": [
+          "controls"
+        ]
+      }
     }
   },
   {
