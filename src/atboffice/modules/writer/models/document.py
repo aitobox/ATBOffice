@@ -19,6 +19,7 @@ from atboffice.modules.writer.models.properties import (
     SectionProperties,
     TableProperties,
 )
+from atboffice.modules.writer.models.sources import Bibliography
 
 _NID_COUNTER = 1
 
@@ -525,6 +526,8 @@ class Document:
     # v:background o:targetscreensize (w, h): Word renders a gradient page background
     # for a screen of this size, which sets the spacing of its diagonal bands (#763).
     background_screen_size: tuple[float, float] | None = None
+    # The sources the document cites (#986)
+    bibliography: Bibliography = field(default_factory=Bibliography)
 
     def __post_init__(self) -> None:
         if not self.styles:
@@ -606,6 +609,15 @@ def insert_index(p: Paragraph, o: int) -> int:
     while i < len(p.runs) and p.runs[i].t in {"fe", "ce", "be", "sdts"}:
         i += 1
     return i
+
+
+def next_note_id(doc: Document, kind: str) -> str:
+    """A free number for a new footnote (``fn``) or endnote (``en``).
+
+    The separators of a file have numbers too, and a note must not take one of them (#984).
+    """
+    used = [*(doc.en if kind == "en" else doc.fn), *(doc.keep.get(f"{kind}_special") or {})]
+    return str(max([0, *(int(n) for n in used if str(n).lstrip("-").isdigit())]) + 1)
 
 
 def normalize(p: Paragraph) -> Paragraph:

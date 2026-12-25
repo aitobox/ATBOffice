@@ -40,6 +40,7 @@ from atboffice.modules.writer.models.document import (
     TextItem,
     ilen,
     info,
+    next_note_id,
     paras_between,
     plen,
     reindex,
@@ -370,8 +371,7 @@ def insert_footnote(canvas: Any, settings: dict[str, Any]) -> None:
         return
     kind = "en" if settings.get("type") == "endnote" else "fn"
     notes = canvas.doc.en if kind == "en" else canvas.doc.fn
-    numeric = [int(k) for k in notes if str(k).lstrip("-").isdigit()]
-    note_id = str(max([n for n in numeric if n > 0], default=0) + 1)
+    note_id = next_note_id(canvas.doc, kind)
     mark = settings.get("custom_mark", "") or ""
     p = current_paragraph(canvas)
     if p is None:
@@ -594,7 +594,7 @@ def update_fields(canvas: Any, all_fields: bool = False) -> int:
             if kind == "REF":
                 parts = instr.split()
                 result = _bookmark_text(doc, parts[1]) if len(parts) > 1 else None
-            elif kind in ("TOC", "SEQ", "INDEX", "HYPERLINK", "EQ", "FORMTEXT", "INCLUDEPICTURE"):
+            elif kind in _OTHER_FIELDS:
                 result = None  # rebuilt by their own commands, or not computed fields
             else:
                 ctx = FieldContext(
@@ -629,6 +629,11 @@ def headings(doc: Any, max_level: int = 3) -> list[tuple[int, str]]:
     return out
 
 
+#: Fields F9 leaves alone.
+_OTHER_FIELDS = frozenset(
+    {"TOC", "SEQ", "INDEX", "HYPERLINK", "EQ", "FORMTEXT", "INCLUDEPICTURE"}
+    | {"CITATION", "BIBLIOGRAPHY", "XE"}
+)
 _TOC_LEADERS = {".......": "dot", "-------": "hyphen", "_______": "underscore"}
 
 
@@ -1091,6 +1096,16 @@ def new_hf_story(doc: Any, sect: Any, kind: str, source: Story | None = None) ->
     return story
 
 
+#: What the Page Numbers dialog lists -> w:pgNumType/@w:fmt (#982).
+_PAGE_NUMBER_FORMATS = {
+    "1, 2, 3, ...": "decimal",
+    "a, b, c, ...": "lowerLetter",
+    "A, B, C, ...": "upperLetter",
+    "i, ii, iii, ...": "lowerRoman",
+    "I, II, III, ...": "upperRoman",
+}
+
+
 def apply_page_numbers(canvas: Any, settings: dict[str, Any]) -> None:
     """Insert → Page Numbers: a PAGE field in the header or footer."""
     doc = canvas.doc
@@ -1117,7 +1132,7 @@ def apply_page_numbers(canvas: Any, settings: dict[str, Any]) -> None:
     doc.sect.title_pg = not settings.get("show_first_page", True)
     fmt = settings.get("number_format")
     if fmt:
-        doc.sect.pg_num.fmt = fmt
+        doc.sect.pg_num.fmt = _PAGE_NUMBER_FORMATS.get(fmt, fmt)
     if not settings.get("continue_numbering", True):
         doc.sect.pg_num.start = int(settings.get("start_at", 1))
     else:
@@ -1603,8 +1618,10 @@ def set_language(canvas: Any, lang: str) -> None:
     def apply(r_pr: RunProperties) -> None:
         if re.match(r"^(zh|ja|ko)", lang):
             r_pr.lang_ea = lang
+            r_pr.lang_ea_explicit = True
         else:
             r_pr.lang = lang
+            r_pr.lang_explicit = True
 
     canvas.format_range(apply)
 

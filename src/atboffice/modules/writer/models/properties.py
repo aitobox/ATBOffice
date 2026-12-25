@@ -108,6 +108,11 @@ class PageNumberProperties:
 
     fmt: str = "decimal"  # "decimal", "upperRoman", "lowerRoman", etc.
     start: int | None = None
+    # w:chapStyle and w:chapSep (chapter numbers in page numbers), kept as read (#982)
+    chap_style: str | None = None
+    chap_sep: str | None = None
+    # True when w:fmt was written, so an explicit "decimal" survives the round trip (#982)
+    fmt_explicit: bool = field(default=False, repr=False, compare=False)
 
 
 @dataclass
@@ -139,6 +144,26 @@ class SectionProperties:
     # w:lnNumType (Page Layout > Line Numbers): countBy, start, distance (twips) and
     # restart (newPage / newSection / continuous) as written; None for no numbers.
     ln_num: dict[str, str] | None = None
+    # True when the element was written, so one that only says the default is kept (#982)
+    sect_type_explicit: bool = field(default=False, repr=False, compare=False)
+    pg_num_explicit: bool = field(default=False, repr=False, compare=False)
+    v_align_explicit: bool = field(default=False, repr=False, compare=False)
+    # w:pgSz/@w:code, the printer's number for the paper, and the size it was read with. It
+    # is written back while the paper still has that size (#982).
+    pg_sz_code: str | None = None
+    pg_sz_code_size: tuple[float, float] | None = field(default=None, repr=False, compare=False)
+    form_prot: bool | None = None  # w:formProt, None = unset
+    text_direction: str | None = None  # w:textDirection, None = unset
+    # Section elements without a model (w:footnotePr, w:paperSrc, ...) by name, as XML (#982)
+    kept_xml: dict[str, str] = field(default_factory=dict, repr=False)
+
+    def paper_code(self) -> str | None:
+        """``pg_sz_code`` while the paper has the size it stands for, turned or not."""
+        if not self.pg_sz_code or self.pg_sz_code_size is None:
+            return self.pg_sz_code
+        now, read = sorted((self.pg_w, self.pg_h)), sorted(self.pg_sz_code_size)
+        same = all(abs(a - b) <= 0.5 for a, b in zip(now, read))
+        return self.pg_sz_code if same else None
 
 
 @dataclass
@@ -153,6 +178,9 @@ class IndentProperties:
     left_explicit: bool = field(default=False, repr=False, compare=False)
     right_explicit: bool = field(default=False, repr=False, compare=False)
     first_line_explicit: bool = field(default=False, repr=False, compare=False)
+    # True for a w:firstLineChars="0" without a w:firstLine or w:hanging. It takes back an
+    # indent of the style, but not the hanging indent of a list (#985).
+    first_line_chars_zero: bool = field(default=False, repr=False, compare=False)
 
 
 @dataclass
@@ -251,7 +279,12 @@ class ParagraphProperties:
     top_line_punct: bool | None = None
     auto_space_de: bool | None = None
     auto_space_dn: bool | None = None
+    # w:adjustRightInd (None = unset), kept for the round trip (#983)
+    adjust_right_ind: bool | None = None
     jc_explicit: bool = field(default=False, repr=False, compare=False)
+    # ``jc`` and the w:jc it was read from, for one that says it another way ("start" of a
+    # right-to-left paragraph). Written back while ``jc`` is unedited (#983).
+    jc_src: tuple[str, str] | None = field(default=None, repr=False, compare=False)
     # w:cnfStyle attributes (paragraph, row and cell), kept for the round trip (#792)
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     chg: RevisionStamp | None = None
@@ -333,8 +366,21 @@ class RunProperties:
     # The w:ascii and w:hAnsi faces as read, when they are not one and the same. They are
     # written back while ``font`` is still the face they were read as (#958).
     font_src: tuple[str, str | None, str | None] | None = field(default=None, repr=False)
+    # The w:rFonts attributes as read, when one is a theme font, behind the three faces they
+    # were read as. Each is written back while its face is unedited (#983).
+    font_theme: tuple[tuple[str | None, ...], tuple[tuple[str, str], ...]] | None = field(
+        default=None, repr=False
+    )
+    # The w:color attributes of a theme colour or a written "auto", which overrides the style,
+    # behind the colour they were read as. Written back while that is unedited (#983).
+    color_src: tuple[str, tuple[tuple[str, str], ...]] | None = field(default=None, repr=False)
+    # w:noProof, w:bCs and w:iCs, None = unset. Kept for the round trip (#983).
+    no_proof: bool | None = None
+    b_cs: bool | None = None
+    i_cs: bool | None = None
     lang: str = "en-US"
     lang_ea: str = "zh-CN"
+    lang_bidi: str | None = None  # w:lang/@w:bidi, kept for the round trip (#983)
     rtl: bool = False
     link: dict[str, Any] | None = None
     ins: RevisionStamp | None = None
@@ -349,9 +395,10 @@ class RunProperties:
     position_explicit: bool = field(default=False, repr=False, compare=False)
     vert_explicit: bool = field(default=False, repr=False, compare=False)
     # True when w:lang set the language (val / eastAsia), so it cascades like other
-    # properties even when it equals the default (#764).
-    lang_explicit: bool = field(default=False, repr=False, compare=False)
-    lang_ea_explicit: bool = field(default=False, repr=False, compare=False)
+    # properties even when it equals the default (#764). Part of equality, so normalize()
+    # does not spread or drop a language (#983).
+    lang_explicit: bool = field(default=False, repr=False)
+    lang_ea_explicit: bool = field(default=False, repr=False)
     # True when w:u was set, so an explicit w:u="none" clears a style's underline (#762).
     u_explicit: bool = field(default=False, repr=False)
     # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run

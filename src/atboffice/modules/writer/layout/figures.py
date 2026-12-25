@@ -5,8 +5,9 @@
 
 from __future__ import annotations
 
+import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from atboffice.modules.writer.layout.toc import (
@@ -33,7 +34,11 @@ from atboffice.modules.writer.models.styles import ensure_builtin_style
 if TYPE_CHECKING:
     from atboffice.modules.writer.layout.pagination import PaginationResult
 
+logger = logging.getLogger(__name__)
+
 STYLE = "TableofFigures"
+#: Fields that show one paragraph for each entry.
+TABLE_FIELDS = frozenset({"TOC", "INDEX", "BIBLIOGRAPHY"})
 #: Caption labels Word offers in every document.
 DEFAULT_LABELS = ("Figure", "Table", "Equation")
 
@@ -180,24 +185,31 @@ def _block_lists(blocks: list[Any]) -> Iterator[list[Any]]:
                     yield from _block_lists(cell.blocks)
 
 
-def figures_fields(doc: Document) -> list[tuple[list[Any], Paragraph, FieldBeginItem]]:
-    """``(block list, first paragraph, begin mark)`` of every table of figures."""
+def fields_where(
+    doc: Document, wanted: Callable[[FieldBeginItem], bool]
+) -> list[tuple[list[Any], Paragraph, FieldBeginItem]]:
+    """``(block list, first paragraph, begin mark)`` of the ``wanted`` fields of the body."""
     return [
         (blocks, block, item)
         for blocks in _block_lists(doc.main.blocks)
         for block in blocks
         if isinstance(block, Paragraph)
         for item in block.runs
-        if isinstance(item, FieldBeginItem) and is_figures_field(item)
+        if isinstance(item, FieldBeginItem) and wanted(item)
     ]
 
 
+def figures_fields(doc: Document) -> list[tuple[list[Any], Paragraph, FieldBeginItem]]:
+    """``(block list, first paragraph, begin mark)`` of every table of figures."""
+    return fields_where(doc, is_figures_field)
+
+
 def after_table(blocks: list[Any], para: Paragraph) -> int:
-    """Index in ``blocks`` right after ``para``, or after the table (TOC field) it is in."""
+    """Index in ``blocks`` right after ``para``, or after the table (a field) it is in."""
     at = next(i for i, b in enumerate(blocks) if b is para)
     for start, block in enumerate(blocks[: at + 1]):
         for item in block.runs if isinstance(block, Paragraph) else ():
-            if isinstance(item, FieldBeginItem) and item.field_type == "TOC":
+            if isinstance(item, FieldBeginItem) and item.field_type in TABLE_FIELDS:
                 at = max(at, field_end(blocks, start, item)[0])  # no change if it ended before
     return at + 1
 
@@ -246,11 +258,24 @@ def rebuild_figures(
     if found is None:
         return
     blocks, first = found
+    leader = next((stop.leader for stop in first.p_pr.tabs if stop.align == "right"), "dot")
+    replace_entries(blocks, first, begin, build_figures(doc, begin, pages, empty_text, leader))
+
+
+def replace_entries(
+    blocks: list[Any], first: Paragraph, begin: FieldBeginItem, new: list[Paragraph]
+) -> None:
+    """Put ``new``, which holds the field again, where the field ``begin`` starts is now."""
     at = next(i for i, b in enumerate(blocks) if b is first)
     last, end = field_end(blocks, at, begin)
-    leader = next((stop.leader for stop in first.p_pr.tabs if stop.align == "right"), "dot")
-    new = build_figures(doc, begin, pages, empty_text, leader)
-
+    # Word puts an index in columns between two section breaks: one in the paragraph the
+    # field starts in, which ends the text before it, and one in the last entry (#986).
+    breaks = [b.sect for b in blocks[at:last] if isinstance(b, Paragraph) and b.sect is not None]
+    opening = getattr(first, "sect", None) if last > at else None
+    if opening is not None:
+        breaks = breaks[1:]
+    if len(breaks) > 1:
+        logger.warning("%d section breaks between entries were joined", len(breaks) - 1)
     head = first.runs[: next(i for i, it in enumerate(first.runs) if it is begin)]
     before, tail = [], []
     if end is not None:
@@ -261,10 +286,20 @@ def rebuild_figures(
         # Word closes the field in the paragraph after the entries: that one is not an entry.
         new[-1].runs.pop()
         _carry_over(blocks[at:last], head, new)
+        new[-1].sect = breaks[-1] if breaks else None
         blocks[at:last] = new
     else:
         _carry_over(blocks[at : last + 1], [*head, *tail], new)
         new[-1].runs += tail
         new[-1].sect = getattr(blocks[last], "sect", None)
+        if new[-1].sect is None and breaks:
+            new[-1].sect = breaks[-1]
         blocks[at : last + 1] = new
-    new[0].runs[0:0] = head
+    if opening is not None:
+        marks = [*head, *new[0].runs[:2]]  # the field and its separator
+        del new[0].runs[:2]
+        start = Paragraph(p_pr=first.p_pr, r_pr=first.r_pr, runs=marks, sect=opening)
+        blocks.insert(at, start)
+        start.p_pr.sdts, new[0].p_pr.sdts = new[0].p_pr.sdts, []
+    else:
+        new[0].runs[0:0] = head

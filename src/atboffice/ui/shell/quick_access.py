@@ -3,7 +3,7 @@
 
 """File > Customize Toolbar: the commands of the Ribbon's Quick Access Toolbar (#970).
 
-Written for any editor window with a Ribbon; Ledger offers it.
+Written for any editor window with a Ribbon; Ledger and Quire offer it.
 """
 
 from __future__ import annotations
@@ -38,4 +38,23 @@ def customize_quick_access(window: Any) -> bool:
     return True
 
 
-__all__ = ["customize_quick_access"]
+def register_customize_toolbar(window: Any) -> None:
+    """Register the command on ``window``."""
+    from atboffice.core.action_registry import ActionSpec
+    from atboffice.ui.icons import get_office_icon
+
+    registry = window.action_registry
+    if registry.get_spec("customizeToolbar") is None:
+        registry.register_action(
+            ActionSpec(
+                id="customizeToolbar",
+                label="自定义工具栏...",
+                icon=get_office_icon("options"),
+                tip="选择快速访问工具栏上的命令",
+            ),
+            parent=window,
+        )
+    registry.set_handler("customizeToolbar", lambda: customize_quick_access(window))
+
+
+__all__ = ["customize_quick_access", "register_customize_toolbar"]

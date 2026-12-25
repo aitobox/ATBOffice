@@ -401,14 +401,15 @@ def _first_para_with(doc, prefix: str) -> Paragraph:
     )
 
 
-def test_list_level_indent_beats_style_and_direct_chars_zero_wins() -> None:
+def test_list_level_indent_beats_style_and_direct_chars_zero() -> None:
     from atboffice.modules.writer.models.styles import resolve_p_props
 
     doc = read_docx(DOCX / "openxml-sdk__bullet-complex.docx")
     pp = resolve_p_props(doc, _first_para_with(doc, "Without access"))
     # level: left 420 hanging 420; style: firstLine 420; direct: firstLineChars="0"
     assert pp.ind.left == pytest.approx(21.0)
-    assert pp.ind.first_line == pytest.approx(0.0)
+    # Word 2010 keeps the hanging indent of the list (#985).
+    assert pp.ind.first_line == pytest.approx(-21.0)
 
 
 def test_list_number_takes_paragraph_mark_formatting() -> None:
@@ -420,7 +421,7 @@ def test_list_number_takes_paragraph_mark_formatting() -> None:
     assert label.font_family == "Times New Roman"
 
 
-def test_tab_after_bullet_goes_to_default_stop_from_margin() -> None:
+def test_tab_after_bullet_goes_to_the_hanging_indent() -> None:
     from atboffice.modules.writer.layout.portions import layout_paragraph
 
     doc = read_docx(DOCX / "openxml-sdk__bullet-complex.docx")
@@ -431,8 +432,8 @@ def test_tab_after_bullet_goes_to_default_stop_from_margin() -> None:
         if po.type == PortionType.TEXT and po.text.startswith("Without"):
             break
         x += po.width
-    # bullet at 21pt; the next default stop (defaultTabStop 720 = 36pt) from the margin
-    assert x == pytest.approx(36.0, abs=0.5)
+    # bullet at the margin; the text starts where its wrapped lines do (#985)
+    assert x == pytest.approx(21.0, abs=0.5)
 
 
 def test_default_stops_follow_last_custom_stop() -> None:
@@ -450,7 +451,7 @@ def test_wingdings_b2_is_a_four_pointed_star() -> None:
     assert map_symbol_char("", "Wingdings") == "✧"
 
 
-def test_explicit_zero_indent_round_trips(tmp_path) -> None:
+def test_hanging_indent_behind_chars_zero_round_trips(tmp_path) -> None:
     from atboffice.modules.writer.io.docx_writer import write_docx
     from atboffice.modules.writer.models.styles import resolve_p_props
 
@@ -459,7 +460,7 @@ def test_explicit_zero_indent_round_trips(tmp_path) -> None:
     write_docx(doc, out)
     again = read_docx(out)
     pp = resolve_p_props(again, _first_para_with(again, "Without access"))
-    assert pp.ind.first_line == pytest.approx(0.0)
+    assert pp.ind.first_line == pytest.approx(-21.0)
     assert pp.ind.left == pytest.approx(21.0)
 
 

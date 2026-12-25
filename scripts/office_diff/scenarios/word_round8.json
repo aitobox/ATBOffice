@@ -1,0 +1,119 @@
+[
+  {
+    "id": "wd-focus-r8-01-section-numbering-insert",
+    "tier": "focus:section_numbering",
+    "topic": "section_numbering",
+    "title": "Text in a section with its own page numbers",
+    "fixture": "tests/docs/word/craft/libreoffice__0007e985d7b0__tdf131936.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Section numbering round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Section numbering round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml"
+      ],
+      "require_xml_elements": {
+        "word/document.xml": [
+          "pgNumType",
+          "type",
+          "formProt",
+          "textDirection",
+          "bidi"
+        ]
+      },
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r8-02-theme-formatting-insert",
+    "tier": "focus:theme_formatting",
+    "topic": "theme_formatting",
+    "title": "Text after runs with theme fonts and colours",
+    "fixture": "tests/docs/word/craft/libreoffice__022c7f947eb9__tdf154478.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Theme formatting round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Theme formatting round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml"
+      ],
+      "require_xml_elements": {
+        "word/document.xml": [
+          "noProof",
+          "rFonts",
+          "color",
+          "iCs"
+        ]
+      },
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r8-03-picture-bullets-insert",
+    "tier": "focus:picture_bullets",
+    "topic": "picture_bullets",
+    "title": "Text after lists with picture bullets",
+    "fixture": "tests/docs/word/craft/openxml-sdk__bullet-complex.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Picture bullets round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Picture bullets round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml",
+        "word/numbering.xml",
+        "word/footer1.xml",
+        "word/footer2.xml"
+      ],
+      "require_xml_elements": {
+        "word/document.xml": [
+          "numPr",
+          "ind"
+        ],
+        "word/numbering.xml": [
+          "numPicBullet",
+          "lvlPicBulletId"
+        ]
+      },
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  }
+]

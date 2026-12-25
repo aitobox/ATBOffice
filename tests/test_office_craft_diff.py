@@ -905,11 +905,13 @@ def test_word_scenarios_keep_the_untouched_markup(scenario, tmp_path) -> None:
     assert untouched_markup_changes(*_saved(scenario, tmp_path)) == []
 
 
-def _replaced(src: Path, dst: Path, pattern: bytes, new: bytes) -> Path:
+def _replaced(
+    src: Path, dst: Path, pattern: bytes, new: bytes, part: str = "word/document.xml"
+) -> Path:
     with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
         for name in before.namelist():
             data = before.read(name)
-            if name == "word/document.xml":
+            if name == part:
                 data, changed = re.subn(pattern, new, data, count=1)
                 assert changed
             after.writestr(name, data)
@@ -962,8 +964,125 @@ def test_changed_untouched_markup_fails_the_scenario(
     assert record["untouched_markup_changes"][0].startswith(change)
 
 
+# -- round 8: section numbering, theme formatting, picture bullets (#987) ------------------
+
+WORD_R8 = json.loads((SCENARIOS_DIR / "word_round8.json").read_text(encoding="utf-8"))
+SECTION = "tests/docs/word/craft/libreoffice__0007e985d7b0__tdf131936.docx"
+NOTES = "tests/docs/word/craft/atb__footnotes_endnotes.docx"
+PLAIN = "tests/docs/word/craft/libreoffice__00028a1beb24__tdf123389.docx"
+
+
+def test_round8_word_covers_sections_themes_and_picture_bullets() -> None:
+    topics = ["section_numbering", "theme_formatting", "picture_bullets"]
+    assert [s["topic"] for s in WORD_R8] == topics
+    for scenario in WORD_R8:
+        assert scenario in load_scenarios("word", tier=f"focus:{scenario['topic']}")
+        assert (craft.REPO_ROOT / scenario["fixture"]).is_file()
+        assert all(op["params"]["at_end"] is True for op in scenario["atb_ops"])
+    assert {s["id"] for s in WORD_R8} <= {s["id"] for s in load_scenarios("word", tier="all")}
+
+
+@pytest.mark.parametrize("scenario", WORD_R8, ids=[s["id"] for s in WORD_R8])
+def test_round8_word_scenario_passes_headless(scenario, tmp_path) -> None:
+    summary = run_paired_scenarios(
+        "word",
+        [{**scenario, "verify": {**scenario["verify"], "compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    assert summary["passed"] == 1, summary["scenarios"]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "pattern", "new", "change", "part"),
+    [
+        (SECTION, rb"<w:pgNumType [^>]*/>", b"", "word/document.xml:pgNumType:1 -> 0", None),
+        (SECTION, rb"<w:type [^>]*/>", b"", "word/document.xml:sectPr/type:1 -> 0", None),
+        (SECTION, rb"<w:formProt [^>]*/>", b"", "word/document.xml:formProt:1 -> 0", None),
+        (SECTION, rb"<w:bidi(?: [^>]*)?/>", b"", "word/document.xml:bidi:1 -> 0", None),
+        (TOC, rb"<w:noProof/>", b"", "noProof:", None),
+        (TOC, rb' w:asciiTheme="[^"]*"', b"", "rFonts/asciiTheme:", None),
+        (TOC, rb' w:hAnsiTheme="[^"]*"', b"", "rFonts/hAnsiTheme:", None),
+        (TOC, rb'(Theme="\w+") w:eastAsiaTheme="[^"]*"', rb"\1", "rFonts/eastAsiaTheme:", None),
+        (
+            NOTES,
+            rb"<w:pPr><w:spacing [^>]*/></w:pPr>",
+            b"",
+            "word/footnotes.xml:separator/pPr:1 -> 0",
+            "word/footnotes.xml",
+        ),
+        (
+            NOTES,
+            rb"<w:pPr><w:spacing [^>]*/></w:pPr>",
+            b"",
+            "word/endnotes.xml:separator/pPr:1 -> 0",
+            "word/endnotes.xml",
+        ),
+        (
+            PLAIN,
+            rb"(<w:r(?: [^>]*)?>)(<w:t)",
+            rb'\1<w:rPr><w:lang w:val="en-US"/></w:rPr>\2',
+            "lang:0 -> ",
+            None,
+        ),
+        (
+            PLAIN,
+            rb"</w:tblPr>",
+            b'<w:tblCellMar><w:left w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr>',
+            "word/document.xml:tblCellMar:0 -> 1",
+            None,
+        ),
+    ],
+    ids=(
+        "pgNumType type formProt bidi noProof asciiTheme hAnsiTheme eastAsiaTheme"
+        " footnotes endnotes lang tblCellMar"
+    ).split(),
+)
+def test_changed_details_fail_the_scenario(
+    fixture, pattern, new, change, part, tmp_path, monkeypatch
+) -> None:
+    def save_changed(_profile, src, dst, _ops) -> dict:
+        _replaced(src, dst, pattern, new, part or "word/document.xml")
+        return {"ok": True}
+
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_changed)
+    summary = run_paired_scenarios(
+        "word",
+        [{**WORD_R8[0], "fixture": fixture, "verify": {"compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    record = summary["scenarios"][0]
+    assert summary["failed"] == 1
+    assert "untouched_markup_changed" in record["xml_semantics"]["issues"]
+    assert len(record["untouched_markup_changes"]) == 1, record["untouched_markup_changes"]
+    assert record["untouched_markup_changes"][0].startswith(change)
+
+
+def test_a_lost_theme_colour_is_a_change(tmp_path) -> None:
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    def write(name: str, color: str) -> Path:
+        run = f"<w:r><w:rPr><w:color {color}/></w:rPr><w:t>abc</w:t></w:r>"
+        with zipfile.ZipFile(tmp_path / name, "w") as zf:
+            zf.writestr(
+                "word/document.xml",
+                f'<w:document xmlns:w="{ns}"><w:body><w:p>{run}</w:p></w:body></w:document>',
+            )
+        return tmp_path / name
+
+    themed = write("themed.docx", 'w:val="365F91" w:themeColor="accent1"')
+    plain = write("plain.docx", 'w:val="365F91"')
+    assert untouched_markup_changes(themed, plain) == [
+        "color/themeColor:3 -> 0 in 'word/document.xml: abc'"
+    ]
+    assert untouched_markup_changes(plain, themed) == []
+
+
 def test_joined_runs_are_no_loss(tmp_path) -> None:
-    run = '<w:r><w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr><w:t>{}</w:t></w:r>'
+    run = '<w:r><w:rPr><w:rFonts w:hint="eastAsia"/><w:noProof/></w:rPr><w:t>{}</w:t></w:r>'
     ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
     def write(name: str, *texts: str) -> Path:

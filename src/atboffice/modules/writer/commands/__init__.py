@@ -20,7 +20,9 @@ def quire_commands() -> list[CommandSpec]:
     from atboffice.modules.writer.commands import (
         asian_text,
         building_blocks,
+        citations,
         format,
+        index,
         insert,
         links,
         mailings,
@@ -60,6 +62,8 @@ def quire_commands() -> list[CommandSpec]:
         tables,
         table_layout,
         references,
+        citations,
+        index,
         review,
         sections,
     ):

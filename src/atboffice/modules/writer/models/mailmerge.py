@@ -23,13 +23,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from atboffice.modules.writer.models.document import (
+    Cell,
     Document,
     FieldBeginItem,
     FieldEndItem,
     FieldSeparateItem,
+    NoteRefItem,
     Paragraph,
+    Row,
     RunItem,
+    Table,
     TextItem,
+    next_note_id,
+    reindex,
 )
 from atboffice.modules.writer.models.field import (
     apply_field_formatting,
@@ -546,8 +552,8 @@ class MailMergeEngine:
         moves it on for the rest of the letter.
         """
         new_p = Paragraph(
-            id=src_p.id,
             p_pr=copy.deepcopy(src_p.p_pr),
+            r_pr=copy.deepcopy(src_p.r_pr),
             sect=copy.deepcopy(src_p.sect) if src_p.sect else None,
         )
         if hasattr(src_p, "_was_address_block"):
@@ -615,41 +621,122 @@ class MailMergeEngine:
         orig_title = src_doc.props.get("title") or "Document"
         merged_doc.props["title"] = f"{orig_title} (merged)"
 
-        merged_paras: list[Paragraph] = []
+        merged_doc.bibliography = copy.deepcopy(src_doc.bibliography)
+        merged_doc.background = copy.deepcopy(src_doc.background)
+        merged_doc.theme_colors = dict(src_doc.theme_colors)
+        # Pictures, headers and what Quire has no model for live in the file it was read from.
+        merged_doc.keep = dict(src_doc.keep)
+        for name in ("_source_pkg", "_doc_format"):
+            if hasattr(src_doc, name):
+                setattr(merged_doc, name, getattr(src_doc, name))
 
         for question in questions(src_doc):
             self.answers.setdefault(question.bookmark, question.default)
 
+        merged: list[Any] = []
+        source = _source_blocks(src_doc)
         record = [0]
         while record[0] < len(active_recs):
-            # Process paragraphs for this recipient
-            rec_paras: list[Paragraph] = []
-            for p in src_doc.main.paras:
-                merged_p = self._clone_and_merge_paragraph(p, record)
+            blocks = self._merge_blocks(source, record)
+            _own_notes(src_doc, merged_doc, blocks)
 
-                # Blank-line suppression:
-                # If paragraph was part of an address block and is empty, suppress it
-                if getattr(merged_p, "_was_address_block", False):
-                    p_text = "".join(
-                        r.text for r in merged_p.runs if isinstance(r, TextItem)
-                    ).strip()
-                    if not p_text:
-                        continue
-
-                rec_paras.append(merged_p)
-
-            # In letters mode, add nextPage section break on the last paragraph of each recipient
+            # In letters mode, a section break ends the letter of each recipient.
             record[0] += 1
             if self.doc_type != "directory" and record[0] < len(active_recs):
-                if not rec_paras:
-                    rec_paras.append(Paragraph())
-                last_p = rec_paras[-1]
-                # Attach nextPage section property
-                sec = copy.deepcopy(src_doc.sect)
-                sec.type = "nextPage"
-                last_p.sect = sec
+                last = blocks[-1] if blocks else None
+                if not isinstance(last, Paragraph) or last.sect is not None:
+                    last = Paragraph()
+                    blocks.append(last)
+                last.sect = copy.deepcopy(src_doc.sect)
+            if merged and self.doc_type != "directory":
+                # The type of a section says how it starts itself, so the first one of a
+                # letter puts it on a new page; those after it start as in the letter.
+                own = (b.sect for b in blocks if isinstance(b, Paragraph) and b.sect is not None)
+                first = next(own, merged_doc.sect)
+                if first.sect_type not in ("nextPage", "oddPage", "evenPage"):
+                    first.sect_type = "nextPage"
+            merged.extend(blocks)
 
-            merged_paras.extend(rec_paras)
-
-        merged_doc.main.paras = merged_paras
+        merged_doc.main.blocks = merged or [Paragraph()]
+        reindex(merged_doc)
         return merged_doc
+
+    def _merge_blocks(self, blocks: list[Any], record: list[int]) -> list[Any]:
+        """``blocks`` with the data of the record, tables and their cells included."""
+        out: list[Any] = []
+        for block in blocks:
+            if isinstance(block, Table):
+                out.append(self._merge_table(block, record))
+                continue
+            merged_p = self._clone_and_merge_paragraph(block, record)
+            # Blank-line suppression: an address line without a value takes no room.
+            if getattr(merged_p, "_was_address_block", False):
+                if not "".join(r.text for r in merged_p.runs if isinstance(r, TextItem)).strip():
+                    continue
+            out.append(merged_p)
+        return out
+
+    def _merge_table(self, table: Table, record: list[int]) -> Table:
+        new = copy.deepcopy(table)
+        for row in new.rows:
+            for cell in row.cells:
+                goes_on = _has_next_rule(cell.blocks)
+                blocks = self._merge_blocks(cell.blocks, record)
+                if goes_on and record[0] >= self.active_record_count():
+                    blocks = []  # a label after the last recipient stays empty
+                cell.blocks = blocks or [Paragraph()]
+        # The copies need ids of their own, like the paragraphs.
+        return Table(
+            tbl_pr=new.tbl_pr,
+            grid=new.grid,
+            rows=[
+                Row(
+                    tr_pr=row.tr_pr,
+                    cells=[
+                        Cell(tc_pr=c.tc_pr, blocks=c.blocks, sdts=c.sdts, sdte=c.sdte)
+                        for c in row.cells
+                    ],
+                    sdts=row.sdts,
+                    sdte=row.sdte,
+                )
+                for row in new.rows
+            ],
+            sdts=new.sdts,
+            sdte=new.sdte,
+        )
+
+
+def _source_blocks(doc: Document) -> list[Any]:
+    """The blocks of the body; the paragraphs when a caller filled in only those."""
+    inside = {id(block) for block in doc.blocks}
+    if any(id(p) not in inside for p in doc.main.paras):
+        return list(doc.main.paras)
+    return doc.main.blocks
+
+
+def _has_next_rule(blocks: list[Any]) -> bool:
+    return any(
+        rule_kind(getattr(item, "instr", "")) == "NEXT"
+        for block in blocks
+        if isinstance(block, Paragraph)
+        for item in block.runs
+    )
+
+
+def _own_notes(src: Document, merged: Document, blocks: list[Any]) -> None:
+    """Give each letter its own footnotes and endnotes, and leave out the comments."""
+    for block in blocks:
+        if isinstance(block, Table):
+            for row in block.rows:
+                for cell in row.cells:
+                    _own_notes(src, merged, cell.blocks)
+            continue
+        block.runs = [item for item in block.runs if item.t not in ("cs", "ce", "cr")]
+        for item in block.runs:
+            if not isinstance(item, NoteRefItem):
+                continue
+            old, new = (src.en, merged.en) if item.kind == "en" else (src.fn, merged.fn)
+            story = old.get(str(item.note_id))
+            if story is not None:
+                item.note_id = next_note_id(merged, item.kind)
+                new[item.note_id] = copy.deepcopy(story)

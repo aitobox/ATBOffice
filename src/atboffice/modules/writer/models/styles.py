@@ -188,6 +188,25 @@ def builtin_styles() -> dict[str, Style]:
         p_pr=ParagraphProperties(sp=SpacingProperties(after=2.0)),
     )
 
+    add("IndexHeading", "index heading", "paragraph", next_s="Index1", r_pr=RunProperties(b=True))
+    for i in range(1, 10):
+        add(
+            f"Index{i}",
+            f"index {i}",
+            "paragraph",
+            based_on="Normal",
+            next_s="Normal",
+            p_pr=ParagraphProperties(ind=IndentProperties(left=i * 12.0, first_line=-12.0)),
+        )
+    add(
+        "Bibliography",
+        "Bibliography",
+        "paragraph",
+        based_on="Normal",
+        next_s="Normal",
+        p_pr=ParagraphProperties(ind=IndentProperties(left=36.0, first_line=-36.0)),
+    )
+
     # Lists
     add(
         "ListBullet",
@@ -221,7 +240,8 @@ def builtin_styles() -> dict[str, Style]:
     add("Emphasis", "Emphasis", "character", based_on=None, r_pr=RunProperties(i=True))
 
     # Table Styles
-    add("TableNormal", "Normal Table", "table", based_on=None, is_default=True)
+    plain = add("TableNormal", "Normal Table", "table", based_on=None, is_default=True)
+    plain.tbl_pr = {"cell_mar": {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}}
     add("TableGrid", "Table Grid", "table", based_on="TableNormal")
 
     return styles
@@ -233,11 +253,14 @@ def ensure_builtin_style(doc: Any, style_id: str) -> str:
     A file may hold the style under another id, so it is looked up by name too.
     """
     if style_id in doc.styles:
+        # A placeholder the reader adds is not saved with the file until it is used (#986).
+        doc.styles[style_id].builtin = False
         return style_id
     style = builtin_styles()[style_id]
     for found in doc.styles.values():
         if found.style_type == style.style_type and found.name.lower() == style.name.lower():
             return found.id
+    style.builtin = False
     doc.styles[style_id] = style
     return style_id
 
@@ -366,6 +389,8 @@ def _merge_p_props_into(
         res.jc_explicit = True
     if over.bidi is not None:
         res.bidi = over.bidi
+    if over.adjust_right_ind is not None:
+        res.adjust_right_ind = over.adjust_right_ind
     if over.contextual is not None:
         res.contextual = over.contextual
     if over.snap_to_grid is not None:
@@ -402,6 +427,11 @@ def _merge_p_props_into(
     if o_ind.first_line != 0.0 or o_ind.first_line_explicit:
         r_ind.first_line = o_ind.first_line
         r_ind.first_line_explicit = True
+    elif o_ind.first_line_chars_zero:
+        num = over.num if over.num is not None else res.num
+        if num is None or str(num.id) in ("0", "") or r_ind.first_line >= 0.0:
+            r_ind.first_line = 0.0
+            r_ind.first_line_explicit = True
 
     # Spacing
     o_sp = over.sp
@@ -716,6 +746,7 @@ def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -
         or ind.right_explicit
         or ind.first_line != 0.0
         or ind.first_line_explicit
+        or ind.first_line_chars_zero
     ):
         return True
     sp = over.sp

@@ -31,6 +31,7 @@ from atboffice.modules.writer.io.docx_shapes import (
     parse_wsp,
 )
 from atboffice.modules.writer.io.markup_compat import read_ignorable
+from atboffice.modules.writer.io.sources_part import read_sources
 from atboffice.modules.writer.io.vml_style import (
     VML_LENGTH_KEYS,
     vml_css_length_pt,
@@ -362,6 +363,22 @@ _NOT_PLAIN_R_PR = frozenset(
     {"shd", "bdr", "eastAsianLayout", "fitText", "rPrChange", *W14_ORDER}
     | {"ins", "del", "moveTo", "moveFrom"}
 )
+
+# Children of w:sectPr without a model, kept as XML (#982).
+_KEPT_SECT_TAGS = frozenset(
+    {"footnotePr", "endnotePr", "paperSrc", "noEndnote", "bidi", "rtlGutter"}
+)
+
+# Notes that are the lines Word draws above the notes. Kept as XML by number (#984).
+_NOTE_SPECIALS = frozenset({"separator", "continuationSeparator", "continuationNotice"})
+
+#: The fields of RunProperties for the faces, and the w:rFonts attributes behind them.
+THEME_FONT_SLOTS = (
+    ("font", ("ascii", "hAnsi", "asciiTheme", "hAnsiTheme")),
+    ("font_ea", ("eastAsia", "eastAsiaTheme")),
+    ("font_cs", ("cs", "cstheme")),
+)
+_THEME_FONT_ATTRS = ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")
 
 _OBJ_NEW = object.__new__
 _OBJ_SETATTR = object.__setattr__
@@ -943,7 +960,8 @@ def _own_xml(elem: ET.Element) -> str:
     alone = copy.deepcopy(elem)
     alone.tail = None
     ET.cleanup_namespaces(alone)
-    return str(ET.tostring(alone, encoding="unicode"))
+    text = str(ET.tostring(alone, encoding="unicode"))
+    return normalize_strict_namespaces(text) or text
 
 
 def _eq_item(state: dict[str, Any]) -> EqItem | None:
@@ -1286,6 +1304,7 @@ class DocxReader:
         self._parse_footnotes()
         self._parse_endnotes()
         self._parse_comments()
+        self._parse_sources()
         from atboffice.modules.writer.layout.portions import compute_lists
 
         compute_lists(self.doc)
@@ -2467,6 +2486,7 @@ class DocxReader:
         style = "Normal"
         jc = "left"
         jc_explicit = False
+        adjust_right_ind: bool | None = None
         bidi: bool | None = None
         sp: SpacingProperties | None = None
         ind: IndentProperties | None = None
@@ -2584,7 +2604,8 @@ class DocxReader:
                 chars_fl = i_attrs.get("firstLineChars")
                 if chars_fl is not None and not ind_obj.first_line_explicit:
                     ind_obj.first_line = _chars_to_pt(chars_fl)
-                    ind_obj.first_line_explicit = True
+                    ind_obj.first_line_explicit = ind_obj.first_line != 0.0
+                    ind_obj.first_line_chars_zero = ind_obj.first_line == 0.0
                 ind = ind_obj
             elif tag == "jc":
                 jc_val = _get_w_attr(child, "val", _W_VAL)
@@ -2657,6 +2678,8 @@ class DocxReader:
                 tabs = tab_list
             elif tag == "bidi":
                 bidi = _bool_val(child, True)
+            elif tag == "adjustRightInd":
+                adjust_right_ind = _bool_val(child, True)
             elif tag == "contextualSpacing":
                 contextual = _bool_val(child, True)
             elif tag == "snapToGrid":
@@ -2703,7 +2726,9 @@ class DocxReader:
             **asian,
             borders=p_borders,
             shd=p_shd,
+            adjust_right_ind=adjust_right_ind,
             jc_explicit=jc_explicit,
+            jc_src=(jc, raw_jc) if raw_jc is not None and (bidi or raw_jc != jc) else None,
             cnf=cnf,
         )
         return p_pr, r_pr_elem, sect_elem
@@ -2827,6 +2852,13 @@ class DocxReader:
                     d["font_cs"] = cs_f
                     d["font_cs_explicit"] = True
                 d["font_hint"] = f_attrs.get("hint") or None
+                if any(f_attrs.get(name) for name in _THEME_FONT_ATTRS):
+                    # None for a face the element does not mention: a choice of it is an edit.
+                    faces = tuple(
+                        d[face] if any(f_attrs.get(slot) for slot in slots) else None
+                        for face, slots in THEME_FONT_SLOTS
+                    )
+                    d["font_theme"] = (faces, tuple(f_attrs.items()))
             elif tag == "sz":
                 d["sz"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL), 12.0)
                 d["sz_explicit"] = True
@@ -2842,6 +2874,7 @@ class DocxReader:
                 if ea_lang:
                     d["lang_ea"] = ea_lang
                     d["lang_ea_explicit"] = True
+                d["lang_bidi"] = l_attrs.get("bidi") or None
             elif tag == "b":
                 b_val = _bool_val(child, True)
                 d["b"] = b_val
@@ -2850,6 +2883,15 @@ class DocxReader:
                 c_val = _get_w_attr(child, "val", _W_VAL)
                 if c_val:
                     d["color"] = c_val if c_val.lower() == "auto" else f"#{c_val.upper()}"
+                c_attrs = _local_attrs(child)
+                if c_attrs.get("themeColor") or (c_val or "").lower() == "auto":
+                    d["color_src"] = (d["color"], tuple(c_attrs.items()))
+            elif tag == "noProof":
+                d["no_proof"] = _bool_val(child, True)
+            elif tag == "bCs":
+                d["b_cs"] = _bool_val(child, True)
+            elif tag == "iCs":
+                d["i_cs"] = _bool_val(child, True)
             elif tag == "rStyle":
                 d["style"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "i":
@@ -3397,12 +3439,23 @@ class DocxReader:
                     if k in ("countBy", "start", "distance", "restart")
                 }
                 sect.ln_num = ln_attrs
+            elif local == "formProt":
+                sect.form_prot = _bool_val(child, True)
+            elif local == "textDirection":
+                sect.text_direction = _get_w_attr(child, "val", _W_VAL) or None
+            elif local == "vAlign":
+                sect.v_align = _get_w_attr(child, "val", _W_VAL) or "top"
+                sect.v_align_explicit = True
+            elif local in _KEPT_SECT_TAGS:
+                sect.kept_xml[local] = _own_xml(child)
 
         if pg_sz_elem is not None:
             sz_attrs = _local_attrs(pg_sz_elem)
             sect.pg_w = _twips_to_pt(sz_attrs.get("w"), 612.0)
             sect.pg_h = _twips_to_pt(sz_attrs.get("h"), 792.0)
             sect.orient = sz_attrs.get("orient", "portrait")
+            sect.pg_sz_code = sz_attrs.get("code") or None
+            sect.pg_sz_code_size = (sect.pg_w, sect.pg_h)
 
         if pg_mar_elem is not None:
             mar_attrs = _local_attrs(pg_mar_elem)
@@ -3442,6 +3495,7 @@ class DocxReader:
 
         if type_elem is not None:
             sect.sect_type = _get_w_attr(type_elem, "val", _W_VAL, "nextPage")
+            sect.sect_type_explicit = True
 
         if title_pg_seen:
             sect.title_pg = True
@@ -3456,7 +3510,14 @@ class DocxReader:
                     start_val = int(start_raw)
                 except ValueError:
                     start_val = None
-            sect.pg_num = PageNumberProperties(fmt=fmt, start=start_val)
+            sect.pg_num = PageNumberProperties(
+                fmt=fmt,
+                start=start_val,
+                chap_style=pn_attrs.get("chapStyle") or None,
+                chap_sep=pn_attrs.get("chapSep") or None,
+                fmt_explicit=bool(pn_attrs.get("fmt")),
+            )
+            sect.pg_num_explicit = True
 
         # Header and Footer References
         refs: dict[str, dict[str, str]] = {"hdr": {}, "ftr": {}}
@@ -3545,7 +3606,8 @@ class DocxReader:
                 if _local_tag(fn) != "footnote":
                     continue
                 fn_type = _get_attr(fn, "type", "normal")
-                if fn_type in ("separator", "continuationSeparator", "continuationNotice"):
+                if fn_type in _NOTE_SPECIALS:
+                    self.doc.keep.setdefault("fn_special", {})[_get_attr(fn, "id")] = _own_xml(fn)
                     continue
                 fn_id = _get_attr(fn, "id")
                 if not fn_id:
@@ -3572,7 +3634,8 @@ class DocxReader:
                 if _local_tag(en) != "endnote":
                     continue
                 en_type = _get_attr(en, "type", "normal")
-                if en_type in ("separator", "continuationSeparator", "continuationNotice"):
+                if en_type in _NOTE_SPECIALS:
+                    self.doc.keep.setdefault("en_special", {})[_get_attr(en, "id")] = _own_xml(en)
                     continue
                 en_id = _get_attr(en, "id")
                 if not en_id:
@@ -3586,6 +3649,14 @@ class DocxReader:
                 )
         except Exception:
             logger.warning("Could not read the endnotes part %s", en_path, exc_info=True)
+
+    def _parse_sources(self) -> None:
+        """Read the sources the document cites (#986)."""
+        assert self.pkg is not None
+        found = read_sources(self.pkg, self.main_path)
+        if found is not None:
+            part, self.doc.bibliography = found
+            self.doc.keep["sources_part"] = (part, list(self.doc.bibliography.sources))
 
     def _parse_comments(self) -> None:
         """Parse word/comments.xml and word/commentsExtended.xml into doc.comments."""

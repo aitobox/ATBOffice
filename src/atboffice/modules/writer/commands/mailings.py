@@ -5,29 +5,42 @@
 
 from __future__ import annotations
 
+import copy
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.writer.commands._common import TextRange, quire
+from atboffice.modules.writer.commands._common import TextRange, fresh, quire, run_props_at
 from atboffice.modules.writer.commands.insert import (
     _insert_at_range,
     _tracked,
     field_items,
 )
 from atboffice.modules.writer.commands.session import WRITER, QuireSession
-from atboffice.modules.writer.models.field import update_fields
+from atboffice.modules.writer.models.document import (
+    Cell,
+    Document,
+    FieldBeginItem,
+    Paragraph,
+    Table,
+    info,
+    reindex,
+)
+from atboffice.modules.writer.models.field import parse_field_instruction, update_fields
 from atboffice.modules.writer.models.mailmerge import ADDRESS_FIELDS, MailMergeEngine
 from atboffice.modules.writer.models.merge_rules import (
+    NESTED_RE,
     NEXT_CODE,
     OPERATORS,
     Question,
     ask_code,
     if_code,
 )
+from atboffice.modules.writer.models.position import DocPos
 
 
 def merge_engine(q: QuireSession) -> MailMergeEngine:
@@ -178,6 +191,115 @@ def find_recipient(session: DocumentSession, params: FindRecipientParams) -> dic
     return {"found": True, "record": position + 1}
 
 
+@dataclass
+class GoToRecordParams:
+    """Show the recipient at ``record``, counted from 1 among the included ones."""
+
+    record: int
+
+
+def go_to_record(session: DocumentSession, params: GoToRecordParams) -> dict[str, Any]:
+    q = quire(session)
+    _source(q)
+    engine = merge_engine(q)
+    count = engine.active_record_count()
+    if not 1 <= params.record <= count:
+        raise CommandError(ERROR_INVALID_PARAMS, f"record must be 1..{count}")
+    engine.current_record = params.record - 1
+    _show(q)
+    return {"record": params.record, "records": count}
+
+
+@dataclass
+class UpdateLabelsParams:
+    """No parameters."""
+
+
+def _label_cells(table: Table) -> list[Cell]:
+    """The cells that are labels: as wide as the first one, so not the gaps between them."""
+    width = table.rows[0].cells[0].tc_pr.w
+    return [
+        cell
+        for row in table.rows
+        for cell in row.cells
+        if cell.tc_pr.v_merge != "continue" and abs(cell.tc_pr.w - width) <= 1.0
+    ]
+
+
+def update_labels(session: DocumentSession, params: UpdateLabelsParams) -> dict[str, Any]:
+    q = quire(session)
+    doc = fresh(q.document)
+    table = next((b for b in doc.main.blocks if isinstance(b, Table) and b.rows), None)
+    labels = _label_cells(table) if table is not None and table.rows[0].cells else []
+    if len(labels) < 2:
+        raise CommandError(ERROR_INVALID_PARAMS, safe_tr("请先插入一个表格，每个标签占一个单元格"))
+    first, *others = labels
+    if any(isinstance(block, Table) for block in first.blocks):
+        raise CommandError(ERROR_INVALID_PARAMS, safe_tr("第一个标签中不能包含表格"))
+
+    def mutate() -> None:
+        for cell in others:
+            blocks = [
+                Paragraph(p_pr=copy.deepcopy(p.p_pr), r_pr=copy.deepcopy(p.r_pr), runs=runs)
+                for p in first.blocks
+                if isinstance(p, Paragraph)
+                for runs in [copy.deepcopy(p.runs)]
+            ]
+            head = blocks[0]
+            r_pr = run_props_at(head, 0)
+            head.runs[0:0] = field_items(NEXT_CODE, "«Next Record»", r_pr)
+            cell.blocks = list(blocks)
+        reindex(doc)
+        if not info(doc, q.pos.para_id):  # the caret was in a label that was replaced
+            q.set_selection(DocPos(first.blocks[0].id, 0))
+
+    q.edit(mutate, "更新标签")
+    return {"labels": len(labels)}
+
+
+@dataclass
+class CheckErrorsParams:
+    """No parameters."""
+
+
+def _merge_codes(doc: Document) -> Iterator[str]:
+    """The codes of the merge fields in the document, those rules compare included."""
+    for story in (doc.main, *doc.hf.values(), *doc.fn.values(), *doc.en.values()):
+        for p in story.paras:
+            for item in p.runs:
+                if isinstance(item, FieldBeginItem):
+                    yield item.instr.strip()
+                    yield from NESTED_RE.findall(item.instr)
+
+
+def check_errors(session: DocumentSession, params: CheckErrorsParams) -> dict[str, Any]:
+    q = quire(session)
+    doc = fresh(q.document)
+    source = _source(q)
+    engine = merge_engine(q)
+    problems: dict[str, None] = {}  # each once, in reading order
+    codes = list(_merge_codes(doc))
+    if engine.active_record_count() == 0:
+        problems[safe_tr("没有可供合并的收件人记录。")] = None
+    fields = 0
+    for code in codes:
+        f = parse_field_instruction(code)
+        kind = f.type.upper()
+        fields += kind in ("MERGEFIELD", "ADDRESSBLOCK", "GREETINGLINE")
+        name = f.args[0] if f.args else ""
+        if kind == "MERGEFIELD" and source.find_field_index(name) < 0:
+            problems[safe_tr("数据源中没有域“{0}”", name)] = None
+        elif kind == "ADDRESSBLOCK" and not any(
+            source.find_field_index(n) >= 0 for n in ("Address Line 1", "City", "ZIP Code")
+        ):
+            problems[safe_tr("数据源中没有地址块需要的地址列")] = None
+        elif kind == "GREETINGLINE" and source.find_field_index("Last Name") < 0:
+            problems[safe_tr("数据源中没有问候语需要的姓氏列")] = None
+    if not fields:
+        problems[safe_tr("文档中没有合并域")] = None
+    return {"problems": list(problems), "records": engine.active_record_count()}
+
+
 def commands() -> list[CommandSpec]:
     def spec(name: str, label: str, run: Any, model: type, summary: str, **kw: Any) -> CommandSpec:
         return CommandSpec(
@@ -221,6 +343,30 @@ def commands() -> list[CommandSpec]:
             find_recipient,
             FindRecipientParams,
             "Go to the next recipient whose record has a text.",
+            read_only=True,
+        ),
+        spec(
+            "go_to_record",
+            "记录",
+            go_to_record,
+            GoToRecordParams,
+            "Show the data of one recipient.",
+            read_only=True,
+        ),
+        spec(
+            "update_labels",
+            "更新标签",
+            update_labels,
+            UpdateLabelsParams,
+            "Copy the first label of the table to the others, each for the next recipient.",
+            scope="blocks",
+        ),
+        spec(
+            "check_errors",
+            "自动检查错误",
+            check_errors,
+            CheckErrorsParams,
+            "Find what would go wrong in the merge, such as fields without a column.",
             read_only=True,
         ),
     ]

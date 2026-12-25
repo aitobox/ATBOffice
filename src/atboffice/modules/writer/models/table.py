@@ -956,6 +956,7 @@ def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, co
     table.tbl_pr.borders = tp.borders
     table.tbl_pr.shd = tp.shd
     table.tbl_pr.cell_mar = tp.cell_mar
+    table.tbl_pr.cell_mar_explicit = tp.cell_mar_explicit
     table.tbl_pr.tblp = tp.tblp
     table.tbl_pr.overlap = tp.overlap
 

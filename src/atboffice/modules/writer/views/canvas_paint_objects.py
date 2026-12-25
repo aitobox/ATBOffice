@@ -42,6 +42,7 @@ from atboffice.modules.writer.models.document import (
     info,
 )
 from atboffice.modules.writer.models.drawing import ChartItem, PictureItem, ShapeItem
+from atboffice.modules.writer.models.properties import RevisionStamp
 from atboffice.modules.writer.models.revision import comment_order as revision_comment_order
 from atboffice.modules.writer.views import picture_effects, wrap_points
 from atboffice.modules.writer.views.canvas_common import (
@@ -579,6 +580,8 @@ class CanvasObjectPaintMixin:
         """
         if not getattr(self, "doc", None):
             return
+        from atboffice.modules.writer.layout import revisions
+
         comments_dict = getattr(self.doc, "comments", None) or {}
         format_entries = self._format_change_balloons(page)
         if not comments_dict and not format_entries:
@@ -673,11 +676,15 @@ class CanvasObjectPaintMixin:
             2.0 * self._zoom,
         )
 
-        for (_key, head_text, body_text, anchor_y_px, height, author), top_px in zip(
+        for (key, head_text, body_text, anchor_y_px, height, author), top_px in zip(
             entries, tops, strict=True
         ):
-            border_col = self._author_comment_color(author)
-            bg_col = self._comment_fill_color(author)
+            if key.startswith("fmt:"):  # the colour of the author's other changes (#985)
+                stamp = RevisionStamp(author=author)
+                border_col = QColor(revisions.author_color(stamp, self.doc))
+            else:
+                border_col = self._author_comment_color(author)
+            bg_col = self._pale_tint(border_col)
 
             # Dashed connector from the anchor line in the right margin to the balloon
             connector_pen = QPen(border_col, 1.0, Qt.PenStyle.DashLine)

@@ -20,6 +20,7 @@ import re
 import subprocess
 import time
 import zipfile
+from collections import Counter
 from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
@@ -574,6 +575,101 @@ def _body_markup(path: Path) -> tuple[dict[str, int], dict[str, tuple[int, int]]
     return counts, fonts
 
 
+#: Section and paragraph markup that must not get less (#982, #983, #987).
+KEPT_ELEMENTS = {
+    "pgNumType": "{*}sectPr/{*}pgNumType",
+    "sectPr/type": "{*}sectPr/{*}type",
+    "formProt": "{*}sectPr/{*}formProt",
+    "bidi": "{*}pPr/{*}bidi",
+}
+#: Attributes that bind the fonts and colour of a run to the theme.
+THEME_ATTRS = {
+    "rFonts": ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"),
+    "color": ("themeColor",),
+}
+_STORY_PART = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml")
+
+
+def _run_weight(run: Any) -> int:
+    """How much a run holds: its characters, or 1 for a drawing, a field mark or a tab.
+
+    A save may join equal runs and leave out empty ones, so runs cannot be counted.
+    """
+    text = sum(len(run_text.text or "") for run_text in run.iterfind("{*}t"))
+    text += sum(len(code.text or "") for code in run.iterfind("{*}instrText"))
+    if text:
+        return text
+    empty = ("rPr", "lastRenderedPageBreak", "t", "instrText")
+    return int(any(_local_name(str(el.tag)) not in empty for el in run))
+
+
+def _run_details(p: Any) -> tuple[str, Counter[str]]:
+    """The text of a paragraph, and how much of it has each detail of its runs."""
+    text, found = "", Counter[str]()
+    details = [(1, r_pr) for r_pr in p.iterfind("{*}pPr/{*}rPr")]  # the paragraph mark
+    for run in p.iter("{*}r"):
+        if next(run.iterancestors("{*}p")) is not p:
+            continue  # in a text box, which has paragraphs of its own
+        text += "".join(t.text or "" for t in run.iterfind("{*}t"))
+        details += [(_run_weight(run), r_pr) for r_pr in run.iterfind("{*}rPr")]
+    for weight, r_pr in details:
+        for tag in ("noProof", "lang"):
+            found[tag] += weight * (r_pr.find(f"{{*}}{tag}") is not None)
+        for tag, names in THEME_ATTRS.items():
+            el = r_pr.find(f"{{*}}{tag}")
+            slots = {_local_name(str(k)) for k in el.attrib} if el is not None else set()
+            for name in names:
+                found[f"{tag}/{name}"] += weight * (name in slots)
+    return text, found
+
+
+def _story_details(path: Path) -> tuple[Counter[str], dict[str, Counter[str]]]:
+    """Counts for every story of the file, and the run details of each paragraph's text."""
+    counts: Counter[str] = Counter()
+    runs: dict[str, Counter[str]] = {}
+    with zipfile.ZipFile(path) as zf:
+        for part in filter(_STORY_PART.fullmatch, zf.namelist()):
+            root = LET.fromstring(zf.read(part))
+            for name, where in KEPT_ELEMENTS.items():
+                counts[f"{part}:{name}"] = len(root.findall(f".//{where}"))
+            counts[f"{part}:tblCellMar"] = len(root.findall(".//{*}tblPr/{*}tblCellMar"))
+            for note in root.iterfind("*"):
+                kind = {_local_name(str(k)): v for k, v in note.attrib.items()}.get("type")
+                if _local_name(str(note.tag)) in ("footnote", "endnote") and kind:
+                    counts[f"{part}:{kind}/pPr"] += len(note.findall(".//{*}pPr"))
+            for p in root.iter("{*}p"):
+                text, found = _run_details(p)
+                if not text and not any(_run_weight(run) for run in p.iter("{*}r")):
+                    continue  # an empty paragraph, which an edit may have filled
+                key = f"{part}: {text}"
+                runs[key] = runs.get(key, Counter()) + found
+    return counts, runs
+
+
+def detail_changes(source: Path, saved: Path) -> list[str]:
+    """Section, run and note details ``saved`` lost, and languages or margins it gained.
+
+    Quire once dropped the first and wrote the second into every run and table (#982-#984).
+    A paragraph whose text is no longer there was edited; its runs are not compared.
+    """
+    before, before_runs = _story_details(source)
+    after, after_runs = _story_details(saved)
+    changes = []
+    for name in sorted({*before, *after}):
+        old, new = before[name], after[name]
+        if new > old if name.endswith(":tblCellMar") else new < old:
+            changes.append(f"{name}:{old} -> {new}")
+    for key, old_details in before_runs.items():
+        new_details = after_runs.get(key)
+        if new_details is None:
+            continue
+        for name in sorted({*old_details, *new_details}):
+            old, new = old_details[name], new_details[name]
+            if new > old if name == "lang" else new < old:
+                changes.append(f"{name}:{old} -> {new} in {key[:60]!r}")
+    return changes
+
+
 def untouched_markup_changes(source: Path, saved: Path) -> list[str]:
     """Markup of the body that ``saved`` lost, or a face it gained, where nothing was edited.
 
@@ -594,7 +690,7 @@ def untouched_markup_changes(source: Path, saved: Path) -> list[str]:
             changes.append(f"rFonts/hint:{hinted} -> {now_hinted} in {text[:40]!r}")
         if now_simsun > simsun:
             changes.append(f"rFonts/eastAsia=SimSun:{simsun} -> {now_simsun} in {text[:40]!r}")
-    return changes
+    return changes + detail_changes(source, saved)
 
 
 def layout_markup_drops(source: Path, saved: Path) -> list[str]:

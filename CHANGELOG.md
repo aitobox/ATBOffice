@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Quire (word processor)**: Word parity, round 7 (Epic #981, #986):
+  - References: Insert Citation, Manage Sources and Bibliography, in the APA style. The sources are saved where Word keeps them. Documents with another citation style keep the text of their citations.
+  - References: Mark Entry (Alt+Shift+X) with subentries, cross-references and Mark All, and Update Index. Insert > Index now fills in the entries and their pages.
+  - Mailings: a Record box to go to a recipient, Update Labels, and Check for Errors.
+  - File > Customize Toolbar: choose the commands of the Quick Access Toolbar and their order.
 - **Lectern (presentations)**: Fonts embedded in a presentation are used while it is open, also those PowerPoint compressed (Epic #972, #976). An installed font of the same name is preferred.
 - **Ledger (spreadsheets)**: Excel parity, round 6 (Epic #965, #970):
   - Insert > Sparklines: line, column and win/loss charts inside cells. Sparklines of opened files are now shown and printed, and move with their cells.
@@ -31,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Quire (word processor)**: Word parity, round 7 (Epic #981, fixes #982–#987):
+  - Saving keeps page numbering, the kind of section break, form protection, text direction, vertical alignment and the paper code of a section.
+  - Saving keeps theme fonts and theme colours, "do not check spelling", bold and italic of complex scripts, right-to-left marks and an alignment to the left that overrides the style. It no longer writes a language into every run or cell margins into every table.
+  - The lines above footnotes and endnotes keep their formatting.
+  - Wrapped lines of lists line up with the first word when the file cancels a first-line indent in characters.
+  - Balloons of formatting changes have the colour of the author's other changes, and margin marks keep off a heading with a border.
+  - Merge to New Document and Merge to Printer gave an empty document. Merged letters now keep their tables, pictures and notes.
+  - A page number format chosen in Insert > Page Numbers is now used and saved.
+  - Styles that Quire adds to an opened file, such as those of a table of figures, are saved with it.
 - **Lectern (presentations)**: PowerPoint parity, round 7 (Epic #972, fixes #973–#975, #977):
   - Embedded and linked files (OLE objects) stay in the presentation when their slide is edited, and show their preview picture.
   - Reflections, inner shadows, soft edges, blurs and text glows are kept when a slide is edited. They are not drawn yet.

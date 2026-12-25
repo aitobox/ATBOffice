@@ -48270,5 +48270,337 @@
     "where": [
       "src/atboffice/modules/spreadsheet/commands/cell_content.py"
     ]
+  },
+  "Insert a table first, with one cell for each label": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py"
+    ]
+  },
+  "The first label must not contain a table": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py"
+    ]
+  },
+  "Update Labels": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py",
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "The data source has no field \"{0}\"": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py"
+    ]
+  },
+  "The data source has no address columns for the address block": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py"
+    ]
+  },
+  "The data source has no last name column for the greeting line": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py"
+    ]
+  },
+  "The document has no merge fields": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py"
+    ]
+  },
+  "Record": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py",
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Record:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Check for Errors": {
+    "where": [
+      "src/atboffice/modules/writer/commands/mailings.py"
+    ]
+  },
+  "Check for Errors...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Citations & Bibliography": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon.py"
+    ]
+  },
+  "Insert Citation": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py",
+      "src/atboffice/ui/shell/quire_citation_tools.py",
+      "src/atboffice/ui/shell/quire_ribbon.py"
+    ]
+  },
+  "There are no sources in the current document.": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py"
+    ]
+  },
+  "Invalid source specified.": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py"
+    ]
+  },
+  "Enter the title of the source": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py"
+    ]
+  },
+  "A tag can hold only letters, digits, dots, hyphens and underscores": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py"
+    ]
+  },
+  "There is already a source with the tag \"{0}\"": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py"
+    ]
+  },
+  "Manage Sources": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py",
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Manage Sources...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "A bibliography can only go in the body of the document": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py"
+    ]
+  },
+  "Insert Bibliography": {
+    "where": [
+      "src/atboffice/modules/writer/commands/citations.py"
+    ]
+  },
+  "Index entries and indexes can only go in the body of the document": {
+    "where": [
+      "src/atboffice/modules/writer/commands/index.py"
+    ]
+  },
+  "Enter an index entry": {
+    "where": [
+      "src/atboffice/modules/writer/commands/index.py"
+    ]
+  },
+  "\"{0}\" was not found in the document": {
+    "where": [
+      "src/atboffice/modules/writer/commands/index.py"
+    ]
+  },
+  "The document has no index": {
+    "where": [
+      "src/atboffice/modules/writer/commands/index.py"
+    ]
+  },
+  "This index uses options that Quire does not support, so it was not changed": {
+    "where": [
+      "src/atboffice/modules/writer/commands/index.py"
+    ]
+  },
+  "Update Index": {
+    "where": [
+      "src/atboffice/modules/writer/commands/index.py",
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "&Cross-reference:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Shown instead of a page number, such as \"See Charts\"": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Page number format:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Mark &all places with this text": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Journal Article": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Report": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Conference Proceedings": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Web Site": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Journal name (&P):": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Conference name (&P):": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Web address (&P):": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "&Publisher:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Create Source": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Edit Source": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Type of &source:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Last, First; Last, First": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "&Year:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "&City:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "The document cites this source": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Sources in the current document (&L) (✓ is cited):": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Checking and Reporting Errors": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py",
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Only &check, and report the errors found": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Check, and &merge to a new document if there are no errors": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/reference_forms.py"
+    ]
+  },
+  "Add New &Source...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "This document does not use the APA style, so its citations and bibliography were left as they are": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Marked {0} place(s)": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "No mail merge errors were found.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Cite a book, a journal article or another source": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "View all the sources cited in the document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Include the selected text in the index of the document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Go to a record in the recipient list": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Check the mail merge for errors before merging": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Bibliography": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Add a bibliography that lists all the sources in the document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Update the index so that it includes all the marked entries": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Copy the first label to the other labels": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
+  },
+  "Mark Entry...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_citation_tools.py"
+    ]
   }
 }

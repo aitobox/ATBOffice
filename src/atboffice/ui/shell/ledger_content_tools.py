@@ -133,7 +133,7 @@ def format_text_effects(window: LedgerWindow) -> bool:
 
 def install_ledger_content_tools(window: LedgerWindow) -> None:
     """Register the commands above on ``window``."""
-    from atboffice.ui.shell.quick_access import customize_quick_access
+    from atboffice.ui.shell.quick_access import register_customize_toolbar
 
     for aid, label, run, icon, tip in (
         (
@@ -192,15 +192,9 @@ def install_ledger_content_tools(window: LedgerWindow) -> None:
             "shadowText",
             "设置形状文字或图表标题的轮廓、阴影、发光和映像",
         ),
-        (
-            "customizeToolbar",
-            "自定义工具栏...",
-            lambda: customize_quick_access(window),
-            "options",
-            "选择快速访问工具栏上的命令",
-        ),
     ):
         _register(window, aid, label, run, icon=get_office_icon(icon), tip=tip)
+    register_customize_toolbar(window)
 
 
 __all__ = ["install_ledger_content_tools"]
