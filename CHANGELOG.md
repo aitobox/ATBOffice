@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
 ### Added
 - **Ledger (spreadsheets)**: Excel 97–2003 workbooks (`.xls`) open with much more of their content (Epic #995, #1002, #1003):
   - Formulas, all defined names and sheet protection. Saved results stay on show until something they depend on changes. Formulas that refer to other workbooks, DDE links and data tables are kept as values.
@@ -127,6 +129,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Edited scatter and bubble charts keep one colour per series, a numeric X axis, and fixed axis limits.
   - Pictures shown much smaller than they are, such as ActiveX control previews, no longer lose thin strokes.
   - An empty placeholder with the layout's own prompt has a thin solid frame, and text in Tw Cen MT is shown in Arial where the font is missing, as in PowerPoint.
+- **Bundled CJK Fonts**: Bundled open-source SIL OFL CJK fonts via a verified fetch manifest (`cf6ebb8c`).
+- **Build, Packaging & Docs**:
+  - Added multi-distro Linux packaging, smoke tests, and repo publishing to the release workflow (`0e44dd80`), updated Linux/AUR maintainer email (`be828917`) and contact email (`875d3990`), and added a cross-platform download and installation guide (`05cd4c8f`).
+  - Added low-risk, cross-editor sharing, and layout rules to `AGENTS.md` (`af50571d`), and restricted corpus audit workflow token permissions (`81d581f3`).
 
 ## [1.4.0] - 2026-12-24
 
@@ -487,7 +493,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/aitobox/ATBOffice/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/aitobox/ATBOffice/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/aitobox/ATBOffice/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/aitobox/ATBOffice/compare/v1.1.0...v1.2.0
