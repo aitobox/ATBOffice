@@ -2165,7 +2165,9 @@ def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
             target,
             atb_canvas_dir,
             timeout=60,
-            canvas_only=True,
+            # Excel's picture is of its whole workbook window. Without Ledger's own scroll
+            # bars and tabs a row more fits, and a sheet opens scrolled elsewhere (#968).
+            region="workspace" if profile.key == "excel" else "canvas",
             viewport_size=(1280, 720),
             # Same size as the Office picture. Lectern fits the slide to its window instead.
             baseline_dir=ms_canvas_dir if profile.key == "excel" else None,
