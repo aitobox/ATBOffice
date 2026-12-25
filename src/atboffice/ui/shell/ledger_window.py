@@ -902,6 +902,8 @@ class LedgerWindow(
         """Save workbook while enforcing read-only constraint on imported .xls/.xlt files."""
         if isinstance(file_path, bool):
             file_path = None
+        if file_path is None and self._saves_under_another_name():
+            return self.save_file_as()
 
         target = Path(file_path).resolve() if file_path is not None else self.current_file_path
         if target is not None and target.suffix.lower() in {".xls", ".xlt"}:
@@ -1038,6 +1040,7 @@ class LedgerWindow(
         The adapters do the reading; this window supplies what only a window
         can: the legacy-format and password dialogs, and binding the result.
         """
+        from atboffice.model.content_type import mismatched_extension
         from atboffice.model.crypto import PasswordCancelled
         from atboffice.model.formats import ReadOptions, UnsupportedFormatError
         from atboffice.modules.spreadsheet.io.adapters import XlsFormatAdapter, read_workbook
@@ -1045,7 +1048,7 @@ class LedgerWindow(
         from atboffice.ui.shell.base_window import FileOpenCancelled, FileOpenWarningHandled
 
         is_empty = path.stat().st_size == 0
-        ext = path.suffix.lower()
+        ext = mismatched_extension(path) or path.suffix.lower()
         is_xml_markup = False
         if not is_empty:
             try:

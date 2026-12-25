@@ -397,6 +397,8 @@ def _resolve(doc: Document, r: RevisionItem, accept: bool) -> None:
     p = r.para
 
     if r.type == "pchg":
+        if p.p_pr.chg is not r.stamp:
+            return  # the paragraph went, and this is the formatting of the next one (#1001)
         if accept:
             p.p_pr.chg = None
         else:

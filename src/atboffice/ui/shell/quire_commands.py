@@ -371,7 +371,8 @@ class QuireToolbarCommands:
                     if getattr(it, "t", "") == "text"
                     else (
                         0
-                        if getattr(it, "t", "") in ("cs", "ce", "mr", "bs", "be", "fb", "fs", "fe")
+                        if getattr(it, "t", "")
+                        in ("cs", "ce", "mr", "perm", "bs", "be", "fb", "fs", "fe")
                         else 1
                     )
                 )

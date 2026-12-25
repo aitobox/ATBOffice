@@ -176,7 +176,12 @@ def _has_cjk_families() -> bool:
 def bundled_cjk_families() -> tuple[str, ...]:
     """Return registered bundled CJK font families in curated display order."""
     ordered = [f for f in _BUNDLED_CJK_ORDER if f in _BUNDLED_CJK_FAMILIES]
-    extras = sorted(_BUNDLED_CJK_FAMILIES - set(ordered), key=str.casefold)
+    # Some systems list a face by its full name too ("Smiley Sans Oblique"): the same font.
+    aliases = tuple(f"{f} " for f in ordered)
+    extras = sorted(
+        (f for f in _BUNDLED_CJK_FAMILIES - set(ordered) if not f.startswith(aliases)),
+        key=str.casefold,
+    )
     return tuple([*ordered, *extras])
 
 

@@ -281,6 +281,14 @@ class ParagraphProperties:
     auto_space_dn: bool | None = None
     # w:adjustRightInd (None = unset), kept for the round trip (#983)
     adjust_right_ind: bool | None = None
+    # True when the flag is written as off (or widow control as on), which overrides the
+    # style (#1000).
+    keep_next_off: bool = field(default=False, repr=False)
+    keep_lines_off: bool = field(default=False, repr=False)
+    page_break_before_off: bool = field(default=False, repr=False)
+    widow_control_explicit: bool = field(default=False, repr=False)
+    # Elements without a model (w:textDirection, w:suppressLineNumbers, ...), as XML (#1000)
+    kept_xml: tuple[str, ...] = field(default=(), repr=False)
     jc_explicit: bool = field(default=False, repr=False, compare=False)
     # ``jc`` and the w:jc it was read from, for one that says it another way ("start" of a
     # right-to-left paragraph). Written back while ``jc`` is unedited (#983).
@@ -382,6 +390,10 @@ class RunProperties:
     lang_ea: str = "zh-CN"
     lang_bidi: str | None = None  # w:lang/@w:bidi, kept for the round trip (#983)
     rtl: bool = False
+    rtl_off: bool = field(default=False, repr=False)  # w:rtl written as off (#998)
+    # Elements without a model (w:em, w:outline, w:shadow, w:emboss, ...), as XML. Runs that
+    # differ in them stay apart (#1000).
+    kept_xml: tuple[str, ...] = field(default=(), repr=False)
     link: dict[str, Any] | None = None
     ins: RevisionStamp | None = None
     del_rev: RevisionStamp | None = None
@@ -392,8 +404,11 @@ class RunProperties:
     font_ea_explicit: bool = field(default=False, repr=False, compare=False)
     font_cs_explicit: bool = field(default=False, repr=False, compare=False)
     w_scale_explicit: bool = field(default=False, repr=False, compare=False)
-    position_explicit: bool = field(default=False, repr=False, compare=False)
-    vert_explicit: bool = field(default=False, repr=False, compare=False)
+    # Part of equality, so normalize() does not join a run that takes back the style's value
+    # with one that inherits it (#1000).
+    spacing_explicit: bool = field(default=False, repr=False)
+    position_explicit: bool = field(default=False, repr=False)
+    vert_explicit: bool = field(default=False, repr=False)
     # True when w:lang set the language (val / eastAsia), so it cascades like other
     # properties even when it equals the default (#764). Part of equality, so normalize()
     # does not spread or drop a language (#983).
@@ -586,6 +601,8 @@ class TableProperties:
     )
     cell_mar_explicit: bool = field(default=False, repr=False, compare=False)
     cell_spacing: float = 0.0  # w:tblCellSpacing (pt); 0 = none
+    # w:bidiVisual and other elements without a model, as XML (#998)
+    kept_xml: tuple[str, ...] = field(default=(), repr=False)
     layout: str = "autofit"  # w:tblLayout: "autofit" or "fixed"
     # w:tblpPr attributes by local name (tblpX, vertAnchor, leftFromText, ...); None when
     # the table flows with the text. Distances and offsets stay in twips as in the file.
@@ -634,6 +651,7 @@ class CellProperties:
     # w:noWrap and w:hideMark, None = unset. Kept for the round trip (#957).
     no_wrap: bool | None = None
     hide_mark: bool | None = None
+    text_direction: str | None = None  # w:textDirection, None = unset (#998)
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)

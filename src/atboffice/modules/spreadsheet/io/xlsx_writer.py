@@ -91,7 +91,7 @@ from atboffice.vfs.xml_tree import (
 logger = logging.getLogger(__name__)
 
 # Media part extensions for metafile pictures (everything else is saved as PNG or JPEG).
-_MEDIA_EXT = {"image/x-emf": "emf", "image/x-wmf": "wmf"}
+_MEDIA_EXT = {"image/x-emf": "emf", "image/x-wmf": "wmf", "image/bmp": "bmp"}
 
 XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
 NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -193,9 +193,10 @@ def _xlsx_error_code(value: Any, *, result: bool = True) -> str | None:
 
 
 def _xml_escape(s: str) -> str:
-    """Escape XML characters: &, <, >, \", '."""
+    """Escape XML characters &, <, >, \", ' and the control characters XML does not allow."""
     return (
-        s.replace("&", "&amp;")
+        _clean_text(s)
+        .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace('"', "&quot;")
@@ -1951,8 +1952,8 @@ def _serialize_worksheet(
             dv_attrs = [f'type="{dv.type}"']
             if dv.operator:
                 dv_attrs.append(f'operator="{dv.operator}"')
-            if dv.allow_blank:
-                dv_attrs.append('allowBlank="1"')
+            # Said either way: Ledger reads a rule without it as allowing blanks.
+            dv_attrs.append(f'allowBlank="{int(dv.allow_blank)}"')
             if not dv.show_dropdown:  # showDropDown="1" hides the in-cell arrow (ECMA-376)
                 dv_attrs.append('showDropDown="1"')
             if dv.show_input_message:

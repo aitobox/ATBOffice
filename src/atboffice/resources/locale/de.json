@@ -8958,5 +8958,8 @@
   "Add a bibliography that lists all the sources in the document": "Fügt ein Literaturverzeichnis mit allen Quellen des Dokuments ein",
   "Update the index so that it includes all the marked entries": "Aktualisiert den Index, sodass er alle festgelegten Einträge enthält",
   "Copy the first label to the other labels": "Kopiert das erste Etikett in die anderen Etiketten",
-  "Mark Entry...": "Eintrag festlegen..."
+  "Mark Entry...": "Eintrag festlegen...",
+  "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "„{name}“ ist eine OpenDocument-Datei ({ext}), die ATBOffice noch nicht lesen kann. Speichern Sie sie in LibreOffice als .docx, .xlsx oder .pptx und öffnen Sie sie dann.",
+  "“{name}” holds a {ext} document. Open it in {app}.": "„{name}“ enthält ein {ext}-Dokument. Öffnen Sie es in {app}.",
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "Die Erweiterung von „{name}“ passt nicht zum Inhalt. Die Datei wurde als {ext} geöffnet."
 }

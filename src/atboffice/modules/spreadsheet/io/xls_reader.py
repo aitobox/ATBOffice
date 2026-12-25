@@ -11,8 +11,8 @@ merged ranges, and styling into WorkbookModel and SheetDataModel.
 from __future__ import annotations
 
 import array
-import datetime
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -24,6 +24,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     SheetDataModel,
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+from atboffice.utils.gc_pause import paused_gc
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,14 @@ try:
 except ImportError:
     xlrd = None  # type: ignore[assignment]
     HAS_XLRD = False
+
+
+#: Days from the first day Excel counts to the first one of workbooks from the old Macintosh
+DAYS_1904 = 1462
+
+
+def _whole(value: float) -> int | float:
+    return int(value) if value.is_integer() else value
 
 
 def is_xls_supported() -> bool:
@@ -101,6 +110,79 @@ def _map_border_style(book: Any, line_style: int, color_index: int) -> BorderSty
     return BorderStyle(style=style, color=color)
 
 
+def _style_template(book: Any, xf_idx: int) -> CellData:
+    """An empty cell with the formatting of the XF record ``xf_idx``."""
+    cell_data = CellData()
+    try:
+        xf = book.xf_list[xf_idx]
+        font = book.font_list[xf.font_index]
+
+        # Number format
+        fmt_obj = book.format_map.get(xf.format_key)
+        if fmt_obj and fmt_obj.format_str:
+            cell_data.format_code = fmt_obj.format_str
+
+        # Font styles
+        cell_data.bold = bool(getattr(font, "bold", 0))
+        cell_data.italic = bool(getattr(font, "italic", 0))
+        cell_data.underline = bool(getattr(font, "underlined", 0))
+        cell_data.strike = bool(getattr(font, "struck_out", 0))
+        if getattr(font, "name", None):
+            cell_data.font_family = font.name
+        if getattr(font, "height", None):
+            cell_data.font_size = max(6, int(round(font.height / 20.0)))
+
+        fg_color = _rgb_from_color_index(book, getattr(font, "colour_index", 0))
+        if fg_color:
+            cell_data.fg_color = fg_color
+
+        # Background
+        bg = getattr(xf, "background", None)
+        if bg:
+            bg_cidx = getattr(bg, "background_colour_index", 0)
+            bg_color = _rgb_from_color_index(book, bg_cidx)
+            if bg_color:
+                cell_data.bg_color = bg_color
+
+        protection = getattr(xf, "protection", None)
+        if protection is not None:
+            cell_data.locked = bool(protection.cell_locked)
+            cell_data.hidden = bool(protection.formula_hidden)
+
+        # Alignment
+        align = getattr(xf, "alignment", None)
+        if align:
+            cell_data.align_h = _map_hor_align(getattr(align, "hor_align", 0))
+            cell_data.align_v = _map_vert_align(getattr(align, "vert_align", 2))
+            cell_data.wrap_text = bool(getattr(align, "text_wrapped", 0))
+            cell_data.indent = int(getattr(align, "indent_level", 0))
+
+        # Borders
+        border = getattr(xf, "border", None)
+        if border:
+            cell_data.border_left = _map_border_style(
+                book, border.left_line_style, border.left_colour_index
+            )
+            cell_data.border_right = _map_border_style(
+                book, border.right_line_style, border.right_colour_index
+            )
+            cell_data.border_top = _map_border_style(
+                book, border.top_line_style, border.top_colour_index
+            )
+            cell_data.border_bottom = _map_border_style(
+                book, border.bottom_line_style, border.bottom_colour_index
+            )
+    except Exception:
+        logger.debug("Could not read the cell format %s", xf_idx, exc_info=True)
+    return cell_data
+
+
+def _shows_a_day(format_code: str) -> bool:
+    """Whether a date format shows a day, month or year, not only a time or a duration."""
+    code = re.sub(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]', "", format_code).lower()
+    return "y" in code or "d" in code or "mmm" in code
+
+
 def _extract_cell_data(
     book: Any,
     sheet: Any,
@@ -108,8 +190,8 @@ def _extract_cell_data(
     c: int,
     ctype: int,
     raw_val: Any,
-    datemode: int,
     has_formatting: bool,
+    styles: dict[int, CellData],
 ) -> CellData | None:
     """Extract and style a single cell from raw xlrd row values."""
     if ctype == xlrd.XL_CELL_EMPTY:
@@ -125,22 +207,17 @@ def _extract_cell_data(
     elif ctype == xlrd.XL_CELL_NUMBER:
         try:
             fval = float(raw_val)
-            value = int(fval) if fval.is_integer() else fval
+            value = _whole(fval)
         except (ValueError, TypeError):
             value = raw_val
     elif ctype == xlrd.XL_CELL_BOOLEAN:
         value = bool(raw_val)
     elif ctype == xlrd.XL_CELL_DATE:
-        try:
-            dt = xlrd.xldate_as_datetime(raw_val, datemode)
-            if dt.time() == datetime.time(0, 0, 0):
-                value = dt.strftime("%Y-%m-%d")
-                format_code = "YYYY-MM-DD"
-            else:
-                value = dt.strftime("%Y-%m-%d %H:%M:%S")
-                format_code = "YYYY-MM-DD HH:MM:SS"
-        except Exception:
-            value = raw_val
+        # The serial number, as in an .xlsx, so that formulas can count with it (#1002).
+        fval = float(raw_val)
+        value = _whole(fval)
+        if not has_formatting:
+            format_code = "YYYY-MM-DD" if fval.is_integer() else "YYYY-MM-DD HH:MM:SS"
     elif ctype == xlrd.XL_CELL_ERROR:
         value = xlrd.error_text_from_code.get(raw_val, "#ERROR!")
     elif ctype == xlrd.XL_CELL_BLANK:
@@ -148,67 +225,33 @@ def _extract_cell_data(
     else:
         value = raw_val
 
-    cell_data = CellData(value=value, format_code=format_code)
-
     if has_formatting:
         try:
             xf_idx = sheet.cell_xf_index(r, c)
-            xf = book.xf_list[xf_idx]
-            font = book.font_list[xf.font_index]
-
-            # Number format
-            if format_code == "General":
-                fmt_obj = book.format_map.get(xf.format_key)
-                if fmt_obj and fmt_obj.format_str:
-                    cell_data.format_code = fmt_obj.format_str
-
-            # Font styles
-            cell_data.bold = bool(getattr(font, "bold", 0))
-            cell_data.italic = bool(getattr(font, "italic", 0))
-            cell_data.underline = bool(getattr(font, "underlined", 0))
-            cell_data.strike = bool(getattr(font, "struck_out", 0))
-            if getattr(font, "name", None):
-                cell_data.font_family = font.name
-            if getattr(font, "height", None):
-                cell_data.font_size = max(6, int(round(font.height / 20.0)))
-
-            fg_color = _rgb_from_color_index(book, getattr(font, "colour_index", 0))
-            if fg_color:
-                cell_data.fg_color = fg_color
-
-            # Background
-            bg = getattr(xf, "background", None)
-            if bg:
-                bg_cidx = getattr(bg, "background_colour_index", 0)
-                bg_color = _rgb_from_color_index(book, bg_cidx)
-                if bg_color:
-                    cell_data.bg_color = bg_color
-
-            # Alignment
-            align = getattr(xf, "alignment", None)
-            if align:
-                cell_data.align_h = _map_hor_align(getattr(align, "hor_align", 0))
-                cell_data.align_v = _map_vert_align(getattr(align, "vert_align", 2))
-                cell_data.wrap_text = bool(getattr(align, "text_wrapped", 0))
-                cell_data.indent = int(getattr(align, "indent_level", 0))
-
-            # Borders
-            border = getattr(xf, "border", None)
-            if border:
-                cell_data.border_left = _map_border_style(
-                    book, border.left_line_style, border.left_colour_index
-                )
-                cell_data.border_right = _map_border_style(
-                    book, border.right_line_style, border.right_colour_index
-                )
-                cell_data.border_top = _map_border_style(
-                    book, border.top_line_style, border.top_colour_index
-                )
-                cell_data.border_bottom = _map_border_style(
-                    book, border.bottom_line_style, border.bottom_colour_index
-                )
         except Exception:
-            logger.debug("Could not read the style of cell (%s, %s)", r, c, exc_info=True)
+            logger.debug("Cell (%s, %s) has no format", r, c, exc_info=True)
+            xf_idx = -1
+        if xf_idx < 0:
+            cell_data = CellData(value=value)
+        else:
+            # Many cells share few formats, so each one is worked out once (#1008).
+            template = styles.get(xf_idx)
+            if template is None:
+                template = styles[xf_idx] = _style_template(book, xf_idx)
+            cell_data = CellData.__new__(CellData)
+            cell_data.__dict__ = template.__dict__.copy()
+            cell_data.value = value
+    else:
+        cell_data = CellData(value=value, format_code=format_code)
+
+    if (
+        ctype == xlrd.XL_CELL_DATE
+        and book.datemode == 1
+        and _shows_a_day(cell_data.format_code or "")
+    ):
+        # Ledger counts days from 1900 everywhere, typed dates included, so the days of a
+        # workbook that counts from 1904 are converted; the dates stay what they were.
+        cell_data.value = _whole(fval + DAYS_1904)
 
     if ctype == xlrd.XL_CELL_BLANK:
         has_custom_style = bool(
@@ -218,6 +261,7 @@ def _extract_cell_data(
             or cell_data.border_top
             or cell_data.border_bottom
             or cell_data.format_code != "General"
+            or not cell_data.locked  # may be filled in on a protected sheet
         )
         if not has_custom_style:
             return None
@@ -276,6 +320,94 @@ def _import_names(book: Any, wb: WorkbookModel) -> None:
             logger.warning("Skipping .xls name %r that is not a cell range", nobj.name)
 
 
+def _import_open_styles(book: Any, sheet: Any, model: SheetDataModel, styles: Any) -> None:
+    """The formats of whole columns and rows that may be filled in on a protected sheet."""
+
+    def style(xf_idx: int) -> CellData | None:
+        if xf_idx not in styles:
+            styles[xf_idx] = _style_template(book, xf_idx)
+        return None if styles[xf_idx].locked else styles[xf_idx].clone()
+
+    for col, info in (getattr(sheet, "colinfo_map", None) or {}).items():
+        found = style(info.xf_index)
+        if found is not None and col < 256:
+            model.col_styles[col] = found
+    for row, info in (getattr(sheet, "rowinfo_map", None) or {}).items():
+        if getattr(info, "has_default_xf_index", 0):
+            found = style(info.xf_index)
+            if found is not None:
+                model.row_styles[row] = found
+            elif model.col_styles:  # a locked row crosses the open columns
+                model.row_styles[row] = styles[info.xf_index].clone()
+
+
+def _import_records(
+    source: dict[str, Any],
+    wb: WorkbookModel,
+    xlrd_book: Any,
+    cancel_check: Callable[[], bool] | None = None,
+) -> bool:
+    """What xlrd leaves in the record stream: formulas, names, rules, drawings (#1002, #1003).
+
+    Returns False when there is nothing to read (a file older than Excel 97) or the names
+    could not be read. The values are in place already, so an unreadable part costs only
+    itself.
+    """
+    from atboffice.modules.spreadsheet.io import xls_rules, xls_sheet
+    from atboffice.modules.spreadsheet.io.xls_drawings import import_chart_sheets, import_drawings
+    from atboffice.modules.spreadsheet.io.xls_records import open_records
+
+    try:
+        content = source.get("file_contents")
+        if content is None:
+            content = Path(source["filename"]).read_bytes()
+        records = open_records(content, xlrd_book.encoding)
+    except Exception:
+        logger.warning("Could not read the records of the .xls workbook", exc_info=True)
+        return False
+    if records is None or len(records.offsets) != len(wb.sheets):
+        return False
+
+    def colour(color_index: int) -> str | None:
+        return _rgb_from_color_index(xlrd_book, color_index)
+
+    def font(font_index: int) -> tuple[str, float, bool, bool, str | None] | None:
+        fonts = getattr(xlrd_book, "font_list", None) or []
+        if font_index >= len(fonts):
+            return None
+        found = fonts[font_index]
+        look = (bool(found.bold), bool(found.italic), colour(found.colour_index))
+        return (found.name, found.height / 20.0, *look)
+
+    failed = 0
+    for index, sheet in enumerate(wb.sheets):
+        if cancel_check and cancel_check():
+            raise InterruptedError("XLS read cancelled by user.")
+        try:
+            own = xls_sheet.own_records(records.sheet_records(index))
+            failed += xls_sheet.import_formulas(records, own, sheet)
+            xls_sheet.import_protection(own, sheet)
+            xls_rules.import_conditional_formats(records, own, sheet, colour)
+            xls_rules.import_validations(
+                records, own, sheet, DAYS_1904 if xlrd_book.datemode == 1 else 0
+            )
+            xls_rules.import_auto_filter(records, own, index, sheet)
+        except Exception:
+            logger.warning("Could not read all of the sheet %r", sheet.name, exc_info=True)
+    if failed:
+        logger.warning("%d formulas of the .xls workbook are kept as values", failed)
+    import_drawings(records, wb, colour, font)
+    places = import_chart_sheets(records, wb)
+    wb._active_sheet_index = 0
+    try:
+        xls_sheet.import_names(records, wb, places)
+    except Exception:
+        logger.warning("Could not read the names of the .xls workbook", exc_info=True)
+        return False
+    return True
+
+
+@paused_gc()
 def read_xls(
     source: str | Path | bytes | BinaryIO,
     workbook: WorkbookModel | None = None,
@@ -381,6 +513,7 @@ def read_xls(
         wb.add_sheet("Sheet1")
         return wb
 
+    styles: dict[int, CellData] = {}
     for sheet_idx in range(num_sheets):
         if cancel_check and cancel_check():
             raise InterruptedError("XLS read cancelled by user.")
@@ -424,7 +557,6 @@ def read_xls(
         # 4. Cell data extraction (high-speed sparse traversal)
         nrows = sheet.nrows
         ncols = sheet.ncols
-        datemode = getattr(book, "datemode", 0)
 
         zero_bytes = b"\x00" * ncols if ncols > 0 else b""
         raw_cell_types = getattr(sheet, "_cell_types", None)
@@ -459,7 +591,7 @@ def read_xls(
                         continue
                     raw_val = row_vals[c] if c < len(row_vals) else None
                     cell_data = _extract_cell_data(
-                        book, sheet, r, c, ctype, raw_val, datemode, has_formatting
+                        book, sheet, r, c, ctype, raw_val, has_formatting, styles
                     )
                     if cell_data is not None:
                         sheet_model.set_cell(r, c, cell_data)
@@ -472,15 +604,18 @@ def read_xls(
                     if ctype == xlrd.XL_CELL_BLANK and not has_formatting:
                         continue
                     cell_data = _extract_cell_data(
-                        book, sheet, r, c, ctype, cell.value, datemode, has_formatting
+                        book, sheet, r, c, ctype, cell.value, has_formatting, styles
                     )
                     if cell_data is not None:
                         sheet_model.set_cell(r, c, cell_data)
 
         _import_sheet_extras(sheet, sheet_model)
+        if has_formatting:
+            _import_open_styles(book, sheet, sheet_model, styles)
         wb.add_sheet(name=sheet_name, sheet=sheet_model)
 
-    _import_names(book, wb)
+    if not _import_records(book_kwargs, wb, book, cancel_check):
+        _import_names(book, wb)
 
     if progress_callback:
         progress_callback(num_sheets, num_sheets)

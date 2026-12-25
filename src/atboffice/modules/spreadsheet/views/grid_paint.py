@@ -32,6 +32,7 @@ from PySide6.QtGui import (
 
 from atboffice.drawing.numfmt import FormatSegment, FormattedResult, format_value
 from atboffice.modules.spreadsheet.models.conditional_format import (
+    RangeStats,
     evaluate_cf_for_cell,
 )
 from atboffice.modules.spreadsheet.models.excel_units import excel_mdw
@@ -65,6 +66,9 @@ logger = logging.getLogger(__name__)
 
 class GridPaintMixin:
     """Paints cell fills, borders, text, rich text and overflow for each pane."""
+
+    #: What conditional formats know about their ranges, while a pane is painted
+    _cf_stats: RangeStats | None = None
 
     # -------------------------------------------------------------------------
     # Painting Subsystem
@@ -456,7 +460,15 @@ class GridPaintMixin:
             painter.drawPath(shade)
         painter.restore()
 
-    def _paint_pane(
+    def _paint_pane(self, painter: QPainter, *pane: Any) -> None:
+        """Paint one pane; the rules of all its cells share their range statistics."""
+        self._cf_stats = RangeStats(self.model)
+        try:
+            self._paint_pane_content(painter, *pane)
+        finally:
+            self._cf_stats = None
+
+    def _paint_pane_content(
         self,
         painter: QPainter,
         pr_start: int,
@@ -1225,7 +1237,11 @@ class GridPaintMixin:
             if mw <= 0 or mh <= 0:
                 continue
             anchor_cell = self.model.get_cell(mr1, mc1)
-            cf_res = evaluate_cf_for_cell(self.model, mr1, mc1) if anchor_cell is not None else None
+            cf_res = (
+                evaluate_cf_for_cell(self.model, mr1, mc1, self._cf_stats)
+                if anchor_cell is not None
+                else None
+            )
             cf_res = overlay_table_style(
                 cf_res,
                 self._table_style_at(mr1, mc1),
@@ -1305,7 +1321,7 @@ class GridPaintMixin:
         """Conditional format result with the Excel table style folded underneath."""
         # Blank cells take conditional formats too (e.g. "cell value = 0", blanks rules).
         has_cf = cell is not None or bool(self.model.conditional_formats)
-        cf_res = evaluate_cf_for_cell(self.model, r, c) if has_cf else None
+        cf_res = evaluate_cf_for_cell(self.model, r, c, self._cf_stats) if has_cf else None
         return overlay_table_style(
             cf_res,
             self._table_style_at(r, c),

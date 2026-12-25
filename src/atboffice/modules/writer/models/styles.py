@@ -404,14 +404,14 @@ def _merge_p_props_into(
         res.borders = {**res.borders, **over.borders}
     if over.shd is not None:
         res.shd = over.shd
-    if over.keep_next:
-        res.keep_next = True
-    if over.keep_lines:
-        res.keep_lines = True
-    if over.page_break_before:
-        res.page_break_before = True
-    if not over.widow_control:
-        res.widow_control = False
+    if over.keep_next or over.keep_next_off:
+        res.keep_next = over.keep_next
+    if over.keep_lines or over.keep_lines_off:
+        res.keep_lines = over.keep_lines
+    if over.page_break_before or over.page_break_before_off:
+        res.page_break_before = over.page_break_before
+    if not over.widow_control or over.widow_control_explicit:
+        res.widow_control = over.widow_control
     if over.outline_level is not None:
         res.outline_level = over.outline_level
 
@@ -569,8 +569,9 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["small_caps_off"] = True
     if over.kern is not None:
         res_d["kern"] = over.kern
-    if over.spacing != 0.0:
+    if over.spacing != 0.0 or over.spacing_explicit:
         res_d["spacing"] = over.spacing
+        res_d["spacing_explicit"] = True
     if getattr(over, "w_scale", 100) != 100 or getattr(over, "w_scale_explicit", False):
         res_d["w_scale"] = over.w_scale
         res_d["w_scale_explicit"] = True
@@ -583,8 +584,9 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
     elif getattr(over, "vanish_off", False):
         res_d["vanish"] = False
         res_d["vanish_off"] = True
-    if getattr(over, "rtl", False):
-        res_d["rtl"] = True
+    if over.rtl or over.rtl_off:
+        res_d["rtl"] = over.rtl
+        res_d["rtl_off"] = not over.rtl
 
     return res
 
@@ -729,9 +731,13 @@ def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -
         or over.borders
         or over.shd is not None
         or over.keep_next
+        or over.keep_next_off
         or over.keep_lines
+        or over.keep_lines_off
         or over.page_break_before
+        or over.page_break_before_off
         or not over.widow_control
+        or over.widow_control_explicit
         or over.outline_level is not None
         or over.tabs
         or over.num is not None
@@ -809,6 +815,7 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.small_caps_off
         or over.kern is not None
         or over.spacing != 0.0
+        or over.spacing_explicit
         or getattr(over, "w_scale", 100) != 100
         or getattr(over, "w_scale_explicit", False)
         or getattr(over, "position", 0.0) != 0.0
@@ -816,6 +823,7 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or getattr(over, "vanish", False)
         or getattr(over, "vanish_off", False)
         or over.rtl
+        or over.rtl_off
     )
 
 

@@ -1704,6 +1704,9 @@ class GridViewport(
         if self._protection_attrs() is None:
             return False
         cell = self.model.get_cell(r, c)
+        if cell is None:  # an empty cell has the format of its row or column
+            style = getattr(self.model, "style_template", None)
+            cell = style(r, c) if style is not None else None
         return cell is None or bool(getattr(cell, "locked", True))
 
     def formula_hidden(self, r: int, c: int) -> bool:

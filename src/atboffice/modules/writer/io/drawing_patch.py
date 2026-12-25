@@ -827,7 +827,9 @@ def _top_vml_shape(pict: Any) -> Any | None:
 
 
 def patch_drawing_geometry(elem: Any, item: Any) -> None:
-    """Patch every ``wp:inline``/``wp:anchor`` and VML shape in ``elem``.
+    """Patch the ``wp:inline``/``wp:anchor`` and VML shapes of ``item`` in ``elem``.
+
+    Drawings in the text of a shape are objects of their own and stay as they are (#1001).
 
     Also switches a DrawingML container between inline and floating when the
     model's wrapping changed that way. ``mc:AlternateContent`` branches are all patched.
@@ -837,6 +839,10 @@ def patch_drawing_geometry(elem: Any, item: Any) -> None:
         if not isinstance(container.tag, str):
             continue
         name = _local(container.tag)
+        if name in ("inline", "anchor", "pict", "object") and any(
+            _local(a.tag) == "txbxContent" for a in container.iterancestors()
+        ):
+            continue
         if name in ("inline", "anchor") and container.tag.startswith(f"{{{NS_WP}}}"):
             if name == "inline" and fp is not None and container.getparent() is not None:
                 container = _inline_to_anchor(container, fp)

@@ -8964,5 +8964,8 @@
   "Add a bibliography that lists all the sources in the document": "Добавить список литературы со всеми источниками документа",
   "Update the index so that it includes all the marked entries": "Обновить указатель, включив в него все помеченные элементы",
   "Copy the first label to the other labels": "Копировать первую наклейку в остальные",
-  "Mark Entry...": "Пометить элемент..."
+  "Mark Entry...": "Пометить элемент...",
+  "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "«{name}» — файл OpenDocument ({ext}), который ATBOffice пока не читает. Сохраните его в LibreOffice в формате .docx, .xlsx или .pptx, а затем откройте.",
+  "“{name}” holds a {ext} document. Open it in {app}.": "«{name}» содержит документ {ext}. Откройте его в {app}.",
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "Расширение «{name}» не соответствует содержимому. Файл открыт как {ext}."
 }

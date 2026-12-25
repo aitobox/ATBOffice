@@ -54,6 +54,7 @@ from atboffice.modules.writer.models.document import (
     MoveRangeItem,
     NoteRefItem,
     Paragraph,
+    PermissionMarkItem,
     Row,
     RubyItem,
     RunItem,
@@ -363,6 +364,17 @@ _NOT_PLAIN_R_PR = frozenset(
     {"shd", "bdr", "eastAsianLayout", "fitText", "rPrChange", *W14_ORDER}
     | {"ins", "del", "moveTo", "moveFrom"}
 )
+
+# Children of w:rPr, w:pPr and w:tblPr without a model, kept as XML (#998, #1000).
+_KEPT_R_PR_TAGS = frozenset(
+    {"outline", "shadow", "emboss", "imprint", "em", "effect"}
+    | {"specVanish", "snapToGrid", "cs", "oMath"}
+)
+_KEPT_P_PR_TAGS = frozenset(
+    {"suppressLineNumbers", "suppressAutoHyphens", "mirrorIndents", "suppressOverlap"}
+    | {"textDirection", "textAlignment", "textboxTightWrap", "divId"}
+)
+_KEPT_TBL_PR_TAGS = frozenset({"bidiVisual", "tblCaption", "tblDescription"})
 
 # Children of w:sectPr without a model, kept as XML (#982).
 _KEPT_SECT_TAGS = frozenset(
@@ -1201,6 +1213,8 @@ class DocxReader:
         self._fit_text_shapes: list[ShapeItem] = []
         self._fid_seq: int = 0
         # Parsed values by the XML they came from (#960)
+        self._lifted_tables: list[ET.Element] = []  # tables found in a paragraph
+        self._update_fields: bool | None = None
         self._known_r_pr: dict[tuple[Any, ...], dict[str, Any]] = {}
         self._known_tc_borders: dict[tuple[Any, ...], dict[str, BorderProperties]] = {}
         self.theme_colors: dict[str, str] = load_theme_colors(None)
@@ -2006,6 +2020,14 @@ class DocxReader:
         """True when any open frame on the active complex-field stack is in instruction phase."""
         return any(f.get("phase") == "instr" for f in self._fstack)
 
+    def _updates_fields(self) -> bool:
+        """Whether the file asks for its fields to be updated when it is opened."""
+        if self._update_fields is None:
+            root = self._settings_root
+            found = None if root is None else _find_desc(root, "updateFields", W_NAMESPACES)
+            self._update_fields = found is not None and _bool_val(found, True)
+        return self._update_fields
+
     def _active_field_link(self) -> dict[str, Any] | None:
         """Return innermost active complex HYPERLINK field's link dict during result phase."""
         for frame in reversed(self._fstack):
@@ -2015,12 +2037,20 @@ class DocxReader:
 
     def _collect_story_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
         """Collect blocks for an independent story with an isolated field stack."""
-        saved_fstack = self._fstack
-        self._fstack = []
+        saved_fstack, saved_tables = self._fstack, self._lifted_tables
+        self._fstack, self._lifted_tables = [], []
         try:
             self._collect_blocks(parent, blocks)
         finally:
-            self._fstack = saved_fstack
+            self._fstack, self._lifted_tables = saved_fstack, saved_tables
+
+    def _collect_shape_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
+        """Collect the text of a shape; tables lifted from the paragraph around it stay there."""
+        saved_tables, self._lifted_tables = self._lifted_tables, []
+        try:
+            self._collect_blocks(parent, blocks)
+        finally:
+            self._lifted_tables = saved_tables
 
     def _collect_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
         """Recursively collect paragraph and table blocks from a container element."""
@@ -2031,7 +2061,17 @@ class DocxReader:
             if tag is None:
                 tag = _local_tag_str(ctag)
             if tag == "p":
-                blocks.append(self._parse_paragraph(child))
+                host = self._parse_paragraph(child)
+                blocks.append(host)
+                if self._lifted_tables:
+                    lifted, self._lifted_tables = self._lifted_tables, []
+                    for table in lifted:
+                        # A cell or story ends in a paragraph, also after a table.
+                        end = Paragraph(r_pr=_new_r_pr())
+                        blocks += [self._parse_table(table), end]
+                        # A section that ends with the paragraph ends behind its table.
+                        end.sect, host.sect = host.sect, None
+                        host = end
             elif tag == "tbl":
                 blocks.append(self._parse_table(child))
             elif tag == "sdt":
@@ -2233,6 +2273,7 @@ class DocxReader:
                                 dirty=dirty,
                                 ff_data=ff_data,
                             )
+                            fb_item.stored = not dirty and not self._updates_fields()
                             runs.append(fb_item)
                             self._fstack.append(
                                 {
@@ -2442,6 +2483,13 @@ class DocxReader:
             lift = int(elem.get(LIFT, 0))
             runs.append(MoveRangeItem(side, end == "Start", attrs, lift=lift))
 
+        elif tag in ("permStart", "permEnd"):
+            attrs = {k: v for k, v in _local_attrs(elem).items() if k != LIFT}
+            runs.append(PermissionMarkItem(tag == "permStart", attrs, int(elem.get(LIFT, 0))))
+
+        elif tag == "tbl":  # not allowed in a paragraph; Word puts it behind (#1001)
+            self._lifted_tables.append(elem)
+
         elif tag == "commentReference":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
             runs.append(CommentRefItem(comment_id=str(c_id), r_pr=_new_r_pr()))
@@ -2453,7 +2501,10 @@ class DocxReader:
             fid = f"f{self._fid_seq}"
             h_link = _parse_hyper_instr(instr) if fty == "HYPERLINK" else None
             eff_link = h_link or link_info
-            runs.append(FieldBeginItem(field_type=fty, instr=instr, r_pr=_new_r_pr(), fid=fid))
+            fb_item = FieldBeginItem(field_type=fty, instr=instr, r_pr=_new_r_pr(), fid=fid)
+            asked = str(_get_attr(elem, "dirty") or "").lower() in ("1", "true", "on")
+            fb_item.stored = not asked and not self._updates_fields()
+            runs.append(fb_item)
             runs.append(FieldSeparateItem(r_pr=_new_r_pr()))
             for child in elem:
                 self._parse_inline_element(child, runs, inherited_r_pr, eff_link)
@@ -2494,6 +2545,8 @@ class DocxReader:
         contextual: bool | None = None
         snap_to_grid: bool | None = None
         asian: dict[str, bool] = {}
+        flags: dict[str, bool] = {}
+        kept: tuple[str, ...] = ()
         p_borders: dict[str, BorderProperties] = {}
         p_shd: ShadingProperties | None = None
         keep_lines = False
@@ -2505,6 +2558,7 @@ class DocxReader:
         num: NumberingRef | None = None
         tabs: list[TabStop] | None = None
         raw_jc: str | None = None
+        chg: RevisionStamp | None = None
         r_pr_elem: ET.Element | None = None
         sect_elem: ET.Element | None = None
 
@@ -2648,10 +2702,13 @@ class DocxReader:
                 num = NumberingRef(id=str(num_id), lvl=int(ilvl_str or "0"))
             elif tag == "widowControl":
                 widow_control = _bool_val(child, True)
+                flags["widow_control_explicit"] = True
             elif tag == "keepNext":
                 keep_next = _bool_val(child, True)
+                flags["keep_next_off"] = not keep_next
             elif tag == "keepLines":
                 keep_lines = _bool_val(child, True)
+                flags["keep_lines_off"] = not keep_lines
             elif tag == "outlineLvl":
                 lvl_val = _get_w_attr(child, "val", _W_VAL)
                 if lvl_val is not None:
@@ -2692,6 +2749,7 @@ class DocxReader:
                 p_shd = _parse_shd(child, self.theme_colors)
             elif tag == "pageBreakBefore":
                 page_break_before = _bool_val(child, True)
+                flags["page_break_before_off"] = not page_break_before
             elif tag == "framePr":
                 attrib = child.attrib
                 fp: dict[str, str] = dict(attrib)
@@ -2703,6 +2761,18 @@ class DocxReader:
                 frame_pr = fp
             elif tag == "cnfStyle":
                 cnf = dict(_local_attrs(child))
+            elif tag == "pPrChange":
+                # Tracked formatting change: the paragraph's previous formatting (#1001).
+                c_attrs = _local_attrs(child)
+                old_el = next((c for c in child if _local_tag_str(c.tag) == "pPr"), None)
+                old = {} if old_el is None else dict(vars(self._parse_p_pr(old_el)))
+                for name in ("chg", "sdts", "sdte"):
+                    old.pop(name, None)
+                chg = RevisionStamp(
+                    author=c_attrs.get("author", ""), date=c_attrs.get("date", ""), old=old
+                )
+            elif tag in _KEPT_P_PR_TAGS:
+                kept = (*kept, _own_xml(child))
 
         if bidi and raw_jc in ("start", "end"):
             jc = "right" if raw_jc == "start" else "left"
@@ -2724,12 +2794,15 @@ class DocxReader:
             contextual=contextual,
             snap_to_grid=snap_to_grid,
             **asian,
+            **flags,
+            kept_xml=kept,
             borders=p_borders,
             shd=p_shd,
             adjust_right_ind=adjust_right_ind,
             jc_explicit=jc_explicit,
             jc_src=(jc, raw_jc) if raw_jc is not None and (bidi or raw_jc != jc) else None,
             cnf=cnf,
+            chg=chg,
         )
         return p_pr, r_pr_elem, sect_elem
 
@@ -2906,6 +2979,7 @@ class DocxReader:
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":
                 d["spacing"] = _twips_to_pt(_get_w_attr(child, "val", _W_VAL))
+                d["spacing_explicit"] = True
             elif tag == "w":
                 raw_w = _get_w_attr(child, "val", _W_VAL)
                 if raw_w:
@@ -2957,6 +3031,7 @@ class DocxReader:
                 d["vert_explicit"] = True
             elif tag == "rtl":
                 d["rtl"] = _bool_val(child, True)
+                d["rtl_off"] = not d["rtl"]
             elif tag == "rPrChange":
                 # Tracked formatting change: the run's previous direct formatting (#518).
                 c_attrs = _local_attrs(child)
@@ -2979,6 +3054,8 @@ class DocxReader:
                 d["fit_text"] = dict(_local_attrs(child))
             elif tag in W14_ORDER and str(ctag).startswith(f"{{{NS_W14}}}"):
                 d["w14"] = {**(d["w14"] or {}), tag: _own_xml(child)}
+            elif tag in _KEPT_R_PR_TAGS:
+                d["kept_xml"] = (*d["kept_xml"], _own_xml(child))
             elif capture_revs:
                 # A moved paragraph mark (moveTo / moveFrom) is shown and numbered like an
                 # inserted / deleted one (#758).
@@ -3139,6 +3216,8 @@ class DocxReader:
                     tbl_pr.tblp = dict(_local_attrs(child))
                 elif local == "tblOverlap":
                     tbl_pr.overlap = _get_w_attr(child, "val", _W_VAL, "") or ""
+                elif local in _KEPT_TBL_PR_TAGS:
+                    tbl_pr.kept_xml = (*tbl_pr.kept_xml, _own_xml(child))
 
             if style_elem is not None:
                 tbl_pr.style = _get_w_attr(style_elem, "val", _W_VAL, "TableNormal")
@@ -3344,6 +3423,8 @@ class DocxReader:
                             tc_pr.no_wrap = _bool_val(child, True)
                         elif local == "hideMark":
                             tc_pr.hide_mark = _bool_val(child, True)
+                        elif local == "textDirection":
+                            tc_pr.text_direction = _get_w_attr(child, "val", _W_VAL) or None
 
                     if w_elem is not None:
                         w_attrs = _local_attrs(w_elem)
@@ -3949,7 +4030,7 @@ class DocxReader:
                     width_pt,
                     height_pt,
                     self.theme_colors,
-                    self._collect_blocks,
+                    self._collect_shape_blocks,
                     media_resolver=self._resolve_rel_bytes,
                     theme_fmt=self.theme_fmt,
                 )
@@ -3959,7 +4040,7 @@ class DocxReader:
                     width_pt,
                     height_pt,
                     self.theme_colors,
-                    self._collect_blocks,
+                    self._collect_shape_blocks,
                     self._blip_part,
                     media_resolver=self._resolve_rel_bytes,
                     theme_fmt=self.theme_fmt,

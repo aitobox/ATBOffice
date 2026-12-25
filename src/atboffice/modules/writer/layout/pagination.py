@@ -575,6 +575,7 @@ def _evaluate_hf_paragraph(
         FieldContext,
         evaluate_field,
         field_result_r_pr,
+        keeps_stored_result,
         parse_field_instruction,
     )
 
@@ -611,14 +612,17 @@ def _evaluate_hf_paragraph(
             fb_idx, fs_idx = fstack.pop()
             fb_item = runs_copy[fb_idx]
             instr = fb_item.instr or fb_item.field_type or ""
-            if parse_field_instruction(instr).type not in HF_LAYOUT_FIELD_TYPES:
+            ftype = parse_field_instruction(instr).type
+            if ftype not in HF_LAYOUT_FIELD_TYPES:
                 # Non-layout fields (DATE, AUTHOR, HYPERLINK, ...) keep their stored result
                 i += 1
                 continue
             eval_res = evaluate_field(instr, doc, ctx)
-
             start_repl = (fs_idx + 1) if fs_idx >= 0 else (fb_idx + 1)
             end_repl = i
+            if keeps_stored_result(fb_item, ftype, eval_res, runs_copy[start_repl:end_repl]):
+                i += 1
+                continue
 
             res_r_pr = field_result_r_pr(runs_copy, start_repl, end_repl, fb_item.r_pr)
             runs_copy[start_repl:end_repl] = [TextItem(text=eval_res, r_pr=res_r_pr)]
@@ -1108,7 +1112,12 @@ def _r_pr_fp(r_pr: Any) -> Any:
         r_pr.small_caps,
         r_pr.kern,
         r_pr.spacing,
+        r_pr.spacing_explicit,
+        r_pr.position,
+        r_pr.position_explicit,
+        r_pr.vert_explicit,
         r_pr.rtl,
+        r_pr.rtl_off,
         r_pr.font_explicit,
         r_pr.font_ea_explicit,
         r_pr.font_cs_explicit,
@@ -1138,6 +1147,10 @@ def _p_pr_fp(p_pr: Any) -> Any:
         p_pr.keep_lines,
         p_pr.page_break_before,
         p_pr.widow_control,
+        p_pr.keep_next_off,
+        p_pr.keep_lines_off,
+        p_pr.page_break_before_off,
+        p_pr.widow_control_explicit,
         p_pr.bidi,
         p_pr.contextual,
         p_pr.snap_to_grid,
@@ -1184,7 +1197,7 @@ def _run_fp(it: Any) -> Any:
             getattr(it, "custom_mark", ""),
             _r_pr_fp(it.r_pr),
         )
-    if t in ("fb", "fs", "fe", "bs", "be", "cs", "ce", "cr", "mr", "sdts", "sdte"):
+    if t in ("fb", "fs", "fe", "bs", "be", "cs", "ce", "cr", "mr", "perm", "sdts", "sdte"):
         return (t, getattr(it, "instr", ""), getattr(it, "field_type", ""), _r_pr_fp(it.r_pr))
     if t == "ruby":
         texts = (it.base, it.rt, _r_pr_fp(it.base_r_pr), _r_pr_fp(it.rt_r_pr))

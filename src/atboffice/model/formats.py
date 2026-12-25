@@ -284,14 +284,27 @@ class MarkupWriterSniffAdapter(MarkupSniffAdapter):
 
 # -- built-in extension routing ----------------------------------------------
 
+#: Microsoft Office file extensions of each editor, templates, macro files and
+#: slide shows included. The corpus audit sorts files by these.
+OFFICE_EXTENSIONS: dict[str, tuple[str, ...]] = {
+    WRITER: (".docx", ".docm", ".dotx", ".dotm", ".doc", ".dot"),
+    SPREADSHEET: (".xlsx", ".xlsm", ".xltx", ".xltm", ".xls", ".xlt"),
+    PRESENTATION: (
+        ".pptx",
+        ".pptm",
+        ".ppsx",
+        ".ppsm",
+        ".potx",
+        ".potm",
+        ".ppt",
+        ".pps",
+        ".pot",
+    ),
+}
+
 #: Extensions Quire opens.
 WRITER_EXTENSIONS: tuple[str, ...] = (
-    ".docx",
-    ".docm",
-    ".dotx",
-    ".dotm",
-    ".doc",
-    ".dot",
+    *OFFICE_EXTENSIONS[WRITER],
     ".odt",
     ".rtf",
     ".txt",
@@ -303,12 +316,7 @@ WRITER_EXTENSIONS: tuple[str, ...] = (
 
 #: Extensions Ledger opens.
 SPREADSHEET_EXTENSIONS: tuple[str, ...] = (
-    ".xlsx",
-    ".xlsm",
-    ".xltx",
-    ".xltm",
-    ".xls",
-    ".xlt",
+    *OFFICE_EXTENSIONS[SPREADSHEET],
     ".csv",
     ".tsv",
     ".xml",
@@ -317,18 +325,7 @@ SPREADSHEET_EXTENSIONS: tuple[str, ...] = (
 )
 
 #: Extensions Lectern opens.
-PRESENTATION_EXTENSIONS: tuple[str, ...] = (
-    ".pptx",
-    ".pptm",
-    ".ppsx",
-    ".ppsm",
-    ".potx",
-    ".potm",
-    ".ppt",
-    ".pps",
-    ".pot",
-    ".odp",
-)
+PRESENTATION_EXTENSIONS: tuple[str, ...] = (*OFFICE_EXTENSIONS[PRESENTATION], ".odp")
 
 #: OOXML packages the suite round-trips losslessly by patching package XML.
 _OOXML = FormatCapabilities(
@@ -563,7 +560,7 @@ class FormatRegistry:
 
         ``head`` is read from the file only when a registered adapter needs it
         and the caller did not supply it, so routing a ``.docx`` by name still
-        touches no bytes.
+        reads only the directory of the package.
 
         Args:
             path: File to route.
@@ -573,7 +570,16 @@ class FormatRegistry:
                 even though a web page opens in Quire by default.
             readable: Only consider adapters that can actually read, skipping
                 the routing-only ones.
+
+        A file whose content is another Office or OpenDocument format than its name says
+        goes to the adapter for its content (#1005).
         """
+        from atboffice.model.content_type import mismatched_extension
+
+        if path is not None and (real := mismatched_extension(path)) is not None:
+            path = path.with_suffix(real)
+            if head is None:
+                head = b""  # known by its content already
         adapters = [
             adapter
             for adapter in self.adapters

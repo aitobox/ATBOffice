@@ -8958,5 +8958,8 @@
   "Add a bibliography that lists all the sources in the document": "文書のすべての資料文献を一覧表示する文献目録を追加します",
   "Update the index so that it includes all the marked entries": "登録したすべての項目が含まれるように索引を更新します",
   "Copy the first label to the other labels": "最初のラベルを他のラベルにコピーします",
-  "Mark Entry...": "索引登録..."
+  "Mark Entry...": "索引登録...",
+  "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "「{name}」は OpenDocument ファイル ({ext}) で、ATBOffice ではまだ読み込めません。LibreOffice で .docx、.xlsx、または .pptx として保存してから開いてください。",
+  "“{name}” holds a {ext} document. Open it in {app}.": "「{name}」の内容は {ext} 形式です。{app} で開いてください。",
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "「{name}」の拡張子は内容と一致しません。{ext} として開きました。"
 }

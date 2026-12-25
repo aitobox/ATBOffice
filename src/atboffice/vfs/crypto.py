@@ -187,6 +187,26 @@ class CFBReader:
             return bytes(out)
         return self._read_chain(start, size)
 
+    def top_level(self) -> set[str]:
+        """Lower-case names of the streams of the file itself, not of objects embedded in it."""
+        data = self._read_chain(self.dir_start)
+        names: set[str] = set()
+        seen: set[int] = set()
+        # The entries of a storage are a tree of siblings that starts at its child.
+        pending = [struct.unpack_from("<I", data, 76)[0]] if len(data) >= 128 else []
+        while pending:
+            index = pending.pop()
+            at = 128 * index
+            if index in seen or at + 128 > len(data):
+                continue
+            seen.add(index)
+            pending += struct.unpack_from("<II", data, at + 68)
+            size = struct.unpack_from("<H", data, at + 64)[0]
+            if data[at + 66] == 2:
+                raw = data[at : at + max(0, min(size, 64) - 2)]
+                names.add(raw.decode("utf-16le", errors="ignore").lower())
+        return names
+
     def has_stream(self, name: str) -> bool:
         """Check if stream entry exists."""
         return name.lower() in self.entries
@@ -219,6 +239,14 @@ def is_ole_compound_file(data: bytes | str | Path) -> bool:
         return False
 
 
+#: The streams that say what an OLE file is
+_OLE_STREAMS = (
+    ("word97", {"worddocument"}),
+    ("excel97", {"workbook", "book"}),
+    ("powerpoint97", {"powerpoint document"}),
+)
+
+
 def detect_ole_format(data: bytes | str | Path) -> str:
     """Identify the specific format inside an OLE compound document.
 
@@ -240,6 +268,11 @@ def detect_ole_format(data: bytes | str | Path) -> str:
             reader = CFBReader(raw)
             if reader.has_stream("encryptioninfo") and reader.has_stream("encryptedpackage"):
                 return "encrypted_ooxml"
+            # A workbook with a Word object in it is still a workbook (#1005).
+            own = reader.top_level()
+            for kind, streams in _OLE_STREAMS:
+                if own & streams:
+                    return kind
             if reader.has_stream("worddocument"):
                 return "word97"
             if reader.has_stream("workbook") or reader.has_stream("book"):

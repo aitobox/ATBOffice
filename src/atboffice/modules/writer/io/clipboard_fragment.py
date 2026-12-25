@@ -86,6 +86,22 @@ def _drawings(blocks: list[Any]) -> list[Any]:
     return found
 
 
+def _paragraphs(blocks: list[Any]) -> list[Paragraph]:
+    """Every paragraph in ``blocks``, table cells included."""
+    found: list[Paragraph] = []
+
+    class _Holder:
+        def __init__(self, items: list[Any]) -> None:
+            self.blocks = items
+
+    def visit(block: Any, *_args: Any) -> None:
+        if isinstance(block, Paragraph):
+            found.append(block)
+
+    walk(_Holder(blocks), visit)
+    return found
+
+
 def renumber(blocks: list[Any]) -> None:
     """Give every paragraph and table in ``blocks`` (and their drawings) a new id."""
 
@@ -133,6 +149,8 @@ def extract_fragment(doc: Any, start: Any, end: Any) -> list[Any]:
     for block in blocks:
         if isinstance(block, Paragraph):
             block.sect = None  # a section break is not part of the copied text
+    for para in _paragraphs(blocks):  # nor is the right to edit it in a protected document
+        para.runs = [item for item in para.runs if item.t != "perm"]
     for item in _drawings(blocks):
         if getattr(item, "image_part", None):
             found = picture_data(doc, item)

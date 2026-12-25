@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Ledger (spreadsheets)**: Excel 97–2003 workbooks (`.xls`) open with much more of their content (Epic #995, #1002, #1003):
+  - Formulas, all defined names and sheet protection. Saved results stay on show until something they depend on changes. Formulas that refer to other workbooks, DDE links and data tables are kept as values.
+  - Conditional formats, data validation and AutoFilter.
+  - Pictures, basic shapes, text boxes, groups, charts and chart sheets. PivotTables remain values, and freeform shapes are left out.
+- **Corpus audit**: `scripts/run_corpus_audit.py --compare-libreoffice` reports what LibreOffice keeps of each file and ATBOffice drops (#1009).
 - **Quire (word processor)**: Word parity, round 7 (Epic #981, #986):
   - References: Insert Citation, Manage Sources and Bibliography, in the APA style. The sources are saved where Word keeps them. Documents with another citation style keep the text of their citations.
   - References: Mark Entry (Alt+Shift+X) with subentries, cross-references and Mark All, and Update Index. Insert > Index now fills in the entries and their pages.
@@ -36,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Quire (word processor)**: Word files keep more when they are saved (Epic #995, #997–#1001):
+  - Page references and tables of contents keep the page numbers of the file until you update fields. Before, a missing bookmark turned them into an error text. `\* roman` page numbers are lower case.
+  - Right-to-left tables, vertical text in cells, emphasis marks, outline, shadow, emboss and similar character formatting, and settings that switch a style's formatting off.
+  - Pictures inside text boxes stay in line with the text and keep their size.
+  - Tracked paragraph formatting can be accepted or rejected, ranges people may edit in a protected document are kept, and a table inside a paragraph is no longer lost.
+- **Ledger (spreadsheets)**: Conditional formats for whole columns no longer make a sheet slow, and large `.xls` files open about three times faster (#1008). Dates of `.xls` files are numbers with their own format. A print area of several ranges and "ignore blank" turned off in data validation survive a save.
+- **Ledger (spreadsheets)**: The space between two ranges gives the cells they share, as in Excel (`B:B 3:3`); before, whole columns and rows made Ledger hang. Bond functions without a settlement date no longer calculate forever, and a formula that now gives an empty text no longer shows the old result from the file (Epic #995).
+- Files with the wrong extension open by their content, for example an `.xlsx` workbook named `.xls`, and Save As offers the right name (#1005). OpenDocument files get a message that says what they are. Workbooks with a Word object in them are no longer refused as Word documents.
+- The weekly corpus audit checks its files again; it had found none and passed (#996).
 - **Ledger (spreadsheets)**: Excel parity, round 7 (Epic #988, #989–#994):
   - After you go to another sheet and save, only that sheet's tab is selected. Before, Excel could open the file with both sheets grouped and edit them together.
   - On displays at 200%, rows in 宋体, 新細明體, 微软雅黑 and Times New Roman and the row headers have the size Excel gives them. Heights stated in the file are saved unchanged.

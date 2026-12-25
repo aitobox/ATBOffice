@@ -8964,5 +8964,8 @@
   "Add a bibliography that lists all the sources in the document": "Agregar una bibliografía con todas las fuentes del documento",
   "Update the index so that it includes all the marked entries": "Actualizar el índice para que incluya todas las entradas marcadas",
   "Copy the first label to the other labels": "Copiar la primera etiqueta en las demás",
-  "Mark Entry...": "Marcar entrada..."
+  "Mark Entry...": "Marcar entrada...",
+  "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "«{name}» es un archivo OpenDocument ({ext}) que ATBOffice aún no puede leer. Guárdelo como .docx, .xlsx o .pptx en LibreOffice y ábralo después.",
+  "“{name}” holds a {ext} document. Open it in {app}.": "«{name}» contiene un documento {ext}. Ábralo en {app}.",
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "La extensión de «{name}» no coincide con su contenido. Se abrió como {ext}."
 }

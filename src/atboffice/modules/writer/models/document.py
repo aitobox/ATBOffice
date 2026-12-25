@@ -161,6 +161,9 @@ class FieldBeginItem(RunItem):
     instr_parts: list[tuple[str, RunProperties]] | None = field(
         default=None, repr=False, compare=False
     )
+    # The result was read from a file. Word shows a stored page reference until the person
+    # updates the fields, so layout does not replace it (#999).
+    stored: bool = field(default=False, repr=False, compare=False)
 
     def __init__(
         self,
@@ -181,6 +184,7 @@ class FieldBeginItem(RunItem):
         self.dirty = dirty
         self.ff_data = ff_data
         self.instr_parts = None
+        self.stored = False
 
 
 @dataclass
@@ -260,6 +264,24 @@ class MoveRangeItem(RunItem):
     ) -> None:
         super().__init__(t="mr", r_pr=RunProperties())
         self.side = side
+        self.is_start = is_start
+        self.attrs = dict(attrs or {})
+        self.lift = lift
+
+
+@dataclass
+class PermissionMarkItem(RunItem):
+    """``w:permStart`` or ``w:permEnd``: a range some people may edit in a protected document.
+
+    Kept for the round trip (#1001). ``attrs`` and ``lift`` are as for move ranges.
+    """
+
+    is_start: bool = True
+    attrs: dict[str, str] = field(default_factory=dict)
+    lift: int = 0
+
+    def __init__(self, is_start: bool = True, attrs: dict[str, str] | None = None, lift: int = 0):
+        super().__init__(t="perm", r_pr=RunProperties())
         self.is_start = is_start
         self.attrs = dict(attrs or {})
         self.lift = lift

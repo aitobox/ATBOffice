@@ -110,12 +110,8 @@ def collect_toc_entries(
     # Map paragraph to page number
     para_page_map: dict[int, int] = {}
     if pagination_result:
-        for pg in pagination_result.pages:
-            for reg in pg.regions:
-                for col in reg.columns:
-                    for fr in col.fragments:
-                        if fr.paragraph and fr.paragraph.id not in para_page_map:
-                            para_page_map[fr.paragraph.id] = pg.page_number
+        for pid, on in pagination_result.para_page_map.items():  # table cells included
+            para_page_map[pid] = pagination_result.pages[on[0]].page_number
 
     # Skip paragraphs that belong to existing TOC
     skip_paras: set[int] = set()

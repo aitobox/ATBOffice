@@ -10516,5 +10516,8 @@
   "书目": "Bibliography",
   "添加书目，列出文档中的所有源": "Add a bibliography that lists all the sources in the document",
   "更新索引，使其包括标记的所有索引项": "Update the index so that it includes all the marked entries",
-  "将第一个标签的内容复制到其他标签": "Copy the first label to the other labels"
+  "将第一个标签的内容复制到其他标签": "Copy the first label to the other labels",
+  "“{name}”是 OpenDocument 文件 ({ext})，ATBOffice 暂不支持该格式。请在 LibreOffice 中将其另存为 .docx、.xlsx 或 .pptx 格式后再打开。": "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.",
+  "“{name}”的内容是 {ext} 格式，请改用 {app} 打开。": "“{name}” holds a {ext} document. Open it in {app}.",
+  "“{name}”的扩展名与内容不符，已按 {ext} 格式打开。": "The extension of “{name}” does not match its content. It was opened as {ext}."
 }

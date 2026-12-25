@@ -747,6 +747,8 @@ class DependencyGraph:
                         cell.value = cell.cached_value
                     else:
                         cell.value, moved = apply_spill(sh, addr.r, addr.c, res)
+                        if cell.value is None or cell.value == "":
+                            cell.cached_value = None  # must not stand in for an empty result
                         spill_moved = spill_moved or moved
 
         return spill_moved

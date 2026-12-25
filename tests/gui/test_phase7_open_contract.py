@@ -442,8 +442,8 @@ def test_quire_disguised_doc_as_docx_rejected_with_guidance(qtbot, monkeypatch, 
     assert any(".docx" in text.lower() and ".doc" in text.lower() for _, text in dialogs)
 
 
-def test_ledger_disguised_xls_as_xlsx_rejected_with_guidance(qtbot, monkeypatch, tmp_path: Path):
-    """Ledger must reject legacy binary .xls masquerading as .xlsx with tailored guidance."""
+def test_ledger_damaged_xls_named_xlsx_leaves_the_window_alone(qtbot, monkeypatch, tmp_path: Path):
+    """A .xls named .xlsx opens by its content (#1005); a damaged one must change nothing."""
     from tests.unit.vfs.test_ole_detection import _create_mock_cfb_with_stream_name
 
     disguised = tmp_path / "fake.xlsx"
@@ -461,7 +461,7 @@ def test_ledger_disguised_xls_as_xlsx_rejected_with_guidance(qtbot, monkeypatch,
     dialogs: list[tuple[str, str]] = []
     monkeypatch.setattr(
         QMessageBox,
-        "warning",
+        "critical",
         lambda parent, title, text, *args, **kwargs: dialogs.append((title, text)),
     )
 
@@ -471,7 +471,7 @@ def test_ledger_disguised_xls_as_xlsx_rejected_with_guidance(qtbot, monkeypatch,
     assert win.is_modified is True
     assert win.windowTitle() == initial_title
     assert len(dialogs) >= 1
-    assert any(".xlsx" in text.lower() and ".xls" in text.lower() for _, text in dialogs)
+    assert any("fake.xlsx" in text for _, text in dialogs)
 
 
 def test_lectern_disguised_ppt_as_pptx_rejected_with_guidance(qtbot, monkeypatch, tmp_path: Path):

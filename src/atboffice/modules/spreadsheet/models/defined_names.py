@@ -181,9 +181,11 @@ def sync_print_names(workbook: Any) -> None:
     from atboffice.modules.spreadsheet.calc.references import (
         abs_range_name,
         col_name,
+        parse_range,
         quote_sheet,
     )
     from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+    from atboffice.modules.spreadsheet.tools.chart_builder import split_sheet_ref
 
     names = read(workbook)
     old = [(d.name, d.ref, d.local_sheet_id) for d in names]
@@ -203,8 +205,14 @@ def sync_print_names(workbook: Any) -> None:
         q = quote_sheet(sheet.name)
         if setup.print_area:
             r1, c1, r2, c2 = setup.print_area
-            ref = abs_range_name({"r1": r1, "c1": c1, "r2": r2, "c2": c2})
-            names.append(DefinedName(PRINT_AREA, f"{q}!{ref}", idx))
+            ref = f"{q}!" + abs_range_name({"r1": r1, "c1": c1, "r2": r2, "c2": c2})
+            # Page Setup holds the first of several areas; unedited, all of them stay (#1002).
+            for name, areas, scope in old:
+                if name == PRINT_AREA and scope == idx and "," in areas:
+                    first = parse_range(split_sheet_ref(areas.split(",")[0])[1])
+                    if first and [first[k] for k in ("r1", "c1", "r2", "c2")] == [r1, c1, r2, c2]:
+                        ref = areas
+            names.append(DefinedName(PRINT_AREA, ref, idx))
         parts = []
         if setup.title_rows:
             parts.append(f"{q}!${setup.title_rows[0] + 1}:${setup.title_rows[1] + 1}")
