@@ -225,3 +225,22 @@ def test_main_enables_diagnostics(tmp_path: Path) -> None:
         code = main(["--diagnostics", "--crash-log", str(log_file), "quire"], exec_app=False)
         assert code == 0
         assert mock_enable.called
+
+
+def test_parse_cli_args_smoke_test_and_capitalized_binary() -> None:
+    """--smoke-test parses cleanly and capitalized ATBOffice argv[0] is stripped."""
+    action, path = parse_cli_args(["--smoke-test"])
+    assert action == "smoke_test"
+    assert path is None
+
+    action, path = parse_cli_args(["/opt/atboffice/ATBOffice", "--version"])
+    assert action == "version"
+    assert path is None
+
+
+def test_main_smoke_test_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
+    """main(['--smoke-test']) checks core runtime imports/assets and exits 0."""
+    code = main(["--smoke-test"], exec_app=False)
+    assert code == 0
+    captured = capsys.readouterr()
+    assert "smoke-test OK" in captured.out

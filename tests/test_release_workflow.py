@@ -38,6 +38,7 @@ def test_release_workflow_syntax():
     assert "publish_release" in dispatch_inputs
     assert "macos_target" in dispatch_inputs
     assert "macos_build_number" in dispatch_inputs
+    assert "build_linux_arm64" in dispatch_inputs
     assert dispatch_inputs["platform"]["options"] == ["all", "macos", "linux", "windows"]
     assert dispatch_inputs["macos_target"]["options"] == ["all", "dmg", "mas-pkg"]
 
@@ -47,7 +48,20 @@ def test_release_workflow_syntax():
     assert "build-linux" in jobs
     assert "build-windows" in jobs
     assert "publish-release" in jobs
+    assert "publish-linux-channels" in jobs
     assert jobs["publish-release"]["needs"] == ["build-macos", "build-linux", "build-windows"]
+    assert jobs["build-linux"]["uses"] == "./.github/workflows/release-linux.yml"
+    assert jobs["build-linux"]["secrets"] == "inherit"
+
+    channels_job = jobs["publish-linux-channels"]
+    assert channels_job["uses"] == "./.github/workflows/publish-linux-channels.yml"
+    assert channels_job["needs"] == ["build-linux", "publish-release"]
+    assert "!startsWith(github.ref_name, 'test')" in channels_job["if"]
+    assert channels_job["permissions"] == {
+        "contents": "write",
+        "pages": "write",
+        "id-token": "write",
+    }
 
     macos_steps = jobs["build-macos"]["steps"]
     install_step = next(s for s in macos_steps if s.get("name") == "Install build dependencies")
@@ -62,6 +76,17 @@ def test_release_workflow_syntax():
     assert pkg_upload["with"]["path"] == "dist/*.pkg"
 
     publish_steps = jobs["publish-release"]["steps"]
+    download_steps = [
+        s for s in publish_steps if str(s.get("uses", "")).startswith("actions/download-artifact@")
+    ]
+    assert {s["with"]["name"] for s in download_steps} == {
+        "macos-dmg",
+        "macos-mas-pkg",
+        "linux-packages",
+        "windows-zip",
+    }
+    assert all(not s["with"].get("merge-multiple") for s in download_steps)
+
     manifest_step = next(
         s
         for s in publish_steps
@@ -71,7 +96,14 @@ def test_release_workflow_syntax():
     assert "scripts/ci/generate_latest_json.py" in manifest_script
     assert "darwin-aarch64" in manifest_script
     assert "linux-x86_64" in manifest_script
+    assert "linux-x86_64-tarball" in manifest_script
+    assert "linux-x86_64-deb" in manifest_script
+    assert "linux-x86_64-rpm" in manifest_script
+    assert "linux-aarch64-tarball" in manifest_script
+    assert "linux-aarch64-deb" in manifest_script
+    assert "linux-aarch64-rpm" in manifest_script
     assert "windows-x86_64" in manifest_script
+    assert "--write-sidecars" in manifest_script
     assert "*.pkg" not in manifest_script
     assert "release_assets/latest.json" in manifest_script
 
@@ -91,13 +123,66 @@ def test_release_workflow_syntax():
     assert "gh release upload" in upload_step["run"]
     assert "--clobber" in upload_step["run"]
     assert "release_assets/latest.json" in upload_step["run"]
+    for pattern in ("*.tar.gz", "*.deb", "*.rpm", "PKGBUILD", ".SRCINFO", "InRelease"):
+        assert pattern in upload_step["run"]
+
+
+def test_linux_release_and_channel_workflows_syntax():
+    linux_wf_path = Path(".github/workflows/release-linux.yml")
+    channels_wf_path = Path(".github/workflows/publish-linux-channels.yml")
+    assert linux_wf_path.exists()
+    assert channels_wf_path.exists()
+
+    linux_wf = yaml.safe_load(linux_wf_path.read_text(encoding="utf-8"))
+    assert linux_wf["env"]["APP_NAME"] == "ATBOffice"
+    assert linux_wf["env"]["APP_SLUG"] == "atboffice"
+    assert linux_wf["env"]["ENTRY_POINT"] == "scripts/build/entrypoint/atboffice_launcher.py"
+
+    jobs = linux_wf["jobs"]
+    assert "build-packages" in jobs
+    assert "build-packages-arm64" in jobs
+    assert "smoke-test" in jobs
+    assert "smoke-test-tarball-x86_64" in jobs
+    assert "smoke-test-tarball-arm64" in jobs
+    assert "smoke-test-arm64" in jobs
+    assert "publish-linux-release" in jobs
+
+    x86_images = {item["image"] for item in jobs["smoke-test"]["strategy"]["matrix"]["include"]}
+    assert {"debian:12", "ubuntu:22.04", "fedora:latest", "opensuse/leap:15.6"} <= x86_images
+    tarball_x86_images = set(jobs["smoke-test-tarball-x86_64"]["strategy"]["matrix"]["image"])
+    assert {"almalinux:8", "ubuntu:20.04", "ubuntu:24.04", "fedora:latest"} <= tarball_x86_images
+
+    # Verify secret check is never inside step-level `if: env.SECRET != ''`
+    channels_wf = yaml.safe_load(channels_wf_path.read_text(encoding="utf-8"))
+    assert channels_wf["env"]["AUR_PACKAGE_NAME"] == "atboffice-bin"
+    assert "deploy-linux-repos" in channels_wf["jobs"]
+    assert "publish-aur" in channels_wf["jobs"]
+    for job in channels_wf["jobs"].values():
+        for step in job["steps"]:
+            if_expr = str(step.get("if", ""))
+            assert "LINUX_REPO_GPG_PRIVATE_KEY" not in if_expr
+            assert "AUR_SSH_PRIVATE_KEY" not in if_expr
+
+    deploy_steps = channels_wf["jobs"]["deploy-linux-repos"]["steps"]
+    assert any("github-pages-${{ github.run_attempt }}" in str(s) for s in deploy_steps)
+    assert any(
+        str(s.get("uses", "")).startswith("actions/deploy-pages@")
+        and s.get("continue-on-error") is True
+        for s in deploy_steps
+    )
 
 
 def test_no_malformed_github_env_in_workflow():
-    workflow_path = Path(".github/workflows/release.yml")
-    content = workflow_path.read_text(encoding="utf-8")
-    for line in content.splitlines():
-        if ">> $GITHUB_ENV" in line:
-            # Must be KEY=VALUE or KEY<<EOF
-            echo_part = line.split(">>")[0].strip()
-            assert "=" in echo_part or "<<" in echo_part, f"Malformed GITHUB_ENV write: {line}"
+    for path_str in (
+        ".github/workflows/release.yml",
+        ".github/workflows/release-linux.yml",
+        ".github/workflows/publish-linux-channels.yml",
+    ):
+        content = Path(path_str).read_text(encoding="utf-8")
+        for line in content.splitlines():
+            if ">> $GITHUB_ENV" in line:
+                # Must be KEY=VALUE or KEY<<EOF
+                echo_part = line.split(">>")[0].strip()
+                assert "=" in echo_part or "<<" in echo_part, (
+                    f"Malformed GITHUB_ENV write in {path_str}: {line}"
+                )

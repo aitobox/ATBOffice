@@ -1,0 +1,557 @@
+name: Release Linux packages
+
+'on':
+  workflow_call:
+    inputs:
+      build_arm64:
+        description: 'Also build and test Linux arm64 packages (tar.gz, deb, rpm)'
+        type: boolean
+        default: true
+      release_tag:
+        description: 'Optional GitHub Release tag used for AUR PKGBUILD source URLs'
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      build_arm64:
+        description: 'Also build and test Linux arm64 packages (tar.gz, deb, rpm)'
+        type: boolean
+        default: true
+      release_tag:
+        description: 'Optional GitHub Release tag used for AUR PKGBUILD source URLs'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-linux-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APP_NAME: 'ATBOffice'
+  APP_SLUG: 'atboffice'
+  PACKAGE_NAME: 'atboffice'
+  ENTRY_POINT: 'scripts/build/entrypoint/atboffice_launcher.py'
+  ICON_PATH: 'src/atboffice/resources/icons/atboffice-256.png'
+  ICON_SVG: 'src/atboffice/resources/icons/app_icon.svg'
+  ICON_PNG: 'src/atboffice/resources/icons/atboffice-256.png'
+  GUI_TOOLKIT: 'pyside6'
+  NUITKA_VERSION: '4.2.2'
+  NFPM_VERSION: '2.41.1'
+  # Newest PySide6 with manylinux_2_31_aarch64 wheels; newer releases need glibc 2.39 on arm64.
+  ARM64_PYSIDE6_VERSION: '6.8.0.2'
+  APPIMAGETOOL_URL: 'https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage'
+
+jobs:
+  build-packages:
+    name: Build Linux packages (manylinux_2_28)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    # glibc 2.28 keeps the bundle running on Debian 10+, Ubuntu 20.04+, RHEL 8+ and openSUSE 15.
+    container: quay.io/pypa/manylinux_2_28_x86_64
+
+    env:
+      PYTHON_BIN: /opt/python/cp312-cp312/bin/python
+      PIP_CACHE_DIR: /tmp/pip-cache
+      CCACHE_DIR: /tmp/ccache
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: |
+          dnf install -y patchelf ccache file binutils xz
+          # Unpack manylinux static libpython required by Nuitka standalone embedding.
+          (cd /opt/_internal && tar xf static-libs-for-embedding-only.tar.xz)
+          # XCB glue libraries bundled into the portable tarball; xcb-util-cursor comes from EPEL.
+          dnf install -y epel-release
+          dnf install -y xcb-util-cursor xcb-util xcb-util-image xcb-util-keysyms xcb-util-renderutil \
+            xcb-util-wm libxcb libzstd libatomic
+          curl -fsSL --retry 5 --retry-delay 5 --retry-connrefused --connect-timeout 30 -o /tmp/nfpm.tar.gz \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          tar -xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+          # appimagetool is itself an AppImage; unpack it because containers have no FUSE.
+          curl -fsSL --retry 5 --retry-delay 5 --retry-connrefused --connect-timeout 30 -o /tmp/appimagetool.AppImage "$APPIMAGETOOL_URL"
+          chmod +x /tmp/appimagetool.AppImage
+          (cd /opt && /tmp/appimagetool.AppImage --appimage-extract >/dev/null && mv squashfs-root appimagetool)
+          ln -sf /opt/appimagetool/AppRun /usr/local/bin/appimagetool
+          nfpm --version
+          appimagetool --version
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: /tmp/pip-cache
+          key: pip-linux-x86_64-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            pip-linux-x86_64-
+
+      - name: Cache Nuitka & ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/ccache
+            /root/.cache/Nuitka
+          key: ccache-linux-x86_64-nuitka-${{ env.NUITKA_VERSION }}-${{ hashFiles('pyproject.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-x86_64-nuitka-${{ env.NUITKA_VERSION }}-${{ hashFiles('pyproject.toml') }}-
+            ccache-linux-x86_64-nuitka-${{ env.NUITKA_VERSION }}-
+
+      - name: Configure ccache
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          ccache --set-config=max_size=2G
+          ccache --zero-stats
+
+      - name: Install Python dependencies
+        run: |
+          "$PYTHON_BIN" -m pip install --upgrade pip
+          "$PYTHON_BIN" -m pip install "PySide6>=6.6,<6.11" -e .
+          "$PYTHON_BIN" -m pip install "nuitka==${NUITKA_VERSION}" zstandard
+
+      - name: Build Nuitka bundle
+        run: bash scripts/linux/build_nuitka_linux.sh
+
+      - name: Show ccache stats
+        if: always()
+        run: ccache --show-stats
+
+      - name: Check the bundle's ELF ABI floor
+        run: '"$PYTHON_BIN" scripts/linux/verify_linux_abi.py --arch x86_64 "build/linux/${APP_SLUG}.dist"'
+
+      - name: Package tarball, AppImage, deb, rpm and PKGBUILD
+        env:
+          TARGET_ARCH: x86_64
+          PACKAGE_FORMATS: all
+          RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
+        run: bash scripts/linux/package_all_linux.sh
+
+      - name: Write checksums and signatures
+        env:
+          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.LINUX_UPDATE_SIGNING_KEY }}
+        run: |
+          "$PYTHON_BIN" scripts/linux/sign_artifacts.py build/linux/out
+
+      - name: Upload x86_64 Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages-x86_64
+          path: |
+            build/linux/out/*.tar.gz
+            build/linux/out/*.AppImage
+            build/linux/out/*.deb
+            build/linux/out/*.rpm
+            build/linux/out/*.sha256
+            build/linux/out/*.sig
+            build/linux/out/PKGBUILD
+            build/linux/out/.SRCINFO
+          if-no-files-found: error
+
+  build-packages-arm64:
+    name: Build Linux arm64 packages (Debian 11)
+    if: inputs.build_arm64 != false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    # glibc 2.31 / GLIBCXX 3.4.28 keeps arm64 packages running on Debian 11+, Ubuntu 20.04+,
+    # Raspberry Pi OS Bullseye+ and RHEL 9+.
+    container: python:3.12-bullseye
+
+    env:
+      PYTHON_BIN: python3
+      PIP_CACHE_DIR: /tmp/pip-cache
+      CCACHE_DIR: /tmp/ccache
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: |
+          # Debian 11 bullseye-security moved to archive.debian.org after Bullseye LTS ended.
+          sed -i 's|http://deb.debian.org/debian-security|http://archive.debian.org/debian-security|g' /etc/apt/sources.list
+          apt-get -o Acquire::Check-Valid-Until=false update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            curl patchelf ccache file binutils \
+            libxcb-cursor0 libxcb-util1 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-icccm4 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xinput0 libzstd1 libatomic1 \
+            libbrotli1 libsm6 libice6 libtiff5 libwebp6 libwebpdemux2 libwebpmux3
+          curl -fsSL --retry 5 --retry-delay 5 --retry-connrefused --connect-timeout 30 -o /tmp/nfpm.tar.gz \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_arm64.tar.gz"
+          tar -xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+          nfpm --version
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: /tmp/pip-cache
+          key: pip-linux-arm64-${{ env.ARM64_PYSIDE6_VERSION }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            pip-linux-arm64-${{ env.ARM64_PYSIDE6_VERSION }}-
+
+      - name: Cache Nuitka & ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/ccache
+            /root/.cache/Nuitka
+          key: ccache-linux-arm64-nuitka-${{ env.NUITKA_VERSION }}-${{ hashFiles('pyproject.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-arm64-nuitka-${{ env.NUITKA_VERSION }}-${{ hashFiles('pyproject.toml') }}-
+            ccache-linux-arm64-nuitka-${{ env.NUITKA_VERSION }}-
+
+      - name: Configure ccache
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          ccache --set-config=max_size=2G
+          ccache --zero-stats
+
+      - name: Install Python dependencies
+        run: |
+          "$PYTHON_BIN" -m pip install --upgrade pip
+          if [ "${GUI_TOOLKIT}" = "pyside6" ]; then
+            # Pin PySide6 via constraints so arm64 wheels stay on glibc 2.31.
+            printf '%s\n' \
+              "PySide6==${ARM64_PYSIDE6_VERSION}" \
+              "PySide6_Essentials==${ARM64_PYSIDE6_VERSION}" \
+              "PySide6_Addons==${ARM64_PYSIDE6_VERSION}" \
+              "shiboken6==${ARM64_PYSIDE6_VERSION}" > /tmp/arm64-constraints.txt
+            "$PYTHON_BIN" -m pip install -c /tmp/arm64-constraints.txt -e .
+            "$PYTHON_BIN" -m pip install -c /tmp/arm64-constraints.txt "nuitka==${NUITKA_VERSION}" zstandard
+          else
+            "$PYTHON_BIN" -m pip install -e .
+            "$PYTHON_BIN" -m pip install "nuitka==${NUITKA_VERSION}" zstandard
+          fi
+
+      - name: Build Nuitka bundle
+        env:
+          NUITKA_JOBS: '2'
+          NUITKA_LOW_MEMORY: '1'
+        run: bash scripts/linux/build_nuitka_linux.sh
+
+      - name: Show ccache stats
+        if: always()
+        run: ccache --show-stats
+
+      - name: Check the bundle's ELF ABI floor
+        run: '"$PYTHON_BIN" scripts/linux/verify_linux_abi.py --arch arm64 "build/linux/${APP_SLUG}.dist"'
+
+      - name: Package arm64 tarball, deb and rpm
+        env:
+          TARGET_ARCH: arm64
+          PACKAGE_FORMATS: all
+          RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
+        run: bash scripts/linux/package_all_linux.sh
+
+      - name: Write checksums and signatures
+        env:
+          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.LINUX_UPDATE_SIGNING_KEY }}
+        run: |
+          "$PYTHON_BIN" scripts/linux/sign_artifacts.py build/linux/out
+
+      - name: Upload arm64 Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages-arm64
+          path: |
+            build/linux/out/*.tar.gz
+            build/linux/out/*.deb
+            build/linux/out/*.rpm
+            build/linux/out/*.sha256
+            build/linux/out/*.sig
+          if-no-files-found: error
+
+  smoke-test:
+    name: Smoke test on ${{ matrix.image }}
+    needs: build-packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 'debian:12'
+            formats: 'deb appimage'
+          - image: 'ubuntu:22.04'
+            formats: 'deb appimage'
+          - image: 'fedora:latest'
+            formats: 'rpm-dnf'
+          - image: 'opensuse/leap:15.6'
+            formats: 'rpm-zypper'
+
+    steps:
+      # Minimal images (opensuse/leap) ship without tar/gzip, which actions/checkout needs.
+      - name: Install checkout prerequisites
+        shell: sh
+        run: |
+          if ! command -v tar >/dev/null 2>&1 || ! command -v gzip >/dev/null 2>&1; then
+            if command -v zypper >/dev/null 2>&1; then
+              # download.opensuse.org MirrorCache frequently returns transient errors on CI;
+              # route through Fastly CDN (cdn.opensuse.org) and retry.
+              sed -i 's|download\.opensuse\.org|cdn.opensuse.org|g' /etc/zypp/repos.d/*.repo 2>/dev/null || true
+              zypper --non-interactive modifyrepo --disable repo-openh264 >/dev/null 2>&1 || true
+              ok=0
+              for attempt in 1 2 3 4 5; do
+                if [ "$attempt" -gt 1 ]; then
+                  zypper --non-interactive clean --metadata >/dev/null 2>&1 || true
+                fi
+                if zypper --non-interactive install --no-recommends tar gzip; then
+                  ok=1
+                  break
+                fi
+                echo "zypper install failed (attempt ${attempt}/5); retrying in 10s..." >&2
+                sleep 10
+              done
+              [ "$ok" -eq 1 ]
+            elif command -v dnf >/dev/null 2>&1; then
+              dnf install -y tar gzip
+            elif command -v apt-get >/dev/null 2>&1; then
+              apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tar gzip
+            fi
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages-x86_64
+          path: dist
+
+      - name: Install, check and start each package
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: bash scripts/linux/smoke_test_packages.sh dist ${{ matrix.formats }}
+
+  smoke-test-tarball-x86_64:
+    name: Tarball smoke test (x86_64) on ${{ matrix.image }}
+    needs: build-packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['almalinux:8', 'ubuntu:20.04', 'ubuntu:24.04', 'fedora:latest']
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download x86_64 Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages-x86_64
+          path: dist
+
+      - name: Unpack, check and start the tarball
+        env:
+          QT_QPA_PLATFORM: offscreen
+          TARGET_ARCH: x86_64
+        run: bash scripts/linux/smoke_test_packages.sh dist tarball-clean
+
+  smoke-test-tarball-arm64:
+    name: Tarball smoke test (arm64) on ${{ matrix.image }}
+    needs: build-packages-arm64
+    if: inputs.build_arm64 != false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:11', 'ubuntu:20.04', 'ubuntu:24.04', 'fedora:latest']
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download arm64 Linux tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages-arm64
+          path: dist
+
+      - name: Unpack, check and start the tarball
+        env:
+          QT_QPA_PLATFORM: offscreen
+          TARGET_ARCH: arm64
+        run: bash scripts/linux/smoke_test_packages.sh dist tarball-clean
+
+  smoke-test-arm64:
+    name: Smoke test (arm64) on ${{ matrix.image }}
+    needs: build-packages-arm64
+    if: inputs.build_arm64 != false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 'debian:12'
+            formats: 'deb'
+          - image: 'ubuntu:22.04'
+            formats: 'deb'
+          - image: 'fedora:latest'
+            formats: 'rpm-dnf'
+          - image: 'opensuse/leap:15.6'
+            formats: 'rpm-zypper'
+
+    steps:
+      - name: Install checkout prerequisites
+        shell: sh
+        run: |
+          if ! command -v tar >/dev/null 2>&1 || ! command -v gzip >/dev/null 2>&1; then
+            if command -v zypper >/dev/null 2>&1; then
+              sed -i 's|download\.opensuse\.org|cdn.opensuse.org|g' /etc/zypp/repos.d/*.repo 2>/dev/null || true
+              zypper --non-interactive modifyrepo --disable repo-openh264 >/dev/null 2>&1 || true
+              ok=0
+              for attempt in 1 2 3 4 5; do
+                if [ "$attempt" -gt 1 ]; then
+                  zypper --non-interactive clean --metadata >/dev/null 2>&1 || true
+                fi
+                if zypper --non-interactive install --no-recommends tar gzip; then
+                  ok=1
+                  break
+                fi
+                echo "zypper install failed (attempt ${attempt}/5); retrying in 10s..." >&2
+                sleep 10
+              done
+              [ "$ok" -eq 1 ]
+            elif command -v dnf >/dev/null 2>&1; then
+              dnf install -y tar gzip
+            elif command -v apt-get >/dev/null 2>&1; then
+              apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tar gzip
+            fi
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download arm64 Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages-arm64
+          path: dist
+
+      - name: Install, check and start each package
+        env:
+          QT_QPA_PLATFORM: offscreen
+          TARGET_ARCH: arm64
+        run: bash scripts/linux/smoke_test_packages.sh dist ${{ matrix.formats }}
+
+  publish-linux-release:
+    name: Publish Linux packages
+    needs: [smoke-test, smoke-test-tarball-x86_64, build-packages-arm64, smoke-test-arm64, smoke-test-tarball-arm64]
+    if: >-
+      always() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      needs.smoke-test.result == 'success' &&
+      needs.smoke-test-tarball-x86_64.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download x86_64 Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages-x86_64
+          path: release_assets
+
+      - name: Download arm64 Linux packages
+        if: needs.smoke-test-arm64.result == 'success' && needs.smoke-test-tarball-arm64.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages-arm64
+          path: release_assets
+
+      - name: Build GPG-signed APT & RPM repositories
+        id: build-repos
+        env:
+          LINUX_REPO_GPG_PRIVATE_KEY: ${{ secrets.LINUX_REPO_GPG_PRIVATE_KEY }}
+          LINUX_REPO_GPG_PASSPHRASE: ${{ secrets.LINUX_REPO_GPG_PASSPHRASE }}
+          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.LINUX_UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "${LINUX_REPO_GPG_PRIVATE_KEY:-}" ]; then
+            echo "LINUX_REPO_GPG_PRIVATE_KEY is not set; skipping GPG-signed APT/RPM repository generation."
+            echo "has_pages=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gnupg dpkg-dev apt-utils rpm createrepo-c python3-cryptography
+          bash scripts/linux/build_linux_repos.sh release_assets repo_pages
+          # Recompute .sha256 / .sig sidecars after rpmsign modifies the .rpm headers.
+          python3 scripts/linux/sign_artifacts.py release_assets
+          echo "has_pages=true" >> "$GITHUB_OUTPUT"
+
+      - name: List Linux release assets
+        run: ls -lh release_assets/
+
+      - name: Upload merged Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: release_assets/*
+          if-no-files-found: error
+
+      - name: Upload Linux RPM repository for GitHub Pages
+        if: steps.build-repos.outputs.has_pages == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-repo-pages
+          path: repo_pages
+          if-no-files-found: error
+
+      - name: Attach Linux packages to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') && github.event_name != 'workflow_call'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            CREATED=0
+            for attempt in 1 2 3 4 5; do
+              echo "Release creation attempt ${attempt}/5..."
+              if gh release create "${TAG_NAME}" --title "${TAG_NAME}" --notes "Automated Linux release build for ${TAG_NAME}."; then
+                CREATED=1
+                break
+              fi
+              sleep 6
+            done
+            if [ "${CREATED}" -eq 0 ]; then
+              echo "Failed to create GitHub Release after 5 attempts." >&2
+              exit 1
+            fi
+          fi
+          shopt -s nullglob
+          ASSETS=(release_assets/*)
+          if [ ${#ASSETS[@]} -eq 0 ]; then
+            echo "No release assets found in release_assets/." >&2
+            exit 1
+          fi
+          UPLOADED=0
+          for attempt in 1 2 3 4 5; do
+            echo "Asset upload attempt ${attempt}/5..."
+            if gh release upload "${TAG_NAME}" "${ASSETS[@]}" --clobber; then
+              UPLOADED=1
+              echo "Uploaded ${#ASSETS[@]} Linux release assets."
+              break
+            fi
+            sleep 6
+          done
+          if [ "${UPLOADED}" -eq 0 ]; then
+            echo "Failed to upload Linux release assets after 5 attempts." >&2
+            exit 1
+          fi

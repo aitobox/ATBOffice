@@ -1,0 +1,37 @@
+@APP_NAME@ @VERSION@ for Linux (@ARCH@)
+=====================================
+
+This archive runs in place: there is nothing to install.
+
+Quick start
+-----------
+    tar -xzf @APP_NAME@-@VERSION@-linux-@ARCH@.tar.gz
+    ./@APP_NAME@-@VERSION@-linux-@ARCH@/bin/@APP_SLUG@
+
+You can also run ./@APP_NAME@ directly, add the bin/ directory to your PATH, or
+link the launcher into your PATH:
+
+    sudo ln -s "$PWD/@APP_NAME@-@VERSION@-linux-@ARCH@/bin/@APP_SLUG@" /usr/local/bin/@APP_SLUG@
+
+System requirements
+-------------------
+- CPU architecture: @ARCH@
+- glibc >= @GLIBC_MIN@
+- libstdc++ with GLIBCXX >= @GLIBCXX_MIN@
+- Tested distributions: @DISTROS@
+- A Wayland or X11 desktop with OpenGL/EGL, fontconfig, D-Bus and xkbcommon
+  (present on every standard desktop install).
+
+The Python runtime, Qt 6 and the XCB glue libraries (including libxcb-cursor)
+are bundled. The launcher prefers Wayland and falls back to X11; set
+QT_QPA_PLATFORM=xcb to force X11.
+
+Desktop integration (optional)
+------------------------------
+@APP_SLUG@.desktop, @APP_SLUG@.svg and @APP_SLUG@.png are included. Copy the
+desktop entry to ~/.local/share/applications/ and point its Exec= line at
+bin/@APP_SLUG@.
+
+License
+-------
+See LICENSE and LICENSE-COMMERCIAL.md included in this archive.

@@ -1,0 +1,32 @@
+# Maintainer: AiToBox <aitobox@outlook.com>
+# Rendered by scripts/linux/render_aur_pkgbuild.py for each release.
+pkgname=atboffice-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc="Cross-platform desktop office suite (Quire, Ledger, Lectern) with classic Office 2003 UI"
+arch=('x86_64')
+url="https://github.com/aitobox/ATBOffice"
+license=('AGPL-3.0-only' 'LicenseRef-ATBOffice-Commercial')
+depends=('fontconfig' 'libglvnd' 'libxkbcommon-x11' 'dbus' 'xcb-util-cursor' 'hicolor-icon-theme')
+optdepends=('xdg-utils: open files with their default applications')
+provides=('atboffice')
+conflicts=('atboffice')
+options=('!strip' '!debug')
+source=("https://github.com/aitobox/ATBOffice/releases/download/@TAG@/ATBOffice-${pkgver}-linux-x86_64.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+  cd "ATBOffice-${pkgver}-linux-x86_64"
+  install -d "${pkgdir}/opt/atboffice"
+  cp -a --no-preserve=ownership . "${pkgdir}/opt/atboffice/"
+  printf 'aur\n' > "${pkgdir}/opt/atboffice/install_source"
+  install -d "${pkgdir}/usr/bin"
+  ln -s /opt/atboffice/ATBOffice "${pkgdir}/usr/bin/atboffice"
+  install -Dm644 atboffice.desktop "${pkgdir}/usr/share/applications/atboffice.desktop"
+  install -Dm644 atboffice.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/atboffice.svg"
+  install -Dm644 atboffice.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/atboffice.png"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  if [ -f LICENSE-COMMERCIAL.md ]; then
+    install -Dm644 LICENSE-COMMERCIAL.md "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-COMMERCIAL.md"
+  fi
+}

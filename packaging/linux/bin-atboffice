@@ -1,0 +1,9 @@
+#!/bin/sh
+# Portable tarball launcher, shipped as bin/atboffice. Works directly, from PATH, or via symlink.
+set -eu
+APP_NAME="${APP_NAME:-ATBOffice}"
+SCRIPT_PATH=$(readlink -f "$0")
+APP_DIR=$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)
+# Prefer native Wayland and fall back to X11 unless the user chose a platform.
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}"
+exec "$APP_DIR/${APP_NAME}" "$@"

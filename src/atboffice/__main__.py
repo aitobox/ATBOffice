@@ -93,7 +93,8 @@ def parse_cli_args(args: list[str]) -> tuple[str, str | None]:
     # Strip executable name if caller passed raw sys.argv
     normalized = list(args)
     first_item = normalized[0].strip()
-    if first_item in ("atboffice", "atboffice.py", "__main__.py") or first_item.endswith(
+    first_lower = first_item.lower()
+    if first_lower in ("atboffice", "atboffice.py", "__main__.py") or first_lower.endswith(
         ("/atboffice", "\\atboffice", ".py")
     ):
         normalized = normalized[1:]
@@ -111,6 +112,9 @@ def parse_cli_args(args: list[str]) -> tuple[str, str | None]:
 
     if token in ("-h", "--help"):
         return "help", None
+
+    if token == "--smoke-test":
+        return "smoke_test", None
 
     subcommands: dict[str, str] = {
         "quire": "quire",
@@ -161,11 +165,14 @@ def main(argv: list[str] | None = None, exec_app: bool = True) -> int:
         cli_args = raw_argv[1:]
     else:
         # Check if caller provided full argv with script/binary name at index 0
-        if raw_argv and (
-            raw_argv[0] in ("atboffice", "atboffice.py", "__main__.py")
-            or raw_argv[0].endswith(("/atboffice", "\\atboffice", ".py"))
-        ):
-            cli_args = raw_argv[1:]
+        if raw_argv:
+            first_lower = raw_argv[0].lower()
+            if first_lower in ("atboffice", "atboffice.py", "__main__.py") or first_lower.endswith(
+                ("/atboffice", "\\atboffice", ".py")
+            ):
+                cli_args = raw_argv[1:]
+            else:
+                cli_args = raw_argv
         else:
             cli_args = raw_argv
 
@@ -203,6 +210,25 @@ def main(argv: list[str] | None = None, exec_app: bool = True) -> int:
 
     if action == "help":
         print("Usage: atboffice [quire|ledger|lectern] [file] [-s|--start-center]")
+        return 0
+
+    if action == "smoke_test":
+        from pathlib import Path
+
+        import certifi
+        import lxml.etree  # noqa: F401
+        import msoffcrypto  # noqa: F401
+        import requests  # noqa: F401
+        import xlrd  # noqa: F401
+
+        from atboffice.resources.icons import get_app_icon
+
+        if not Path(certifi.where()).is_file():
+            raise RuntimeError(f"certifi CA bundle missing: {certifi.where()}")
+        if get_app_icon().isNull():
+            raise RuntimeError("ATBOffice application icon failed to load")
+
+        print(f"ATBOffice {__version__} smoke-test OK")
         return 0
 
     window: Any
