@@ -27,6 +27,7 @@ if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
 from scripts.build.common import (  # noqa: E402
+    ensure_bundled_cjk_fonts,
     ensure_clean_dir,
     get_app_version,
     get_artifact_name,
@@ -451,6 +452,7 @@ def cleanup_temp_keychain(keychain_path: Path | None) -> None:
 
 def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
     """Run Nuitka to build the standalone macOS app bundle."""
+    ensure_bundled_cjk_fonts()
     base_args = get_base_nuitka_args(output_dir)
     bundle_version = _resolve_macos_bundle_version(version)
     # Keep Nuitka's default executable name (atboffice_launcher) inside Contents/MacOS/:

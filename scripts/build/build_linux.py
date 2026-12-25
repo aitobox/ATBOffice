@@ -20,6 +20,7 @@ if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
 from scripts.build.common import (  # noqa: E402
+    ensure_bundled_cjk_fonts,
     ensure_clean_dir,
     get_artifact_name,
     get_base_nuitka_args,
@@ -31,6 +32,7 @@ from scripts.build.common import (  # noqa: E402
 
 def run_nuitka_build(output_dir: Path) -> Path:
     """Run Nuitka to build the standalone Linux binary and distribution directory."""
+    ensure_bundled_cjk_fonts()
     base_args = get_base_nuitka_args(output_dir)
     env = get_nuitka_env()
     print(f"Running Nuitka Linux build:\n{' '.join(base_args)}")

@@ -138,6 +138,16 @@ if [ -f /opt/_internal/static-libs-for-embedding-only.tar.xz ]; then
     fi
 fi
 
+echo "Ensuring bundled CJK fonts are present and verified..."
+if ! "$PY" scripts/fetch_fonts.py --verify; then
+    if [ "${SKIP_FETCH_FONTS:-0}" = "1" ]; then
+        echo "Error: Bundled CJK fonts missing or invalid and SKIP_FETCH_FONTS=1." >&2
+        exit 1
+    fi
+    "$PY" scripts/fetch_fonts.py
+    "$PY" scripts/fetch_fonts.py --verify
+fi
+
 echo "Building ${APP_NAME} with Nuitka..."
 PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}src" "$PY" -m nuitka "${NUITKA_ARGS[@]}" "$ENTRY_POINT"
 

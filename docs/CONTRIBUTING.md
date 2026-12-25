@@ -14,6 +14,9 @@ ATBOffice is built with Python 3.12+ and PySide6 (Qt 6). Set up your local devel
 # Activate the dedicated Conda environment (or use a Python virtual environment)
 conda init && conda activate ATBOffice
 python -m pip install -e ".[dev]"
+# Optional but recommended: fetch bundled SIL OFL 1.1 CJK fonts (~62 MB, gitignored)
+python scripts/fetch_fonts.py
+python scripts/fetch_fonts.py --verify
 ```
 
 Before opening a Pull Request, ensure all checks matching CI (`.github/workflows/ci.yml`) pass locally:

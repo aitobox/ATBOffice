@@ -82,6 +82,15 @@ jobs:
           # server's end-to-end tests run instead of skipping.
           python -m pip install -e ".[dev,mcp]"
 
+      - name: Cache bundled CJK fonts
+        uses: actions/cache@v4
+        with:
+          path: src/atboffice/resources/fonts/cjk
+          key: cjk-fonts-${{ hashFiles('src/atboffice/resources/fonts/cjk_manifest.json') }}
+
+      - name: Fetch and verify bundled CJK fonts
+        run: python scripts/fetch_fonts.py
+
       - name: Lint with ruff
         run: ruff check .
 

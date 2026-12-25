@@ -14,6 +14,9 @@ ATBOffice 使用 Python 3.12+ 与 PySide6（Qt 6）开发。请先按以下步�
 # 激活专用 Conda 开发环境（或在虚拟环境中安装）
 conda init && conda activate ATBOffice
 python -m pip install -e ".[dev]"
+# 可选但推荐：拉取并校验内置开源中文字体（约 62 MB，已被 gitignore 忽略）
+python scripts/fetch_fonts.py
+python scripts/fetch_fonts.py --verify
 ```
 
 提交 Pull Request 前，请确保本地通过与 CI（`.github/workflows/ci.yml`）一致的全部检查：

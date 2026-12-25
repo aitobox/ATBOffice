@@ -67,6 +67,7 @@ from atboffice.modules.presentation.views.workspace import (
 )
 from atboffice.ui.printing.printer_setup import A4_PT
 from atboffice.ui.styles.luna_2003 import ui_font
+from atboffice.utils.font_registry import bundled_cjk_families
 
 
 class MasterCloseBar(QToolBar):
@@ -1019,9 +1020,15 @@ class NotesMasterView(QWidget, _PlaceholderControlsMixin):
             "Tahoma",
             "SimSun",
             "Microsoft YaHei",
+            *bundled_cjk_families(),
         ]
-        seen = set(preset_fonts)
-        families = list(preset_fonts) + [f for f in QFontDatabase.families() if f not in seen]
+        seen: set[str] = set()
+        deduped_presets: list[str] = []
+        for f in preset_fonts:
+            if f not in seen:
+                seen.add(f)
+                deduped_presets.append(f)
+        families = deduped_presets + [f for f in QFontDatabase.families() if f not in seen]
         self.font_combo.addItems(families)
         self.font_combo.currentTextChanged.connect(self._on_controls_changed)
         s_form.addRow(self.lbl_font_family, self.font_combo)
