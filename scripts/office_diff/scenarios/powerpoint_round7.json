@@ -1,0 +1,153 @@
+[
+  {
+    "id": "ppt-focus-r7-01-ole-objects",
+    "tier": "focus:ole_objects",
+    "topic": "ole_objects",
+    "title": "Text box beside a linked chart object",
+    "fixture": "tests/docs/powerpoint/craft/libreoffice__12b5c8257d02__ole-emf_min.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R7 OLE object check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R7 OLE object check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/",
+        "ppt/media/"
+      ],
+      "require_xml_elements": {
+        "ppt/slides/slide1.xml": [
+          "oleObj"
+        ]
+      }
+    }
+  },
+  {
+    "id": "ppt-focus-r7-02-effects-reflection",
+    "tier": "focus:effects_reflection",
+    "topic": "effects_reflection",
+    "title": "Text box beside text with a glow and reflections",
+    "fixture": "tests/docs/powerpoint/craft/openxml-sdk__4d9d00ccc894__Text_withEffects_200chars.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R7 text effects check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R7 text effects check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/",
+        "ppt/media/"
+      ],
+      "require_xml_elements": {
+        "ppt/slides/slide1.xml": [
+          "reflection",
+          "glow"
+        ]
+      }
+    }
+  },
+  {
+    "id": "ppt-focus-r7-03-line-connectors",
+    "tier": "focus:connectors",
+    "topic": "connectors",
+    "title": "Text box beside a straight connector that is not glued",
+    "fixture": "tests/docs/powerpoint/craft/libreoffice__0aa086bff1a1__lineStyle.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R7 connector check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R7 connector check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/",
+        "ppt/media/"
+      ],
+      "require_xml_elements": {
+        "ppt/slides/slide1.xml": [
+          "cxnSp"
+        ]
+      }
+    }
+  }
+]

@@ -352,6 +352,59 @@ def test_round6_powerpoint_scenario_passes_headless(scenario, tmp_path) -> None:
         assert slides[0].count(mark) == slides[1].count(mark), mark
 
 
+PPT_R7 = json.loads((SCENARIOS_DIR / "powerpoint_round7.json").read_text(encoding="utf-8"))
+
+
+def test_round7_powerpoint_covers_objects_effects_and_connectors() -> None:
+    assert [s["topic"] for s in PPT_R7] == ["ole_objects", "effects_reflection", "connectors"]
+    for scenario in PPT_R7:
+        assert scenario in load_scenarios("powerpoint", tier=f"focus:{scenario['topic']}")
+        assert (craft.REPO_ROOT / scenario["fixture"]).is_file()
+        assert scenario["verify"]["pixel_compare"]
+        assert {"ppt/embeddings/", "ppt/media/"} <= set(scenario["verify"]["forbid_added_prefixes"])
+        assert scenario["verify"]["require_xml_elements"]["ppt/slides/slide1.xml"]
+    everything = {s["id"] for s in load_scenarios("powerpoint", tier="all")}
+    assert {s["id"] for s in PPT_R7} <= everything
+
+
+@pytest.mark.parametrize("scenario", PPT_R7, ids=lambda s: s["id"])
+def test_round7_powerpoint_scenario_passes_headless(scenario, tmp_path) -> None:
+    record, saved = _run_headless(scenario, tmp_path)
+    assert record["status"] == "PASS_HEADLESS", record
+    with zipfile.ZipFile(record["fixture"]) as before, zipfile.ZipFile(saved) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        slides = [z.read("ppt/slides/slide1.xml") for z in (before, after)]
+    for mark in (
+        b"<p:oleObj ",
+        b"<mc:AlternateContent",
+        b"<a:reflection ",
+        b"<a:glow ",
+        b"<p:cxnSp>",
+    ):
+        assert slides[1].count(mark) >= slides[0].count(mark), mark
+
+
+@pytest.mark.parametrize("scenario", PPT_R7, ids=lambda s: s["id"])
+def test_a_dropped_object_effect_or_connector_fails_the_scenario(
+    scenario, tmp_path, monkeypatch
+) -> None:
+    lost = scenario["verify"]["require_xml_elements"]["ppt/slides/slide1.xml"][0]
+
+    def save_without_it(_profile, src, dst, _ops) -> dict:
+        with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
+            for name in before.namelist():
+                data = before.read(name)
+                if name == "ppt/slides/slide1.xml":
+                    data = data.replace(f":{lost}".encode(), b":lost")
+                after.writestr(name, data)
+        return {"ok": True}
+
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_without_it)
+    record, _saved = _run_headless(scenario, tmp_path)
+    assert record["status"] == "FAIL"
+    assert record["missing_elements"] == [f"ppt/slides/slide1.xml:{lost}"]
+
+
 def test_dropped_controls_and_copied_media_fail_the_scenario(tmp_path, monkeypatch) -> None:
     def save_as_before(_profile, src, dst, _ops) -> dict:
         """What a save did before #950 and #951."""
