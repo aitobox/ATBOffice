@@ -20,13 +20,17 @@ def serialize_xml(
     encoding: str = "utf-8",
     xml_declaration: bool = True,
     standalone: bool = True,
+    *,
+    hoisted: bool = False,
 ) -> bytes:
     """Serialize an XML element to bytes with the standard OOXML declaration.
 
     Namespace declarations are hoisted to the root so that carried fragments do not
-    repeat them and prefixes referenced from attribute values stay declared.
+    repeat them and prefixes referenced from attribute values stay declared. ``hoisted``
+    says that this was done already.
     """
-    ET.hoist_namespaces(element)
+    if not hoisted:
+        ET.hoist_namespaces(element)
     return ET.tostring(
         element,
         encoding=encoding.upper(),

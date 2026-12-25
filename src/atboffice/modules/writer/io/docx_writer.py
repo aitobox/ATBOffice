@@ -5,14 +5,19 @@
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 import logging
+from dataclasses import fields
+from functools import lru_cache
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 
 from atboffice.modules.writer.io.comment_marks import LIFT, lift_comment_marks
 from atboffice.modules.writer.io.docx_reader import (
+    _CELL_BORDER_SIDES,
     ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
     normalize_strict_namespaces,
@@ -83,6 +88,7 @@ from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import look_attrs
 from atboffice.modules.writer.models.text_effects import W14_ORDER
 from atboffice.modules.writer.models.text_links import saved_links
+from atboffice.utils.gc_pause import paused_gc
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import (
     PackageWriter,
@@ -234,6 +240,13 @@ def _hf_reference_kinds(doc: Document) -> dict[str, str]:
     return kinds
 
 
+# What ``_build_r_pr`` reads. The other fields are written around the run.
+_R_PR_VALUES = attrgetter(
+    *(f.name for f in fields(RunProperties) if f.name not in ("link", "ins", "del_rev"))
+)
+
+
+@lru_cache(maxsize=2048)
 def _w(tag: str) -> str:
     """Helper to return Clark notation for WordprocessingML tag."""
     return f"{{{NS_W}}}{tag}"
@@ -379,6 +392,8 @@ class DocxWriter:
         self._added_media: dict[str, tuple[bytes, str]] = {}
         self._next_drawing_id = 1
         self._used_drawing_ids: set[int] = set()
+        self._built_r_pr: dict[tuple[Any, ...], ET.Element] = {}
+        self._built_tc_borders: dict[tuple[Any, ...], ET.Element] = {}
 
     def _gen_r_id(self) -> str:
         r_id = f"rId{self._next_r_id}"
@@ -409,6 +424,7 @@ class DocxWriter:
             return False
         return comments_signature(self.doc.comments) == self.doc.keep["comments_snapshot"]
 
+    @paused_gc()
     def write(self, target: str | Path | io.BytesIO | None = None) -> bytes:
         """Serialize Document and write to file path, BytesIO, or return bytes."""
         if isinstance(target, (str, Path)):
@@ -1403,7 +1419,24 @@ class DocxWriter:
                 le.set(_w("val"), str(entry))
 
     def _populate_r_pr(self, r_pr_elem: ET.Element, r_pr: RunProperties) -> None:
-        """Add child formatting elements to <w:rPr>."""
+        """Add child formatting elements to <w:rPr>.
+
+        A document has few different run formats and many runs, so each one is built once and
+        copied (#960). Formatting that holds more than plain values is built every time.
+        """
+        key = _R_PR_VALUES(r_pr)
+        try:
+            built = self._built_r_pr.get(key)
+        except TypeError:  # a part that cannot be hashed: a border, a tracked change, ...
+            self._build_r_pr(r_pr_elem, r_pr)
+            return
+        if built is None:
+            built = ET.Element(_w("rPr"))
+            self._build_r_pr(built, r_pr)
+            self._built_r_pr[key] = built
+        r_pr_elem.extend(copy.copy(built))
+
+    def _build_r_pr(self, r_pr_elem: ET.Element, r_pr: RunProperties) -> None:
         if r_pr.style:
             r_style = ET.SubElement(r_pr_elem, _w("rStyle"))
             r_style.set(_w("val"), r_pr.style)
@@ -1522,8 +1555,8 @@ class DocxWriter:
             if r_pr.lang_ea:
                 lang_elem.set(_w("eastAsia"), r_pr.lang_ea)
 
-        for name in W14_ORDER:
-            if (r_pr.w14 or {}).get(name):
+        for name in W14_ORDER if r_pr.w14 else ():
+            if r_pr.w14.get(name):  # type: ignore[union-attr]
                 r_pr_elem.append(ET.fromstring(r_pr.w14[name]))  # type: ignore[index]
 
         if r_pr.chg is not None:  # tracked formatting change (#518)
@@ -1539,6 +1572,27 @@ class DocxWriter:
             old_elem = ET.SubElement(chg, _w("rPr"))
             self._populate_r_pr(old_elem, old)
             enforce_schema_order(old_elem, "wordprocessingml_rpr")
+
+    def _tc_borders_element(self, borders: dict[str, Any]) -> ET.Element:
+        """``<w:tcBorders>``; cells share few sets of borders, so each is built once (#960)."""
+        sides = tuple(
+            [
+                (side, borders[side].val, borders[side].sz, borders[side].color)
+                for side in _CELL_BORDER_SIDES
+                if side in borders
+            ]
+        )
+        built = self._built_tc_borders.get(sides)
+        if built is None:
+            built = ET.Element(_w("tcBorders"))
+            for side, val, sz, color in sides:
+                b_el = ET.SubElement(built, _w(side))
+                b_el.set(_w("val"), val)
+                b_el.set(_w("sz"), str(int(round(sz * 8.0))))
+                b_el.set(_w("space"), "0")
+                b_el.set(_w("color"), _clean_hex(color) or "auto")
+            self._built_tc_borders[sides] = built
+        return copy.copy(built)
 
     def _serialize_table(self, tbl: Table, hf_id_map: dict[str, str] | None = None) -> ET.Element:
         """Serialize Table into <w:tbl>."""
@@ -1762,24 +1816,7 @@ class DocxWriter:
 
                 # Cell Borders (w:tcBorders)
                 if tc_pr.borders:
-                    bds_elem = ET.SubElement(tc_pr_elem, _w("tcBorders"))
-                    for b_tag in (
-                        "top",
-                        "left",
-                        "bottom",
-                        "right",
-                        "insideH",
-                        "insideV",
-                        "tl2br",
-                        "tr2bl",
-                    ):
-                        if b_tag in tc_pr.borders:
-                            bp = tc_pr.borders[b_tag]
-                            b_el = ET.SubElement(bds_elem, _w(b_tag))
-                            b_el.set(_w("val"), bp.val)
-                            b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
-                            b_el.set(_w("space"), "0")
-                            b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+                    tc_pr_elem.append(self._tc_borders_element(tc_pr.borders))
 
                 enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr")
 
@@ -1913,8 +1950,8 @@ class DocxWriter:
         """Serialize a story part with ``mc:Ignorable`` back on its root (#867)."""
         finish_moves(root, self._rev_id)
         ignorable = self.doc.keep.get("mc_ignorable") or {}
-        apply_ignorable(root, ignorable.get(part_path))
-        return serialize_xml(root, standalone=True)
+        apply_ignorable(root, ignorable.get(part_path))  # hoists the namespaces
+        return serialize_xml(root, standalone=True, hoisted=True)
 
     def _build_hf_xml(self, story: Story, part_path: str, header: bool | None = None) -> bytes:
         """Serialize a header or footer story to XML.

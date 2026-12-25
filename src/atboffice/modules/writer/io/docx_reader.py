@@ -9,6 +9,7 @@ import copy
 import io
 import json
 import logging
+import pickle
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +100,7 @@ from atboffice.modules.writer.models.properties import (
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import parse_look
 from atboffice.modules.writer.models.text_effects import W14_ORDER
+from atboffice.utils.gc_pause import paused_gc
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import Relationship, SourcePackage
 
@@ -350,6 +352,13 @@ _SDT_CTRL_TYPES = (
     "picture",
     "repeatingSection",
     "repeatingSectionItem",
+)
+
+# Children of w:rPr whose value is an object of its own, which runs must not share, or that
+# the caller gets back as an element.
+_NOT_PLAIN_R_PR = frozenset(
+    {"shd", "bdr", "eastAsianLayout", "fitText", "rPrChange", *W14_ORDER}
+    | {"ins", "del", "moveTo", "moveFrom"}
 )
 
 _OBJ_NEW = object.__new__
@@ -1171,6 +1180,9 @@ class DocxReader:
         # VML shapes with mso-fit-shape-to-text, resized to their text once styles exist
         self._fit_text_shapes: list[ShapeItem] = []
         self._fid_seq: int = 0
+        # Parsed values by the XML they came from (#960)
+        self._known_r_pr: dict[tuple[Any, ...], dict[str, Any]] = {}
+        self._known_tc_borders: dict[tuple[Any, ...], dict[str, BorderProperties]] = {}
         self.theme_colors: dict[str, str] = load_theme_colors(None)
         self.theme_fmt: dict[str, list[ET.Element]] = load_theme_fmt(None)
         self.theme_fonts = ThemeFonts()
@@ -1491,7 +1503,7 @@ class DocxReader:
         self.doc.styles = styles
         # Lets the writer tell edited styles from untouched ones and carry the rest.
         self.doc.keep["styles_part"] = styles_path
-        self.doc.keep["styles_snapshot"] = copy.deepcopy(styles)
+        self.doc.keep["styles_snapshot"] = _copy_styles(styles)
 
     def _parse_numbering(self) -> None:
         """Parse word/numbering.xml into doc.numbering."""
@@ -2745,7 +2757,17 @@ class DocxReader:
     def _parse_r_pr_inner(
         self, r_pr_elem: ET.Element, capture_revs: bool
     ) -> tuple[RunProperties, ET.Element | None, ET.Element | None]:
-        """Single-pass <w:rPr> parser constructing RunProperties directly from a dict template."""
+        """Single-pass <w:rPr> parser constructing RunProperties directly from a dict template.
+
+        A document has few different run formats and many runs. One that is only plain values
+        is parsed once, and its values are copied for the next run with the same XML (#960).
+        """
+        key = tuple([(child.tag, *child.items()) for child in r_pr_elem])
+        known = self._known_r_pr.get(key)
+        if known is not None:
+            r_pr = _OBJ_NEW(RunProperties)
+            _OBJ_SETATTR(r_pr, "__dict__", known.copy())
+            return r_pr, None, None
         d = _DEFAULT_R_PR_DICT.copy()
         ins_elem: ET.Element | None = None
         del_elem: ET.Element | None = None
@@ -2912,6 +2934,8 @@ class DocxReader:
                     if wlocal in ("del", "moveFrom"):
                         del_elem = child
 
+        if _NOT_PLAIN_R_PR.isdisjoint([_local_tag_str(k[0]) for k in key]):
+            self._known_r_pr[key] = d.copy()
         r_pr = _OBJ_NEW(RunProperties)
         _OBJ_SETATTR(r_pr, "__dict__", d)
         return r_pr, ins_elem, del_elem
@@ -3279,7 +3303,7 @@ class DocxReader:
                     if tc_mar_elem is not None:
                         tc_pr.tc_mar = _parse_cell_mar(tc_mar_elem)
                     if tc_bds_elem is not None:
-                        tc_pr.borders = _parse_border_set(tc_bds_elem, _CELL_BORDER_SIDES)
+                        tc_pr.borders = self._parse_tc_borders(tc_bds_elem)
 
                 # Cell Blocks (pass blocks=[] to avoid allocating a throwaway default Paragraph)
                 cell_blocks: list[Paragraph | Table] = []
@@ -3294,6 +3318,15 @@ class DocxReader:
 
         tbl.rows = rows
         return tbl
+
+    def _parse_tc_borders(self, bds_elem: ET.Element) -> dict[str, BorderProperties]:
+        """``w:tcBorders`` of a cell; cells share few sets of borders (#960)."""
+        key = tuple([(child.tag, *child.items()) for child in bds_elem])
+        known = self._known_tc_borders.get(key)
+        if known is None:
+            known = _parse_border_set(bds_elem, _CELL_BORDER_SIDES)
+            self._known_tc_borders[key] = known
+        return {side: BorderProperties(b.val, b.sz, b.color, b.space) for side, b in known.items()}
 
     def _parse_sect_pr(self, sect_elem: ET.Element) -> SectionProperties:
         """Parse <w:sectPr> element into SectionProperties."""
@@ -4296,6 +4329,19 @@ class DocxReader:
         return res
 
 
+def _copy_styles(styles: dict[str, Style]) -> dict[str, Style]:
+    """An independent copy of the style definitions, which are plain data.
+
+    Pickling does what ``copy.deepcopy`` does several times faster, which counts in a file
+    with megabytes of table styles (#960).
+    """
+    try:
+        return pickle.loads(pickle.dumps(styles, pickle.HIGHEST_PROTOCOL))
+    except (pickle.PicklingError, TypeError, AttributeError):
+        logger.debug("A style holds more than plain data; copying it field by field", exc_info=True)
+        return copy.deepcopy(styles)
+
+
 def _story_root(data: bytes) -> ET.Element:
     """Parse a story part (body, header, notes, comments), flattening absurdly deep tables.
 
@@ -4332,6 +4378,7 @@ def _custom_note_mark(el: ET.Element | None) -> str:
     return ""
 
 
+@paused_gc()
 def read_docx(source: str | Path | bytes | io.BytesIO) -> Document:
     """Convenience function to read a DOCX/DOCM file or buffer into Document."""
     if isinstance(source, (str, Path)):

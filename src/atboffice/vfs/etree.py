@@ -80,10 +80,11 @@ def hoist_namespaces(root: Any) -> Any:
     prefixes that are referenced only inside attribute values (``mc:Ignorable``,
     ``mc:Choice Requires="wp14"``) stay resolvable.
     """
-    top: dict[str, str] = {}
-    for el in root.iter():
-        for prefix, uri in el.nsmap.items():
-            if prefix is not None:
-                top.setdefault(prefix, uri)
+    # What the root has in scope, then every declaration below it in document order. The
+    # events come from the parser library, so elements without one cost next to nothing.
+    top: dict[str, str] = {p: uri for p, uri in root.nsmap.items() if p is not None}
+    for _event, (prefix, uri) in _lx.iterwalk(root, events=("start-ns",)):
+        if prefix:
+            top.setdefault(prefix, uri)
     _lx.cleanup_namespaces(root, top_nsmap=top, keep_ns_prefixes=list(top))
     return root

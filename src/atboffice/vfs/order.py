@@ -306,6 +306,9 @@ SCHEMA_ORDERS["sld"] = SCHEMA_ORDERS["presentationml_slide"]
 SCHEMA_ORDERS["presentation"] = SCHEMA_ORDERS["presentationml_presentation"]
 
 
+# Rank of the child tags met so far, per family.
+_RANKS: dict[str, dict[str, int]] = {}
+
 _W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
 
 
@@ -331,14 +334,13 @@ def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
     if schema_family not in SCHEMA_ORDERS:
         raise KeyError(f"Unknown schema family: {schema_family}")
 
+    if len(root_element) < 2:
+        return
+
     order_list: Sequence[str] = SCHEMA_ORDERS[schema_family]
-    order_index: dict[str, int] = {name: idx for idx, name in enumerate(order_list)}
+    ranks = _RANKS.setdefault(schema_family, {})
 
-    # Index children with original sequence to guarantee stable sort for unknown tags
-    children_with_idx = list(enumerate(root_element))
-
-    def sort_key(item: tuple[int, ET.Element]) -> tuple[int, int]:
-        orig_idx, elem = item
+    def rank_of(elem: ET.Element) -> int:
         local_name = _strip_ns(elem.tag)
         if elem.tag.startswith(_W14):  # w14:shadow is not w:shadow
             local_name = f"w14:{local_name}"
@@ -346,9 +348,16 @@ def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
             # The block stands where the element it holds would.
             payload = next((child for branch in elem for child in branch), None)
             local_name = _strip_ns(payload.tag) if payload is not None else local_name
-        if local_name in order_index:
-            return (order_index[local_name], orig_idx)
-        return (len(order_list), orig_idx)
+            return order_list.index(local_name) if local_name in order_list else len(order_list)
+        rank = order_list.index(local_name) if local_name in order_list else len(order_list)
+        if len(ranks) < 1024:
+            ranks[elem.tag] = rank
+        return rank
 
-    sorted_children = sorted(children_with_idx, key=sort_key)
-    root_element[:] = [elem for _, elem in sorted_children]
+    children = list(root_element)
+    keys = [ranks[el.tag] if el.tag in ranks else rank_of(el) for el in children]
+    if all(a <= b for a, b in zip(keys, keys[1:])):
+        return  # in order already; moving nodes is the expensive part (#960)
+    # A stable sort keeps the order of unknown tags.
+    order = sorted(range(len(children)), key=keys.__getitem__)
+    root_element[:] = [children[i] for i in order]
