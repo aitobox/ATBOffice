@@ -46,8 +46,15 @@ def build_biff8_xls(
         ("Sheet2", {(0, 0): True}, []),
         ("Sheet3", {(0, 0): "End"}, []),
     ),
+    *,
+    global_records: bytes = b"",
+    sheet_records: dict[int, bytes] | None = None,
 ) -> bytes:
-    """Build a valid minimal BIFF8 (.xls) OLE2 Compound File in memory."""
+    """Build a valid minimal BIFF8 (.xls) OLE2 Compound File in memory.
+
+    ``global_records`` go behind the sheet list and ``sheet_records`` (by sheet index)
+    behind the cells, both as packed by :func:`_rec`.
+    """
     pre = bytearray()
     # BOF (Workbook globals, BIFF8)
     pre += _rec(0x0809, struct.pack("<HHHHII", 0x0600, 0x0005, 0x0DBB, 0x07CC, 0, 0x00000006))
@@ -67,7 +74,7 @@ def build_biff8_xls(
         pre += _rec(0x00E0, struct.pack("<HHHBBBBIIII", 0, 0, xf_type, 0, 0, 0, 0, 0, 0, 0, 0))
 
     sheet_blobs: list[bytes] = []
-    for _name, cells, merges in sheets:
+    for index, (_name, cells, merges) in enumerate(sheets):
         sb = bytearray()
         # BOF (Worksheet, BIFF8)
         sb += _rec(0x0809, struct.pack("<HHHHII", 0x0600, 0x0010, 0x0DBB, 0x07CC, 0, 0x00000006))
@@ -86,17 +93,20 @@ def build_biff8_xls(
             for r1, c1, r2, c2 in merges:
                 mdata += struct.pack("<HHHH", r1, r2, c1, c2)
             sb += _rec(0x00E5, mdata)
+        sb += (sheet_records or {}).get(index, b"")
         sb += _rec(0x000A)  # EOF
         sheet_blobs.append(bytes(sb))
 
     bs_sizes = [4 + 4 + 2 + len(_biff_short_str(name)) for name, _, _ in sheets]
-    offset = len(pre) + sum(bs_sizes) + 4
+    offset = len(pre) + sum(bs_sizes) + len(global_records) + 4
     bs_part = bytearray()
     for (name, _, _), blob in zip(sheets, sheet_blobs):
         bs_part += _rec(0x0085, struct.pack("<IH", offset, 0) + _biff_short_str(name))
         offset += len(blob)
 
-    workbook_stream = bytes(pre) + bytes(bs_part) + _rec(0x000A) + b"".join(sheet_blobs)
+    workbook_stream = (
+        bytes(pre) + bytes(bs_part) + global_records + _rec(0x000A) + b"".join(sheet_blobs)
+    )
     # Pad stream to >= 4096 bytes so xlrd reads it via regular FAT rather than MiniFAT.
     padded_len = max(4096, ((len(workbook_stream) + 511) // 512) * 512)
     padded_stream = workbook_stream + b"\x00" * (padded_len - len(workbook_stream))

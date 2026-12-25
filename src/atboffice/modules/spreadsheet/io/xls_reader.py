@@ -11,7 +11,6 @@ merged ranges, and styling into WorkbookModel and SheetDataModel.
 from __future__ import annotations
 
 import array
-import datetime
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -108,7 +107,6 @@ def _extract_cell_data(
     c: int,
     ctype: int,
     raw_val: Any,
-    datemode: int,
     has_formatting: bool,
 ) -> CellData | None:
     """Extract and style a single cell from raw xlrd row values."""
@@ -131,16 +129,11 @@ def _extract_cell_data(
     elif ctype == xlrd.XL_CELL_BOOLEAN:
         value = bool(raw_val)
     elif ctype == xlrd.XL_CELL_DATE:
-        try:
-            dt = xlrd.xldate_as_datetime(raw_val, datemode)
-            if dt.time() == datetime.time(0, 0, 0):
-                value = dt.strftime("%Y-%m-%d")
-                format_code = "YYYY-MM-DD"
-            else:
-                value = dt.strftime("%Y-%m-%d %H:%M:%S")
-                format_code = "YYYY-MM-DD HH:MM:SS"
-        except Exception:
-            value = raw_val
+        # The serial number, as in an .xlsx, so that formulas can count with it (#1002).
+        fval = float(raw_val)
+        value = int(fval) if fval.is_integer() else fval
+        if not has_formatting:
+            format_code = "YYYY-MM-DD" if fval.is_integer() else "YYYY-MM-DD HH:MM:SS"
     elif ctype == xlrd.XL_CELL_ERROR:
         value = xlrd.error_text_from_code.get(raw_val, "#ERROR!")
     elif ctype == xlrd.XL_CELL_BLANK:
@@ -183,6 +176,11 @@ def _extract_cell_data(
                 bg_color = _rgb_from_color_index(book, bg_cidx)
                 if bg_color:
                     cell_data.bg_color = bg_color
+
+            protection = getattr(xf, "protection", None)
+            if protection is not None:
+                cell_data.locked = bool(protection.cell_locked)
+                cell_data.hidden = bool(protection.formula_hidden)
 
             # Alignment
             align = getattr(xf, "alignment", None)
@@ -274,6 +272,44 @@ def _import_names(book: Any, wb: WorkbookModel) -> None:
             defined_names.set_name(wb, nobj.name, target, scope)
         except (AttributeError, TypeError, ValueError, IndexError):
             logger.warning("Skipping .xls name %r that is not a cell range", nobj.name)
+
+
+def _import_records(source: dict[str, Any], wb: WorkbookModel) -> bool:
+    """What xlrd leaves in the record stream: formulas, names, protection (#1002).
+
+    Returns False when there is nothing to read (a file older than Excel 97) or the names
+    could not be read. The values are in place already, so an unreadable part costs only
+    itself.
+    """
+    from atboffice.modules.spreadsheet.io import xls_sheet
+    from atboffice.modules.spreadsheet.io.xls_records import open_records
+
+    try:
+        content = source.get("file_contents")
+        if content is None:
+            content = Path(source["filename"]).read_bytes()
+        records = open_records(content)
+    except Exception:
+        logger.warning("Could not read the records of the .xls workbook", exc_info=True)
+        return False
+    if records is None or len(records.offsets) != len(wb.sheets):
+        return False
+    failed = 0
+    for index, sheet in enumerate(wb.sheets):
+        try:
+            own = xls_sheet.own_records(records.sheet_records(index))
+            failed += xls_sheet.import_formulas(records, own, sheet)
+            xls_sheet.import_protection(own, sheet)
+        except Exception:
+            logger.warning("Could not read all of the sheet %r", sheet.name, exc_info=True)
+    if failed:
+        logger.warning("%d formulas of the .xls workbook are kept as values", failed)
+    try:
+        xls_sheet.import_names(records, wb)
+    except Exception:
+        logger.warning("Could not read the names of the .xls workbook", exc_info=True)
+        return False
+    return True
 
 
 def read_xls(
@@ -424,7 +460,6 @@ def read_xls(
         # 4. Cell data extraction (high-speed sparse traversal)
         nrows = sheet.nrows
         ncols = sheet.ncols
-        datemode = getattr(book, "datemode", 0)
 
         zero_bytes = b"\x00" * ncols if ncols > 0 else b""
         raw_cell_types = getattr(sheet, "_cell_types", None)
@@ -459,7 +494,7 @@ def read_xls(
                         continue
                     raw_val = row_vals[c] if c < len(row_vals) else None
                     cell_data = _extract_cell_data(
-                        book, sheet, r, c, ctype, raw_val, datemode, has_formatting
+                        book, sheet, r, c, ctype, raw_val, has_formatting
                     )
                     if cell_data is not None:
                         sheet_model.set_cell(r, c, cell_data)
@@ -472,7 +507,7 @@ def read_xls(
                     if ctype == xlrd.XL_CELL_BLANK and not has_formatting:
                         continue
                     cell_data = _extract_cell_data(
-                        book, sheet, r, c, ctype, cell.value, datemode, has_formatting
+                        book, sheet, r, c, ctype, cell.value, has_formatting
                     )
                     if cell_data is not None:
                         sheet_model.set_cell(r, c, cell_data)
@@ -480,7 +515,10 @@ def read_xls(
         _import_sheet_extras(sheet, sheet_model)
         wb.add_sheet(name=sheet_name, sheet=sheet_model)
 
-    _import_names(book, wb)
+    if book.datemode == 1:
+        wb.extra["date1904"] = True
+    if not _import_records(book_kwargs, wb):
+        _import_names(book, wb)
 
     if progress_callback:
         progress_callback(num_sheets, num_sheets)
