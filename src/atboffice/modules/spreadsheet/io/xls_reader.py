@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import array
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -34,6 +35,14 @@ try:
 except ImportError:
     xlrd = None  # type: ignore[assignment]
     HAS_XLRD = False
+
+
+#: Days from the first day Excel counts to the first one of workbooks from the old Macintosh
+DAYS_1904 = 1462
+
+
+def _whole(value: float) -> int | float:
+    return int(value) if value.is_integer() else value
 
 
 def is_xls_supported() -> bool:
@@ -168,6 +177,12 @@ def _style_template(book: Any, xf_idx: int) -> CellData:
     return cell_data
 
 
+def _shows_a_day(format_code: str) -> bool:
+    """Whether a date format shows a day, month or year, not only a time or a duration."""
+    code = re.sub(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]', "", format_code).lower()
+    return "y" in code or "d" in code or "mmm" in code
+
+
 def _extract_cell_data(
     book: Any,
     sheet: Any,
@@ -192,7 +207,7 @@ def _extract_cell_data(
     elif ctype == xlrd.XL_CELL_NUMBER:
         try:
             fval = float(raw_val)
-            value = int(fval) if fval.is_integer() else fval
+            value = _whole(fval)
         except (ValueError, TypeError):
             value = raw_val
     elif ctype == xlrd.XL_CELL_BOOLEAN:
@@ -200,7 +215,7 @@ def _extract_cell_data(
     elif ctype == xlrd.XL_CELL_DATE:
         # The serial number, as in an .xlsx, so that formulas can count with it (#1002).
         fval = float(raw_val)
-        value = int(fval) if fval.is_integer() else fval
+        value = _whole(fval)
         if not has_formatting:
             format_code = "YYYY-MM-DD" if fval.is_integer() else "YYYY-MM-DD HH:MM:SS"
     elif ctype == xlrd.XL_CELL_ERROR:
@@ -229,6 +244,15 @@ def _extract_cell_data(
     else:
         cell_data = CellData(value=value, format_code=format_code)
 
+    if (
+        ctype == xlrd.XL_CELL_DATE
+        and book.datemode == 1
+        and _shows_a_day(cell_data.format_code or "")
+    ):
+        # Ledger counts days from 1900 everywhere, typed dates included, so the days of a
+        # workbook that counts from 1904 are converted; the dates stay what they were.
+        cell_data.value = _whole(fval + DAYS_1904)
+
     if ctype == xlrd.XL_CELL_BLANK:
         has_custom_style = bool(
             cell_data.bg_color
@@ -237,6 +261,7 @@ def _extract_cell_data(
             or cell_data.border_top
             or cell_data.border_bottom
             or cell_data.format_code != "General"
+            or not cell_data.locked  # may be filled in on a protected sheet
         )
         if not has_custom_style:
             return None
@@ -295,7 +320,33 @@ def _import_names(book: Any, wb: WorkbookModel) -> None:
             logger.warning("Skipping .xls name %r that is not a cell range", nobj.name)
 
 
-def _import_records(source: dict[str, Any], wb: WorkbookModel, xlrd_book: Any) -> bool:
+def _import_open_styles(book: Any, sheet: Any, model: SheetDataModel, styles: Any) -> None:
+    """The formats of whole columns and rows that may be filled in on a protected sheet."""
+
+    def style(xf_idx: int) -> CellData | None:
+        if xf_idx not in styles:
+            styles[xf_idx] = _style_template(book, xf_idx)
+        return None if styles[xf_idx].locked else styles[xf_idx].clone()
+
+    for col, info in (getattr(sheet, "colinfo_map", None) or {}).items():
+        found = style(info.xf_index)
+        if found is not None and col < 256:
+            model.col_styles[col] = found
+    for row, info in (getattr(sheet, "rowinfo_map", None) or {}).items():
+        if getattr(info, "has_default_xf_index", 0):
+            found = style(info.xf_index)
+            if found is not None:
+                model.row_styles[row] = found
+            elif model.col_styles:  # a locked row crosses the open columns
+                model.row_styles[row] = styles[info.xf_index].clone()
+
+
+def _import_records(
+    source: dict[str, Any],
+    wb: WorkbookModel,
+    xlrd_book: Any,
+    cancel_check: Callable[[], bool] | None = None,
+) -> bool:
     """What xlrd leaves in the record stream: formulas, names, rules, drawings (#1002, #1003).
 
     Returns False when there is nothing to read (a file older than Excel 97) or the names
@@ -330,12 +381,16 @@ def _import_records(source: dict[str, Any], wb: WorkbookModel, xlrd_book: Any) -
 
     failed = 0
     for index, sheet in enumerate(wb.sheets):
+        if cancel_check and cancel_check():
+            raise InterruptedError("XLS read cancelled by user.")
         try:
             own = xls_sheet.own_records(records.sheet_records(index))
             failed += xls_sheet.import_formulas(records, own, sheet)
             xls_sheet.import_protection(own, sheet)
             xls_rules.import_conditional_formats(records, own, sheet, colour)
-            xls_rules.import_validations(records, own, sheet)
+            xls_rules.import_validations(
+                records, own, sheet, DAYS_1904 if xlrd_book.datemode == 1 else 0
+            )
             xls_rules.import_auto_filter(records, own, index, sheet)
         except Exception:
             logger.warning("Could not read all of the sheet %r", sheet.name, exc_info=True)
@@ -555,11 +610,11 @@ def read_xls(
                         sheet_model.set_cell(r, c, cell_data)
 
         _import_sheet_extras(sheet, sheet_model)
+        if has_formatting:
+            _import_open_styles(book, sheet, sheet_model, styles)
         wb.add_sheet(name=sheet_name, sheet=sheet_model)
 
-    if book.datemode == 1:
-        wb.extra["date1904"] = True
-    if not _import_records(book_kwargs, wb, book):
+    if not _import_records(book_kwargs, wb, book, cancel_check):
         _import_names(book, wb)
 
     if progress_callback:

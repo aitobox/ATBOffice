@@ -17,6 +17,8 @@ import struct
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from atboffice.modules.spreadsheet.models.defined_names import is_valid_name
+
 logger = logging.getLogger(__name__)
 
 BOF, EOF, CONTINUE = 0x0809, 0x000A, 0x003C
@@ -159,6 +161,8 @@ def _read_name(book: XlsRecords, data: bytes) -> tuple[NameRecord, int]:
     if builtin:
         code = ord(text[0]) if text else 99
         text = _BUILTIN_NAMES[code] if code < len(_BUILTIN_NAMES) else ""
+    elif not flags & 0x0E and not is_valid_name(text) and is_valid_name("_" + text):
+        text = "_" + text  # a cell on the larger sheets of today: Excel renames TAX2010 so too
     name = NameRecord(
         name=text,
         tokens=data[pos : pos + size],
@@ -178,7 +182,8 @@ def open_records(content: bytes, encoding: str | None = None) -> XlsRecords | No
     biff5 = struct.unpack_from("<H", stream, 4)[0] == 0x0500
     book = XlsRecords(stream, biff5, encoding or "latin-1")
     scopes: list[int] = []
-    for rec in iter_records(stream, 0):
+
+    def read(rec: Record) -> None:
         data = rec.data
         if rec.type == _BOUNDSHEET:
             offset, _state, kind, chars = struct.unpack_from("<IBBB", data)
@@ -198,7 +203,7 @@ def open_records(content: bytes, encoding: str | None = None) -> XlsRecords | No
         elif rec.type == MSODRAWINGGROUP:
             book.drawing_group += data
         elif biff5:
-            continue  # its references need none of the tables below
+            return  # its references need none of the tables below
         elif rec.type == _SUPBOOK:
             mark = struct.unpack_from("<H", data, 2)[0]
             kind_of = {0x0401: "internal", 0x3A01: "addin"}
@@ -211,6 +216,19 @@ def open_records(content: bytes, encoding: str | None = None) -> XlsRecords | No
             book.extern_sheets += [
                 struct.unpack_from("<Hhh", data, 2 + 6 * i) for i in range(count)
             ]
+
+    for rec in iter_records(stream, 0):
+        try:
+            read(rec)
+        except (struct.error, IndexError):
+            if rec.type in (_BOUNDSHEET, _SUPBOOK, _EXTERNSHEET):
+                raise  # what follows would point at the wrong sheets
+            logger.warning("A record %#x of the .xls workbook is damaged", rec.type)
+            if rec.type == _NAME:  # formulas count the names, so its place is kept
+                book.names.append(NameRecord("", b"", b""))
+                scopes.append(0)
+            elif rec.type == _EXTERNNAME:
+                book.supbooks[-1].names.append("")
     for name, tab in zip(book.names, scopes):
         if 0 < tab <= len(book.sheet_index):
             name.sheet = book.sheet_index[tab - 1]

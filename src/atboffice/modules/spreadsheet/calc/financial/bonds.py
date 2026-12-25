@@ -47,6 +47,8 @@ def pcd_data(settlement: int, maturity: int, freq: int, date1904: bool = False) 
     while d > settlement:
         k -= 1
         d = coupon_date(maturity, k * step, date1904)
+        if d >= maturity:  # before the first day there is: no earlier coupon can be found
+            d = 0
     ncd = coupon_date(maturity, (k + 1) * step, date1904)
     return {"pcd": d, "ncd": ncd, "k": k}
 
@@ -69,7 +71,7 @@ def validate_bond_args(
     m_int = int(math.floor(float(m_val)))
     f_int = int(float(f_val))
     b_int = int(float(b_val))
-    if s_int >= m_int or f_int not in (1, 2, 4) or b_int < 0 or b_int > 4:
+    if s_int < 0 or s_int >= m_int or f_int not in (1, 2, 4) or b_int < 0 or b_int > 4:
         return NUM
     return {"set": s_int, "mat": m_int, "freq": f_int, "basis": b_int}
 

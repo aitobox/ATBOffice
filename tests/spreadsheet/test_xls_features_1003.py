@@ -106,6 +106,24 @@ def test_auto_filter() -> None:
         assert (found.cols[1].top10_top, found.cols[1].top10_val) == (True, 3)
 
 
+def test_clearing_an_imported_filter_shows_its_rows() -> None:
+    from atboffice.modules.spreadsheet.models.filter_model import clear_auto_filter
+
+    head = struct.pack("<HBBHHHBBBB", 0x21, 0, 1, 11, 0, 1, 0, 0, 0, 0)
+    names = (
+        _rec(0x01AE, struct.pack("<HH", 1, 0x0401))
+        + _rec(0x0017, struct.pack("<HHhh", 1, 0, 0, 0))
+        + _rec(0x0018, head + b"\x00\x0d" + struct.pack("<BHHHHH", 0x3B, 0, 0, 2, 0, 0))
+    )
+    only = struct.pack("<HH", 0, 0) + struct.pack("<BBd", 4, 2, 2.0) + bytes(10)
+    records = _rec(0x009D, b"\x01\x00") + _rec(0x009E, only)
+    records += _rec(0x0208, struct.pack("<HHHHHHHH", 1, 0, 1, 255, 0, 0, 0x0120, 15))
+    sheet = read_xls(_sheet(records, names)).sheets[0]
+    assert sheet.geometry.hidden_rows == {1}
+    clear_auto_filter(sheet, sheet.auto_filter)
+    assert sheet.geometry.hidden_rows == set()
+
+
 # -- drawings -----------------------------------------------------------------
 
 
@@ -259,6 +277,68 @@ def test_a_damaged_drawing_leaves_the_cells() -> None:
     records = _rec(0x00EC, _drawing(_shape(75, _props((0x0104, 9))))[:-5]) + _obj(8, 1)
     sheet = read_xls(_sheet(records)).sheets[0]
     assert sheet.drawings == [] and sheet.get_cell_value(2, 0) == 2
+
+
+def _with_chart(chart: bytes, global_records: bytes = _GLOBALS) -> bytes:
+    records = _rec(0x00EC, _drawing(_shape(201, _anchor()))) + _obj(5, 1) + chart
+    return _sheet(records, global_records)
+
+
+def test_a_chart_of_the_whole_sheet_reads_the_cells_in_use() -> None:
+    whole = struct.pack("<BHHHHH", 0x3B, 0, 0, 65535, 0, 255)
+    (chart,) = read_xls(_with_chart(_chart(whole))).sheets[0].drawings
+    assert len(chart.chart_data["series"][0]["vals"]) == 3
+
+
+def test_kept_values_beyond_the_largest_chart_are_left_out() -> None:
+    gone = struct.pack("<BHHHHH", 0x3B, 1, 1, 2, 0, 0)
+    cached = _rec(0x1065, b"\x01\x00")
+    cached += _rec(0x0203, struct.pack("<HHHd", 0, 0, 0, 4.0))
+    cached += _rec(0x0203, struct.pack("<HHHd", 65535, 0, 0, 5.0))
+    (chart,) = read_xls(_with_chart(_chart(gone, cached))).sheets[0].drawings
+    assert chart.chart_data["series"][0]["vals"] == [4.0]
+
+
+def test_one_damaged_shape_leaves_the_others() -> None:
+    broken = _box(0xF004, _atom(0xF00A, b"\0", 1, 2), _anchor(), _atom(0xF011, b""))
+    records = _rec(0x00EC, _drawing(broken, _shape(3, _anchor()))) + _obj(2, 1) + _obj(3, 2)
+    (shape,) = read_xls(_sheet(records)).sheets[0].drawings
+    assert (shape.geometry, shape.name) == ("ellipse", "Shape 2")
+
+
+def test_an_oversized_metafile_is_not_unpacked(monkeypatch) -> None:
+    from atboffice.modules.spreadsheet.io import xls_drawings
+
+    monkeypatch.setattr(xls_drawings, "_MAX_METAFILE", 1000)
+    for size, kept in ((900, 1), (5000, 0)):
+        packed = zlib.compress(bytes(size))
+        head = struct.pack("<I4i2iIBB", 0, 0, 0, 20, 10, 0, 0, len(packed), 0, 0xFE)
+        blip = (0xF01B, 0x216, bytes(16) + head + packed)
+        records = _rec(0x00EC, _drawing(_shape(75, _props((0x0104, 1)), _anchor()))) + _obj(8, 1)
+        assert len(read_xls(_sheet(records, _store(blip))).sheets[0].drawings) == kept
+
+
+def test_scatter_points_follow_their_cells_along_both_axes() -> None:
+    from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+    from atboffice.modules.spreadsheet.tools.chart_builder import (
+        build_chart_data,
+        refresh_chart_data,
+    )
+
+    workbook = WorkbookModel()
+    sheet = workbook.sheets[0] if workbook.sheets else workbook.add_sheet("Sheet1")
+    for r in range(3):
+        sheet.set_cell_value(r, 0, r)
+        sheet.set_cell_value(r, 1, r * 10)
+    spec = {
+        "type": "scatter",
+        "custom_series": [{"name": "s", "values": "B1:B3", "x_values": "A1:A3"}],
+    }
+    data = build_chart_data(spec, workbook, sheet)
+    data["series"][0]["xs"] = [0.0, 1.0, 2.0]
+    sheet.set_cell_value(2, 0, 7)
+    assert refresh_chart_data(data, workbook, sheet)
+    assert data["series"][0]["xs"] == [0.0, 1.0, 7.0]
 
 
 @pytest.mark.parametrize(

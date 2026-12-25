@@ -153,9 +153,11 @@ def import_names(book: XlsRecords, workbook: Any, places: dict[int, int]) -> Non
 
     ``places`` says where each worksheet is among the sheets of ``workbook``.
     """
+    from atboffice.modules.spreadsheet.io.xlsx_writer import RE_UNSAFE_XML
     from atboffice.modules.spreadsheet.models import defined_names
 
     names = []
+    taken: set[tuple[str, int | None]] = set()
     for record in book.names:
         # Excel 2003 names each newer function a formula uses; those are not ranges.
         if record.macro or not record.name or record.name.startswith("_xlfn"):
@@ -170,6 +172,13 @@ def import_names(book: XlsRecords, workbook: Any, places: dict[int, int]) -> Non
             continue
         name = f"_xlnm.{record.name}" if record.builtin else record.name
         scope = None if record.sheet is None else places.get(record.sheet)
+        if RE_UNSAFE_XML.search(ref):
+            logger.debug("The name %r is left out: its text is damaged", record.name)
+            continue
+        if (name.lower(), scope) in taken:  # Excel takes a name once only
+            logger.debug("The second name %r is left out", record.name)
+            continue
+        taken.add((name.lower(), scope))
         attrs = {"hidden": "1"} if record.hidden else {}
         names.append(defined_names.DefinedName(name, ref, scope, attrs))
     if names:

@@ -12,7 +12,12 @@ import pytest
 
 from atboffice.modules.spreadsheet.io.xls_formulas import Base, FormulaTokenError, decode_formula
 from atboffice.modules.spreadsheet.io.xls_reader import read_xls
-from atboffice.modules.spreadsheet.io.xls_records import NameRecord, SupBook, XlsRecords
+from atboffice.modules.spreadsheet.io.xls_records import (
+    NameRecord,
+    SupBook,
+    XlsRecords,
+    open_records,
+)
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
 from atboffice.modules.spreadsheet.models import defined_names
@@ -227,6 +232,129 @@ def test_a_damaged_record_costs_only_itself(caplog) -> None:
     assert (sheet.cells[(0, 1)].formula, sheet.get_cell_value(0, 1)) == (None, 5)
     assert sheet.cells[(1, 1)].formula == "A1"
     assert "1 formulas" in caplog.text
+
+
+def test_names_that_are_cells_today_are_renamed_everywhere() -> None:
+    """TAX2010 is a cell of a sheet with 16384 columns; Excel puts an underscore before it."""
+    use = struct.pack("<BHH", 0x43, 1, 0) + _int(2) + b"\x05"
+    names = (
+        _rec(0x01AE, struct.pack("<HH", 1, 0x0401))
+        + _rec(0x0017, struct.pack("<HHhh", 1, 0, 0, 0))
+        + _name(b"TAX2010", _ref3d(0))
+        + _name(b"Rate", _int(1))
+        + _name(b"RATE", _int(2))
+        + _name(b"Bad", _str("\x07"))
+    )
+    data = build_biff8_xls(
+        [("One", {(0, 0): 10}, [])],
+        global_records=names,
+        sheet_records={0: _formula(1, 0, 20.0, use)},
+    )
+    workbook = read_xls(data)
+    assert {n.name: n.ref for n in defined_names.read(workbook)} == {
+        "_TAX2010": "One!$A$1",
+        "Rate": "1",
+    }
+    cell = workbook.sheets[0].cells[(1, 0)]
+    assert cell.formula == "_TAX2010*2"
+    workbook.sheets[0].cells[(0, 0)].value = 11
+    workbook.recalculate(force=True)
+    assert cell.value == 22
+
+
+def test_a_damaged_name_keeps_the_numbers_of_the_others() -> None:
+    names = _rec(0x0018, b"\0\0") + _name(b"Two", _int(2))
+    book = open_records(build_biff8_xls([("One", {(0, 0): 6}, [])], global_records=names))
+    assert book is not None
+    assert decode_formula(book, struct.pack("<BHH", 0x43, 2, 0)) == "Two"
+    for damaged in (
+        struct.pack("<BHH", 0x43, 1, 0),
+        b"\x1f" + struct.pack("<d", float("nan")),
+        b"\x1f" + struct.pack("<d", float("inf")),
+    ):
+        with pytest.raises(FormulaTokenError):
+            decode_formula(book, damaged)
+
+
+def test_control_characters_do_not_break_the_saved_file() -> None:
+    data = build_biff8_xls(
+        [("One", {(0, 0): 6}, [])], sheet_records={0: _formula(0, 1, 1.0, _str("a\x07"))}
+    )
+    again = read_xlsx(write_xlsx(read_xls(data)))
+    assert again.sheets[0].get_cell_value(0, 0) == 6
+
+
+def test_an_empty_result_replaces_the_one_from_the_file() -> None:
+    tokens = _ref(0, 0) + _str("yes") + _str("") + _func(1, 3)
+    data = build_biff8_xls(
+        [("One", {(0, 0): 1}, [])], sheet_records={0: _formula(0, 1, 5.0, tokens)}
+    )
+    workbook = read_xls(data)
+    cell = workbook.sheets[0].cells[(0, 1)]
+    assert (cell.formula, cell.get_display_value()) == ('IF(A1,"yes","")', 5)
+    workbook.sheets[0].cells[(0, 0)].value = 0
+    workbook.recalculate(force=True)
+    assert cell.get_display_value() == ""
+
+
+def test_open_cells_of_a_protected_sheet_can_be_filled_in() -> None:
+    """The unlocked blank cell, and the empty cells of an unlocked column and row."""
+    from atboffice.modules.spreadsheet.commands.protection import protection_error
+
+    open_xf = _rec(0x00E0, struct.pack("<HHHBBBBIIII", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    records = (
+        _rec(0x0012, b"\x01\x00")
+        + _rec(0x007D, struct.pack("<HHHHHH", 2, 2, 2560, 16, 0, 0))
+        + _rec(0x0208, struct.pack("<HHHHHHHH", 6, 0, 3, 255, 0, 0, 0x0180, 16))
+        + _rec(0x0201, struct.pack("<HHH", 3, 0, 16))
+    )
+    data = build_biff8_xls(
+        [("One", {(0, 0): 1, (4, 4): 1}, [])], global_records=open_xf, sheet_records={0: records}
+    )
+    sheet = read_xls(data).sheets[0]
+
+    def refused(r: int, c: int) -> bool:
+        return protection_error(sheet, None, [(r, c, r, c)]) is not None
+
+    assert (refused(3, 0), refused(9, 2), refused(6, 1)) == (False, False, False)
+    assert (refused(0, 0), refused(9, 3), refused(5, 1)) == (True, True, True)
+
+
+def test_dates_counted_from_1904_stay_the_same_days(monkeypatch) -> None:
+    import xlrd
+
+    from atboffice.modules.spreadsheet.io import xls_reader
+
+    real = xlrd.open_workbook
+
+    def open_1904(**kwargs):
+        book = real(**kwargs)
+        book.datemode = 1
+        return book
+
+    monkeypatch.setattr(xls_reader.xlrd, "open_workbook", open_1904)
+    date_xf = _rec(0x00E0, struct.pack("<HHHBBBBIIII", 0, 14, 1, 0, 0, 0, 0, 0, 0, 0, 0))
+    time_xf = _rec(0x00E0, struct.pack("<HHHBBBBIIII", 0, 46, 1, 0, 0, 0, 0, 0, 0, 0, 0))
+    records = _rec(0x0203, struct.pack("<HHHd", 1, 0, 16, 41275.0))
+    records += _rec(0x0203, struct.pack("<HHHd", 2, 0, 17, 1.5))
+    data = build_biff8_xls(
+        [("One", {(0, 0): 41275}, [])],
+        global_records=date_xf + time_xf,
+        sheet_records={0: records},
+    )
+    sheet = read_xls(data).sheets[0]
+    assert [sheet.get_cell_value(r, 0) for r in range(3)] == [41275, 41275 + 1462, 1.5]
+    assert sheet.get_formatted_text(1, 0) == "1/2/17"  # 41275 days after 1 January 1904
+
+
+@pytest.mark.parametrize(
+    ("code", "day"),
+    [("m/d/yy", True), ("mmm", True), ("[h]:mm", False), ("h:mm:ss", False), ('h"d"', False)],
+)
+def test_which_formats_show_a_day(code: str, day: bool) -> None:
+    from atboffice.modules.spreadsheet.io.xls_reader import _shows_a_day
+
+    assert _shows_a_day(code) is day
 
 
 @pytest.mark.parametrize(

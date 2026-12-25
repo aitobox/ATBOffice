@@ -93,6 +93,10 @@ _SOURCE_KEYS = (
 )
 
 
+#: Points of one series that Excel draws at most
+MAX_POINTS = 32000
+
+
 def chart_kind(type_id: str, subtype_id: str = "") -> str:
     """Map a wizard type/subtype pair onto a ``ChartData.kind`` value."""
     if not subtype_id and type_id in _VALID_CHART_KINDS:
@@ -168,6 +172,26 @@ def _clamp_used(sheet: Any, r1: int, c1: int, r2: int, c2: int) -> tuple[int, in
         else:
             r2, c2 = r1, c1
     return r1, c1, r2, c2
+
+
+def _clamp_points(sheet: Any, r1: int, c1: int, r2: int, c2: int) -> tuple[int, int, int, int]:
+    """The range of one series, no larger than the cells in use and Excel's limit of points."""
+    r1, c1, r2, c2 = _clamp_used(sheet, r1, c1, r2, c2)
+    c2 = min(c2, c1 + MAX_POINTS - 1)
+    return r1, c1, min(r2, r1 + max(1, MAX_POINTS // (c2 - c1 + 1)) - 1), c2
+
+
+def x_numbers(ref: str, workbook: Any, default_sheet: Any = None) -> list[float] | None:
+    """The numbers along the X axis of a scatter series; None when they are not all numbers."""
+    found = resolve_range(ref, workbook, default_sheet)
+    if found is None:
+        return None
+    sheet, rect = found
+    r1, c1, r2, c2 = _clamp_points(sheet, *rect)
+    values = [sheet.get_cell_value(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+    if values and all(isinstance(v, (int, float)) for v in values):
+        return [float(v) for v in values]
+    return None
 
 
 def _table_layout(
@@ -296,7 +320,8 @@ def build_chart_data(
             vals_ref = resolve_range(item.get("values", ""), workbook, default_sheet)
             if vals_ref is None:
                 continue
-            sh, (r1, c1, r2, c2) = vals_ref
+            sh, rect = vals_ref
+            r1, c1, r2, c2 = _clamp_points(sh, *rect)
             vals = [
                 _number(sh.get_cell_value(r, c)) or 0.0
                 for r in range(r1, r2 + 1)
@@ -307,7 +332,8 @@ def build_chart_data(
             if not cats:
                 x_ref = resolve_range(item.get("x_values", ""), workbook, default_sheet)
                 if x_ref is not None:
-                    xs, (xr1, xc1, xr2, xc2) = x_ref
+                    xs, x_rect = x_ref
+                    xr1, xc1, xr2, xc2 = _clamp_points(xs, *x_rect)
                     cats = [
                         _label(xs.get_cell_value(r, c))
                         for r in range(xr1, xr2 + 1)
@@ -426,11 +452,20 @@ def refresh_chart_data(cdata: dict[str, Any], workbook: Any, default_sheet: Any)
     if not fresh["series"]:
         return False
     old = cdata.get("series") or []
+    refs = [
+        str(item.get("x_values") or "")
+        for item in source.get("custom_series") or []
+        if resolve_range(item.get("values", ""), workbook, default_sheet) is not None
+    ]
     new_series = []
     for i, ser in enumerate(fresh["series"]):
         merged = dict(old[i]) if i < len(old) else dict(ser)
         merged["name"] = ser["name"]
         merged["vals"] = ser["vals"]
+        if "xs" in merged and i < len(refs):
+            xs = x_numbers(refs[i], workbook, default_sheet)
+            if xs is not None:
+                merged["xs"] = xs
         new_series.append(merged)
     if cdata.get("cats") == fresh["cats"] and old == new_series:
         return False

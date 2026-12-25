@@ -49,6 +49,7 @@ _FSPGR, _FSP, _FOPT, _CHILD_ANCHOR, _CLIENT_ANCHOR, _CLIENT_DATA = (
     0xF011,
 )
 _EMU_PER_PX = 9525
+_MAX_METAFILE = 64 << 20  # bytes of an unpacked metafile, and of all of them four times that
 _CHART = 5
 #: Notes, form controls and filter arrows; notes and arrows are read elsewhere.
 _NOT_DRAWN = frozenset({7, 11, 12, 13, 14, 16, 17, 18, 19, 20, 25})
@@ -199,7 +200,10 @@ def _metafile(data: bytes, windows: bool) -> bytes | None:
     left, top, right, bottom = struct.unpack_from("<iiii", data, 4)
     packed = data[34:]
     if data[32] == 0:
-        packed = zlib.decompress(packed)
+        unpacker = zlib.decompressobj()
+        packed = unpacker.decompress(packed, _MAX_METAFILE)
+        if unpacker.unconsumed_tail:
+            raise ValueError("the metafile is too large")
     if not windows:
         return packed
     # The header that carries the size of a .wmf file is not stored.
@@ -248,6 +252,7 @@ def _picture(blip: _Atom) -> tuple[bytes, str] | None:
 def _pictures(book: XlsRecords) -> list[tuple[bytes, str] | None]:
     """The pictures of the workbook, in the order shapes count them."""
     found: list[tuple[bytes, str] | None] = []
+    room = 4 * _MAX_METAFILE
     for group in _atoms(book.drawing_group):
         store = group.first(_BSTORE)
         for entry in store.children if store is not None else ():
@@ -255,8 +260,9 @@ def _pictures(book: XlsRecords) -> list[tuple[bytes, str] | None]:
             if entry.type == _BSE and len(entry.data) > 36:
                 blips = _atoms(entry.data[36 + entry.data[33] :])
                 try:
-                    picture = _picture(blips[0]) if blips else None
-                except (struct.error, zlib.error, IndexError):
+                    picture = _picture(blips[0]) if blips and room > 0 else None
+                    room -= len(picture[0]) if picture else 0
+                except (struct.error, zlib.error, IndexError, ValueError):
                     logger.warning("A picture of the .xls workbook is damaged", exc_info=True)
             found.append(picture)
     return found
@@ -487,18 +493,26 @@ class _Reader:
         return group if group.children else None
 
     def _any(self, atom: _Atom) -> FloatingObject | None:
-        if atom.type == _SPGR:
-            return self._group(atom)
-        return self._shape(atom) if atom.type == _SP else None
+        try:
+            if atom.type == _SPGR:
+                return self._group(atom)
+            return self._shape(atom) if atom.type == _SP else None
+        except Exception:  # one damaged object does not cost the others
+            logger.warning("A drawing on %r is damaged", self.sheet.name, exc_info=True)
+            return None
 
     def read_charts5(self, objects: list[_Object]) -> None:
         """The charts of a BIFF5 sheet, whose objects say themselves where they are."""
         for target in objects:
-            obj = self._content(target, 0, {}) if target.kind == _CHART else None
-            if obj is None:
+            try:
+                obj = self._content(target, 0, {}) if target.kind == _CHART else None
+                if obj is None:
+                    continue
+                self._place(obj, target.anchor)
+            except Exception:
+                logger.warning("A chart on %r is damaged", self.sheet.name, exc_info=True)
                 continue
             obj.name = f"Chart {target.number}"
-            self._place(obj, target.anchor)
             obj.z_index = len(self.sheet.drawings)
             self.sheet.drawings.append(obj)
 
@@ -517,7 +531,11 @@ def import_drawings(book: XlsRecords, workbook: Any, colour: Colour, font: Font)
     """Add the drawings of every sheet. All cells must be read: charts show their values."""
     from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import number_objects
 
-    pictures = _pictures(book)
+    try:
+        pictures = _pictures(book)
+    except Exception:
+        logger.warning("Could not read the pictures of the .xls workbook", exc_info=True)
+        pictures = []
     for index, sheet in enumerate(workbook.sheets):
         try:
             stream, objects = _objects(book.sheet_records(index), book.biff5)

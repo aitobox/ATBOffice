@@ -193,9 +193,10 @@ def _xlsx_error_code(value: Any, *, result: bool = True) -> str | None:
 
 
 def _xml_escape(s: str) -> str:
-    """Escape XML characters: &, <, >, \", '."""
+    """Escape XML characters &, <, >, \", ' and the control characters XML does not allow."""
     return (
-        s.replace("&", "&amp;")
+        _clean_text(s)
+        .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace('"', "&quot;")

@@ -23,6 +23,7 @@ from atboffice.modules.spreadsheet.calc.errors import (
     DIV0,
     NA,
     NAME,
+    NULL,
     NUM,
     REF,
     VALUE,
@@ -127,6 +128,15 @@ def _map_operand(fn: Callable[[Any], Any], val: Any) -> Any:
     if isinstance(val, Arr):
         return Arr([[fn(v) for v in row] for row in val.data])
     return fn(val)
+
+
+def _intersection(left: Ref, right: Ref) -> Ref | ExcelError:
+    """The cells two ranges share, ``B:B 3:3``; #NULL! when there are none."""
+    r1, c1 = max(left.r1, right.r1), max(left.c1, right.c1)
+    r2, c2 = min(left.r2, right.r2), min(left.c2, right.c2)
+    if left.sheet.lower() != right.sheet.lower() or r1 > r2 or c1 > c2:
+        return NULL
+    return Ref(left.sheet, r1, c1, r2, c2, left.getter)
 
 
 def _eval_binary_scalar(op: str, left_val: Any, right_val: Any, ctx: EvalContext | None) -> Any:
@@ -324,6 +334,8 @@ def evaluate_ast(node: ASTNode, ctx: EvalContext | None = None) -> Any:
         right_val = evaluate_ast(node.right, ctx)
         if is_error(right_val):
             return right_val
+        if op == " " and isinstance(left_val, Ref) and isinstance(right_val, Ref):
+            return _intersection(left_val, right_val)
 
         # Unbox single cell Ref if needed, or convert to Arr
         if isinstance(left_val, Ref):

@@ -18,9 +18,11 @@ from atboffice.modules.spreadsheet.io.xls_formulas import FormulaTokenError, dec
 from atboffice.modules.spreadsheet.io.xls_records import Record, XlsRecords
 from atboffice.modules.spreadsheet.tools.chart_builder import (
     CH_PALETTE,
+    MAX_POINTS,
     _label,
     build_chart_data,
     resolve_range,
+    x_numbers,
 )
 
 _BEGIN, _END = 0x1033, 0x1034
@@ -78,7 +80,7 @@ def _group_kind(rec: Record) -> str | None:
     if rec.type == _PIE:
         return "doughnut" if struct.unpack_from("<H", data, 2)[0] else "pie"
     if rec.type == _AREA:
-        return "areaStacked" if struct.unpack_from("<H", data)[0] & 1 else "area"
+        return _stacked("area", struct.unpack_from("<H", data)[0], 1, 2)
     if rec.type == _SCATTER:
         bubble = len(data) >= 6 and struct.unpack_from("<H", data, 4)[0] & 1
         return "bubble" if bubble else "scatter"
@@ -176,6 +178,8 @@ def _cached(book: XlsRecords, records: Iterable[Record]) -> dict[int, dict[int, 
             (what,) = struct.unpack_from("<H", rec.data)
         elif rec.type in (_NUMBER, _LABEL) and what:
             row, column = struct.unpack_from("<HH", rec.data)
+            if row >= MAX_POINTS or column > 255:
+                continue
             if rec.type == _NUMBER:
                 (value,) = struct.unpack_from("<d", rec.data, 6)
             else:
@@ -225,13 +229,9 @@ def _is_line(chart: _Chart, series: _Series) -> bool:
 def _set_x_values(data: dict[str, Any], shown: list[_Series], workbook: Any) -> None:
     """The numbers along the X axis of a scatter chart; without any, points are counted."""
     for target, series in zip(data["series"], shown):
-        found = resolve_range(series.categories, workbook)
-        if found is None:
-            continue
-        cells, (r1, c1, r2, c2) = found
-        values = [cells.get_cell_value(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
-        if values and all(isinstance(v, (int, float)) for v in values):
-            target["xs"] = [float(v) for v in values]
+        values = x_numbers(series.categories, workbook)
+        if values is not None:
+            target["xs"] = values
 
 
 def read_chart(

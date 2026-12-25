@@ -122,7 +122,7 @@ def _has_locked_cell(sheet: Any, rect: Rect) -> bool:
     r1, c1, r2, c2 = rect
     for r in range(r1, min(r2 + 1, r1 + _SCAN_ROWS)):
         for c in range(c1, min(c2 + 1, c1 + _SCAN_COLS)):
-            cell = sheet.get_cell(r, c)
+            cell = sheet.get_cell(r, c) or sheet.style_template(r, c)
             if (cell is None or getattr(cell, "locked", True)) and not is_open(sheet, r, c):
                 return True
     return False

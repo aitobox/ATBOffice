@@ -160,7 +160,15 @@ def import_conditional_formats(
 # -- data validation ----------------------------------------------------------
 
 
-def _validation(book: XlsRecords, data: bytes) -> DataValidation | None:
+def _later(formula: str | None, days: int) -> str | None:
+    """A limit typed as a date, ``days`` later; other formulas stay as they are."""
+    try:
+        return _number_text(float(formula) + days) if formula and days else formula
+    except ValueError:
+        return formula
+
+
+def _validation(book: XlsRecords, data: bytes, days: int = 0) -> DataValidation | None:
     (flags,) = struct.unpack_from("<I", data)
     pos = 4
     texts = []
@@ -180,6 +188,8 @@ def _validation(book: XlsRecords, data: bytes) -> DataValidation | None:
     formulas = [decode_formula(book, span, base=base) if span else None for span in spans]
     if formulas[0] and flags & 0x80:  # choices typed into the dialog
         formulas[0] = formulas[0].replace("\0", ",")
+    if _DV_TYPES[flags & 0x0F] == ValidationType.DATE:
+        formulas = [_later(formula, days) for formula in formulas]
     return DataValidation(
         type=_DV_TYPES[flags & 0x0F].value,
         operator=_DV_OPS[flags >> 20 & 0x0F].value,
@@ -199,12 +209,15 @@ def _validation(book: XlsRecords, data: bytes) -> DataValidation | None:
     )
 
 
-def import_validations(book: XlsRecords, records: list[Record], sheet: SheetDataModel) -> None:
+def import_validations(
+    book: XlsRecords, records: list[Record], sheet: SheetDataModel, days: int = 0
+) -> None:
+    """Add the rules; ``days`` moves typed dates of a workbook that counts from 1904."""
     for rec in records:
         if rec.type != _DV:
             continue
         try:
-            rule = _validation(book, rec.data)
+            rule = _validation(book, rec.data, days)
         except (FormulaTokenError, struct.error, IndexError) as err:
             logger.warning("%s: a validation rule is left out: %s", sheet.name, err)
             continue
@@ -293,4 +306,8 @@ def import_auto_filter(
                 continue
             if criteria.has_criteria():
                 result.cols[struct.unpack_from("<H", rec.data)[0]] = criteria
+    if result.cols:
+        # Clearing the filter has to show these rows again.
+        hidden = sheet.geometry.hidden_rows
+        result.filtered_rows = {r for r in hidden if result.r1 < r <= result.r2}
     sheet.auto_filter = result

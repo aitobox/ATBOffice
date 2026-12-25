@@ -170,6 +170,8 @@ class _Decoder:
         if not 0 < index <= len(self.book.names):
             raise FormulaTokenError("unknown name")
         record = self.book.names[index - 1]
+        if not record.name:
+            raise FormulaTokenError("damaged name")
         return f"_xlnm.{record.name}" if record.builtin else record.name
 
     def _outer_name(self, sheet: int, index: int) -> str:
@@ -330,3 +332,7 @@ def decode_formula(
         return _Decoder(book, tokens, extra, base or Base()).decode()
     except (struct.error, IndexError) as err:
         raise FormulaTokenError("expression cut short") from err
+    except (ValueError, OverflowError) as err:  # such as a number that is infinite
+        if isinstance(err, FormulaTokenError):
+            raise
+        raise FormulaTokenError("damaged expression") from err
