@@ -320,6 +320,31 @@ def _mark_comment_ranges(
                 pt.comment_ids = tuple(sorted(active))
 
 
+_MERGE_FIELD = re.compile(
+    r"\s*(MERGEFIELD|ADDRESSBLOCK|GREETINGLINE|MERGEREC|MERGESEQ)\b", re.IGNORECASE
+)
+
+
+def _mark_merge_fields(
+    portions: list[Portion], p: Paragraph, starts: list[tuple[int, Any]]
+) -> None:
+    """Tag the portions of mail merge fields, which the view can highlight (#961)."""
+    if not any(item.t == "fb" and _MERGE_FIELD.match(item.instr or "") for item in p.runs):
+        return
+    ends = [start for start, _ in starts[1:]] + [len(portions)]
+    spans = {id(item): (start, end) for (start, item), end in zip(starts, ends)}
+    open_fields: list[bool] = []
+    for item in p.runs:
+        if item.t == "fb":
+            open_fields.append(bool(_MERGE_FIELD.match(item.instr or "")))
+        elif item.t == "fe" and open_fields:
+            open_fields.pop()
+        elif any(open_fields):
+            start, end = spans.get(id(item), (0, 0))
+            for pt in portions[start:end]:
+                pt.merge_field = pt.type in (PortionType.TEXT, PortionType.BLANK)
+
+
 # Word puts about a quarter em between ideographs and adjacent Latin text or digits.
 AUTOSPACE_EM = 0.25
 
@@ -973,6 +998,7 @@ class Portion:
     autospace: float = 0.0
     # Comments whose commentRangeStart/End span covers the portion (shaded in markup).
     comment_ids: tuple[str, ...] = ()
+    merge_field: bool = False  # part of a mail merge field (#961)
     # Horizontal glyph scale factor from w:rPr/w:w (1.0 = 100%).
     h_scale: float = 1.0
     # East Asian ruby phonetic guide (w:ruby) rendered above the base text.
@@ -2278,6 +2304,7 @@ def decompose_paragraph_to_portions(
                 pt.revised = True
 
     _mark_comment_ranges(portions, p, d, item_starts)
+    _mark_merge_fields(portions, p, item_starts)
     _apply_east_asian_autospace(
         portions,
         latin=getattr(p_pr, "auto_space_de", None) is not False,

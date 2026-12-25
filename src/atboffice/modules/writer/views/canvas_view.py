@@ -51,6 +51,7 @@ from atboffice.modules.writer.models.properties import (
     BorderProperties,
     RunProperties,
 )
+from atboffice.modules.writer.models.protection import edit_refusal
 from atboffice.modules.writer.models.snapshot import (
     SNAPSHOT_PARTS,
     restore_document,
@@ -221,6 +222,7 @@ class WriterCanvasView(
         self.controller.caret_changed.connect(self._on_caret_changed)
         self.controller.selection_changed.connect(self.viewport().update)
         self.controller.document_modified.connect(self._on_document_modified)
+        self.controller.edit_refused.connect(self._show_refusal)
 
         # Setup scroll area and viewport attributes
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -422,6 +424,8 @@ class WriterCanvasView(
         if session is None:
             self.controller.insert_text(text)
             return
+        if self.refuses_edit():
+            return
         result = get_command_bus().execute(
             session.session_id, "quire.text.insert", {"text": text}, origin=ORIGIN_UI
         )
@@ -450,12 +454,28 @@ class WriterCanvasView(
         self._update_scroll_ranges()
         self.viewport().update()
 
-    def run_undoable(self, mutate: Any, label: str | None = None) -> Any:
+    def refuses_edit(self) -> bool:
+        """Whether the document is protected; says so in the status bar when it is (#961)."""
+        reason = edit_refusal(self.doc)
+        if reason is None:
+            return False
+        self._show_refusal(reason)
+        return True
+
+    def _show_refusal(self, reason: str) -> None:
+        from atboffice.modules.writer.views.canvas_object_commands import _show_hint
+
+        _show_hint(self, reason)
+
+    def run_undoable(self, mutate: Any, label: str | None = None, *, checked: bool = False) -> Any:
         """Run ``mutate()`` on the document as one undoable step and relayout.
 
         Used by dialog and toolbar commands that change arbitrary document parts.
-        Nothing is recorded when ``mutate`` returns ``False``.
+        Nothing is recorded when ``mutate`` returns ``False``. A protected document is left
+        alone, unless the caller has ``checked`` that the edit is allowed.
         """
+        if not checked and self.refuses_edit():
+            return False
         if not self.history.is_recording:
             result = mutate()
             if result is not False:
@@ -479,6 +499,9 @@ class WriterCanvasView(
 
     def push_undo_command(self, cmd: dict[str, Any]) -> None:
         """Record an already-applied ``{"type", "before", "after"}`` change."""
+        if self.refuses_edit():
+            self._apply_command_state(cmd, is_undo=True)
+            return
         from atboffice.ui.components.undo_history import entry_label
 
         self.history.record(

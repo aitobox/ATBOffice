@@ -302,7 +302,7 @@ class CanvasObjectSelectionMixin:
         boxes = [
             (idx, fb) for idx, fb in self._selected_boxes() if getattr(fb.item, "float_pr", None)
         ]
-        if not boxes:
+        if not boxes or self.refuses_edit():
             return False
 
         def move() -> None:

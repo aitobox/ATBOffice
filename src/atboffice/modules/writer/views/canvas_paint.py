@@ -56,6 +56,7 @@ from atboffice.modules.writer.views.canvas_common import (
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
     COLOR_CARET,
+    COLOR_FIELD_SHADE,
     COLOR_PAGE_BORDER,
     COLOR_PAGE_PAPER,
     COLOR_SELECTION,
@@ -754,6 +755,13 @@ class CanvasPaintMixin:
             self._comment_fill_color(getattr(story, "author", "")),
         )
 
+    def _merge_field_shade(self) -> QColor | None:
+        """The grey behind merge fields while Highlight Merge Fields is on (#961)."""
+        engine = getattr(self.doc, "mailmerge_engine", None)
+        if not getattr(engine, "highlight", False) or getattr(self, "_printing", False):
+            return None
+        return COLOR_FIELD_SHADE
+
     def _comment_fill_color(self, author: str) -> QColor:
         """The pale tint of an author's comment colour used for balloons and ranges."""
         border = self._author_comment_color(author)
@@ -997,6 +1005,7 @@ class CanvasPaintMixin:
         # Character borders go on top, once the shading of every portion is down (#928).
         boxes: list[tuple[Any, QRectF]] = []
         prev_box = None
+        merge_shade = self._merge_field_shade()
         for po_idx, slot in enumerate(drawn):
             po = slot.portion
             cur_px = line_left_px + slot.x
@@ -1023,6 +1032,12 @@ class CanvasPaintMixin:
                     # pixel show as a light line.
                     shade_px = max(adv_px, after.x - slot.x)
                     shade_px += 0.0 if getattr(self, "_printing", False) else 1.0
+            if po.merge_field and merge_shade is not None:
+                _font, band_fm, _col = self._get_portion_font_and_metrics(po)
+                top = baseline_px - band_fm.ascent()
+                painter.fillRect(
+                    QRectF(cur_px, top, adv_px, band_fm.ascent() + band_fm.descent()), merge_shade
+                )
             if po.comment_ids and po.type in (PortionType.TEXT, PortionType.BLANK):
                 if po_idx + 1 < len(drawn) and _same_comment(po, drawn[po_idx + 1].portion):
                     comment_px = max(adv_px, drawn[po_idx + 1].x - slot.x) + 1.0  # as above

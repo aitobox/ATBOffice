@@ -194,6 +194,8 @@ class CanvasEditingMixin:
                     r.chg.old = old
                 apply(r)
 
+        if self.refuses_edit():
+            return
         with self.controller.edit_scope("设置格式"):
             self._format_range(fn)
 

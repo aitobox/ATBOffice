@@ -36,6 +36,11 @@ from atboffice.modules.writer.models.field import (
     parse_field_instruction,
     update_fields,
 )
+from atboffice.modules.writer.models.merge_rules import (
+    evaluate_if,
+    questions,
+    rule_kind,
+)
 from atboffice.modules.writer.models.properties import RunProperties
 
 if TYPE_CHECKING:
@@ -94,6 +99,7 @@ TEMPLATE_TOKENS: dict[str, str] = {
     "POSTAL": "ZIP Code",
     "COUNTRY": "Country",
 }
+_REF_RE = re.compile(r"^\s*REF\s+(\w+)", re.IGNORECASE)
 _SEGMENT_RE = re.compile(r"<<(.*?)>>", re.DOTALL)
 _TOKEN_RE = re.compile(r"_([A-Z0-9]+)_")
 
@@ -188,6 +194,9 @@ class MailMergeDataSource:
     rows: list[list[str]] = field(default_factory=list)
     included: set[int] = field(default_factory=set)
     is_typed: bool = False
+    # Match Fields: Word's name for a field -> the column that has it, "" for none.
+    # Names left out are matched by name (#961).
+    field_map: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.included and self.rows:
@@ -200,6 +209,10 @@ class MailMergeDataSource:
     def find_field_index(self, name: str) -> int:
         """Find index of field matching name or its standard aliases."""
         k = norm_field_name(name)
+        for known, column in self.field_map.items():
+            if norm_field_name(known) == k:
+                return self.fields.index(column) if column in self.fields else -1
+
         # 1. Exact match
         for i, f in enumerate(self.fields):
             if norm_field_name(f) == k:
@@ -235,6 +248,25 @@ class MailMergeDataSource:
         if 0 <= idx < len(row):
             return str(row[idx])
         return ""
+
+    def find_record(self, text: str, field_name: str = "", after: int = -1) -> int:
+        """Position among the included records of the next one that has ``text`` (#961).
+
+        Looks in every field, or only in ``field_name``. The search starts behind position
+        ``after`` and goes on from the first record; -1 when no record has the text.
+        """
+        wanted = text.strip().casefold()
+        records = self.active_records()
+        if not wanted or not records:
+            return -1
+        column = self.fields.index(field_name) if field_name in self.fields else None
+        for step in range(1, len(records) + 1):
+            position = (after + step) % len(records)
+            row = self.rows[records[position]]
+            cells = row if column is None else row[column : column + 1]
+            if any(wanted in str(cell).casefold() for cell in cells):
+                return position
+        return -1
 
     def sort_by(self, column_index: int, descending: bool = False) -> None:
         """Sort rows by column value."""
@@ -272,6 +304,8 @@ class MailMergeEngine:
         self.current_record: int = 0
         self.preview: bool = False
         self.doc_type: str = doc_type  # letters, envelopes, labels, directory
+        self.highlight: bool = False  # Highlight Merge Fields, a setting of the view
+        self.answers: dict[str, str] = {}  # what the ASK fields were answered, by bookmark
 
     def set_data_source(self, ds: MailMergeDataSource) -> None:
         """Attach a new data source and reset record cursor."""
@@ -305,11 +339,20 @@ class MailMergeEngine:
         record_index: int | None = None,
     ) -> str:
         """Evaluate a field instruction (MERGEFIELD, MERGEREC, MERGESEQ)."""
+        rule = rule_kind(instr)
+        if rule == "IF":
+            position = self.current_record if record_index is None else record_index
+            return evaluate_if(instr, lambda code: self.evaluate_merge_instruction(code, position))
+        if rule:
+            return "«Next Record»" if rule == "NEXT" and record_index is None else ""
+
         f = parse_field_instruction(instr)
         t = f.type.upper()
 
         if t in ("MERGEREC", "MERGESEQ"):
             rec_num = (self.current_record if record_index is None else record_index) + 1
+            if t == "MERGEREC" and record_index is not None and self.data_source is not None:
+                rec_num = self.data_source.active_records()[record_index] + 1  # its row
             return str(rec_num)
 
         if t in ("ADDRESSBLOCK", "GREETINGLINE"):
@@ -487,12 +530,21 @@ class MailMergeEngine:
         reindex(doc)
         return [p]
 
+    def _answer_of(self, instr: str) -> str | None:
+        """The answer a REF field shows when an ASK field asks for its bookmark, or None."""
+        match = _REF_RE.match(instr)
+        return self.answers.get(match.group(1)) if match is not None else None
+
     def _clone_and_merge_paragraph(
         self,
         src_p: Paragraph,
-        record_idx: int,
+        record: list[int],
     ) -> Paragraph:
-        """Clone paragraph and replace all MERGEFIELD runs with concrete evaluated TextItems."""
+        """Clone paragraph and replace all MERGEFIELD runs with concrete evaluated TextItems.
+
+        ``record`` holds the position of the record among the included ones; a NEXT rule
+        moves it on for the rest of the letter.
+        """
         new_p = Paragraph(
             id=src_p.id,
             p_pr=copy.deepcopy(src_p.p_pr),
@@ -511,7 +563,7 @@ class MailMergeEngine:
                     r"^(MERGEFIELD|MERGEREC|MERGESEQ|ADDRESSBLOCK|GREETINGLINE)\b",
                     instr,
                     re.IGNORECASE,
-                ):
+                ) or (rule_kind(instr) or self._answer_of(instr) is not None):
                     fb_item = it
                     continue
                 out_runs.append(copy.deepcopy(it))
@@ -520,7 +572,15 @@ class MailMergeEngine:
             elif isinstance(it, FieldEndItem) and fb_item is not None:
                 # Evaluate and append merged TextItem
                 instr = (fb_item.instr or fb_item.field_type).strip()
-                val = self.evaluate_merge_instruction(instr, record_index=record_idx)
+                answer = self._answer_of(instr)
+                if answer is not None:
+                    val = answer
+                elif record[0] >= self.active_record_count():
+                    val = ""  # a NEXT rule went past the last record
+                else:
+                    val = self.evaluate_merge_instruction(instr, record_index=record[0])
+                if rule_kind(instr) == "NEXT":
+                    record[0] += 1
                 if val:
                     from atboffice.modules.writer.models.field import field_result_runs
 
@@ -557,11 +617,15 @@ class MailMergeEngine:
 
         merged_paras: list[Paragraph] = []
 
-        for rec_num, rec_idx in enumerate(active_recs):
+        for question in questions(src_doc):
+            self.answers.setdefault(question.bookmark, question.default)
+
+        record = [0]
+        while record[0] < len(active_recs):
             # Process paragraphs for this recipient
             rec_paras: list[Paragraph] = []
             for p in src_doc.main.paras:
-                merged_p = self._clone_and_merge_paragraph(p, rec_idx)
+                merged_p = self._clone_and_merge_paragraph(p, record)
 
                 # Blank-line suppression:
                 # If paragraph was part of an address block and is empty, suppress it
@@ -575,7 +639,8 @@ class MailMergeEngine:
                 rec_paras.append(merged_p)
 
             # In letters mode, add nextPage section break on the last paragraph of each recipient
-            if self.doc_type != "directory" and rec_num < len(active_recs) - 1:
+            record[0] += 1
+            if self.doc_type != "directory" and record[0] < len(active_recs):
                 if not rec_paras:
                     rec_paras.append(Paragraph())
                 last_p = rec_paras[-1]

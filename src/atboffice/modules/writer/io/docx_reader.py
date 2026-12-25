@@ -78,6 +78,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapMode,
     WrapSide,
 )
+from atboffice.modules.writer.models.merge_rules import NESTED_RE
 from atboffice.modules.writer.models.omml import parse_omml
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
@@ -97,6 +98,7 @@ from atboffice.modules.writer.models.properties import (
     TableProperties,
     TabStop,
 )
+from atboffice.modules.writer.models.protection import PROTECTION
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import parse_look
 from atboffice.modules.writer.models.text_effects import W14_ORDER
@@ -1885,6 +1887,9 @@ class DocxReader:
                                             "Ignoring malformed compatibility mode", exc_info=True
                                         )
                     settings["compat"] = compat_ver if compat_ver is not None else True
+                elif tag == PROTECTION:
+                    settings[tag] = dict(_local_attrs(child))
+                    self.doc.keep["protection_src"] = dict(settings[tag])
                 elif tag == "docVars":
                     for dv in child:
                         if _local_tag(dv) == "docVar":
@@ -2194,7 +2199,7 @@ class DocxReader:
                     fld_type = fc_attrs.get("fldCharType", "")
                     if fld_type == "begin":
                         if self._in_field_instr():
-                            self._fstack.append({"nested": True, "phase": "instr"})
+                            self._fstack.append({"nested": True, "phase": "instr", "code": ""})
                         else:
                             self._fid_seq += 1
                             fid = f"f{self._fid_seq}"
@@ -2240,7 +2245,9 @@ class DocxReader:
                     elif fld_type == "end":
                         if self._fstack:
                             top = self._fstack.pop()
-                            if not top.get("nested"):
+                            if top.get("nested"):
+                                self._keep_nested_field(top["code"], r_pr)
+                            else:
                                 fb_item = top["item"]
                                 if not fb_item.field_type and fb_item.instr:
                                     fb_item.field_type = _field_type_from_instr(fb_item.instr)
@@ -2722,7 +2729,10 @@ class DocxReader:
     def _keep_instr_part(self, text: str, r_pr: RunProperties, deleted: bool = False) -> None:
         """Add one run of field code to the field that is being read, if it is in its code."""
         top = self._fstack[-1]
-        if top.get("phase") != "instr" or top.get("nested"):
+        if top.get("phase") != "instr":
+            return
+        if top.get("nested"):
+            top["code"] += text
             return
         if deleted or sum(1 for f in self._fstack if f.get("phase") == "instr") == 1:
             item = top["item"]
@@ -2730,6 +2740,15 @@ class DocxReader:
             if item.instr_parts is None:
                 item.instr_parts = []
             item.instr_parts.append((text, r_pr))
+
+    def _keep_nested_field(self, code: str, r_pr: RunProperties) -> None:
+        """Write the merge field an IF rule compares into its code, in braces (#961)."""
+        outer = self._fstack[-1] if self._fstack else None
+        if outer is None or outer.get("nested") or outer.get("phase") != "instr":
+            return
+        nested = f"{{ {code.strip()} }}"
+        if NESTED_RE.fullmatch(nested) and outer["item"].instr.lstrip()[:3].upper() == "IF ":
+            self._keep_instr_part(nested, r_pr)
 
     def _parse_bookmark_mark(self, elem: ET.Element, start: bool, runs: list[RunItem]) -> None:
         """Append a bookmark start or end, inline or tucked in by ``tuck_comment_marks``."""

@@ -55,6 +55,7 @@ from atboffice.modules.writer.models.properties import (
     RevisionStamp,
     RunProperties,
 )
+from atboffice.modules.writer.models.protection import edit_refusal
 from atboffice.modules.writer.models.table import blocks_holding, split_table_in
 from atboffice.modules.writer.views.line_geometry import (
     LineVisualGeometry,
@@ -160,6 +161,8 @@ def _text_edit(label: str, *, in_place: bool = False) -> Callable[[_F], _F]:
     def deco(fn: _F) -> _F:
         @functools.wraps(fn)
         def wrapper(self: CaretController, *args: Any, **kwargs: Any) -> Any:
+            if self.refuses_edit():
+                return None
             with self.edit_scope(label, in_place=in_place):
                 return fn(self, *args, **kwargs)
 
@@ -174,6 +177,7 @@ class CaretController(QObject):
     caret_changed = Signal()
     selection_changed = Signal()
     document_modified = Signal()
+    edit_refused = Signal(str)
 
     def __init__(
         self,
@@ -233,6 +237,14 @@ class CaretController(QObject):
         self._blink_timer.setInterval(500)
         self._blink_timer.timeout.connect(self._toggle_blink)
         self._blink_timer.start()
+
+    def refuses_edit(self) -> bool:
+        """Whether the document is protected; ``edit_refused`` tells the window (#961)."""
+        reason = edit_refusal(self.doc)
+        if reason is None:
+            return False
+        self.edit_refused.emit(reason)
+        return True
 
     @contextmanager
     def edit_scope(
@@ -1580,6 +1592,8 @@ class CaretController(QObject):
                         else:
                             from atboffice.modules.writer.models.table import insert_rows
 
+                            if self.refuses_edit():
+                                return True
                             with self.edit_scope("插入行"):
                                 insert_rows(tbl, len(tbl.rows) - 1, count=1, above=False)
                                 reindex(self.doc)
@@ -1607,7 +1621,7 @@ class CaretController(QObject):
         if p.p_pr is not None and p.p_pr.num is not None and self.pos.offset == 0:
             lvl = p.p_pr.num.lvl
             new_lvl = max(0, lvl - 1) if backward else min(8, lvl + 1)
-            if new_lvl != lvl:
+            if new_lvl != lvl and not self.refuses_edit():
                 with self.edit_scope("列表缩进"):
                     p.p_pr.num.lvl = new_lvl
                     self.repaginate_and_refresh()

@@ -75,6 +75,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapMode,
     WrapSide,
 )
+from atboffice.modules.writer.models.merge_rules import NESTED_RE, has_nested_field
 from atboffice.modules.writer.models.omml import OfficeMathItem, serialize_omml
 from atboffice.modules.writer.models.picture_style import color_mode
 from atboffice.modules.writer.models.properties import (
@@ -84,6 +85,7 @@ from atboffice.modules.writer.models.properties import (
     SectionProperties,
     pt_to_dxa,
 )
+from atboffice.modules.writer.models.protection import PROTECTION
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import look_attrs
 from atboffice.modules.writer.models.text_effects import W14_ORDER
@@ -1288,12 +1290,27 @@ class DocxWriter:
                     part_pr_elem = ET.Element(_w("rPr"))
                     self._populate_r_pr(part_pr_elem, part_pr)
                     self._finish_r_pr(r_instr, part_pr_elem)
-                if text:
-                    instr_elem = ET.SubElement(r_instr, _w("instrText"))
-                    instr_elem.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-                    instr_elem.text = text
-                if len(r_instr) > 0:
-                    parent.append(r_instr)
+                if not text:
+                    if len(r_instr) > 0:
+                        parent.append(r_instr)
+                    continue
+                # A merge field in braces in the code of a rule is a field of its own.
+                nested = NESTED_RE if has_nested_field(item.instr) else None
+                for i, code in enumerate(nested.split(text) if nested else [text]):
+                    marks = ("begin", "", "end") if i % 2 else ("",)
+                    for mark in marks:
+                        if not (mark or code):
+                            continue
+                        part = copy.copy(r_instr)
+                        if mark:
+                            ET.SubElement(part, _w("fldChar")).set(_w("fldCharType"), mark)
+                        else:
+                            instr_elem = ET.SubElement(part, _w("instrText"))
+                            instr_elem.set(
+                                "{http://www.w3.org/XML/1998/namespace}space", "preserve"
+                            )
+                            instr_elem.text = f" {code} " if i % 2 else code
+                        parent.append(part)
 
         elif isinstance(item, FieldSeparateItem):
             fc = ET.SubElement(r_elem, _w("fldChar"))
@@ -2193,13 +2210,24 @@ class DocxWriter:
             settings.get("watermark")
             or settings.get("autoHyphenation")
             or settings.get("displayBackgroundShape")
+            or self._protection_changed()
         )
+
+    def _protection_changed(self) -> bool:
+        now = (getattr(self.doc, "settings", None) or {}).get(PROTECTION)
+        return bool(now != self.doc.keep.get("protection_src"))
 
     def _apply_settings_to_root(self, root: ET.Element) -> None:
         settings = getattr(self.doc, "settings", None) or {}
         for name in _ON_OFF_SETTINGS:
             if name in settings:
                 _set_on_off_setting(root, name, bool(settings[name]))
+        if self._protection_changed():
+            _set_on_off_setting(root, PROTECTION, False)
+            if isinstance(settings.get(PROTECTION), dict):
+                _set_on_off_setting(root, PROTECTION, True)
+                for name, value in settings[PROTECTION].items():
+                    root.find(_w(PROTECTION)).set(_w(name), str(value))
         if settings.get("autoHyphenation"):
             if root.find(_w("autoHyphenation")) is None:
                 ET.SubElement(root, _w("autoHyphenation"))

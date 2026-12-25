@@ -33,6 +33,7 @@ from atboffice.core.undo import UndoService
 from atboffice.modules.writer.commands.text_history import Caret, TextEditRecorder
 from atboffice.modules.writer.models.document import Document, Paragraph, all_paragraphs, info, plen
 from atboffice.modules.writer.models.position import DocPos, Selection
+from atboffice.modules.writer.models.protection import edit_refusal
 from atboffice.modules.writer.models.snapshot import (
     SNAPSHOT_PARTS,
     restore_document,
@@ -314,6 +315,9 @@ class QuireSession(DocumentSession):
             detail["paragraphs"] = sorted(dirty_para_ids)
         self.commit("blocks", detail=detail, origin=self.history.current_origin or ORIGIN_UI)
 
+    def edit_refusal(self) -> str | None:
+        return edit_refusal(self.document)
+
     # -- recording edits --------------------------------------------------------------
 
     @contextmanager
@@ -408,7 +412,7 @@ class QuireSession(DocumentSession):
         host = self._host
         if host is not None:
             steps = history.stack.count(), history.stack.index()
-            result = host.run_undoable(mutate, label)
+            result = host.run_undoable(mutate, label, checked=True)
             changed = not history.is_recording or (
                 (history.stack.count(), history.stack.index()) != steps
             )

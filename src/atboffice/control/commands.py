@@ -170,6 +170,8 @@ class CommandSpec:
             segment, so ``ledger.cell.set_values`` reports ``"cell"``.
         read_only: The command only reads. Implies no undo step and no
             revision change, and lets a caller list safe commands.
+        when_protected: The command also runs on a document that refuses edits,
+            as the one that takes the protection off must.
     """
 
     name: str
@@ -181,6 +183,7 @@ class CommandSpec:
     summary: str = ""
     scope: str = ""
     read_only: bool = False
+    when_protected: bool = False
 
     @property
     def namespace(self) -> str:
@@ -516,6 +519,12 @@ class CommandBus:
             # A half-typed cell or text box becomes part of the model before the
             # command reads it, so an agent never overwrites unsaved keystrokes.
             session.flush_before_command()
+
+            refusal = None if spec.read_only or spec.when_protected else session.edit_refusal()
+            if refusal is not None:
+                refused = ProtectedError(refusal)
+                refused.current_revision = session.revision
+                return CommandResult.failure(refused, revision=session.revision)
 
             try:
                 data = self._invoke(session, spec, params, origin)

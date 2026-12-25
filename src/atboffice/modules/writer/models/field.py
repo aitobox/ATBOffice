@@ -35,6 +35,7 @@ from atboffice.modules.writer.models.document import (
     ilen,
     plen,
 )
+from atboffice.modules.writer.models.merge_rules import rule_kind
 from atboffice.modules.writer.models.properties import RunProperties
 
 if TYPE_CHECKING:
@@ -845,6 +846,12 @@ def _evaluate_styleref(f: Any, doc: Document, ctx: FieldContext) -> str:
     return "Error! No text of specified style in document."
 
 
+def _is_live_rule(instr: str, doc: Document) -> bool:
+    """An IF rule of a mail merge with a data source; without one the stored result stays."""
+    engine = getattr(doc, "mailmerge_engine", None)
+    return getattr(engine, "data_source", None) is not None and rule_kind(instr) == "IF"
+
+
 def evaluate_field(
     instr: str,
     doc: Document,
@@ -943,6 +950,8 @@ def evaluate_field(
         field_name = f.args[0] if f.args else "Field"
         clean_name = field_name.replace("_", " ")
         return fmt(f"«{clean_name}»")
+    if _is_live_rule(instr, doc):
+        return doc.mailmerge_engine.evaluate_merge_instruction(instr)  # type: ignore[attr-defined]
     if t in ("ADDRESSBLOCK", "GREETINGLINE"):
         engine = getattr(doc, "mailmerge_engine", None)
         if engine is not None:
@@ -1070,7 +1079,7 @@ def update_fields(
                     if types is not None and ftype not in types:
                         i += 1
                         continue
-                    if ftype not in _EVALUABLE_FIELD_TYPES:
+                    if ftype not in _EVALUABLE_FIELD_TYPES and not _is_live_rule(instr, doc):
                         i += 1
                         continue
                     eval_res = evaluate_field(instr, doc, ctx)
