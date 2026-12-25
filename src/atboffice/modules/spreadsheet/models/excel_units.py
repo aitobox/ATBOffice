@@ -69,6 +69,8 @@ _PMINGLIU = ("新細明體", "pmingliu")
 _ROW_HEADER_PX_AT_200: dict[tuple[str, float], int] = {
     **{(name, 11.0): 28 for name in (*_SIMSUN, "calibri", "等线", "dengxian")},
     **{(name, 12.0): 30 for name in _PMINGLIU},
+    **{(name, 12.0): 31 for name in _SIMSUN},  # poi__45540_form_Header.xlsx (#990)
+    ("verdana", 10.0): 34,  # 58616.xlsx (#990)
 }
 # Row heights measured in the same captures, where they differ from those at 100%
 _ROW_PT_AT_200: dict[tuple[str, float], float] = {

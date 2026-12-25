@@ -197,7 +197,8 @@ def _read_page_setup(root: ET.Element, sheet: Any) -> None:
             for key in ("left", "right", "top", "bottom", "header", "footer")
         }
     if page is not None:
-        code = int(num(page, "paperSize", 9))
+        # A page setup without a paper size is for Letter, the schema's default (#990).
+        code = int(num(page, "paperSize", 1))
         st.paper = next((n for n, c in PAPER_CODES.items() if c == code), "A4")
         st.orientation = "landscape" if _attr(page, "orientation") == "landscape" else "portrait"
         st.scale = max(10, min(400, int(num(page, "scale", 100))))

@@ -319,10 +319,6 @@ class GridOverlayPaintMixin:
 
         setup = get_print_setup(self.model)
         pages = self._page_layout_pages(scroll_x, scroll_y)
-        # Blank pages have no number yet and show only the prompts.
-        papers = [(rect, number) for rect, number, _py, _px in pages] + [
-            (rect, 0) for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y)
-        ]
         m = setup.margins
         pt = 4 / 3
         font = with_glyph_fallbacks(QFont("Calibri"))
@@ -339,11 +335,11 @@ class GridOverlayPaintMixin:
         painter.save()
         painter.setClipRect(cell_clip)
         painter.setFont(font)
-        for rect, number in papers:
+        for rect, number, _py, _px in pages:
             if not rect.intersects(cell_clip):
                 continue
             inner = rect.adjusted(round(m["left"] * pt), 0, -round(m["right"] * pt), 0)
-            header, footer = setup.header_footer_for(number) if number else ("", "")
+            header, footer = setup.header_footer_for(number)
             top = rect.top() + round(m["header"] * pt)
             bottom = rect.bottom() - round(m["footer"] * pt)
             bands = (
@@ -368,6 +364,19 @@ class GridOverlayPaintMixin:
                             int(align | Qt.AlignmentFlag.AlignVCenter),
                             header_footer.expand(section, number, len(pages), sheet_name),
                         )
+        # A page with nothing on it asks for data where its first cell is (#990).
+        font.setPointSizeF(18.0)
+        painter.setFont(font)
+        painter.setPen(QColor(current_theme_tokens(self).page_data_prompt))
+        for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y):
+            cells = rect.adjusted(
+                round(m["left"] * pt), round(m["top"] * pt), -round(m["right"] * pt), 0
+            )
+            painter.drawText(
+                cells.adjusted(6, 3, 0, 0),
+                int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
+                safe_tr("单击可添加数据"),
+            )
         painter.restore()
 
     # Excel greys the cells outside the print area; their content still shows on top.

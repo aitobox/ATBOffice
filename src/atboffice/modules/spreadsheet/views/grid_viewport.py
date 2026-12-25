@@ -267,9 +267,8 @@ class GridViewport(
             self.view_mode_changed.emit(self._view_mode)
             self.viewport().update()
 
-    # Page Layout view: the desk above the first page (twice that left of it), and between
-    # two pages.
-    PAGE_LAYOUT_GAP: Final = 18
+    # Page Layout view: the desk above the first page and left of it, and between two pages.
+    PAGE_LAYOUT_GAP: Final = 6
     PAGE_LAYOUT_GUTTER: Final = 5
 
     def _sync_page_geometry(self) -> None:
@@ -291,6 +290,11 @@ class GridViewport(
         if layer is not None:
             layer.paged_geometry = paged
 
+    def set_ruler_margins(self, thickness: int) -> None:
+        """Leave room above and left of the viewport for the rulers of Page Layout view."""
+        if self.viewportMargins().top() != thickness:
+            self.setViewportMargins(thickness, thickness, 0, 0)
+
     def page_layout_inset(self) -> tuple[int, int]:
         """(left, top) grid pixels before the first cell in Page Layout view, else (0, 0)."""
         if self._view_mode != "page_layout":
@@ -299,7 +303,7 @@ class GridViewport(
 
         m = get_print_setup(self.model).margins
         return (
-            2 * self.PAGE_LAYOUT_GAP + round(m["left"] * 4 / 3),
+            self.PAGE_LAYOUT_GAP + round(m["left"] * 4 / 3),
             self.PAGE_LAYOUT_GAP + round(m["top"] * 4 / 3),
         )
 

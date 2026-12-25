@@ -102,7 +102,7 @@ def view(qtbot) -> SpreadsheetView:
 
 
 def _image(view: SpreadsheetView) -> QImage:
-    return view.grid.grab().toImage()
+    return view.grid.viewport().grab().toImage()
 
 
 def _second_page_first_col(grid) -> int:

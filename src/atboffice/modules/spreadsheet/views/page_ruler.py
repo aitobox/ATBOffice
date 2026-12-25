@@ -1,28 +1,25 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""View > Ruler: the horizontal ruler over the pages in Page Layout view (#768).
+"""View > Ruler: the rulers over and beside the page in Page Layout view (#768, #990).
 
-Like Excel, the ruler follows each page across the sheet: its margins are shaded,
-its printable width is white, and it counts centimetres (inches where the system
-measures in inches) from the page's left margin.
+Like Excel's, they stand on the grey desk along the page that holds the active cell: its
+margins are shaded, its printable part is white with the selected cells marked, and they
+count centimetres (inches where the system measures in inches) from the page's margin.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QLocale, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QLocale, QRect, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from atboffice.ui.styles.luna_2003 import active_theme_and_style, theme_tokens, ui_font
 
-#: Ruler height in widget pixels.
-RULER_HEIGHT = 18
-
-_MARGIN_SHADE = QColor(200, 206, 218)
-_TICK = QColor(70, 70, 70)
+#: Thickness of a ruler in widget pixels.
+RULER_HEIGHT = 16
 
 
 def ruler_unit_px() -> tuple[float, int]:
@@ -33,90 +30,159 @@ def ruler_unit_px() -> tuple[float, int]:
 
 
 class PageRuler(QWidget):
-    """A horizontal ruler painted from the grid's Page Layout pages."""
+    """A ruler painted from the grid's Page Layout pages, in the grid's viewport margin."""
 
-    def __init__(self, grid: Any, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+    def __init__(
+        self,
+        grid: Any,
+        parent: QWidget | None = None,
+        orientation: Qt.Orientation = Qt.Orientation.Horizontal,
+    ) -> None:
+        super().__init__(parent if parent is not None else grid)
         self.grid = grid
-        self.setObjectName("pageLayoutRuler")
-        self.setFixedHeight(RULER_HEIGHT)
+        self.vertical = orientation == Qt.Orientation.Vertical
+        self.setObjectName("pageLayoutVerticalRuler" if self.vertical else "pageLayoutRuler")
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+        grid.viewport().installEventFilter(self)
+        self.place()
 
-    def set_grid(self, grid: Any) -> None:
-        self.grid = grid
-        self.update()
+    def place(self) -> None:
+        """Lie along the viewport; the vertical ruler has the corner as well."""
+        area = self.grid.viewport().geometry()
+        if self.vertical:
+            self.setGeometry(area.left() - RULER_HEIGHT, 0, RULER_HEIGHT, area.bottom() + 1)
+        else:
+            self.setGeometry(area.left(), area.top() - RULER_HEIGHT, area.width(), RULER_HEIGHT)
 
-    def page_spans(self) -> list[tuple[int, int, int]]:
-        """(page left, printable left, printable right) in this widget's pixels, per
-        page column, left to right."""
+    def eventFilter(self, watched: Any, event: QEvent) -> bool:
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
+            self.place()
+        return False
+
+    def _active_span(self) -> tuple[int, int, int, int] | None:
+        """Paper start, printable start and end, and paper end of the page with the active
+        cell, in this widget's pixels."""
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
         g = self.grid
-        if g is None or getattr(g, "view_mode", "normal") != "page_layout":
-            return []
-        sx = g.horizontalScrollBar().value()
-        sy = g.verticalScrollBar().value()
-        vw, vh = g._view_size()
-        clip = QRect(
-            g.row_header_width,
-            g.col_header_height,
-            max(0, vw - g.row_header_width),
-            max(0, vh - g.col_header_height),
+        if getattr(g, "view_mode", "normal") != "page_layout":
+            return None
+        r, c = g.selection.active_cell
+        geo = g.geometry_mapper
+        row_page = geo.rows.pages(max(r, geo.rows.starts[0]), max(r, geo.rows.starts[0]))
+        col_page = geo.cols.pages(max(c, geo.cols.starts[0]), max(c, geo.cols.starts[0]))
+        if not row_page or not col_page:
+            return None
+        rect = g._page_layout_rect(
+            row_page[0][1:],
+            col_page[0][1:],
+            g.horizontalScrollBar().value(),
+            g.verticalScrollBar().value(),
         )
-        rects = [r for r, *_ in g._page_layout_pages(sx, sy)]
-        rects += g._page_layout_blank_pages(clip, sx, sy)
         m = get_print_setup(g.model).margins
-        left_m = m["left"] * 4 / 3
-        right_m = m["right"] * 4 / 3
-        origin = (
-            g.viewport().mapTo(self.window(), QPoint(0, 0)).x()
-            - self.mapTo(self.window(), QPoint(0, 0)).x()
-        )
+        if self.vertical:
+            lo, hi, before, after = rect.top(), rect.bottom() + 1, m["top"], m["bottom"]
+        else:
+            lo, hi, before, after = rect.left(), rect.right() + 1, m["left"], m["right"]
         z = g.zoom
-        spans: dict[int, tuple[int, int, int]] = {}
-        for rect in rects:
-            if rect.left() in spans:
-                continue
-            x0 = origin + rect.left() * z
-            spans[rect.left()] = (
-                round(x0),
-                round(x0 + left_m * z),
-                round(origin + (rect.right() + 1 - right_m) * z),
-            )
-        return [spans[k] for k in sorted(spans)]
+        origin = self._origin()
+        return (
+            round(origin + lo * z),
+            round(origin + (lo + before * 4 / 3) * z),
+            round(origin + (hi - after * 4 / 3) * z),
+            round(origin + hi * z),
+        )
+
+    def _origin(self) -> int:
+        """Where the viewport starts along this ruler."""
+        area = self.grid.viewport().geometry()
+        return area.top() - self.y() if self.vertical else area.left() - self.x()
+
+    def page_spans(self) -> list[tuple[int, int, int]]:
+        """(page start, printable start, printable end) of the page the ruler measures, in
+        this widget's pixels; empty outside Page Layout view."""
+        span = self._active_span()
+        return [span[:3]] if span is not None else []
+
+    def _selected_span(self) -> tuple[int, int] | None:
+        """Start and end of the selected cells along this ruler."""
+        g = self.grid
+        ranges = g.selection.ranges
+        if not ranges:
+            return None
+        rg, geo = ranges[-1], g.geometry_mapper
+        if self.vertical:
+            lo, hi = geo.row_pos(rg.min_r), geo.row_end(min(rg.max_r, geo.max_rows - 1))
+            shift = g.col_header_height - g.verticalScrollBar().value()
+        else:
+            lo, hi = geo.col_pos(rg.min_c), geo.col_end(min(rg.max_c, geo.max_cols - 1))
+            shift = g.row_header_width - g.horizontalScrollBar().value()
+        origin = self._origin()
+        return round(origin + (lo + shift) * g.zoom), round(origin + (hi + shift) * g.zoom)
 
     def paintEvent(self, event: Any) -> None:
         tok = theme_tokens(active_theme_and_style(self)[0])
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(tok.face))
-        g = self.grid
-        if g is None:
+        p.fillRect(self.rect(), QColor(tok.page_desk))
+        span = self._active_span()
+        if span is None:
             return
+        # Nothing shows beside the grid's own headers, where the page has scrolled away.
+        g = self.grid
+        header = g.col_header_height if self.vertical else g.row_header_width
+        start = self._origin() + round(header * g.zoom)
+        end = self.height() if self.vertical else self.width()
+        p.setClipRect(self._band(start, end))
+        page, lo, hi, page_end = span
+        p.fillRect(self._band(page, page_end), QColor(tok.ruler_margin))
+        p.fillRect(self._band(lo, hi), QColor(tok.ruler_page))
+        selected = self._selected_span()
+        if selected is not None:
+            a, b = max(lo, selected[0]), min(hi, selected[1])
+            if b > a:
+                p.fillRect(self._band(a, b), QColor(tok.ruler_selected))
+        self._paint_ticks(p, tok, page, lo, page_end, (start, end))
+        p.setPen(QPen(QColor(tok.ruler_edge), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(self._band(page, page_end).adjusted(0, 0, -1, -1))
+
+    def _band(self, a: int, b: int) -> QRect:
+        """The part of the ruler from ``a`` to ``b``."""
+        if self.vertical:
+            return QRect(0, a, RULER_HEIGHT, max(0, b - a))
+        return QRect(a, 0, max(0, b - a), RULER_HEIGHT)
+
+    def _paint_ticks(
+        self, p: QPainter, tok: Any, page: int, zero: int, page_end: int, shown: tuple[int, int]
+    ) -> None:
+        """Lines across at whole units with the number before them, short ones between.
+
+        Counts both ways from the margin as far as the paper reaches and is in view.
+        """
         unit, minor = ruler_unit_px()
-        step = unit * g.zoom
-        h = self.height()
-        font = ui_font(7.0)
-        p.setFont(font)
-        p.setPen(QPen(_TICK, 1))
-        for page_left, left, right in self.page_spans():
-            p.fillRect(QRect(page_left, 2, max(0, left - page_left), h - 4), _MARGIN_SHADE)
-            p.fillRect(QRect(left, 2, max(0, right - left), h - 4), QColor("white"))
-            page_right = right + (left - page_left)
-            p.fillRect(QRect(right, 2, max(0, page_right - right), h - 4), _MARGIN_SHADE)
-            # Ticks from the left margin, both ways, as far as the paper reaches.
-            n_left = int((left - page_left) / (step / minor)) + 1
-            n_right = int((page_right - left) / (step / minor)) + 1
-            for i in range(-n_left, n_right):
-                x = round(left + i * step / minor)
-                if x < page_left or x > page_right:
-                    continue
-                if i % minor == 0:
-                    if i:
-                        label = str(abs(i // minor))
-                        fm = p.fontMetrics()
-                        p.drawText(x - fm.horizontalAdvance(label) // 2, h - 5, label)
-                else:
-                    tick = 4 if (minor % 2 == 0 and i % (minor // 2) == 0) else 2
-                    p.drawLine(x, h // 2 - tick // 2, x, h // 2 + tick // 2)
-        p.setPen(QPen(QColor(tok.tb_border), 1))
-        p.drawLine(0, h - 1, self.width(), h - 1)
+        step = unit * self.grid.zoom / minor
+        first = int((max(page, shown[0]) - zero) // step)
+        last = int((min(page_end, shown[1]) - zero) // step) + minor
+        p.setFont(ui_font(6.5))
+        fm = p.fontMetrics()
+        line, text = QPen(QColor(tok.ruler_tick), 1), QPen(QColor(tok.ruler_text), 1)
+        # Numbers with no room between two lines are left out.
+        numbered = fm.horizontalAdvance("00") + 3 < step * minor
+        p.save()
+        if self.vertical:
+            # Along a vertical ruler x runs up the page, so numbers read bottom to top.
+            p.rotate(-90)
+        for i in range(first, last + 1):
+            at = round(zero + i * step)
+            across = RULER_HEIGHT if i % minor == 0 else 4 if i % minor == minor // 2 else 2
+            x = -at if self.vertical else at
+            if not page < at < page_end:
+                continue
+            p.setPen(line)
+            p.drawLine(x, 0, x, across - 1)
+            if i % minor == 0 and i and numbered:
+                label = str(abs(i // minor))
+                p.setPen(text)
+                width = fm.horizontalAdvance(label)
+                p.drawText(x - width - 2, fm.ascent(), label)
+        p.restore()

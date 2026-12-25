@@ -1689,6 +1689,10 @@ class GridPaintMixin:
                 )
             else:
                 text_rect = QRect(col_x + 3, row_y, max(0, span_w - 6), row_h)
+        if eff_v == "top":
+            text_rect = text_rect.adjusted(
+                0, self._top_padding(cell_fm, text, text_rect, cell.wrap_text), 0, 0
+            )
         if icon_w:
             # Keep the text clear of the icon drawn at the left edge.
             text_rect = text_rect.adjusted(min(icon_w, text_rect.width()), 0, 0, 0)
@@ -1749,6 +1753,15 @@ class GridPaintMixin:
         else:
             painter.drawText(QRectF(text_rect).translated(0.0, vert_shift), align_flag, text)
         painter.restore()
+
+    @staticmethod
+    def _top_padding(fm: Any, text: str, rect: QRect, wrap: bool) -> int:
+        """Pixels Excel leaves above top-aligned text, as far as its row has them (#990)."""
+        height = fm.height()
+        if wrap:
+            flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
+            height = fm.boundingRect(QRect(0, 0, rect.width(), 100_000), flags, text).height()
+        return max(0, min(2, rect.height() - height))
 
     @staticmethod
     def _paint_distributed_line(

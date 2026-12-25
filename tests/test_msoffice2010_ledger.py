@@ -113,7 +113,7 @@ def _show(qtbot, name: str, size: tuple[int, int] = (1000, 600), sheet: int = 0)
 
 
 def _grid_image(view) -> tuple[QImage, float]:
-    img = view.grid.grab().toImage()
+    img = view.grid.viewport().grab().toImage()
     return img, img.devicePixelRatio() or 1.0
 
 
@@ -230,7 +230,7 @@ def test_page_layout_view_shows_margins_and_header(qtbot) -> None:
                 dark += 1
     assert dark > 20
     # the desk left of the page is grey, the margin inside it white
-    desk = img.pixelColor(int((grid.row_header_width + 5) * z * dpr), int((a1.top() + 5) * z * dpr))
+    desk = img.pixelColor(int((grid.row_header_width + 2) * z * dpr), int((a1.top() + 5) * z * dpr))
     assert desk.name() == current_theme_tokens(grid).page_desk.lower()
 
 
