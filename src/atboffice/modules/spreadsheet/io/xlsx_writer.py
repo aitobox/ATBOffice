@@ -1448,6 +1448,39 @@ def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
     return f"<sheetViews><sheetView{attr_str}/></sheetViews>"
 
 
+_RE_SHEET_VIEW_TAG = re.compile(rb"<(?:\w+:)?sheetView\b[^>]*>")
+_RE_TAB_SELECTED = re.compile(rb"""\stabSelected\s*=\s*(["'])(.*?)\1""")
+_RE_FIRST_WINDOW = re.compile(rb"""\sworkbookViewId\s*=\s*(["'])0\1""")
+
+
+def _first_window_view(ws_bytes: bytes) -> re.Match[bytes] | None:
+    """The ``<sheetView>`` tag of the workbook window whose ``activeTab`` Ledger writes."""
+    end = ws_bytes.find(b"sheetData")  # the views come before the cells
+    head = ws_bytes if end < 0 else ws_bytes[:end]
+    return next(
+        (m for m in _RE_SHEET_VIEW_TAG.finditer(head) if _RE_FIRST_WINDOW.search(m.group(0))),
+        None,
+    )
+
+
+def _is_tab_selected(ws_bytes: bytes) -> bool:
+    """Whether a worksheet part says its tab is selected."""
+    view = _first_window_view(ws_bytes)
+    selected = _RE_TAB_SELECTED.search(view.group(0)) if view else None
+    return selected is not None and selected.group(2) in (b"1", b"true")
+
+
+def _with_tab_selected(ws_bytes: bytes, selected: bool) -> bytes:
+    """``ws_bytes`` with its tab selected or not; nothing else in the part changes."""
+    view = _first_window_view(ws_bytes)
+    if view is None or _is_tab_selected(ws_bytes) == selected:
+        return ws_bytes
+    tag = _RE_TAB_SELECTED.sub(b"", view.group(0))
+    if selected:
+        tag = re.sub(rb"(sheetView)\b", rb'\1 tabSelected="1"', tag, count=1)
+    return ws_bytes[: view.start()] + tag + ws_bytes[view.end() :]
+
+
 def _breaks_xml(tag: str, breaks: list[int], max_index: int) -> str:
     """Serialize stored manual page breaks as ``<rowBreaks>``/``<colBreaks>``."""
     ids = sorted({b for b in breaks if b > 0})
@@ -3557,6 +3590,17 @@ def write_xlsx(
     used_table_names = {n.lower() for t in carried_tables for n in (t.name, t.display_name) if n}
     used_table_names |= {str(n).lower() for n in workbook.extra.get("defined_names") or {}}
 
+    # Excel opens a workbook with two selected tabs as a group and then edits both sheets.
+    # While the file's own active tab is active its selection stands; once another tab is,
+    # only that one is selected (#993).
+    def tab_selected(entry: _SheetEntry) -> bool:
+        return entry.from_source and _is_tab_selected(source_pkg.read_part(entry.part))
+
+    active_idx = workbook.active_sheet_index
+    tab_moved = not (0 <= active_idx < len(entries) and tab_selected(entries[active_idx])) and any(
+        tab_selected(e) for i, e in enumerate(entries) if i != active_idx
+    )
+
     for idx, entry in enumerate(entries):
         sheet = entry.sheet
         part_name = entry.part
@@ -3716,6 +3760,8 @@ def write_xlsx(
                 cviews.custom_sheet_views_xml(workbook, sheet.name),
                 _WORKSHEET_ORDER,
             )
+        if tab_moved:
+            ws_bytes = _with_tab_selected(ws_bytes, is_active)
         pkg_writer.add_part(part_name, ws_bytes, CT_WORKSHEET)
 
         sheet_rels: list[tuple[str, str, str, str]] = []

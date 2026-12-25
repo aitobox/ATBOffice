@@ -186,6 +186,7 @@ def parse_theme_xml(xml_bytes: bytes) -> dict[str, Any]:
         "scheme": scheme,
         "major": "Cambria",
         "minor": "Calibri",
+        "minor_hans": "",
         "fmt_scheme": {"fills": [], "bgFills": [], "lines": [], "effects": []},
     }
     if not xml_bytes:
@@ -242,6 +243,9 @@ def parse_theme_xml(xml_bytes: bytes) -> dict[str, Any]:
             tp = _local_attr(latin_mn, "typeface")
             if tp:
                 result["minor"] = tp
+            for el in minor_el:
+                if _local_attr(el, "script") == "Hans" and _local_attr(el, "typeface"):
+                    result["minor_hans"] = _local_attr(el, "typeface")
 
     fmt_scheme = _find_local_child(elems, "fmtScheme")
     if fmt_scheme is not None:

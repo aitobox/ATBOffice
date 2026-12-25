@@ -118,15 +118,22 @@ class SpreadsheetView(QWidget):
         self.grid.header_dimensions_changed.connect(self.object_layer.set_header_dimensions)
         self.grid.history.changed.connect(self.object_layer.drop_hidden_selection)
 
-        # 7. View > Ruler: the horizontal ruler over the pages in Page Layout view.
+        # 7. View > Ruler: the rulers of Page Layout view, in the grid's viewport margins.
         from atboffice.modules.spreadsheet.views.page_ruler import PageRuler
 
         self._show_ruler = True
-        self.page_ruler = PageRuler(self.grid, self)
-        layout.insertWidget(layout.indexOf(self.grid), self.page_ruler)
+        self.page_ruler = PageRuler(self.grid)
+        self.page_ruler_v = PageRuler(self.grid, orientation=Qt.Orientation.Vertical)
         self.grid.view_mode_changed.connect(lambda *_: self._sync_page_ruler())
-        self.grid.zoom_changed.connect(lambda *_: self.page_ruler.update())
-        self.grid.horizontalScrollBar().valueChanged.connect(lambda *_: self.page_ruler.update())
+        for changed in (
+            self.grid.zoom_changed,
+            self.grid.horizontalScrollBar().valueChanged,
+            self.grid.verticalScrollBar().valueChanged,
+            self.grid.header_dimensions_changed,
+            self.selection_changed,
+            self.active_cell_changed,
+        ):
+            changed.connect(lambda *_: self._update_page_rulers())
         self._sync_page_ruler()
 
         self._forward_selection_signals(active_sel)
@@ -145,8 +152,19 @@ class SpreadsheetView(QWidget):
         ruler = getattr(self, "page_ruler", None)
         if ruler is None:
             return
-        ruler.setVisible(self._show_ruler and self.grid.view_mode == "page_layout")
-        ruler.update()
+        from atboffice.modules.spreadsheet.views.page_ruler import RULER_HEIGHT
+
+        on = self._show_ruler and self.grid.view_mode == "page_layout"
+        self.grid.set_ruler_margins(RULER_HEIGHT if on else 0)
+        self.object_layer.setGeometry(self.grid.viewport().rect())
+        for bar in (ruler, self.page_ruler_v):
+            bar.place()
+            bar.setVisible(on)
+        self._update_page_rulers()
+
+    def _update_page_rulers(self) -> None:
+        for bar in (self.page_ruler, self.page_ruler_v):
+            bar.update()
 
     def _forward_selection_signals(self, selection: SelectionModel) -> None:
         """Route the active sheet's selection signals through this view (exactly once)."""

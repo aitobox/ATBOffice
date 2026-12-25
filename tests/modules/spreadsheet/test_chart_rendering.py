@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -12,9 +13,10 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from atboffice.modules.presentation.chart.io import parse_chart_xml
-from atboffice.modules.presentation.chart.painter import ChartPainter
+from atboffice.modules.presentation.chart.painter import ChartPainter, _label_gap
 from atboffice.modules.presentation.chart.renderers.three_d import (
     Projection,
+    bar_share,
     uses_true_perspective,
 )
 
@@ -118,3 +120,41 @@ def test_every_grouping_draws_its_bars(qapp: Any, kind: str) -> None:
     chart = parse_chart_xml(xml, worksheet_defaults=True)
     assert uses_true_perspective(chart)
     assert len(_top_edge(_render(chart))) > 40
+
+
+def _with_gap(gap: str) -> bytes:
+    xml = _bar3d_xml()
+    assert b"<c:gapWidth" in xml
+    return re.sub(rb'<c:gapWidth val="[^"]*"/>', gap.encode(), xml)
+
+
+@pytest.mark.parametrize(
+    ("gap", "share"),
+    [
+        ('<c:gapWidth val="75"/>', 1 / 1.75),
+        ('<c:gapWidth val="0"/>', 1.0),
+        ('<c:gapWidth val="9000"/>', 1 / 6),
+        ('<c:gapWidth val="wide"/>', 0.6),
+        ("", 0.6),
+    ],
+)
+def test_gap_width_sets_the_thickness_of_turned_bars(qapp: Any, gap: str, share: float) -> None:
+    chart = parse_chart_xml(_with_gap(gap), worksheet_defaults=True)
+    assert bar_share(chart.view3d, 1) == pytest.approx(share)
+
+
+def test_a_wider_gap_draws_thinner_bars(qapp: Any) -> None:
+    def ink(gap: int) -> int:
+        xml = _with_gap(f'<c:gapWidth val="{gap}"/>')
+        img = _render(parse_chart_xml(xml, worksheet_defaults=True))
+        return sum(
+            _is_bar(img.pixelColor(x, y)) for x in range(img.width()) for y in range(img.height())
+        )
+
+    assert ink(300) < 0.7 * ink(50)
+
+
+def test_labels_stand_off_the_axes_only_where_there_is_room() -> None:
+    assert _label_gap(100.0, 13.0) == 13.0
+    assert _label_gap(8.0, 13.0) == 8.0
+    assert _label_gap(-20.0, 13.0) == 4.0

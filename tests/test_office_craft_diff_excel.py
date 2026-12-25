@@ -463,3 +463,68 @@ def test_an_operation_may_change_what_it_is_for(tmp_path: Path) -> None:
     )
     assert changes(VALIDITY, zoomed, [{"cmd": "ledger.view.show_custom"}]) == []
     assert changes(VALIDITY, zoomed, [{"cmd": "ledger.cell.set_values"}])
+
+
+# -- round 8: Page Layout, compact pivots, wrapped rows, one selected tab (#994) ----------
+
+ROUND8 = json.loads((SCENARIOS_DIR / "excel_round8.json").read_text(encoding="utf-8"))
+PIVOT4 = craft.REPO_ROOT / "tests/docs/excel/craft/openxml-sdk__5dc27e92b3e0__Pivot4.xlsx"
+
+
+def test_round8_covers_page_layout_pivots_and_wrapped_rows() -> None:
+    assert [s["id"] for s in ROUND8] == [
+        "xl-focus-r8-01-page-layout-58616",
+        "xl-focus-r8-02-pivot4-compact",
+        "xl-focus-r8-03-wrap-autofit-formatkm",
+        "xl-focus-r8-04-cjk-dengxian-pmingliu",
+    ]
+    for scenario in ROUND8:
+        assert scenario in load_scenarios("excel", tier=f"focus:{scenario['topic']}")
+        assert scenario in ALL_EXCEL
+
+
+def _with_selected(src: Path, dst: Path, *numbers: int) -> Path:
+    """``src`` with the tabs of ``sheet<number>.xml`` selected and no other."""
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
+        for name in zin.namelist():
+            data = zin.read(name)
+            if m := re.fullmatch(r"xl/worksheets/sheet(\d+)\.xml", name):
+                data = data.replace(b' tabSelected="1"', b"")
+                if int(m.group(1)) in numbers:
+                    data = data.replace(b"<sheetView ", b'<sheetView tabSelected="1" ', 1)
+            zout.writestr(name, data)
+    return dst
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "flagged"),
+    [
+        ((1,), (1,), False),
+        ((1,), (2,), False),  # another tab became active
+        ((1,), (1, 2), True),
+        ((), (2, 3), True),
+        ((1, 2), (1, 2), False),  # the source's own group
+        ((1, 2), (1,), False),
+        ((1, 2), (1, 2, 3), True),
+    ],
+)
+def test_a_save_must_not_group_sheets(
+    before: tuple[int, ...], after: tuple[int, ...], flagged: bool, tmp_path: Path
+) -> None:
+    src = _with_selected(PIVOT4, tmp_path / "a.xlsx", *before)
+    dst = _with_selected(PIVOT4, tmp_path / "b.xlsx", *after)
+    ops = [{"cmd": "ledger.view.show_custom"}]
+    for changes in (
+        paired_actions.workbook_markup_changes(src, dst),
+        paired_actions.workbook_markup_changes(src, dst, ops),
+    ):
+        assert [c.split(":")[0] for c in changes] == (["tabSelected"] if flagged else [])
+
+
+def test_a_workbook_with_the_default_password_is_read_from_a_copy(tmp_path: Path) -> None:
+    source = craft.REPO_ROOT / ROUND8[0]["fixture"]
+    before = source.read_bytes()
+    assert not zipfile.is_zipfile(source)
+    copy = paired_actions.readable_copy(source, tmp_path / "in" / "copy.xlsx")
+    assert zipfile.is_zipfile(copy) and source.read_bytes() == before
+    assert paired_actions.readable_copy(PIVOT4, tmp_path / "x.xlsx") == PIVOT4

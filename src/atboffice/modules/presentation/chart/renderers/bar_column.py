@@ -20,6 +20,7 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import shape_pat
 from atboffice.modules.presentation.chart.renderers.three_d import (
     Depth,
     Projection,
+    bar_share,
     draw_box,
     draw_box_3d,
     is_deep,
@@ -394,10 +395,10 @@ def draw_bars_perspective(
         return (v - min_v) / val_range * proj.w
 
     slot_h = proj.h / n_cats
-    cat_pad = slot_h * 0.2
-    avail_h = slot_h - cat_pad * 2
     deep = is_deep(chart)
     stacked = chart.kind in ("barStacked", "barPct")
+    avail_h = slot_h * bar_share(chart.view3d, 1 if (deep or stacked) else n_series)
+    cat_pad = (slot_h - avail_h) / 2.0
     bar_h = avail_h if (deep or stacked) else avail_h / n_series
     rows = n_series if deep else 1
     row_d = proj.d / rows

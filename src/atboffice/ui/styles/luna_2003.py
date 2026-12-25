@@ -737,6 +737,15 @@ class ThemeTokens:
     page_edge: str = "#979797"
     page_blank: str = "#E6E6E6"
     page_prompt: str = "#969696"
+    #: The prompt on a page without data, and the rulers, as measured in the Excel 2010
+    #: captures (#990).
+    page_data_prompt: str = "#50585E"
+    ruler_page: str = "#F6F6F6"
+    ruler_margin: str = "#E9EDF1"
+    ruler_selected: str = "#AAAAAA"
+    ruler_edge: str = "#B9BEC3"
+    ruler_tick: str = "#8C8C8C"
+    ruler_text: str = "#6E6E6E"
     #: Worksheet gridlines on screen, as measured in the Excel 2010 captures (#920), and
     #: those put on paper.
     gridline: str = "#DADCDD"

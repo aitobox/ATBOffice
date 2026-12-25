@@ -376,14 +376,28 @@ class Projection:
         return math.sqrt(x * x + y * y + (z + self.eye) ** 2)
 
 
+#: How far Excel 2010 lightens the faces of a turned bar beside its front (#991).
+_PALE_FACE = 0.7
+
+
+def bar_share(view3d: dict[str, Any] | None, n_bars: int) -> float:
+    """Share of a category's band its bars fill, from ``c:gapWidth`` (0.6 when not stated)."""
+    gap = (view3d or {}).get("gap")
+    if gap is None:
+        return 0.6
+    return n_bars / (n_bars + float(gap) / 100.0)
+
+
 def draw_box_3d(painter: QPainter, proj: Projection, lo: Point3, hi: Point3, color: QColor) -> None:
     """A bar as a solid box: the faces turned toward the eye, shaded as Office does."""
     corners = proj.box_corners(lo, hi)
     screen = [proj.at(p) for p in corners]
-    painter.setPen(QPen(color.darker(110), 0.5))
+    edge = QPen(shade(color.darker(130), 0.5), 0.5)
     for idx, normal, amount in _BOX_FACES:
         centre = tuple(sum(corners[i][k] for i in idx) / 4.0 for k in range(3))
         if not proj.faces_toward_eye(normal, centre):  # type: ignore[arg-type]
             continue
-        painter.setBrush(QBrush(shade(color, amount) if amount else color))
+        # The front has no outline, which would make thin bars look thicker.
+        painter.setPen(edge if amount else QPen(Qt.PenStyle.NoPen))
+        painter.setBrush(QBrush(shade(color, _PALE_FACE) if amount else color))
         painter.drawPolygon(QPolygonF([screen[i] for i in idx]))

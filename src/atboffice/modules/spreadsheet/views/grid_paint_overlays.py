@@ -31,7 +31,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
-from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size
+from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size, pivot_indent_px
 from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER, current_theme_tokens
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
@@ -319,10 +319,6 @@ class GridOverlayPaintMixin:
 
         setup = get_print_setup(self.model)
         pages = self._page_layout_pages(scroll_x, scroll_y)
-        # Blank pages have no number yet and show only the prompts.
-        papers = [(rect, number) for rect, number, _py, _px in pages] + [
-            (rect, 0) for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y)
-        ]
         m = setup.margins
         pt = 4 / 3
         font = with_glyph_fallbacks(QFont("Calibri"))
@@ -339,11 +335,11 @@ class GridOverlayPaintMixin:
         painter.save()
         painter.setClipRect(cell_clip)
         painter.setFont(font)
-        for rect, number in papers:
+        for rect, number, _py, _px in pages:
             if not rect.intersects(cell_clip):
                 continue
             inner = rect.adjusted(round(m["left"] * pt), 0, -round(m["right"] * pt), 0)
-            header, footer = setup.header_footer_for(number) if number else ("", "")
+            header, footer = setup.header_footer_for(number)
             top = rect.top() + round(m["header"] * pt)
             bottom = rect.bottom() - round(m["footer"] * pt)
             bands = (
@@ -368,7 +364,40 @@ class GridOverlayPaintMixin:
                             int(align | Qt.AlignmentFlag.AlignVCenter),
                             header_footer.expand(section, number, len(pages), sheet_name),
                         )
+        # A page with nothing on it asks for data where its first cell is (#990).
+        font.setPointSizeF(18.0)
+        painter.setFont(font)
+        painter.setPen(QColor(current_theme_tokens(self).page_data_prompt))
+        for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y):
+            if setup.print_area and self._page_has_data(rect, scroll_x, scroll_y):
+                continue  # cells outside the print area still show their content
+            cells = rect.adjusted(
+                round(m["left"] * pt), round(m["top"] * pt), -round(m["right"] * pt), 0
+            )
+            painter.drawText(
+                cells.adjusted(6, 3, 0, 0),
+                int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
+                safe_tr("单击可添加数据"),
+            )
         painter.restore()
+
+    def _page_has_data(self, paper: QRect, scroll_x: int, scroll_y: int) -> bool:
+        """Whether a cell on this page of Page Layout view has a value."""
+        geo = self.geometry_mapper
+        x, y = scroll_x - self.row_header_width, scroll_y - self.col_header_height
+        c1, c2 = geo.find_col_at(paper.left() + x), geo.find_col_at(paper.right() + x)
+        r1, r2 = geo.find_row_at(paper.top() + y), geo.find_row_at(paper.bottom() + y)
+        # The margins before the first cell belong to the page before.
+        return any(
+            r1 <= r <= r2
+            and c1 <= c <= c2
+            and cell.value not in (None, "")
+            and paper.contains(
+                self.row_header_width + geo.col_pos(c) - scroll_x,
+                self.col_header_height + geo.row_pos(r) - scroll_y,
+            )
+            for (r, c), cell in self.model.cells.items()
+        )
 
     # Excel greys the cells outside the print area; their content still shows on top.
     PAGE_BREAK_OUTSIDE = QColor(217, 217, 217)
@@ -633,8 +662,13 @@ class GridOverlayPaintMixin:
         last_row = geo.find_row_at(int(scroll_y + view_h)) + 2
         metrics = QFontMetrics(self._header_font())
         label_w = metrics.horizontalAdvance(str(last_row))
-        width = max(self.MIN_ROW_HEADER_WIDTH, math.ceil(label_w + 10))
-        row_h = (getattr(model, "extra", None) or {}).get("header_row_height")
+        extra = getattr(model, "extra", None) or {}
+        width = max(
+            self.MIN_ROW_HEADER_WIDTH,
+            math.ceil(label_w + 10),
+            int(extra.get("row_header_px") or 0),
+        )
+        row_h = extra.get("header_row_height")
         height = max(self.MIN_COL_HEADER_HEIGHT, int(round(row_h or geo.default_row_height)))
         if not getattr(self, "show_headers", True):
             width = height = 0  # Tools > Options > View: Row & column headers off
@@ -1096,7 +1130,10 @@ class GridOverlayPaintMixin:
                 row_h, col_w = geo.row_size(r), geo.col_size(c)
                 if row_h < 9 or col_w < 12:
                     continue
-                x = self.row_header_width + geo.col_pos(c) - psx + 2
+                indent = pivot_indent_px(self.model, r, c)
+                if indent + 12 > col_w:
+                    continue  # the item itself is out of view too
+                x = self.row_header_width + geo.col_pos(c) - psx + 3 + indent
                 y = self.col_header_height + geo.row_pos(r) - psy + (row_h - 9) // 2
                 paint_outline_button(painter, x, y)
             for r, c in view.filter_cells:

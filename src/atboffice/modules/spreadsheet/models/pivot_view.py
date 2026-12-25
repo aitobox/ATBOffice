@@ -314,9 +314,33 @@ def filter_button_size(row_height: int) -> int:
     return min(16, max(12, row_height - 2))
 
 
-def pivot_text_inset(sheet: object, r: int, c: int) -> int:
-    """Pixels the item text of (r, c) moves right to make room for its [-] button."""
+def pivot_indent_px(sheet: object, r: int, c: int, step: int = 9) -> int:
+    """Pixels the row levels of a compact report move the item in (r, c) right (#992).
+
+    ``step`` is the width of one indent of an ordinary cell.
+    """
+    cell = getattr(sheet, "cells", {}).get((r, c))
+    indent = getattr(cell, "indent", 0) or 0
+    if not indent:
+        return 0
     view = pivot_view_at(sheet, r, c)
-    if view is not None and (r, c) in view.buttons:
+    if view is not None and view.first_data_row <= r and any(bc == c for _r, bc in view.buttons):
+        step = max(step, int((getattr(sheet, "extra", None) or {}).get("pivot_indent_px") or 0))
+    return int(indent) * step
+
+
+def pivot_text_inset(sheet: object, r: int, c: int) -> int:
+    """Pixels the item text of (r, c) moves right to make room for its [-] button.
+
+    The innermost items have no button, but in the column of those that do Excel lines
+    their text up as if they had one.
+    """
+    view = pivot_view_at(sheet, r, c)
+    if view is None or r < view.first_data_row:
+        return 0
+    if (r, c) in view.buttons:
+        return OUTLINE_BUTTON_INSET
+    cell = getattr(sheet, "cells", {}).get((r, c))
+    if getattr(cell, "indent", 0) and any(bc == c for _r, bc in view.buttons):
         return OUTLINE_BUTTON_INSET
     return 0
