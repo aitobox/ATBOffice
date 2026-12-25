@@ -9015,5 +9015,8 @@
   "Add a bibliography that lists all the sources in the document": "新增書目，列出文件中的所有來源",
   "Update the index so that it includes all the marked entries": "更新索引，使其包括標記的所有索引項目",
   "Copy the first label to the other labels": "將第一個標籤的內容複製到其他標籤",
-  "Mark Entry...": "標記索引項目..."
+  "Mark Entry...": "標記索引項目...",
+  "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "「{name}」是 OpenDocument 檔案 ({ext})，ATBOffice 暫不支援該格式。請在 LibreOffice 中將其另存為 .docx、.xlsx 或 .pptx 格式後再開啟。",
+  "“{name}” holds a {ext} document. Open it in {app}.": "「{name}」的內容是 {ext} 格式，請改用 {app} 開啟。",
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "「{name}」的副檔名與內容不符，已按 {ext} 格式開啟。"
 }

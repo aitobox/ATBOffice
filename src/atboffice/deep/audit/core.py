@@ -17,6 +17,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from atboffice.model.content_type import mismatched_extension
 from atboffice.model.formats import OFFICE_EXTENSIONS, PRESENTATION, SPREADSHEET, WRITER
 
 #: The audit's name for each document kind of the format registry.
@@ -341,7 +342,7 @@ def _execute_file_audit_worker(
 
     path = Path(file_path_str)
     raw_data = path.read_bytes()
-    ext = path.suffix.lower()
+    ext = mismatched_extension(path) or path.suffix.lower()
     app = EXT_TO_APP.get(ext, "")
 
     # Legacy .xls imports through the real readers (BIFF8 read-only or SpreadsheetML XML)

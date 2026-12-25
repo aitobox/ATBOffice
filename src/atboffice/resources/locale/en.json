@@ -48607,5 +48607,20 @@
     "where": [
       "src/atboffice/ui/shell/quire_citation_tools.py"
     ]
+  },
+  "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": {
+    "where": [
+      "src/atboffice/ui/shell/base_window.py"
+    ]
+  },
+  "“{name}” holds a {ext} document. Open it in {app}.": {
+    "where": [
+      "src/atboffice/ui/shell/base_window.py"
+    ]
+  },
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": {
+    "where": [
+      "src/atboffice/ui/shell/base_window.py"
+    ]
   }
 }

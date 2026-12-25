@@ -1038,6 +1038,7 @@ class LedgerWindow(
         The adapters do the reading; this window supplies what only a window
         can: the legacy-format and password dialogs, and binding the result.
         """
+        from atboffice.model.content_type import mismatched_extension
         from atboffice.model.crypto import PasswordCancelled
         from atboffice.model.formats import ReadOptions, UnsupportedFormatError
         from atboffice.modules.spreadsheet.io.adapters import XlsFormatAdapter, read_workbook
@@ -1045,7 +1046,7 @@ class LedgerWindow(
         from atboffice.ui.shell.base_window import FileOpenCancelled, FileOpenWarningHandled
 
         is_empty = path.stat().st_size == 0
-        ext = path.suffix.lower()
+        ext = mismatched_extension(path) or path.suffix.lower()
         is_xml_markup = False
         if not is_empty:
             try:

@@ -570,7 +570,16 @@ class FormatRegistry:
                 even though a web page opens in Quire by default.
             readable: Only consider adapters that can actually read, skipping
                 the routing-only ones.
+
+        A file whose content is another Office or OpenDocument format than its name says
+        goes to the adapter for its content (#1005).
         """
+        from atboffice.model.content_type import mismatched_extension
+
+        if path is not None and (real := mismatched_extension(path)) is not None:
+            path = path.with_suffix(real)
+            if head is None:
+                head = b""  # known by its content already
         adapters = [
             adapter
             for adapter in self.adapters

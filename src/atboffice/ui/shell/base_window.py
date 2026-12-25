@@ -734,12 +734,61 @@ class BaseOfficeWindow(QMainWindow):
         """
         from atboffice.vfs.crypto import inspect_file_format
 
+        if self._check_content_format(path, app_name):
+            return
         inspection = inspect_file_format(path, expected_app=app_name, allow_excel97=allow_excel97)
         if inspection.should_reject:
             title = inspection.guidance_title or safe_tr("文件格式提示")
             msg = inspection.guidance_message or safe_tr("不支持的旧版二进制文件格式。")
             self._show_warning_dialog(title, msg)
             raise FileOpenWarningHandled(f"Legacy or disguised binary file rejected: {path.name}")
+
+    def _check_content_format(self, path: Path, app_name: str) -> bool:
+        """Whether this editor reads the content of a file that has another extension.
+
+        Raises:
+            FileOpenWarningHandled: The content is a format this editor does not open, and
+                a dialog said which one it is (#1005).
+        """
+        from atboffice.model.content_type import (
+            ODF_EXTENSIONS,
+            content_extension,
+            mismatched_extension,
+        )
+        from atboffice.model.formats import get_format_registry
+
+        real = mismatched_extension(path)
+        found = real or content_extension(path)
+        message = ""
+        if found in ODF_EXTENSIONS:
+            message = safe_tr(
+                "“{name}”是 OpenDocument 文件 ({ext})，ATBOffice 暂不支持该格式。"
+                "请在 LibreOffice 中将其另存为 .docx、.xlsx 或 .pptx 格式后再打开。"
+            ).format(name=path.name, ext=found)
+        elif real is not None:
+            kinds = {"quire": "writer", "ledger": "spreadsheet", "lectern": "presentation"}
+            registry = get_format_registry()
+            if registry.find_adapter(path, kind=kinds.get(app_name), readable=True) is not None:
+                return True
+            owner = {kind: app for app, kind in kinds.items()}.get(registry.detect_kind(path) or "")
+            if owner is not None and owner != app_name:
+                message = safe_tr("“{name}”的内容是 {ext} 格式，请改用 {app} 打开。").format(
+                    name=path.name, ext=real, app=owner.capitalize()
+                )
+        if message:
+            self._show_warning_dialog(safe_tr("文件格式提示"), message)
+            raise FileOpenWarningHandled(f"{path.name} holds {found}, which is not opened here")
+        return False
+
+    def _tell_content_mismatch(self, path: Path) -> None:
+        """Say in the status bar that the file was opened by its content, not its name."""
+        from atboffice.model.content_type import mismatched_extension
+
+        real = mismatched_extension(path)
+        bar = getattr(self, "status_bar", None)
+        if real is not None and bar is not None:
+            text = safe_tr("“{name}”的扩展名与内容不符，已按 {ext} 格式打开。")
+            bar.showMessage(text.format(name=path.name, ext=real), 10000)
 
     def open_file_dialog(self) -> bool:
         """Present standard file dialog to select and open a document."""
@@ -870,6 +919,7 @@ class BaseOfficeWindow(QMainWindow):
         except Exception:
             logger.warning("Could not add %s to the recent files", path, exc_info=True)
 
+        self._tell_content_mismatch(path)
         return True
 
     def restore_recovery_draft(self, draft_path: str | Path) -> bool:
@@ -1506,6 +1556,13 @@ class BaseOfficeWindow(QMainWindow):
     def _default_save_target_path(self) -> str:
         """Suggest a folder and file name, in this editor's default save format."""
         if self.current_file_path is not None:
+            from atboffice.model.content_type import mismatched_extension
+            from atboffice.vfs.doc_props import OOXML_SUFFIXES
+
+            # A file with the wrong extension is offered under the one of its content.
+            real = mismatched_extension(self.current_file_path)
+            if real in OOXML_SUFFIXES:
+                return str(self.current_file_path.with_suffix(real))
             return str(self.current_file_path)
         from atboffice.core.settings import get_app_settings
 
@@ -2132,9 +2189,10 @@ class BaseOfficeWindow(QMainWindow):
     @staticmethod
     def _load_doc_props(path: Path, password: str | None) -> Any:
         """Read the properties of an opened OOXML package (None for other formats)."""
+        from atboffice.model.content_type import mismatched_extension
         from atboffice.vfs.doc_props import OOXML_SUFFIXES, read_doc_props
 
-        if path.suffix.lower() not in OOXML_SUFFIXES:
+        if (mismatched_extension(path) or path.suffix.lower()) not in OOXML_SUFFIXES:
             return None
         try:
             data = path.read_bytes()
