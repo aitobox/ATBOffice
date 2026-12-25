@@ -3,9 +3,13 @@
 
 """Tests for AutoFill sequence extrapolation engine and fill handle GUI interactions."""
 
+import datetime
+
+import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 
+from atboffice.drawing.numfmt import date_to_serial, serial_to_parts
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
 )
@@ -164,6 +168,122 @@ def test_autofill_shrink_clears_contracted_cells():
     assert model.get_cell_value(1, 0) == 1
     assert model.get_cell(2, 0) is None
     assert model.get_cell(3, 0) is None
+
+
+def _fill_dates(source, count, *, mode="auto", back=False, across=False):
+    """Fill ``count`` cells from ISO ``source`` dates; return the new dates, nearest first."""
+    n = len(source)
+    start = count if back else 0
+
+    def rng(a, b):
+        return SelectionRange(0, a, 0, b) if across else SelectionRange(a, 0, b, 0)
+
+    def pos(i):
+        return (0, i) if across else (i, 0)
+
+    model = SheetDataModel()
+    for i, text in enumerate(source):
+        d = datetime.date.fromisoformat(text)
+        serial = date_to_serial(d.year, d.month, d.day)
+        model.set_cell(*pos(start + i), CellData(value=serial, format_code="yyyy-mm-dd"))
+    AutoFillEngine.auto_fill(
+        model, rng(start, start + n - 1), rng(0, n + count - 1), mode=mode, ctrl_pressed=False
+    )
+    filled = range(count - 1, -1, -1) if back else range(n, n + count)
+    parts = [serial_to_parts(model.get_cell_value(*pos(i))) for i in filled]
+    return [f"{p.year:04d}-{p.month:02d}-{p.day:02d}" for p in parts]
+
+
+def test_autofill_dates_one_month_apart_reported_case():
+    model = SheetDataModel()
+    model.set_cell(0, 0, CellData(value=39448, format_code="yyyy-mm-dd"))
+    model.set_cell(1, 0, CellData(value=39479, format_code="yyyy-mm-dd"))
+    AutoFillEngine.auto_fill(model, SelectionRange(0, 0, 1, 0), SelectionRange(0, 0, 4, 0))
+    # 2008-03-01, 2008-04-01, 2008-05-01
+    assert [model.get_cell_value(r, 0) for r in range(2, 5)] == [39508, 39539, 39569]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # Months, quarters, descending
+        (["2007-02-01", "2007-03-01"], ["2007-04-01", "2007-05-01"]),
+        (["2008-01-15", "2008-04-15"], ["2008-07-15", "2008-10-15"]),
+        (["2008-03-01", "2008-02-01"], ["2008-01-01", "2007-12-01"]),
+        # Years: 365 and 366 days, several years, Feb 29
+        (["2006-05-01", "2007-05-01"], ["2008-05-01", "2009-05-01"]),
+        (["2008-01-01", "2009-01-01"], ["2010-01-01", "2011-01-01"]),
+        (["2004-01-01", "2008-01-01"], ["2012-01-01", "2016-01-01"]),
+        (["2008-02-29", "2009-02-28"], ["2010-02-28", "2011-02-28", "2012-02-29"]),
+        # Steps in days that are as long as a month or a year
+        (["2008-01-01", "2008-01-29"], ["2008-02-26", "2008-03-25"]),
+        (["2008-01-01", "2008-01-31"], ["2008-03-01", "2008-03-31"]),
+        (["2007-01-29", "2007-02-28"], ["2007-03-30", "2007-04-29"]),
+        (["2008-01-01", "2008-12-31"], ["2009-12-31", "2010-12-31"]),
+        # Same date twice
+        (["2008-01-01", "2008-01-01"], ["2008-01-01", "2008-01-01"]),
+        # Month ends
+        (["2008-01-31", "2008-02-29"], ["2008-03-31", "2008-04-30"]),
+        (["2008-04-30", "2008-05-31"], ["2008-06-30", "2008-07-31"]),
+        # More than two cells
+        (["2008-01-01", "2008-02-01", "2008-03-01"], ["2008-04-01", "2008-05-01"]),
+        (["2007-01-30", "2007-02-28", "2007-03-30"], ["2007-04-30", "2007-05-30"]),
+        (["2008-01-01", "2008-01-02", "2008-01-03"], ["2008-01-04", "2008-01-05"]),
+        # Uneven months are not a month series: the first step in days, as before
+        (["2008-01-01", "2008-02-01", "2008-04-01"], ["2008-05-02", "2008-06-02"]),
+    ],
+)
+def test_autofill_date_step_detection(source, expected):
+    assert _fill_dates(source, len(expected)) == expected
+
+
+@pytest.mark.parametrize("across", [False, True])
+def test_autofill_month_series_up_and_left(across):
+    assert _fill_dates(["2008-03-01", "2008-04-01"], 3, back=True, across=across) == [
+        "2008-02-01",
+        "2008-01-01",
+        "2007-12-01",
+    ]
+    assert _fill_dates(["2008-03-31", "2008-04-30"], 2, back=True, across=across) == [
+        "2008-02-29",
+        "2008-01-31",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mode", "source", "expected"),
+    [
+        ("months", ["2008-01-01", "2008-03-01"], ["2008-05-01", "2008-07-01"]),
+        ("months", ["2008-01-31", "2008-02-29"], ["2008-03-31", "2008-04-30"]),
+        ("months", ["2008-01-10", "2008-02-20"], ["2008-03-20", "2008-04-20"]),
+        ("years", ["2006-01-01", "2008-01-01"], ["2010-01-01", "2012-01-01"]),
+        ("days", ["2008-01-01", "2008-02-01"], ["2008-03-03", "2008-04-03"]),
+        # A single cell steps by one unit
+        ("auto", ["2008-01-31"], ["2008-02-01", "2008-02-02"]),
+        ("months", ["2008-01-31"], ["2008-02-29", "2008-03-31"]),
+        ("years", ["2008-02-29"], ["2009-02-28", "2010-02-28"]),
+    ],
+)
+def test_autofill_explicit_date_modes(mode, source, expected):
+    assert _fill_dates(source, len(expected), mode=mode) == expected
+
+
+def test_autofill_month_series_keeps_time_of_day():
+    model = SheetDataModel()
+    model.set_cell(0, 0, CellData(value=39448.75, format_code="yyyy-mm-dd hh:mm"))
+    model.set_cell(1, 0, CellData(value=39479.75, format_code="yyyy-mm-dd hh:mm"))
+    AutoFillEngine.auto_fill(model, SelectionRange(0, 0, 1, 0), SelectionRange(0, 0, 2, 0))
+    assert model.get_cell_value(2, 0) == 39508.75
+
+
+def test_autofill_year_series_past_last_date_leaves_cells_empty():
+    model = SheetDataModel()
+    for r, y in enumerate((9997, 9998)):
+        model.set_cell(r, 0, CellData(value=date_to_serial(y, 1, 1), format_code="yyyy-mm-dd"))
+    AutoFillEngine.auto_fill(model, SelectionRange(0, 0, 1, 0), SelectionRange(0, 0, 4, 0))
+    assert model.get_cell_value(2, 0) == date_to_serial(9999, 1, 1)
+    assert model.get_cell(3, 0) is None
+    assert model.get_cell(4, 0) is None
 
 
 # -----------------------------------------------------------------------------
