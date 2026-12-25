@@ -103,7 +103,8 @@ def test_shading_leaves_the_char_border_closed(qtbot, jc: str) -> None:
     left, right = int(box.left()) + offset.x(), int(box.right()) + offset.x()
     top, bottom = int(box.top()) + offset.y(), int(box.bottom()) + offset.y()
     for y in (top, bottom):
-        assert {image.pixelColor(x, y).red() for x in range(left + 1, right)} == {0}
+        # Half a point is a dark grey line (#1022), unbroken on the light grey shading.
+        assert max(image.pixelColor(x, y).red() for x in range(left + 1, right)) < 0x60
     # Grey text on grey: the inside is one even band, without lines between the characters.
     inside = {image.pixelColor(x, top + 2).name() for x in range(left + 1, right)}
     assert inside == {"#c0c0c0"}
