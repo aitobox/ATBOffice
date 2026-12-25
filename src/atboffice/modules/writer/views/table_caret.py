@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from atboffice.modules.writer.layout.portions import layout_paragraph
 from atboffice.modules.writer.layout.table_layout import CellLayout, TableLayout
 from atboffice.modules.writer.models.document import Cell, Document, Paragraph, Table, info
 from atboffice.modules.writer.models.position import DocPos
@@ -124,6 +125,48 @@ def split_floating(page: Any) -> tuple[list[tuple[Any, Any]], dict[int, list[Any
                 floating += [(col, frag) for frag in found]
                 flowing[id(col)] = [f for f in col.fragments if not any(f is g for g in found)]
     return floating, flowing
+
+
+def table_above_gap(ctl: CaretController, page_idx: int, px: float, py: float) -> Table | None:
+    """The body table that ends the text of its page above point (``px``, ``py``).
+
+    None unless the point is in the empty room below that table, the room holds a line, and
+    the table does not go on in the next column or page.
+    """
+    pages = ctl.pagination.pages if ctl.pagination else []
+    if not 0 <= page_idx < len(pages) or not pages[page_idx].regions:
+        return None
+    page = pages[page_idx]
+    columns = page.regions[-1].columns
+    at = next(
+        (
+            i
+            for i, c in enumerate(columns)
+            if c.fragments and 0.0 <= px - page.body_left - c.left <= c.width
+        ),
+        None,
+    )
+    if at is None:
+        return None
+    col = columns[at]
+    top = page.body_top + col.top
+    frags = split_floating(page)[1].get(id(col), col.fragments)
+    if not frags or frags[-1].table_layout is None:
+        return None
+    line = layout_paragraph(
+        p=Paragraph(), container_width=col.width, section_props=page.section, doc=ctl.doc
+    )
+    below = top + frags[-1].top + frags[-1].height
+    bottom = top + col.height
+    if not below < py <= bottom or bottom - below < line.height + line.space_before:
+        return None
+    table: Table = frags[-1].table_layout.table
+    following = columns[at + 1 :]
+    if page_idx + 1 < len(pages):
+        following = [*following, *(c for r in pages[page_idx + 1].regions for c in r.columns)]
+    after = next((c.fragments[0] for c in following if c.fragments), None)
+    goes_on = after is not None and after.table_layout is not None
+    return None if goes_on and after.table_layout.table is table else table
 
 
 class _Walker:

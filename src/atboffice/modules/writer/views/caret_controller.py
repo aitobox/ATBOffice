@@ -68,6 +68,7 @@ from atboffice.modules.writer.views.table_caret import (
     paragraph_after,
     paragraph_ids,
     split_floating,
+    table_above_gap,
     vertical_step,
 )
 
@@ -1758,6 +1759,32 @@ class CaretController(QObject):
         if self.tracking():
             between.mark_ins = self.revision_stamp()
         self.pos = DocPos(between.id, 0)
+        self.selection = Selection(self.pos, self.pos)
+        self.preferred_x = None
+        self.repaginate_and_refresh()
+
+    def type_below_table(self, page_idx: int, point_pt: QPointF) -> bool:
+        """Click and Type below a table that ends its page: a new paragraph there (#944).
+
+        False, and nothing changes, when ``point_pt`` is not in such an empty place.
+        """
+        if self.drawing_owner() or self.note_story() or self.hf_story():
+            return False
+        table = table_above_gap(self, page_idx, point_pt.x(), point_pt.y())
+        if table is None:
+            return False
+        self._add_paragraph_below(table)
+        return True
+
+    @_text_edit("键入")
+    def _add_paragraph_below(self, table: Table) -> None:
+        blocks = self.doc.main.blocks
+        at = next(i for i, b in enumerate(blocks) if b is table)
+        below = Paragraph()
+        if self.tracking():
+            below.mark_ins = self.revision_stamp()
+        blocks.insert(at + 1, below)
+        self.pos = DocPos(below.id, 0)
         self.selection = Selection(self.pos, self.pos)
         self.preferred_x = None
         self.repaginate_and_refresh()

@@ -601,6 +601,9 @@ class CanvasInputMixin:
                 return
             if self.hf_edit_kind is not None:
                 self.exit_header_footer_mode()
+            if self.controller.type_below_table(page_idx, pt_doc):
+                self.viewport().update()
+                return
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
             self.controller.select_word_at(pos)
             self.viewport().update()

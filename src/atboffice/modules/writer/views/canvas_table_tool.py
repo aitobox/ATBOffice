@@ -343,7 +343,7 @@ def handle_table_tool_release(canvas: WriterCanvasView, event: QMouseEvent) -> b
         pos = canvas.controller.pos
         curr_p = canvas.controller._paragraph_by_id(pos.para_id)
         if curr_p is None or not insert_table_at(canvas.doc, curr_p, pos.offset, tbl):
-            place_table(canvas.doc.main.blocks, len(canvas.doc.main.blocks), tbl)
+            place_table(canvas.doc, canvas.doc.main.blocks, len(canvas.doc.main.blocks), tbl)
             reindex(canvas.doc)
         first_p = tbl.rows[0].cells[0].blocks[0]
         canvas.controller.pos = DocPos(first_p.id, 0)
