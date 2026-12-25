@@ -72,6 +72,14 @@ def test_bundled_cjk_fonts_registered_and_bold_styles(qapp) -> None:
         assert {"Regular", "Bold"} <= styles
 
 
+def test_full_names_of_bundled_faces_are_not_listed_as_families(monkeypatch) -> None:
+    registered = {_SMILEY_SANS, "Smiley Sans Oblique", _NOTO_SANS_SC, "Another Sans"}
+    monkeypatch.setattr(font_registry, "_BUNDLED_CJK_FAMILIES", registered)
+    assert bundled_cjk_families() == (_NOTO_SANS_SC, _SMILEY_SANS, "Another Sans")
+    monkeypatch.setattr(font_registry, "_BUNDLED_CJK_FAMILIES", {"Smiley Sans Oblique"})
+    assert bundled_cjk_families() == ("Smiley Sans Oblique",)
+
+
 def test_style_matched_cjk_fallbacks_prefer_bundled_over_distro_noto(qapp, monkeypatch) -> None:
     recorded_subs: dict[str, list[str]] = {}
 
