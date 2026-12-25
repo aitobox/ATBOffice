@@ -220,3 +220,14 @@ def test_ole_vml_picture_lookup() -> None:
     assert vml_picture_rid(vml, "_x0000_s1026") == "rId1"
     assert vml_picture_rid(vml, "_x0000_s102") == ""
     assert vml_picture_rid(vml, "") == ""
+
+
+def test_chart_preview_is_not_covered_by_its_border(qapp) -> None:  # noqa: ANN001
+    """The border is a ring of lines and curves in one path; it was filled solid."""
+    from atboffice.vfs.metafile import render_metafile_to_image
+
+    image = render_metafile_to_image(_parts(LINKED.read_bytes())["ppt/media/image1.emf"])
+    assert image is not None
+    w, h = image.width(), image.height()
+    assert image.pixelColor(w // 10, h // 2).name() == "#ffffff"
+    assert image.pixelColor(w * 3 // 10, h // 2).name() == "#9bbb59"
