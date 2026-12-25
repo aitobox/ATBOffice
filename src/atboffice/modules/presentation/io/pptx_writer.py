@@ -119,7 +119,7 @@ from atboffice.modules.presentation.smartart.io import (
 from atboffice.modules.presentation.tools.embedded_objects import OBJECT_TYPES, PACKAGE_TYPES
 from atboffice.modules.presentation.tools.transition_sounds import builtin_sound
 from atboffice.vfs import etree as ET
-from atboffice.vfs.opc import PackageWriter, SourcePackage, resolve_part_uri
+from atboffice.vfs.opc import PackageWriter, SourcePackage
 from atboffice.vfs.order import enforce_schema_order
 from atboffice.vfs.strict_ooxml import restore_strict
 
@@ -788,10 +788,9 @@ class PptxWriter:
     @staticmethod
     def _media_rel(rels: RelationshipBuilder, owner: str, rel_type: str, part: str) -> str:
         """The id of the relationship from ``owner`` to the media ``part``, added if missing."""
-        for rel in rels._relationships:
-            if rel.type == rel_type and rel.target_mode == "Internal":
-                if resolve_part_uri(owner, rel.target) == part:
-                    return str(rel.id)
+        for rid, target in rels.parts(owner, rel_type).items():
+            if target == part:
+                return rid
         return rels.add(rel_type, posixpath.relpath(part, posixpath.dirname(owner)))
 
     def _free_chart_number(self) -> int:

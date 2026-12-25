@@ -28,13 +28,14 @@ from atboffice.modules.presentation.io.xml_utils import (
     pt_to_emu,
 )
 from atboffice.vfs import etree as ET
-from atboffice.vfs.opc import PackageWriter, SourcePackage, resolve_part_uri
+from atboffice.vfs.opc import PackageWriter, SourcePackage
 
 logger = logging.getLogger(__name__)
 
 _A = f"{{{NS_A}}}"
 _P = f"{{{NS_P}}}"
 _R = f"{{{mce.NS_R}}}"
+_REL_VML = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"
 _SIZE_TOLERANCE = 0.05  # points; the model rounds frames to 0.01
 #: What the control can say about its preview, so a change of it is written into the control.
 _CARRIED = ("id", "name", "alt", "x", "y", "w", "h")
@@ -108,38 +109,34 @@ class ControlWriter:
             entry = getattr(shape, "source_control", None)
             if entry is not None:
                 previews.setdefault(id(entry), shape)  # a copy of it stays a picture
-        rels = {
-            rel.id: resolve_part_uri(slide_part, rel.target)
-            for rel in slide_rels._relationships
-            if rel.target_mode == "Internal"
-        }
+        source_rels = RelationshipBuilder()
+        for rel in source.package.get_relationships(slide_part):
+            source_rels.add(rel.type, rel.target, target_mode=rel.target_mode, rel_id=rel.id)
+        loaded, now = source_rels.parts(slide_part), slide_rels.parts(slide_part)
+        rels = {rid: part for rid, part in loaded.items() if now.get(rid) == part}
         for entry in source.entries:
             shape = previews.get(id(entry))
             if entry.has_preview and (shape is None or not entry.unedited(shape)):
                 continue
-            if self._parts_kept(entry, source, target, rels):
+            if self._parts_kept(entry, source.package, target, rels):
                 self._kept.append((entry, shape))
 
     @staticmethod
     def _parts_kept(
-        entry: SourceControl, source: SourceControls, target: SourcePackage, rels: dict[str, str]
+        entry: SourceControl, package: SourcePackage, target: SourcePackage, rels: dict[str, str]
     ) -> bool:
-        """True when each relationship of ``entry`` still leads to the part it was loaded with."""
-        source_rels = {
-            rel.id: rel.resolve_target(source.slide_part)
-            for rel in source.package.get_relationships(source.slide_part)
-            if not rel.is_external
-        }
+        """True when each relationship of ``entry`` still leads to the part it was loaded with.
+
+        ``rels`` holds the relationships that are the same in the loaded and the saved slide.
+        """
         for el in ET.fromstring(entry.xml).iter():
             for key, rid in el.attrib.items():
                 if not key.startswith(_R) or not rid:
                     continue
-                part = source_rels.get(rid)
-                if part is None or rels.get(rid) != part or not target.has_part(part):
+                part = rels.get(rid)
+                if part is None or not target.has_part(part):
                     return False
-                if target is not source.package and target.read_part(
-                    part
-                ) != source.package.read_part(part):
+                if target is not package and target.read_part(part) != package.read_part(part):
                     return False
         return True
 
@@ -195,10 +192,7 @@ class ControlWriter:
             self._move_vml_shape(str(spid), shape)
 
     def _move_vml_shape(self, spid: str, shape: Any) -> None:
-        for rel in self._slide_rels._relationships:
-            if rel.target_mode != "Internal" or not rel.type.endswith("/vmlDrawing"):
-                continue
-            part = str(resolve_part_uri(self._slide_part, rel.target))
+        for part in self._slide_rels.parts(self._slide_part, _REL_VML).values():
             try:
                 old = self._writer.read_part(part)
             except KeyError:

@@ -182,6 +182,23 @@ def test_control_without_a_preview_picture_is_kept() -> None:
     assert (entry.get("spid"), entry.get("name")) == ("1137", "CheckBox1")
 
 
+def test_target_outside_the_package_does_not_fail_the_save() -> None:
+    parts = _parts(ACTIVEX.read_bytes())
+    rels = "ppt/slides/_rels/slide1.xml.rels"
+    kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+    bad = f'<Relationship Id="rId900" Type="{kind}" Target="../../../../x.png"/></Relationships>'
+    parts[rels] = parts[rels].replace(b"</Relationships>", bad.encode())
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zf:
+        for name, content in parts.items():
+            zf.writestr(name, content)
+    pres = read_pptx(out.getvalue())
+    _edit(pres)
+    shape = _preview(pres, "CheckBox1")
+    shape.line = Line(color="#FF0000", width=3.0)
+    assert len(_controls(write_pptx(pres))) == 25
+
+
 def test_vml_control_shape_moves_alone() -> None:
     vml = (
         b'<v:shape id="A" o:spid="_x0000_s11" style=\'left:1pt;top:2pt;width:3pt;height:4pt\'>'

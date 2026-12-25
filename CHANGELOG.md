@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Lectern (presentations)**: PowerPoint parity, round 6 (Epic #949, fixes #950–#955):
+  - ActiveX controls stay live controls when their slide is edited, also when they are moved, resized or renamed. They were saved as pictures.
+  - Pictures, video and audio nobody touched are no longer written a second time on each save.
+  - Gradient fills are mirrored with flipped shapes.
+  - Characters of distributed vertical text are no longer cut, and a line that starts with small text is as high as its largest text.
+  - Tw Cen MT is shown in Arial where it is not installed, on Windows too.
 - **Quire (word processor)**: The caret below tables, floating tables and wrapping in cells (Epic #943, fixes #944–#948):
   - A table inserted before a page break or at the end of a section has a paragraph below it on the same page. Double-click below a table that ends its page to start one there.
   - Clicks beside and below a table with text around it go to the text, not into the table.
