@@ -138,24 +138,44 @@ def test_split_window_keeps_working_with_rulers(qtbot, view) -> None:
     qtbot.waitUntil(view.page_ruler.isVisible)
 
 
-def test_only_pages_without_data_ask_for_it(view, monkeypatch: pytest.MonkeyPatch) -> None:
+def _margin_texts(grid, monkeypatch: pytest.MonkeyPatch) -> list[tuple[QRect, str]]:
     drawn: list[tuple[QRect, str]] = []
-    monkeypatch.setattr(
-        QPainter, "drawText", lambda _p, *args: drawn.append((args[0], str(args[-1])))
-    )
-    grid = view.grid
     image = QImage(1500, 700, QImage.Format.Format_ARGB32)
     painter = QPainter(image)
     sx, sy = grid.horizontalScrollBar().value(), grid.verticalScrollBar().value()
-    try:
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            QPainter, "drawText", lambda _p, *args: drawn.append((args[0], str(args[-1])))
+        )
         grid._paint_page_layout_margins(painter, image.rect(), sx, sy)
-    finally:
-        painter.end()
+    painter.end()
+    return drawn
+
+
+def test_only_pages_without_data_ask_for_it(view, monkeypatch: pytest.MonkeyPatch) -> None:
+    grid = view.grid
+    drawn = _margin_texts(grid, monkeypatch)
     second = grid.cell_rect(0, grid.geometry_mapper.cols.starts[1])
     prompts = [rect for rect, text in drawn if text == "单击可添加数据"]
     assert [(r.left(), r.top()) for r in prompts] == [(second.left() + 6, second.top() + 3)]
     headers = [rect for rect, text in drawn if text == "单击可添加页眉"]
     assert len(headers) == 1 and headers[0].right() < second.left()
+
+
+def test_no_prompt_over_cells_outside_the_print_area(view, monkeypatch) -> None:
+    grid = view.grid
+    setup = get_print_setup(grid.model)
+    setup.print_area = (0, 0, 2, 2)
+    grid.model.extra["print_setup"] = setup.to_dict()
+    grid._sync_page_geometry()
+    second = grid.geometry_mapper.cols.starts[1]
+
+    def prompts() -> int:
+        return sum(text == "单击可添加数据" for _r, text in _margin_texts(grid, monkeypatch))
+
+    assert prompts() == 1
+    grid.model.set_cell_value(4, second + 1, "outside")
+    assert prompts() == 0
 
 
 def _with_page_setup(attrs: str) -> bytes:

@@ -369,6 +369,8 @@ class GridOverlayPaintMixin:
         painter.setFont(font)
         painter.setPen(QColor(current_theme_tokens(self).page_data_prompt))
         for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y):
+            if setup.print_area and self._page_has_data(rect, scroll_x, scroll_y):
+                continue  # cells outside the print area still show their content
             cells = rect.adjusted(
                 round(m["left"] * pt), round(m["top"] * pt), -round(m["right"] * pt), 0
             )
@@ -378,6 +380,24 @@ class GridOverlayPaintMixin:
                 safe_tr("单击可添加数据"),
             )
         painter.restore()
+
+    def _page_has_data(self, paper: QRect, scroll_x: int, scroll_y: int) -> bool:
+        """Whether a cell on this page of Page Layout view has a value."""
+        geo = self.geometry_mapper
+        x, y = scroll_x - self.row_header_width, scroll_y - self.col_header_height
+        c1, c2 = geo.find_col_at(paper.left() + x), geo.find_col_at(paper.right() + x)
+        r1, r2 = geo.find_row_at(paper.top() + y), geo.find_row_at(paper.bottom() + y)
+        # The margins before the first cell belong to the page before.
+        return any(
+            r1 <= r <= r2
+            and c1 <= c <= c2
+            and cell.value not in (None, "")
+            and paper.contains(
+                self.row_header_width + geo.col_pos(c) - scroll_x,
+                self.col_header_height + geo.row_pos(r) - scroll_y,
+            )
+            for (r, c), cell in self.model.cells.items()
+        )
 
     # Excel greys the cells outside the print area; their content still shows on top.
     PAGE_BREAK_OUTSIDE = QColor(217, 217, 217)
