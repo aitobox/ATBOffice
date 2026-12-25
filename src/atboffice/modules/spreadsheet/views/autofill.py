@@ -12,10 +12,12 @@ from collections.abc import Callable
 from typing import Any, Final
 
 from atboffice.drawing.numfmt import (
+    DateParts,
     _is_date_format,
     date_to_serial,
     serial_to_parts,
 )
+from atboffice.modules.spreadsheet.calc.coercion import days_in_month
 from atboffice.modules.spreadsheet.calc.references import translate
 from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
 from atboffice.modules.spreadsheet.models.sheet_model import CellData, SheetDataModel
@@ -146,6 +148,30 @@ def _round15(v: float) -> int | float:
     if r.is_integer():
         return int(r)
     return r
+
+
+def _month_series(vals: list[Any], parts: list[DateParts]) -> tuple[int, int] | None:
+    """Return (months per step, day of month) if the dates are whole months apart, else None.
+
+    The day of month is the one to aim for in long months: 31 for Jan 31, Feb 29.
+    """
+    if any(abs((v - vals[0]) - round(v - vals[0])) >= 1e-6 for v in vals):
+        return None  # different times of day
+    months = [p.year * 12 + p.month for p in parts]
+    step = months[1] - months[0]
+    if step == 0 or any(b - a != step for a, b in zip(months, months[1:], strict=False)):
+        return None
+    day = max(p.day for p in parts)
+    if all(p.day == day for p in parts):
+        return step, day
+    # Days that differ only because short months end earlier. Two such dates that are
+    # not both month ends (Jan 29, Feb 28) are as likely to be a plain step in days.
+    lengths = [days_in_month(p.year, p.month) for p in parts]
+    if all(p.day == min(day, ln) for p, ln in zip(parts, lengths, strict=True)) and (
+        len(parts) > 2 or all(p.day == ln for p, ln in zip(parts, lengths, strict=True))
+    ):
+        return step, day
+    return None
 
 
 class SourceItem:
@@ -393,19 +419,23 @@ class AutoFillEngine:
         date_parts = [serial_to_parts(float(v)) for v in vals]
 
         unit = "d"
+        step = (vals[1] - vals[0]) if n > 1 else 1.0
+        month_day = date_parts[-1].day
+        time_of_day = 0.0
+        series = _month_series(vals, date_parts) if n > 1 else None
         if mode in ("days", "weekdays", "months", "years"):
             unit = mode[0]
-        elif n > 1:
-            # Detect step unit
-            d_days = vals[1] - vals[0]
-            if abs(d_days - round(d_days)) < 1e-6:
-                d_int = int(round(d_days))
-                if d_int % 365 == 0:
-                    unit = "y"
-                elif 28 <= d_int <= 31:
-                    unit = "m"
-
-        step = (vals[1] - vals[0]) if n > 1 else 1.0
+        elif series is not None:
+            unit = "m"
+        if n > 1 and unit in ("m", "y"):
+            # Whole months or years between the source dates, not days
+            first, second = date_parts[:2]
+            step = second.year - first.year
+            if unit == "m":
+                step = step * 12 + second.month - first.month
+            if series is not None:
+                month_day = series[1]
+            time_of_day = float(vals[-1]) - date_parts[-1].days
 
         def _date_gen(k: int, tr: int, tc: int) -> CellData | None:
             j = k - (n - 1)
@@ -413,25 +443,15 @@ class AutoFillEngine:
             last_v = float(vals[-1])
             new_v: float
 
-            if unit == "m":
-                t = last_parts.year * 12 + (last_parts.month - 1) + int(j * step)
+            if unit in ("m", "y"):
+                months = int(j * step) * (12 if unit == "y" else 1)
+                t = last_parts.year * 12 + (last_parts.month - 1) + months
                 y = t // 12
                 m = t % 12 + 1
-                # clamp day
-                max_d = 31
-                if m in (4, 6, 9, 11):
-                    max_d = 30
-                elif m == 2:
-                    max_d = 29 if (y % 4 == 0 and y % 100 != 0 or y % 400 == 0) else 28
-                d = min(last_parts.day, max_d)
-                new_v = float(date_to_serial(y, m, d))
-            elif unit == "y":
-                y = last_parts.year + int(j * step)
-                m = last_parts.month
-                d = last_parts.day
-                if m == 2 and d == 29 and not (y % 4 == 0 and y % 100 != 0 or y % 400 == 0):
-                    d = 28
-                new_v = float(date_to_serial(y, m, d))
+                if not datetime.MINYEAR <= y <= datetime.MAXYEAR:
+                    return None  # no such date: leave the cell empty
+                d = min(month_day, days_in_month(y, m))
+                new_v = date_to_serial(y, m, d) + time_of_day
             elif unit == "w":  # Weekdays: skip Sat (6) and Sun (0)
                 cur = last_v
                 left = abs(int(j * step))
