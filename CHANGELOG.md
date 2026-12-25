@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Quire (word processor)**: Word parity, round 6 (Epic #956, #961):
+  - File > Protect Document: Mark as Final, Encrypt with Password, and Restrict Editing to reading. A protected document refuses edits from people and agents until the protection is taken off. A restriction with a password is kept in the file but does not lock the document.
+  - Insert: Cover Page with three designs, Quick Parts (document properties and saved text), and a Signature Line to sign on by hand.
+  - Review: Translate opens the selection or the whole document on the Google Translate website, after saying so, and puts the pasted translation into the text.
+  - Mailings: Highlight Merge Fields, Rules (If...Then...Else, Next Record, Ask), Match Fields and Find Recipient.
 - **Quire (word processor)**: Tables and text wrapping as in Word 2010 (Epic #932, #937, #939):
   - Edit Wrap Points: drag, add and delete the points text wraps around. Through wrapping lets text into the open areas of a picture.
   - Table Properties: Text Wrapping and a Positioning dialog for tables with text around them.
@@ -20,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Quire (word processor)**: Word parity, round 6 (Epic #956, fixes #957–#960, #962):
+  - Saving keeps automatic table widths, No Wrap and Hide End-of-Cell Mark of cells, and cell shading that only takes the shading of the style away.
+  - Saving keeps the exact fonts of a run. It no longer adds SimSun and Times New Roman to runs that did not name them. Web-hidden text and bookmarks between paragraphs, rows and cells are kept as well.
+  - Footnotes and endnotes keep the number in front of their text when the file is opened in Word.
+  - Comment shading covers exactly the commented text, without gaps between words, and leaves list numbers out.
+  - No piece of a margin mark shows between the lines of a header.
+  - Large documents open and save in about half the time.
+  - A mail merge with recipients left out no longer uses the data of the wrong ones, and an IF field keeps the merge field it compares.
 - **Lectern (presentations)**: PowerPoint parity, round 6 (Epic #949, fixes #950–#955):
   - ActiveX controls stay live controls when their slide is edited, also when they are moved, resized or renamed. They were saved as pictures.
   - Pictures, video and audio nobody touched are no longer written a second time on each save.

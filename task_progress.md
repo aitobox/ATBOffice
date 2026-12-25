@@ -1,31 +1,31 @@
-# Epic #949: PowerPoint vs. Lectern Round 6 (#950–#955)
+# Epic #956: Word vs. Quire Round 6 (#957–#962)
 
-**Branch:** `agent/epic-949-powerpoint-craft-diff-r6` (base `main@a9372514`)
+**Branch:** `agent/epic-956-word-craft-diff-r6` (base `main@6b1d0357`)
 
 One branch, one PR; issue-scoped commits.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #951 | Untouched `ppt/media` parts are reused on save | done |
-| #950 | ActiveX `<p:controls>` survive a slide edit | done |
-| #952 | Arial ahead of Calibri for Tw Cen MT | done |
-| #953 | Gradient fills are mirrored with flipped shapes | done |
-| #954 | Distributed vertical text, line height of a badge | done |
-| #955 | Round 6 scenarios and stricter save checks | done |
+| #957 | `tblW` auto, `noWrap`, `hideMark`, shading resets | done |
+| #958 | Font slots and hints, `webHidden`, bookmarks between blocks | done |
+| #959 | Comment shading, crop mark behind header lines | done |
+| #960 | Large DOCX read and write | done, see below |
+| #961 | Nine Ribbon and Backstage commands | done |
+| #962 | Round 7 scenarios, checks for untouched markup | done |
 
 Worth knowing:
 
-- #950: A preview that is moved, resized, renamed or given alternative text takes its control along, in
-  the slide and in the VML drawing. One with a border or another picture is saved as a picture, and so is
-  a copy of a control or of its slide.
-- #951: Video, audio and poster parts are reused as well. A new picture is written once per save.
-- #954: A character was cut at its own cell wherever the line of its face is taller than the em. The two
-  decks of the issue are not in the repository, and its pictures of the badge show no overlap. What was
-  found and fixed is a line sized by a small first run with a larger run after it.
-- #955: `powerpoint.json`, which holds `ppt-focus-03-image-text-layout`, is not in the repository. Instead
-  every PowerPoint scenario now fails when a save writes a picture of the source file again.
+- #959: The header mask was aligned already (`indent_left` includes the alignment). What showed was the
+  piece of the mark in the space between two header lines.
+- #960: About half the time of `main`, measured side by side on one machine (5.3-5.7 s to 2.7-2.9 s).
+  The saved files are byte for byte the same. The 10 s of the issue were not measured on its machine,
+  where half would be about 12 s.
+- #961: Protection with a password is kept but not enforced, because Quire cannot check the password.
+  Translate opens a website; there is no engine in the program. A signature line is a table, not a
+  digital signature.
+- #962: The footnote scenario showed that saving dropped the number of every note (`w:footnoteRef`).
+  `atb__footnotes_endnotes.docx` and `atb__linked_section_headers.docx` are made for these scenarios;
+  the repository has no file with endnotes.
 
-Not run here, they need Windows with Office 2010: reopening in `POWERPNT.EXE`, the SSIM comparison and
-`core-archives-compare`.
-
-Known limits: a fill with `rotWithShape="0"` still turns with a rotated shape, as before.
+Not run here, they need Windows with Office 2010: reopening in `WINWORD.EXE`, SSIM, the live paired
+scenarios, `ui-audit` and the corpus sweep.

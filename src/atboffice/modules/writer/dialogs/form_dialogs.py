@@ -57,8 +57,12 @@ class FormDialog(QDialog):
         sync()
 
     def retranslate_ui(self) -> None:
-        """Set the texts again; each form names its own rows."""
-        raise NotImplementedError
+        """Set the texts of the buttons; each form adds its title and rows."""
+        for button, text in (
+            (QDialogButtonBox.StandardButton.Ok, safe_tr("确定")),
+            (QDialogButtonBox.StandardButton.Cancel, safe_tr("取消")),
+        ):
+            self.button_box.button(button).setText(text)
 
 
 class IfRuleDialog(FormDialog):
@@ -96,6 +100,7 @@ class IfRuleDialog(FormDialog):
         }
 
     def retranslate_ui(self) -> None:
+        super().retranslate_ui()
         self.setWindowTitle(safe_tr("插入 Word 域: IF"))
         self.lbl_field.setText(safe_tr("域名(&F):"))
         self.lbl_operator.setText(safe_tr("比较条件(&C):"))
@@ -144,6 +149,7 @@ class AskRuleDialog(FormDialog):
         }
 
     def retranslate_ui(self) -> None:
+        super().retranslate_ui()
         self.setWindowTitle(safe_tr("插入 Word 域: ASK"))
         self.lbl_bookmark.setText(safe_tr("书签(&B):"))
         self.lbl_prompt.setText(safe_tr("提示(&P):"))
@@ -178,6 +184,7 @@ class MatchFieldsDialog(FormDialog):
         return {"mapping": {name: str(c.currentData()) for name, c in self.combos.items()}}
 
     def retranslate_ui(self) -> None:
+        super().retranslate_ui()
         self.setWindowTitle(safe_tr("匹配域"))
         self.lbl_intro.setText(
             safe_tr("地址块和问候语使用下列各项。请为每一项选择收件人列表中对应的列。")
@@ -208,6 +215,7 @@ class FindRecipientDialog(FormDialog):
         return {"text": self.edit_text.text(), "field": str(self.combo_field.currentData())}
 
     def retranslate_ui(self) -> None:
+        super().retranslate_ui()
         self.setWindowTitle(safe_tr("查找收件人"))
         self.lbl_text.setText(safe_tr("查找内容(&N):"))
         self.lbl_field.setText(safe_tr("查找范围(&L):"))
@@ -240,6 +248,7 @@ class SignatureLineDialog(FormDialog):
         }
 
     def retranslate_ui(self) -> None:
+        super().retranslate_ui()
         self.setWindowTitle(safe_tr("签名设置"))
         self.lbl_signer.setText(safe_tr("建议的签名人(&S):"))
         self.lbl_title.setText(safe_tr("建议的签名人职务(&T):"))
