@@ -762,7 +762,9 @@ def layout_node(node: MathNode, font_sz: float, font_fam: str) -> MathLayoutBox:
             inner.render_ops.append(RenderLine(inner.width, inner.height, 0, inner.height, 1.0))
             inner.render_ops.append(RenderLine(0, inner.height, 0, 0, 1.0))
         return inner
-    return MathLayoutBox()
+    from atboffice.modules.writer.layout.math_marks import layout_marked
+
+    return layout_marked(node, font_sz, font_fam) or MathLayoutBox()
 
 
 # ---------------------------------------------------------------------------
