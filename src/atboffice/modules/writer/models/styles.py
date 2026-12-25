@@ -366,6 +366,8 @@ def _merge_p_props_into(
         res.jc_explicit = True
     if over.bidi is not None:
         res.bidi = over.bidi
+    if over.adjust_right_ind is not None:
+        res.adjust_right_ind = over.adjust_right_ind
     if over.contextual is not None:
         res.contextual = over.contextual
     if over.snap_to_grid is not None:

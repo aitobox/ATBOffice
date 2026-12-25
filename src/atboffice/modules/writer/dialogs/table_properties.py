@@ -656,6 +656,8 @@ class TablePropertiesDialog(QDialog):
         )
         if dlg.exec():
             self._table_margins, self._cell_spacing, self._auto_resize = dlg.get_settings()
+            if self._table_margins != self._tp.cell_mar:
+                self._tp.cell_mar_explicit = True
             self._tp.cell_mar = self._table_margins
 
     def _open_cell_options(self) -> None:

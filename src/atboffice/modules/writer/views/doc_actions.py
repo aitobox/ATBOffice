@@ -1613,8 +1613,10 @@ def set_language(canvas: Any, lang: str) -> None:
     def apply(r_pr: RunProperties) -> None:
         if re.match(r"^(zh|ja|ko)", lang):
             r_pr.lang_ea = lang
+            r_pr.lang_ea_explicit = True
         else:
             r_pr.lang = lang
+            r_pr.lang_explicit = True
 
     canvas.format_range(apply)
 

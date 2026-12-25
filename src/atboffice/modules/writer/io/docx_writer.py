@@ -83,6 +83,7 @@ from atboffice.modules.writer.models.properties import (
     ParagraphProperties,
     RunProperties,
     SectionProperties,
+    TableProperties,
     pt_to_dxa,
 )
 from atboffice.modules.writer.models.protection import PROTECTION
@@ -245,6 +246,16 @@ def _hf_reference_kinds(doc: Document) -> dict[str, str]:
 # What ``_build_r_pr`` reads. The other fields are written around the run.
 _R_PR_VALUES = attrgetter(
     *(f.name for f in fields(RunProperties) if f.name not in ("link", "ins", "del_rev"))
+)
+
+
+_DEFAULT_CELL_MAR = TableProperties().cell_mar
+
+# The w:rFonts attributes behind RunProperties.font, font_ea and font_cs.
+_FONT_SLOTS = (
+    ("ascii", "hAnsi", "asciiTheme", "hAnsiTheme"),
+    ("eastAsia", "eastAsiaTheme"),
+    ("cs", "cstheme"),
 )
 
 
@@ -909,6 +920,12 @@ class DocxWriter:
                 if not val:
                     el.set(_w("val"), "0")
 
+        for tag, val in (("bidi", p_pr.bidi), ("adjustRightInd", p_pr.adjust_right_ind)):
+            if val is not None:
+                el = ET.SubElement(p_pr_elem, _w(tag))
+                if not val:
+                    el.set(_w("val"), "0")
+
         if p_pr.snap_to_grid is not None:
             snap_elem = ET.SubElement(p_pr_elem, _w("snapToGrid"))
             if not p_pr.snap_to_grid:
@@ -963,9 +980,11 @@ class DocxWriter:
                 ctx_elem.set(_w("val"), "0")
 
         # Alignment
-        if p_pr.jc and p_pr.jc != "left":
+        # An explicit "left" overrides the style, so it is written too (#983).
+        if p_pr.jc and (p_pr.jc != "left" or p_pr.jc_explicit):
+            src = p_pr.jc_src
             jc_elem = ET.SubElement(p_pr_elem, _w("jc"))
-            jc_elem.set(_w("val"), p_pr.jc)
+            jc_elem.set(_w("val"), src[1] if src and src[0] == p_pr.jc else p_pr.jc)
 
         # Outline Level
         if p_pr.outline_level is not None:
@@ -1008,7 +1027,8 @@ class DocxWriter:
                     del_elem.set(_w("date"), mark_del.date)
             if p_r_pr:
                 self._populate_r_pr(r_pr_elem, p_r_pr)
-            p_pr_elem.append(r_pr_elem)
+            if len(r_pr_elem):
+                p_pr_elem.append(r_pr_elem)
 
     def _serialize_runs_sequence(self, p_elem: ET.Element, runs: list[RunItem]) -> None:
         """Serialize inline runs handling inline SDTs, links, and revisions."""
@@ -1060,8 +1080,7 @@ class DocxWriter:
                         or elem.tag.endswith("pict")
                         or elem.tag.endswith("object")
                     ):
-                        r_elem = ET.SubElement(p_elem, _w("r"))
-                        r_elem.append(elem)
+                        self._drawing_run(p_elem, item).append(elem)
                     else:
                         p_elem.append(elem)
                     i += 1
@@ -1147,6 +1166,16 @@ class DocxWriter:
 
             i = j
 
+    def _drawing_run(self, parent: ET.Element, item: RunItem) -> ET.Element:
+        """A new ``<w:r>`` for a drawing, with the formatting its run had (#983)."""
+        r_elem = ET.SubElement(parent, _w("r"))
+        r_pr = getattr(item, "r_pr", None)
+        if r_pr is not None:
+            r_pr_elem = ET.Element(_w("rPr"))
+            self._populate_r_pr(r_pr_elem, r_pr)
+            self._finish_r_pr(r_elem, r_pr_elem)
+        return r_elem
+
     def _serialize_run_item(self, parent: ET.Element, item: RunItem, is_del: bool = False) -> None:
         """Serialize a RunItem into corresponding XML elements under <w:p> or wrapper."""
         if isinstance(item, OfficeMathItem):
@@ -1194,8 +1223,8 @@ class DocxWriter:
         if getattr(item, "t", "") == "textbox" and not isinstance(item, PictureItem):
             from atboffice.modules.writer.layout.shape_text import shape_view
 
-            r_elem = ET.SubElement(parent, _w("r"))
-            r_elem.append(self._build_shape_drawing_elem(shape_view(item)))
+            drawing_el = self._build_shape_drawing_elem(shape_view(item))
+            self._drawing_run(parent, item).append(drawing_el)
             return
 
         if isinstance(item, PictureItem):
@@ -1209,8 +1238,7 @@ class DocxWriter:
                         or elem.tag.endswith("object")
                     ):
                         if parent.tag.endswith(("ins", "del", "moveFrom", "moveTo", "hyperlink")):
-                            r_elem = ET.SubElement(parent, _w("r"))
-                            r_elem.append(elem)
+                            self._drawing_run(parent, item).append(elem)
                         else:
                             parent.append(elem)
                     else:
@@ -1221,14 +1249,12 @@ class DocxWriter:
                         "Stored drawing XML is malformed; writing it from the model", exc_info=True
                     )
             if isinstance(item, ShapeItem):
-                r_elem = ET.SubElement(parent, _w("r"))
-                r_elem.append(self._build_shape_drawing_elem(item))
+                self._drawing_run(parent, item).append(self._build_shape_drawing_elem(item))
                 return
             if not isinstance(item, ChartItem):
                 drawing_el = self._build_picture_drawing_elem(item)
                 if drawing_el is not None:
-                    r_elem = ET.SubElement(parent, _w("r"))
-                    r_elem.append(drawing_el)
+                    self._drawing_run(parent, item).append(drawing_el)
             return
 
         if isinstance(item, EqItem):
@@ -1470,6 +1496,14 @@ class DocxWriter:
         if r_pr.font_cs_explicit or r_pr.font_cs != "Times New Roman":
             fonts["cs"] = r_pr.font_cs
         fonts["hint"] = r_pr.font_hint
+        if r_pr.font_theme is not None:
+            # Theme fonts stay bound to the theme until the person picks another face.
+            faces, read = r_pr.font_theme
+            now = (r_pr.font, r_pr.font_ea, r_pr.font_cs)
+            for slots, face, was in zip(_FONT_SLOTS, now, faces):
+                if face == was:
+                    fonts.update({slot: None for slot in slots})
+                    fonts.update({slot: value for slot, value in read if slot in slots})
         if any(fonts.values()):
             r_fonts = ET.SubElement(r_pr_elem, _w("rFonts"))
             for slot, face in fonts.items():
@@ -1478,7 +1512,9 @@ class DocxWriter:
 
         for on, off, tag in (
             (r_pr.b, r_pr.b_off, "b"),
+            (r_pr.b_cs, r_pr.b_cs is False, "bCs"),
             (r_pr.i, r_pr.i_off, "i"),
+            (r_pr.i_cs, r_pr.i_cs is False, "iCs"),
             (r_pr.caps, r_pr.caps_off, "caps"),
             (r_pr.small_caps, r_pr.small_caps_off, "smallCaps"),
         ):
@@ -1497,8 +1533,18 @@ class DocxWriter:
         elif r_pr.dstrike_off:
             ET.SubElement(r_pr_elem, _w("dstrike")).set(_w("val"), "0")
 
+        if r_pr.no_proof is not None:
+            proof_elem = ET.SubElement(r_pr_elem, _w("noProof"))
+            if not r_pr.no_proof:
+                proof_elem.set(_w("val"), "0")
+
         clean_col = _clean_hex(r_pr.color)
-        if clean_col and clean_col != "auto":
+        color_src = r_pr.color_src
+        if color_src is not None and color_src[0] == r_pr.color:
+            col_elem = ET.SubElement(r_pr_elem, _w("color"))
+            for name, value in color_src[1]:
+                col_elem.set(_w(name), value)
+        elif clean_col and clean_col != "auto":
             col_elem = ET.SubElement(r_pr_elem, _w("color"))
             col_elem.set(_w("val"), clean_col)
 
@@ -1566,11 +1612,20 @@ class DocxWriter:
             vert_elem = ET.SubElement(r_pr_elem, _w("vertAlign"))
             vert_elem.set(_w("val"), r_pr.vert)
 
-        if r_pr.lang:
+        if r_pr.rtl:
+            ET.SubElement(r_pr_elem, _w("rtl"))
+
+        # Only the languages that are set; the others come from the styles (#983).
+        langs = {
+            "val": r_pr.lang if r_pr.lang_explicit or r_pr.lang != "en-US" else None,
+            "eastAsia": r_pr.lang_ea if r_pr.lang_ea_explicit or r_pr.lang_ea != "zh-CN" else None,
+            "bidi": r_pr.lang_bidi,
+        }
+        if any(langs.values()):
             lang_elem = ET.SubElement(r_pr_elem, _w("lang"))
-            lang_elem.set(_w("val"), r_pr.lang)
-            if r_pr.lang_ea:
-                lang_elem.set(_w("eastAsia"), r_pr.lang_ea)
+            for name, value in langs.items():
+                if value:
+                    lang_elem.set(_w(name), value)
 
         for name in W14_ORDER if r_pr.w14 else ():
             if r_pr.w14.get(name):  # type: ignore[union-attr]
@@ -1650,7 +1705,9 @@ class DocxWriter:
             ET.SubElement(tbl_pr_elem, _w("tblLayout")).set(_w("type"), "fixed")
 
         # Table Cell Margins (w:tblCellMar)
-        if tbl.tbl_pr.cell_mar:
+        # Only margins that are set: the default ones would override the style's (#983).
+        cell_mar = tbl.tbl_pr.cell_mar
+        if cell_mar and (tbl.tbl_pr.cell_mar_explicit or cell_mar != _DEFAULT_CELL_MAR):
             mar_elem = ET.SubElement(tbl_pr_elem, _w("tblCellMar"))
             for side, tag_name in (
                 ("t", "top"),
@@ -2221,6 +2278,9 @@ class DocxWriter:
         r_fonts.set(_w("hAnsi"), "Times New Roman")
         r_fonts.set(_w("eastAsia"), "SimSun")
         r_fonts.set(_w("cs"), "Times New Roman")
+        lang = ET.SubElement(r_pr_def, _w("lang"))
+        lang.set(_w("val"), "en-US")
+        lang.set(_w("eastAsia"), "zh-CN")
         def_r_pr = (getattr(self.doc, "defaults", None) or {}).get("r_pr")
         def_sz = def_r_pr.sz if def_r_pr is not None else 12.0
         sz = ET.SubElement(r_pr_def, _w("sz"))

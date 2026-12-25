@@ -7,7 +7,7 @@ One branch, one PR; issue-scoped commits.
 | Issue | Subject | Status |
 |---|---|---|
 | #982 | Section properties | done |
-| #983 | Run, paragraph and table details | in progress |
+| #983 | Run, paragraph and table details | done |
 | #984 | Note separators | open |
 | #985 | Hanging indent, balloon colour, crop marks | open |
 | #986 | Nine commands | open |

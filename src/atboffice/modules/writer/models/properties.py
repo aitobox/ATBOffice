@@ -276,7 +276,12 @@ class ParagraphProperties:
     top_line_punct: bool | None = None
     auto_space_de: bool | None = None
     auto_space_dn: bool | None = None
+    # w:adjustRightInd (None = unset), kept for the round trip (#983)
+    adjust_right_ind: bool | None = None
     jc_explicit: bool = field(default=False, repr=False, compare=False)
+    # ``jc`` and the w:jc it was read from, for one that says it another way ("start" of a
+    # right-to-left paragraph). Written back while ``jc`` is unedited (#983).
+    jc_src: tuple[str, str] | None = field(default=None, repr=False, compare=False)
     # w:cnfStyle attributes (paragraph, row and cell), kept for the round trip (#792)
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     chg: RevisionStamp | None = None
@@ -358,8 +363,21 @@ class RunProperties:
     # The w:ascii and w:hAnsi faces as read, when they are not one and the same. They are
     # written back while ``font`` is still the face they were read as (#958).
     font_src: tuple[str, str | None, str | None] | None = field(default=None, repr=False)
+    # The w:rFonts attributes as read, when one is a theme font, behind the three faces they
+    # were read as. Each is written back while its face is unedited (#983).
+    font_theme: tuple[tuple[str, str, str], tuple[tuple[str, str], ...]] | None = field(
+        default=None, repr=False
+    )
+    # The w:color attributes of a theme colour or a written "auto", which overrides the style,
+    # behind the colour they were read as. Written back while that is unedited (#983).
+    color_src: tuple[str, tuple[tuple[str, str], ...]] | None = field(default=None, repr=False)
+    # w:noProof, w:bCs and w:iCs, None = unset. Kept for the round trip (#983).
+    no_proof: bool | None = None
+    b_cs: bool | None = None
+    i_cs: bool | None = None
     lang: str = "en-US"
     lang_ea: str = "zh-CN"
+    lang_bidi: str | None = None  # w:lang/@w:bidi, kept for the round trip (#983)
     rtl: bool = False
     link: dict[str, Any] | None = None
     ins: RevisionStamp | None = None
@@ -374,9 +392,10 @@ class RunProperties:
     position_explicit: bool = field(default=False, repr=False, compare=False)
     vert_explicit: bool = field(default=False, repr=False, compare=False)
     # True when w:lang set the language (val / eastAsia), so it cascades like other
-    # properties even when it equals the default (#764).
-    lang_explicit: bool = field(default=False, repr=False, compare=False)
-    lang_ea_explicit: bool = field(default=False, repr=False, compare=False)
+    # properties even when it equals the default (#764). Part of equality, so normalize()
+    # does not spread or drop a language (#983).
+    lang_explicit: bool = field(default=False, repr=False)
+    lang_ea_explicit: bool = field(default=False, repr=False)
     # True when w:u was set, so an explicit w:u="none" clears a style's underline (#762).
     u_explicit: bool = field(default=False, repr=False)
     # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run

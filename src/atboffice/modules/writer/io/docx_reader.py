@@ -368,6 +368,8 @@ _KEPT_SECT_TAGS = frozenset(
     {"footnotePr", "endnotePr", "paperSrc", "noEndnote", "bidi", "rtlGutter"}
 )
 
+_THEME_FONT_ATTRS = ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme")
+
 _OBJ_NEW = object.__new__
 _OBJ_SETATTR = object.__setattr__
 _DEFAULT_R_PR_DICT: dict[str, Any] = RunProperties().__dict__.copy()
@@ -2472,6 +2474,7 @@ class DocxReader:
         style = "Normal"
         jc = "left"
         jc_explicit = False
+        adjust_right_ind: bool | None = None
         bidi: bool | None = None
         sp: SpacingProperties | None = None
         ind: IndentProperties | None = None
@@ -2662,6 +2665,8 @@ class DocxReader:
                 tabs = tab_list
             elif tag == "bidi":
                 bidi = _bool_val(child, True)
+            elif tag == "adjustRightInd":
+                adjust_right_ind = _bool_val(child, True)
             elif tag == "contextualSpacing":
                 contextual = _bool_val(child, True)
             elif tag == "snapToGrid":
@@ -2708,7 +2713,9 @@ class DocxReader:
             **asian,
             borders=p_borders,
             shd=p_shd,
+            adjust_right_ind=adjust_right_ind,
             jc_explicit=jc_explicit,
+            jc_src=(jc, raw_jc) if raw_jc is not None and raw_jc != jc else None,
             cnf=cnf,
         )
         return p_pr, r_pr_elem, sect_elem
@@ -2832,6 +2839,9 @@ class DocxReader:
                     d["font_cs"] = cs_f
                     d["font_cs_explicit"] = True
                 d["font_hint"] = f_attrs.get("hint") or None
+                if any(f_attrs.get(name) for name in _THEME_FONT_ATTRS):
+                    faces = (d["font"], d["font_ea"], d["font_cs"])
+                    d["font_theme"] = (faces, tuple(f_attrs.items()))
             elif tag == "sz":
                 d["sz"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL), 12.0)
                 d["sz_explicit"] = True
@@ -2847,6 +2857,7 @@ class DocxReader:
                 if ea_lang:
                     d["lang_ea"] = ea_lang
                     d["lang_ea_explicit"] = True
+                d["lang_bidi"] = l_attrs.get("bidi") or None
             elif tag == "b":
                 b_val = _bool_val(child, True)
                 d["b"] = b_val
@@ -2855,6 +2866,15 @@ class DocxReader:
                 c_val = _get_w_attr(child, "val", _W_VAL)
                 if c_val:
                     d["color"] = c_val if c_val.lower() == "auto" else f"#{c_val.upper()}"
+                c_attrs = _local_attrs(child)
+                if c_attrs.get("themeColor") or (c_val or "").lower() == "auto":
+                    d["color_src"] = (d["color"], tuple(c_attrs.items()))
+            elif tag == "noProof":
+                d["no_proof"] = _bool_val(child, True)
+            elif tag == "bCs":
+                d["b_cs"] = _bool_val(child, True)
+            elif tag == "iCs":
+                d["i_cs"] = _bool_val(child, True)
             elif tag == "rStyle":
                 d["style"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "i":
