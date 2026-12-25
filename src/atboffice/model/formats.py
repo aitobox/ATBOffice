@@ -284,14 +284,27 @@ class MarkupWriterSniffAdapter(MarkupSniffAdapter):
 
 # -- built-in extension routing ----------------------------------------------
 
+#: Microsoft Office file extensions of each editor, templates, macro files and
+#: slide shows included. The corpus audit sorts files by these.
+OFFICE_EXTENSIONS: dict[str, tuple[str, ...]] = {
+    WRITER: (".docx", ".docm", ".dotx", ".dotm", ".doc", ".dot"),
+    SPREADSHEET: (".xlsx", ".xlsm", ".xltx", ".xltm", ".xls", ".xlt"),
+    PRESENTATION: (
+        ".pptx",
+        ".pptm",
+        ".ppsx",
+        ".ppsm",
+        ".potx",
+        ".potm",
+        ".ppt",
+        ".pps",
+        ".pot",
+    ),
+}
+
 #: Extensions Quire opens.
 WRITER_EXTENSIONS: tuple[str, ...] = (
-    ".docx",
-    ".docm",
-    ".dotx",
-    ".dotm",
-    ".doc",
-    ".dot",
+    *OFFICE_EXTENSIONS[WRITER],
     ".odt",
     ".rtf",
     ".txt",
@@ -303,12 +316,7 @@ WRITER_EXTENSIONS: tuple[str, ...] = (
 
 #: Extensions Ledger opens.
 SPREADSHEET_EXTENSIONS: tuple[str, ...] = (
-    ".xlsx",
-    ".xlsm",
-    ".xltx",
-    ".xltm",
-    ".xls",
-    ".xlt",
+    *OFFICE_EXTENSIONS[SPREADSHEET],
     ".csv",
     ".tsv",
     ".xml",
@@ -317,18 +325,7 @@ SPREADSHEET_EXTENSIONS: tuple[str, ...] = (
 )
 
 #: Extensions Lectern opens.
-PRESENTATION_EXTENSIONS: tuple[str, ...] = (
-    ".pptx",
-    ".pptm",
-    ".ppsx",
-    ".ppsm",
-    ".potx",
-    ".potm",
-    ".ppt",
-    ".pps",
-    ".pot",
-    ".odp",
-)
+PRESENTATION_EXTENSIONS: tuple[str, ...] = (*OFFICE_EXTENSIONS[PRESENTATION], ".odp")
 
 #: OOXML packages the suite round-trips losslessly by patching package XML.
 _OOXML = FormatCapabilities(

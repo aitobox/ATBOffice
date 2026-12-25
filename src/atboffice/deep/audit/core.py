@@ -17,6 +17,32 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from atboffice.model.formats import OFFICE_EXTENSIONS, PRESENTATION, SPREADSHEET, WRITER
+
+#: The audit's name for each document kind of the format registry.
+_KIND_TO_APP = {WRITER: "word", SPREADSHEET: "excel", PRESENTATION: "powerpoint"}
+
+#: Office extension to audited application, from the format registry's own table.
+EXT_TO_APP: dict[str, str] = {
+    ext: _KIND_TO_APP[kind] for kind, exts in OFFICE_EXTENSIONS.items() for ext in exts
+}
+
+
+def discover_office_files(corpus_dir: Path) -> list[Path]:
+    """The Office files under ``corpus_dir``, sorted.
+
+    A nested ``full_corpus`` download is left out, so auditing ``tests/docs``
+    stays small; auditing ``full_corpus`` itself finds all of it.
+    """
+    return sorted(
+        f
+        for f in corpus_dir.rglob("*")
+        if f.suffix.lower() in EXT_TO_APP
+        and not f.name.startswith(".")
+        and "full_corpus" not in f.relative_to(corpus_dir).parts
+        and f.is_file()
+    )
+
 
 def xml_text(data: bytes) -> str:
     """Decode raw XML bytes considering UTF-8, UTF-8-BOM, UTF-16LE, and UTF-16BE.
@@ -245,7 +271,7 @@ def _audit_legacy_xls(
         "file": path.name,
         "path": str(path),
         "app": "excel",
-        "format": "xls",
+        "format": path.suffix.lower().lstrip("."),
     }
     real_open_info = _probe_legacy_open_outcome(path, raw_data, "excel", ".xls")
     base["real_open"] = real_open_info
@@ -316,21 +342,15 @@ def _execute_file_audit_worker(
     path = Path(file_path_str)
     raw_data = path.read_bytes()
     ext = path.suffix.lower()
-    app = ""
-    if ext in (".docx", ".doc"):
-        app = "word"
-    elif ext in (".xlsx", ".xlsm", ".xls"):
-        app = "excel"
-    elif ext in (".pptx", ".pptm", ".ppt"):
-        app = "powerpoint"
+    app = EXT_TO_APP.get(ext, "")
 
     # Legacy .xls imports through the real readers (BIFF8 read-only or SpreadsheetML XML)
-    if ext == ".xls":
+    if ext in (".xls", ".xlt"):
         queue.put(_audit_legacy_xls(path, raw_data, fault, execute_render))
         return
 
     # Legacy binary / disguised extension handling (probed rather than blindly skipped)
-    if ext in (".doc", ".ppt"):
+    if ext in (".doc", ".dot", ".ppt", ".pps", ".pot"):
         real_open_info = _probe_legacy_open_outcome(path, raw_data, app, ext)
         queue.put(
             {

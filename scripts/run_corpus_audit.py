@@ -29,19 +29,8 @@ from atboffice.deep.audit.core import (
     AuditSession,
     CorpusExpectations,
     audit_corpus_file,
+    discover_office_files,
 )
-
-EXT_TO_APP: dict[str, str] = {
-    ".docx": "word",
-    ".docm": "word",
-    ".doc": "word",
-    ".xlsx": "excel",
-    ".xlsm": "excel",
-    ".xls": "excel",
-    ".pptx": "powerpoint",
-    ".pptm": "powerpoint",
-    ".ppt": "powerpoint",
-}
 
 
 def audit_single_file(file_path_str: str, app_type: str | None = None) -> dict[str, Any]:
@@ -118,22 +107,16 @@ def main() -> None:
                 file=sys.stderr,
             )
 
-    all_files: list[Path] = []
-    for f in corpus_dir.rglob("*"):
-        if (
-            f.is_file()
-            and not f.name.startswith(".")
-            and f.suffix.lower() in EXT_TO_APP
-            and "full_corpus" not in f.parts
-        ):
-            all_files.append(f)
-
-    all_files.sort()
+    all_files = discover_office_files(corpus_dir)
     if args.limit:
         all_files = all_files[: args.limit]
 
     total = len(all_files)
     print(f"Discovered {total} office files in {corpus_dir}")
+    if not all_files:
+        # An audit of nothing must not look like a passing audit.
+        print("Error: no Office files to audit.", file=sys.stderr)
+        sys.exit(1)
     print(f"Running audit with {args.workers} worker processes (timeout {args.timeout}s)...")
 
     session = AuditSession()
