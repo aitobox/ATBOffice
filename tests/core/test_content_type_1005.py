@@ -135,6 +135,7 @@ def test_window_reads_a_word_file_named_doc(qtbot, tmp_path: Path) -> None:
         (".odt", ".odt", "OpenDocument"),
         (".xlsx", ".docx", "Ledger"),
         (".doc", ".docm", ".docm"),
+        (".ppt", ".docx", "PowerPoint"),
     ],
 )
 def test_window_says_what_it_cannot_open(

@@ -770,8 +770,16 @@ class BaseOfficeWindow(QMainWindow):
             registry = get_format_registry()
             if registry.find_adapter(path, kind=kinds.get(app_name), readable=True) is not None:
                 return True
-            owner = {kind: app for app, kind in kinds.items()}.get(registry.detect_kind(path) or "")
-            if owner is not None and owner != app_name:
+            # Another editor is named only if it can read the file.
+            owner = next(
+                (
+                    app
+                    for app, kind in kinds.items()
+                    if registry.find_adapter(path, kind=kind, readable=True) is not None
+                ),
+                None,
+            )
+            if owner is not None:
                 message = safe_tr("“{name}”的内容是 {ext} 格式，请改用 {app} 打开。").format(
                     name=path.name, ext=real, app=owner.capitalize()
                 )
