@@ -257,9 +257,10 @@ class UpdateDialog(QDialog):
         worker.cancelled.connect(self._on_install_cancelled)
         worker.failed.connect(self._on_install_failed)
 
-        worker.finished.connect(thread.quit)
-        worker.finished.connect(worker.deleteLater)
-        thread.finished.connect(thread.deleteLater)
+        # Directly from the worker's thread: closeEvent waits for the thread to end, and a
+        # queued call would wait for closeEvent.
+        worker.finished.connect(thread.quit, Qt.ConnectionType.DirectConnection)
+        # Nothing here deletes itself: _release_install_thread is the only owner.
         thread.finished.connect(self._on_thread_finished)
 
         self._install_thread = thread
@@ -325,10 +326,39 @@ class UpdateDialog(QDialog):
         self._restore_idle_buttons()
 
     def _on_thread_finished(self) -> None:
-        self._is_installing = False
-        self._current_stage = ""
+        if self.sender() not in (None, self._install_thread):
+            return  # closing the dialog has already released that thread
+        self._release_install_thread()
+
+    def _release_install_thread(self, timeout_ms: int = 5000) -> bool:
+        """Wait for the install thread to end, then let go of it and its worker.
+
+        A thread still runs for a moment after its ``finished`` signal. Deleting the worker
+        or the thread in that moment crashed or hung the application, so both are released
+        here, on the UI thread, once the thread is gone. False if it did not end in time.
+        """
+        thread = self._install_thread
+        if thread is not None:
+            if not thread.wait(timeout_ms):
+                return False
+            thread.deleteLater()
         self._install_thread = None
         self._install_worker = None
+        self._is_installing = False
+        self._current_stage = ""
+        return True
+
+    def reject(self) -> None:
+        """Esc cancels a running update, like the Cancel button, and keeps the dialog."""
+        if self._is_installing:
+            self._on_later_clicked()
+            return
+        super().reject()
+
+    def done(self, result: int) -> None:
+        """However the dialog ends, the thread it owns ends first."""
+        self._release_install_thread()
+        super().done(result)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._is_installing:
@@ -337,8 +367,13 @@ class UpdateDialog(QDialog):
                 return
             if self._install_worker is not None:
                 self._install_worker.request_cancel()
-            if self._install_thread is not None and self._install_thread.isRunning():
-                self._install_thread.wait(5000)
+        if not self._release_install_thread():
+            # A stalled download: the dialog has to outlive its thread. It stops at the
+            # next chunk or time-out and the dialog can be closed then.
+            self.btn_later.setEnabled(False)
+            self.lbl_status.setText(safe_tr("正在取消更新..."))
+            event.ignore()
+            return
         super().closeEvent(event)
 
     def retranslate_ui(self) -> None:
