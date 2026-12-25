@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from atboffice.modules.writer.layout.table_layout import CellLayout, TableLayout
-from atboffice.modules.writer.models.document import Cell, Paragraph, Table, info
+from atboffice.modules.writer.models.document import Cell, Document, Paragraph, Table, info
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.table import cell_coords, table_map
 
@@ -81,6 +81,49 @@ def paragraph_ids(cell: Cell) -> set[int]:
                 for inner in row.cells:
                     out |= paragraph_ids(inner)
     return out
+
+
+def paragraph_after(doc: Document, table: Table) -> Paragraph | None:
+    """The paragraph that follows ``table`` in the body, which a floating table is anchored to."""
+    blocks = iter(doc.main.blocks)
+    for block in blocks:
+        if block is table:
+            return next((b for b in blocks if isinstance(b, Paragraph)), None)
+    return None
+
+
+def floats_beside_text(page: Any, frag: Any, x: float, y: float) -> bool:
+    """Whether the table ``frag``, laid out at (``x``, ``y``) of ``page``, is out of the text.
+
+    A table set to float that is taller than its column flows with the text instead.
+    """
+    if frag.table_layout is None or frag.table_layout.table.tbl_pr.tblp is None:
+        return False
+    return any(
+        abs(fb.x - x) < _SAME_ROW and abs(fb.y - y) < _SAME_ROW for fb in page.table_wrap_boxes
+    )
+
+
+def split_floating(page: Any) -> tuple[list[tuple[Any, Any]], dict[int, list[Any]]]:
+    """The floating tables of ``page`` as ``(column, fragment)``, and by id of each column
+    that has any the fragments that flow in it."""
+    floating: list[tuple[Any, Any]] = []
+    flowing: dict[int, list[Any]] = {}
+    if not page.table_wrap_boxes:
+        return floating, flowing
+    for region in page.regions:
+        for col in region.columns:
+            left, top = page.body_left + col.left, page.body_top + col.top
+            found = [
+                frag
+                for frag in col.fragments
+                if frag.table_layout is not None
+                and floats_beside_text(page, frag, left + frag.table_layout.x, top + frag.top)
+            ]
+            if found:
+                floating += [(col, frag) for frag in found]
+                flowing[id(col)] = [f for f in col.fragments if not any(f is g for g in found)]
+    return floating, flowing
 
 
 class _Walker:

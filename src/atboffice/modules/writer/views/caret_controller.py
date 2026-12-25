@@ -65,7 +65,9 @@ from atboffice.modules.writer.views.table_caret import (
     in_floating_table,
     innermost_cell,
     line_edge,
+    paragraph_after,
     paragraph_ids,
+    split_floating,
     vertical_step,
 )
 
@@ -859,13 +861,28 @@ class CaretController(QObject):
                 else min(abs(target_x - left), abs(target_x - right))
             )
 
+        # A floating table takes only the clicks on it: beside and below it is text (#945).
+        floating, flowing = split_floating(page)
+        for col, frag in reversed(floating):  # a later one covers those before it
+            f_left = page.body_left + col.left + frag.table_layout.x
+            f_top = page.body_top + col.top + frag.top
+            if (
+                f_left <= target_x <= f_left + frag.table_layout.width
+                and f_top <= target_y <= f_top + frag.height
+            ):
+                best_col, best_frag = col, frag
+                break
+
+        def _in_flow(col: ColumnFrame) -> list[PageFragment]:
+            return flowing.get(id(col), col.fragments)
+
         regions = sorted(
-            (r for r in page.regions if any(c.fragments for c in r.columns)), key=_region_dist
+            (r for r in page.regions if any(_in_flow(c) for c in r.columns)), key=_region_dist
         )
-        for reg in regions[:1]:
-            for col in sorted((c for c in reg.columns if c.fragments), key=_col_dist)[:1]:
+        for reg in regions[:1] if best_frag is None else ():
+            for col in sorted((c for c in reg.columns if _in_flow(c)), key=_col_dist)[:1]:
                 col_base_y = page.body_top + col.top
-                for frag in col.fragments:
+                for frag in _in_flow(col):
                     f_top = col_base_y + frag.top
                     f_bottom = f_top + frag.height
                     if f_top <= target_y <= f_bottom:
@@ -877,6 +894,10 @@ class CaretController(QObject):
                         best_col, best_frag = col, frag
 
         if best_col is None or best_frag is None:
+            if floating:  # nothing but floating tables: the text they are anchored to
+                anchor = paragraph_after(self.doc, floating[-1][1].table_layout.table)
+                if anchor is not None:
+                    return DocPos(anchor.id, 0)
             first_p = self._first_paragraph()
             return DocPos(first_p.id if first_p else 0, 0)
 
