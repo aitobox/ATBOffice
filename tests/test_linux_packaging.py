@@ -62,6 +62,32 @@ def test_verify_linux_abi_parsers_and_checks() -> None:
     assert any("libmissing.so.9" in v for v in violations)
 
 
+def test_verify_linux_abi_allows_ffmpeg_only_for_plugin() -> None:
+    ffmpeg_libs = [
+        "libavformat.so.58",
+        "libavcodec.so.58",
+        "libswresample.so.3",
+        "libswscale.so.5",
+        "libavutil.so.56",
+    ]
+    plugin_fact = verify_linux_abi.ElfFacts(
+        path="PySide6/qt-plugins/multimedia/libffmpegmediaplugin.so",
+        machine="EM_AARCH64",
+        needed=ffmpeg_libs,
+        versions={"GLIBC_2.30", "GLIBCXX_3.4.28"},
+    )
+    assert verify_linux_abi.check_bundle_elf_facts([plugin_fact], "arm64", set()) == []
+
+    app_fact = verify_linux_abi.ElfFacts(
+        path="ATBOffice",
+        machine="EM_AARCH64",
+        needed=["libc.so.6", "libavcodec.so.58"],
+        versions={"GLIBC_2.30", "GLIBCXX_3.4.28"},
+    )
+    app_violations = verify_linux_abi.check_bundle_elf_facts([app_fact], "arm64", set())
+    assert any("libavcodec.so.58" in v for v in app_violations)
+
+
 @pytest.mark.parametrize("tag", ["v1.4.0", "1.4.0"])
 def test_render_aur_pkgbuild_and_srcinfo(tag: str) -> None:
     checksum = "a" * 64

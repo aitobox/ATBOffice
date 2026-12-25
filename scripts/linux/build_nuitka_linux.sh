@@ -157,6 +157,10 @@ if [ ! -x "$DIST_DIR/$APP_NAME" ]; then
     exit 1
 fi
 
+# Prune embedded KMS/DRM framebuffer plugins (eglfs); desktop Linux uses Wayland/X11/offscreen
+# and Nuitka omits libQt6EglFsKmsGbmSupport.so.6 for libqeglfs-kms-integration.so.
+rm -rf "$DIST_DIR/PySide6/qt-plugins/egldeviceintegrations"
+
 # Optional hook to copy helper binaries, compile .mo catalogs, or prune bundle files.
 if [ -n "${PRE_PACKAGE_HOOK:-}" ]; then
     if [ ! -x "$PRE_PACKAGE_HOOK" ]; then

@@ -138,6 +138,29 @@ OPTIONAL_PLUGIN_HOST_LIBS: dict[str, frozenset[str]] = {
             "libgstpbutils-1.0.so.0",
         }
     ),
+    "libffmpegmediaplugin.so": frozenset(
+        {
+            "libavformat.so.58",
+            "libavformat.so.59",
+            "libavformat.so.60",
+            "libavformat.so.61",
+            "libavcodec.so.58",
+            "libavcodec.so.59",
+            "libavcodec.so.60",
+            "libavcodec.so.61",
+            "libswresample.so.3",
+            "libswresample.so.4",
+            "libswresample.so.5",
+            "libswscale.so.5",
+            "libswscale.so.6",
+            "libswscale.so.7",
+            "libswscale.so.8",
+            "libavutil.so.56",
+            "libavutil.so.57",
+            "libavutil.so.58",
+            "libavutil.so.59",
+        }
+    ),
 }
 
 _NEEDED_RE = re.compile(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]")
