@@ -11,13 +11,18 @@ Office face itself is missing, so a real Office font is always preferred.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import sys
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
+from PySide6.QtCore import QByteArray
 from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QGuiApplication
+
+from atboffice.utils.sfnt import COLLECTION, FontFormatError, rename_font
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +216,80 @@ def _invalidate_font_caches() -> None:
     _FONT_FAMILY_MAP.clear()
     _TEXT_FAMILIES_CACHE.clear()
     _glyph_fallbacks = None
+    _GLYPH_CACHE.clear()
+
+
+@dataclass
+class _EmbeddedFont:
+    """A font of an open document, registered under the name the document uses."""
+
+    family: str
+    font_id: int
+    families: list[str]
+    users: int = 1
+
+
+_EMBEDDED: dict[str, _EmbeddedFont] = {}
+
+
+def embedded_family(family: str) -> str | None:
+    """The registered family of the embedded font a document calls ``family``, if any."""
+    name = family.casefold()
+    for font in _EMBEDDED.values():
+        if font.family.casefold() == name:
+            return family if family in font.families else font.families[0]
+    return None
+
+
+def register_embedded_font(family: str, style: str, font: bytes) -> str | None:
+    """Make ``font`` available as ``family``; the key for :func:`release_embedded_font`.
+
+    None when the family is installed, as the installed face is the complete one, when Qt
+    cannot read the font, or without a QGuiApplication. ``style`` is "Regular", "Bold",
+    "Italic" or "Bold Italic".
+    """
+    if QGuiApplication.instance() is None:
+        return None
+    digest = hashlib.sha256(font).hexdigest()
+    key = f"{family.casefold()}/{style}/{digest}"
+    known = _EMBEDDED.get(key)
+    if known is not None:
+        known.users += 1
+        return key
+    if embedded_family(family) is None and family.casefold() in {
+        name.casefold() for name in QFontDatabase.families()
+    }:
+        return None
+    if font[:4] != COLLECTION:
+        try:
+            font = rename_font(font, family, style, f"Embedded-{digest[:16]}")
+        except FontFormatError as exc:
+            logger.warning("Embedded font %s is not used: %s", family, exc)
+            return None
+    font_id = QFontDatabase.addApplicationFontFromData(QByteArray(font))
+    families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+    if not families:
+        logger.warning("Embedded font %s is not used: Qt cannot read it", family)
+        if font_id >= 0:
+            QFontDatabase.removeApplicationFont(font_id)
+        return None
+    _EMBEDDED[key] = _EmbeddedFont(family, font_id, families)
+    _invalidate_font_caches()
+    return key
+
+
+def release_embedded_font(key: str) -> None:
+    """Give up one use of a registered font; the last one removes it."""
+    font = _EMBEDDED.get(key)
+    if font is None:
+        return
+    font.users -= 1
+    if font.users > 0:
+        return
+    del _EMBEDDED[key]
+    if QGuiApplication.instance() is not None:
+        QFontDatabase.removeApplicationFont(font.font_id)
+    _invalidate_font_caches()
 
 
 def _ensure_system_cjk_fonts(*, force: bool = False) -> list[str]:
@@ -640,6 +719,10 @@ def resolve_font_family(family: str) -> str:
         return cached
     if QGuiApplication.instance() is None:
         return family
+    embedded = embedded_family(family) if _EMBEDDED else None
+    if embedded is not None:
+        _FONT_FAMILY_MAP[family] = embedded
+        return embedded
 
     if not _should_scan_system_fonts():
         # System font scanning is disabled: only resolve bundled fonts & static substitution tables.
@@ -945,7 +1028,11 @@ def text_font_families(family: str, design: str | None = None) -> list[str]:
             *_CJK_FONT_FALLBACKS.get(family, ()),
             *_DESIGN_FALLBACKS[design],
         ]
-        if family not in available:
+        embedded = embedded_family(family) if _EMBEDDED else None
+        if embedded is not None:
+            available.add(embedded)
+            candidates.insert(0, embedded)
+        elif family not in available:
             lower_match = _AVAILABLE_FONT_FAMILIES_LOWER.get(family.casefold())
             if lower_match:
                 candidates.insert(0, lower_match)
@@ -970,7 +1057,7 @@ _ARIAL_STAND_IN = ("tw cen mt",)
 def slide_font_families(family: str) -> list[str]:
     """:func:`text_font_families` with the stand-ins PowerPoint picks, for slide text."""
     out = text_font_families(family)
-    if QGuiApplication.instance() is None:
+    if QGuiApplication.instance() is None or embedded_family(family) is not None:
         return out
     name = family.casefold()
     stand_in = (
@@ -998,7 +1085,7 @@ _STAND_IN_SCALE: dict[str, float] = {
 def stand_in_scale(family: str | None) -> float:
     """Size factor for the face drawn in place of ``family``; 1.0 when it is installed."""
     scale = _STAND_IN_SCALE.get(family or "", 1.0)
-    if scale == 1.0 or QGuiApplication.instance() is None:
+    if scale == 1.0 or QGuiApplication.instance() is None or embedded_family(family or ""):
         return 1.0
     return 1.0 if family in set(scan_system_fonts()) | _BUNDLED_FAMILIES else scale
 

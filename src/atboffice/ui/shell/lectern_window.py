@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QCursor, QFont, QResizeEvent, QShowEvent
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
@@ -4183,7 +4183,22 @@ class LecternWindow(BaseOfficeWindow):
                 )
             raise bind_err
 
+        fonts = candidate_pres.props.get("_embedded_fonts")
+        if fonts is not None:
+            fonts.when_ready(lambda: self._show_embedded_fonts(fonts))
         return True
+
+    def _show_embedded_fonts(self, fonts: Any) -> None:
+        """Redraw the deck once large fonts it brought along are unpacked (#976)."""
+        if not is_alive(self):
+            return
+        view = self.presentation_view.workspace
+        if view.presentation.props.get("_embedded_fonts") is not fonts:
+            return  # another deck is open by now
+        if view.canvas_view._active_text_editor() is not None:
+            QTimer.singleShot(1000, self, lambda: self._show_embedded_fonts(fonts))
+            return
+        view.refresh_from_model()
 
     def _cleanup_active_editing_and_overlays(self) -> None:
         """Close active text editor, comment cards, or running slideshow before opening."""

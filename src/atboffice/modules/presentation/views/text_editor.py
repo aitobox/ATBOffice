@@ -792,6 +792,13 @@ def resolve_color(color_name: str | None) -> QColor:
     return QColor(apply_color_mods(hex_val, mods) if mods else hex_val)
 
 
+def _first_line_rise(doc: QTextDocument) -> float:
+    """How far the face of the first line reaches above the text, for lines of a set height."""
+    layout = doc.begin().layout()
+    line = layout.lineAt(0)
+    return max(0.0, -(layout.position().y() + line.y())) if line.isValid() else 0.0
+
+
 def overflow_clip(text_rect: QRectF) -> QRectF:
     """Clip for wrapped text: rows past the bottom are cut, glyphs wider than the box are not.
 
@@ -1371,8 +1378,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 # spill out at the sides (overflow_clip keeps the bottom edge).
                 spill = 0.0 if not text_body.wrap else avail_w
                 draw_w = avail_w if text_body.wrap else max(avail_w, target_doc.size().width())
+                # A face taller than its line (#976) keeps the tops of its capitals.
+                rise = _first_line_rise(target_doc)
                 target_doc.drawContents(
-                    painter, QRectF(-spill, 0.0, draw_w + 2 * spill, max(avail_h, doc_h))
+                    painter,
+                    QRectF(-spill, -rise, draw_w + 2 * spill, max(avail_h, doc_h) + rise),
                 )
                 paint_custom_underlines(painter, target_doc)
             painter.restore()
