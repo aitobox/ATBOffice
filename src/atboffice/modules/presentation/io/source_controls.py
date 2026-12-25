@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 _A = f"{{{NS_A}}}"
 _P = f"{{{NS_P}}}"
 _R = f"{{{mce.NS_R}}}"
-_REL_VML = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"
+REL_VML = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"
 _SIZE_TOLERANCE = 0.05  # points; the model rounds frames to 0.01
 #: What the control can say about its preview, so a change of it is written into the control.
 _CARRIED = ("id", "name", "alt", "x", "y", "w", "h")
@@ -189,19 +189,31 @@ class ControlWriter:
                         el.set(name, str(pt_to_emu(value)))
         # PowerPoint 2010 places the control by its VML shape.
         for spid in {el.get("spid") for el in controls} - {None, ""}:
-            self._move_vml_shape(str(spid), shape)
+            rect = (shape.x, shape.y, shape.w, shape.h)
+            if not move_slide_vml_shape(
+                self._writer, self._slide_rels, self._slide_part, str(spid), rect
+            ):
+                logger.warning("Control %s has no VML shape to move", shape.name)
 
-    def _move_vml_shape(self, spid: str, shape: Any) -> None:
-        for part in self._slide_rels.parts(self._slide_part, _REL_VML).values():
-            try:
-                old = self._writer.read_part(part)
-            except KeyError:
-                continue  # the file names a drawing it does not have
-            new = move_vml_shape(old, spid, (shape.x, shape.y, shape.w, shape.h))
-            if new != old:
-                self._writer.set_content(part, new)
-                return
-        logger.warning("Control %s has no VML shape to move", shape.name)
+
+def move_slide_vml_shape(
+    writer: PackageWriter,
+    slide_rels: RelationshipBuilder,
+    slide_part: str,
+    spid: str,
+    rect: tuple[float, float, float, float],
+) -> bool:
+    """Move the shape ``spid`` in the VML drawings of a slide; False when none was moved."""
+    for part in slide_rels.parts(slide_part, REL_VML).values():
+        try:
+            old = writer.read_part(part)
+        except KeyError:
+            continue  # the file names a drawing it does not have
+        new = move_vml_shape(old, spid, rect)
+        if new != old:
+            writer.set_content(part, new)
+            return True
+    return False
 
 
 def move_vml_shape(vml: bytes, spid: str, rect: tuple[float, float, float, float]) -> bytes:

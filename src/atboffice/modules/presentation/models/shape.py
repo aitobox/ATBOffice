@@ -9,6 +9,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
+from atboffice.drawing.effect_list import effects_from_dict
 from atboffice.modules.presentation.models.media_item import MediaItem
 from atboffice.modules.presentation.models.text import TextBody
 
@@ -284,6 +285,9 @@ class Shape:
     line: Line = field(default_factory=_UnsetLine)
     shadow: Shadow | None = None
     glow: dict[str, Any] | None = None
+    # The other effects (reflection, soft edges, ...) as markup by element name; they are kept
+    # for saving and not drawn. See atboffice.drawing.effect_list.
+    effects: dict[str, str] | None = None
     placeholder: PlaceholderInfo | None = None
     text: TextBody | None = None
     adj: dict[str, Any] | None = None
@@ -301,6 +305,8 @@ class Shape:
     custom_path: dict[str, Any] | None = None
     cxn_start: dict[str, Any] | None = None
     cxn_end: dict[str, Any] | None = None
+    # Loaded from a p:cxnSp, and saved as one whatever its geometry and ends are.
+    cxn: bool = False
     # Picture "Set Transparent Color": hex colour rendered fully transparent (a:clrChange)
     clr_change: str | None = None
     # Picture color adjustments: brightness/contrast in [-1.0, 1.0],
@@ -323,6 +329,8 @@ class Shape:
     alt_content: Any = field(default=None, repr=False, compare=False)
     # SourceFrame of a loaded chart or diagram: its parts are kept while nobody edits it.
     source_frame: Any = field(default=None, repr=False, compare=False)
+    # SourceObject of a loaded embedded or linked file: its frame is kept while nobody edits it.
+    source_object: Any = field(default=None, repr=False, compare=False)
     # SourceControl this picture is the preview of: the ActiveX control is saved, not the picture.
     source_control: Any = field(default=None, repr=False, compare=False)
 
@@ -421,6 +429,8 @@ class Shape:
             d["effectRef"] = self.effect_ref
         if self.glow:
             d["glow"] = dict(self.glow)
+        if self.effects:
+            d["fx"] = dict(self.effects)
         if self.placeholder:
             d["ph"] = self.placeholder.to_dict()
         if self.text:
@@ -453,6 +463,8 @@ class Shape:
             d["cxn_start"] = copy.deepcopy(self.cxn_start)
         if self.cxn_end:
             d["cxn_end"] = copy.deepcopy(self.cxn_end)
+        if self.cxn:
+            d["cxn"] = True
         if self.clr_change:
             d["clr_change"] = self.clr_change
         if abs(self.brightness) > 1e-4:
@@ -489,6 +501,7 @@ class Shape:
             effect_ref=int(data.get("effectRef") or 0),
             hidden=bool(data.get("hidden", False)),
             glow=dict(data["glow"]) if data.get("glow") else None,
+            effects=effects_from_dict(data.get("fx")),
             placeholder=PlaceholderInfo.from_dict(data.get("ph")),
             text=TextBody.from_dict(data.get("tx")) if "tx" in data else None,
             adj=dict(data.get("adj")) if data.get("adj") else None,
@@ -505,6 +518,7 @@ class Shape:
             custom_path=copy.deepcopy(data.get("custom_path")),
             cxn_start=copy.deepcopy(data.get("cxn_start")) if data.get("cxn_start") else None,
             cxn_end=copy.deepcopy(data.get("cxn_end")) if data.get("cxn_end") else None,
+            cxn=bool(data.get("cxn", False)),
             clr_change=data.get("clr_change"),
             brightness=float(data.get("brightness", 0.0) or 0.0),
             contrast=float(data.get("contrast", 0.0) or 0.0),

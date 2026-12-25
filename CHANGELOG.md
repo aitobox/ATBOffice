@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Lectern (presentations)**: Fonts embedded in a presentation are used while it is open, also those PowerPoint compressed (Epic #972, #976). An installed font of the same name is preferred.
 - **Ledger (spreadsheets)**: Excel parity, round 6 (Epic #965, #970):
   - Insert > Sparklines: line, column and win/loss charts inside cells. Sparklines of opened files are now shown and printed, and move with their cells.
   - Review: Traditional to Simplified, Simplified to Traditional and Chinese Conversion for the selected cells or the whole sheet. Formulas stay as they are.
@@ -30,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Lectern (presentations)**: PowerPoint parity, round 7 (Epic #972, fixes #973–#975, #977):
+  - Embedded and linked files (OLE objects) stay in the presentation when their slide is edited, and show their preview picture.
+  - Reflections, inner shadows, soft edges, blurs and text glows are kept when a slide is edited. They are not drawn yet.
+  - Straight and custom connectors stay connectors when a slide is edited, and keep their theme effect.
+  - EMF pictures with a border made of lines and curves are no longer covered by it, and the tops of tall letters are no longer cut off.
 - **Ledger (spreadsheets)**: Excel parity, round 6 (Epic #965, fixes #966–#969, #971):
   - Saving keeps an empty workbook protection element, the zoom of every view, right-to-left sheets and the gridline colour. A newly protected sheet states only what differs from the defaults, and a protected sheet that does not mention objects lets them be edited, as Excel does.
   - On screens at 200%, columns of workbooks in DengXian and automatic rows in Microsoft YaHei and Trebuchet MS have Excel's size.

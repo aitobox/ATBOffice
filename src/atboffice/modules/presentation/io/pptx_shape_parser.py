@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import logging
 import math
 import posixpath
 import re
 from typing import Any
 
+from atboffice.drawing.effect_list import read_effects
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.pptx_common import (
@@ -36,7 +38,13 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
+from atboffice.modules.presentation.io.source_controls import REL_VML
 from atboffice.modules.presentation.io.source_frames import source_frame
+from atboffice.modules.presentation.io.source_objects import (
+    SourceObject,
+    object_elements,
+    vml_picture_rid,
+)
 from atboffice.modules.presentation.models.designs import (
     COLOR_SLOT_MAP,
     ColorScheme,
@@ -66,6 +74,9 @@ from atboffice.modules.presentation.models.text import (
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
+
+#: The effects of shapes with a model of their own; the others are kept as they were read.
+SHAPE_EFFECTS = frozenset({"glow", "outerShdw"})
 
 _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "default": "blockList",  # Office's Basic Block List
@@ -580,6 +591,7 @@ class PptxShapeParserMixin:
             line=line,
             shadow=shadow,
             glow=glow,
+            effects=read_effects(sp_pr, SHAPE_EFFECTS),
             placeholder=placeholder,
             text=text_body,
             adj=shape_adj,
@@ -588,6 +600,7 @@ class PptxShapeParserMixin:
             custom_path=custom_path,
             cxn_start=cxn_start,
             cxn_end=cxn_end,
+            cxn=_local_tag(elem.tag) == "cxnSp",
         )
         effect_ref = _get_child(style_elem, "effectRef") if style_elem is not None else None
         if effect_ref is not None and (
@@ -791,6 +804,7 @@ class PptxShapeParserMixin:
             line=pic_line,
             shadow=pic_shadow,
             glow=pic_glow,
+            effects=read_effects(sp_pr, SHAPE_EFFECTS),
             adj=pic_adj,
             custom_path=pic_custom,
             media=media_key,
@@ -919,16 +933,27 @@ class PptxShapeParserMixin:
             return chart_shape
 
         # 1.4 An embedded or linked file, shown by its picture
-        ole_elem = _get_child(graphic_data, "oleObj")
-        ole_pic = _get_child(ole_elem, "pic")
-        if ole_elem is not None and ole_pic is not None:
-            face = self._parse_shape(ole_pic, slide_path, rel_map or {})
-            if face is not None:
-                face.id, face.name = frame_id or face.id, frame_name or "Object"
-                if xfrm is not None:
-                    face.x, face.y, face.w, face.h, face.rot = x, y, w, h, rot
-                face.ole = self._parse_ole(ole_elem, slide_path, rel_map or {})
-                return face
+        ole_elems = object_elements(graphic_data)
+        if ole_elems:
+            ole_elem = next((el for el in ole_elems if _get_child(el, "pic") is not None), None)
+            face = None
+            if ole_elem is not None:
+                ole_pic = _get_child(ole_elem, "pic")
+                assert ole_pic is not None
+                face = self._parse_shape(ole_pic, slide_path, rel_map or {})
+            ole_elem = ole_elem if ole_elem is not None else ole_elems[0]
+            ole = self._parse_ole(ole_elem, slide_path, rel_map or {})
+            if face is None:
+                name = str((ole or {}).get("name") or ole_elem.get("name") or "Object")
+                face = self._object_face(ole_elem.get("spid") or "", name, w, h, slide_path)
+            face.id, face.name = frame_id or face.id, frame_name or "Object"
+            if xfrm is not None:
+                face.x, face.y, face.w, face.h, face.rot = x, y, w, h, rot
+            face.ole = ole
+            face.source_object = SourceObject(
+                ET.tostring(elem, encoding="unicode", with_tail=False), self.package, slide_path
+            )
+            return face
 
         # 1.5 Check if graphicData has diagram / SmartArt
         g_uri = _get_attr(graphic_data, "uri") or ""
@@ -1166,6 +1191,46 @@ class PptxShapeParserMixin:
             rot=rot,
             tbl=tbl_dict,
         )
+
+    def _object_face(self, spid: str, name: str, w: float, h: float, slide_path: str) -> Shape:
+        """The picture of an object without a ``<p:pic>``: its VML shape's, or a stand-in."""
+        media = self._vml_picture(spid, slide_path)
+        if media is None:
+            from atboffice.modules.presentation.tools.embedded_objects import object_picture
+
+            data = object_picture(name, (w, h))
+            media = f"object_{hashlib.sha256(data).hexdigest()[:16]}.png"
+            self.media_map[media] = data
+        return Shape(
+            id="ole_1",
+            type="image",
+            media=media,
+            media_item=MediaItem(
+                media_type="image",
+                media_path=media,
+                poster_path=media,
+                poster_bytes=self.media_map[media],
+            ),
+            fill=Fill.none(),
+            line=Line.none(),
+        )
+
+    def _vml_picture(self, spid: str, slide_path: str) -> str | None:
+        """The media part the VML shape ``spid`` of the slide shows, or None."""
+        if not spid:
+            return None
+        for rel in self.package.get_relationships(slide_path):
+            if rel.type != REL_VML or rel.is_external:
+                continue
+            part = _resolve_path(slide_path, rel.target)
+            if not self.package.has_part(part):
+                continue
+            rid = vml_picture_rid(self.package.read_part(part), spid)
+            for image in self.package.get_relationships(part) if rid else ():
+                if image.id == rid and not image.is_external:
+                    media = _resolve_path(part, image.target)
+                    return media if self._read_media_part(media) is not None else None
+        return None
 
     def _parse_ole(
         self, elem: ET.Element, slide_path: str, rel_map: dict[str, Any]
@@ -1501,6 +1566,7 @@ class PptxShapeParserMixin:
             w=w,
             h=h,
             rot=rot,
+            effects=read_effects(grp_sp_pr),
             kids=kids,
         )
 

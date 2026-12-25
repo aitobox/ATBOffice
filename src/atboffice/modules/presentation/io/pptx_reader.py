@@ -86,6 +86,7 @@ from atboffice.modules.presentation.models.shape import (
     iter_shapes,
 )
 from atboffice.modules.presentation.models.slide import Slide
+from atboffice.utils.embedded_fonts import EmbeddedFonts, FontSource
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import SourcePackage
 from atboffice.vfs.strict_ooxml import is_strict_part, transitional_view
@@ -181,6 +182,9 @@ class PptxReader(
         pres_rels = self.package.get_relationships(pres_part)
         rel_by_id = {r.id: r for r in pres_rels}
 
+        # 3.1 Fonts the deck brings along
+        self._register_embedded_fonts(pres_part, pres_xml, rel_by_id, pres)
+
         # 4. Parse Themes
         self._parse_themes(pres_part, pres_rels, pres)
 
@@ -254,6 +258,9 @@ class PptxReader(
         part_to_id = {part: sid for sid, part in slide_part_map.items()}
         resolve_slide_jumps(pres.slides, part_to_id)
         for slide in pres.slides:
+            for sh in iter_shapes(slide.shapes):
+                if sh.source_object is not None:
+                    sh.source_object.note(sh)  # its link and place are settled now
             slide._original_state = slide.to_dict()
 
         read_deck_lists(pres_xml, pres, slide_by_rid)
@@ -271,6 +278,34 @@ class PptxReader(
 
         pres.load_warnings = list(self._warnings)
         return pres
+
+    def _register_embedded_fonts(
+        self, pres_part: str, pres_xml: ET.Element, rel_by_id: dict[str, Any], pres: Presentation
+    ) -> None:
+        """Make the fonts of ``<p:embeddedFontLst>`` available while the deck is open (#976)."""
+        styles = {
+            "regular": "Regular",
+            "bold": "Bold",
+            "italic": "Italic",
+            "boldItalic": "Bold Italic",
+        }
+        font_list = _get_child(pres_xml, "embeddedFontLst")
+        sources: list[FontSource] = []
+        for entry in _get_children(font_list, "embeddedFont") if font_list is not None else []:
+            family = _get_attr(_get_child(entry, "font"), "typeface") or ""
+            for child in entry:
+                style = styles.get(_local_tag(child.tag))
+                rel = rel_by_id.get(_get_attr(child, "id") or "") if style else None
+                if not family or style is None or rel is None or rel.is_external:
+                    continue
+                part = _resolve_path(pres_part, rel.target)
+                if self.package.has_part(part):
+                    data = self.package.read_part(part)
+                    sources.append(FontSource(family, style, data, part))
+        if sources:
+            fonts = EmbeddedFonts()
+            fonts.load(sources)
+            pres.props["_embedded_fonts"] = fonts
 
     def _load_custom_layouts(self, pres: Presentation, m_info: MasterInfo) -> None:
         """Give the master's design the layouts a person added to it (#812)."""

@@ -105,6 +105,7 @@ PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
 PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
 PROP_TEXT_GRAD = QTextFormat.Property.UserProperty + 18
 PROP_TEXT_OUTLINE = QTextFormat.Property.UserProperty + 40
+PROP_TEXT_EFFECTS = QTextFormat.Property.UserProperty + 44  # 41-43: text_underline
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -698,6 +699,12 @@ def _apply_run_cap_and_grad(
         char_fmt.setProperty(PROP_TEXT_OUTLINE, json.dumps(run.outline))
 
 
+def _effects_from_prop(cf: QTextCharFormat) -> dict[str, str] | None:
+    """Read back the effects that are only kept for saving (#974)."""
+    raw = str(cf.property(PROP_TEXT_EFFECTS)) if cf.hasProperty(PROP_TEXT_EFFECTS) else ""
+    return json.loads(raw) if raw else None
+
+
 def _outline_from_prop(cf: QTextCharFormat) -> dict[str, Any] | None:
     """Read back the run outline stored on a character format."""
     raw = str(cf.property(PROP_TEXT_OUTLINE)) if cf.hasProperty(PROP_TEXT_OUTLINE) else ""
@@ -783,6 +790,13 @@ def resolve_color(color_name: str | None) -> QColor:
     base, mods = split_color_token(color_name)
     hex_val = preset_map.get(base.lower(), "#000000")
     return QColor(apply_color_mods(hex_val, mods) if mods else hex_val)
+
+
+def _first_line_rise(doc: QTextDocument) -> float:
+    """How far the face of the first line reaches above the text, for lines of a set height."""
+    layout = doc.begin().layout()
+    line = layout.lineAt(0)
+    return max(0.0, -(layout.position().y() + line.y())) if line.isValid() else 0.0
 
 
 def overflow_clip(text_rect: QRectF) -> QRectF:
@@ -1364,8 +1378,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 # spill out at the sides (overflow_clip keeps the bottom edge).
                 spill = 0.0 if not text_body.wrap else avail_w
                 draw_w = avail_w if text_body.wrap else max(avail_w, target_doc.size().width())
+                # A face taller than its line (#976) keeps the tops of its capitals.
+                rise = _first_line_rise(target_doc)
                 target_doc.drawContents(
-                    painter, QRectF(-spill, 0.0, draw_w + 2 * spill, max(avail_h, doc_h))
+                    painter,
+                    QRectF(-spill, -rise, draw_w + 2 * spill, max(avail_h, doc_h) + rise),
                 )
                 paint_custom_underlines(painter, target_doc)
             painter.restore()
@@ -1592,6 +1609,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setFontStrikeOut(True)
                 if getattr(run, "shadow", False):
                     char_fmt.setProperty(PROP_TEXT_SHADOW, True)
+                if run.effects:
+                    char_fmt.setProperty(PROP_TEXT_EFFECTS, json.dumps(run.effects))
                 if run.font_ea:
                     char_fmt.setProperty(PROP_TEXT_FONT_EA, str(run.font_ea))
                 if run.field:
@@ -1830,6 +1849,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             spc=letter_spacing_from_format(cf),
                             grad=grad_val,
                             outline=_outline_from_prop(cf),
+                            effects=_effects_from_prop(cf),
                         )
                     )
                 it += 1

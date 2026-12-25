@@ -482,8 +482,11 @@ class MetafilePlayer:
             return
 
         cpts = [self.pt(p[0], p[1]) for p in all_pts]
-        path = QPainterPath()
-        path.moveTo(QPointF(cpts[0][0], cpts[0][1]))
+        # PolyBezierTo in a path goes on with its outline; a new one would not close with it.
+        joined = from_current and self.in_path and self.path is not None
+        path = self.path if joined and self.path is not None else QPainterPath()
+        if not joined or path.elementCount() == 0:
+            path.moveTo(QPointF(cpts[0][0], cpts[0][1]))
 
         i = 1
         while i + 2 < len(cpts):
@@ -498,6 +501,8 @@ class MetafilePlayer:
         self.state.x = last[0]
         self.state.y = last[1]
 
+        if joined:
+            return
         if self.in_path:
             self.path.addPath(path)
         else:

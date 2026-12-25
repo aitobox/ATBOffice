@@ -9,8 +9,10 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 
+from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
+from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
 from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
@@ -102,7 +104,9 @@ def shape_properties_to_xml(
         embed_rid = media_resolver(shape.fill.image_path)
     fill_xml = fill_to_xml(shape.fill, design=design, embed_rid=embed_rid)
     line_xml = "" if _line_is_inherited(shape) else line_to_xml(shape.line, design=design)
-    shadow_xml = shadow_to_xml(shape.shadow, design=design, glow=getattr(shape, "glow", None))
+    shadow_xml = shadow_to_xml(
+        shape.shadow, design=design, glow=getattr(shape, "glow", None), kept=shape.effects
+    )
 
     xml_3d = (getattr(shape, "scene3d", None) or {}).get("xml", "")
 
@@ -401,6 +405,11 @@ def shape_to_xml(
     if preserved is not None:
         return preserved
 
+    objects = OBJECT_FRAMES.get()
+    kept_object = objects.to_xml(shape, id_resolver) if objects is not None else None
+    if kept_object is not None:
+        return kept_object
+
     def body() -> str:
         xml = _shape_body_to_xml(shape, id_resolver, design, media_resolver, lang)
         return decorate_cnvpr(xml, shape, media_resolver)
@@ -474,7 +483,10 @@ def _shape_body_to_xml(
             f'<a:chOff x="{pt_to_emu(shape.x)}" y="{pt_to_emu(shape.y)}"/>'
             f'<a:chExt cx="{pt_to_emu(shape.w)}" cy="{pt_to_emu(shape.h)}"/>'
         )
-        grp_sp_pr = f"<p:grpSpPr>{transform_to_xml(shape, 'a:xfrm', ext_xml)}</p:grpSpPr>"
+        effects_xml = merged_effects_xml({}, shape.effects)
+        grp_sp_pr = (
+            f"<p:grpSpPr>{transform_to_xml(shape, 'a:xfrm', ext_xml)}{effects_xml}</p:grpSpPr>"
+        )
         kids_xml = "".join(
             shape_to_xml(
                 k,
@@ -534,7 +546,11 @@ def _shape_body_to_xml(
         or "bentConnector" in shape.geom
         or "curvedConnector" in shape.geom
     )
-    if shape.is_connector and (shape.cxn_start or shape.cxn_end or is_named_conn):
+    # A p:cxnSp has no text, so a loaded connector somebody typed into becomes a p:sp.
+    was_connector = shape.cxn and (shape.text is None or shape.text.is_empty())
+    if was_connector or (
+        shape.is_connector and (shape.cxn_start or shape.cxn_end or is_named_conn)
+    ):
         c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
         cxn_tags = []
         for tag, end in (("a:stCxn", shape.cxn_start), ("a:endCxn", shape.cxn_end)):
@@ -545,8 +561,11 @@ def _shape_body_to_xml(
                 cxn_tags.append(f'<{tag} id="{num_id}" idx="{idx}"/>')
         c_nv_cxn_pr = f"<p:cNvCxnSpPr>{''.join(cxn_tags)}</p:cNvCxnSpPr>"
         nv_cxn_sp_pr = f"<p:nvCxnSpPr>{c_nv_pr}{c_nv_cxn_pr}<p:nvPr/></p:nvCxnSpPr>"
-        sp_pr = shape_properties_to_xml(shape, design=design, tag="p:spPr")
-        return f"<p:cxnSp>{nv_cxn_sp_pr}{sp_pr}</p:cxnSp>"
+        sp_pr = shape_properties_to_xml(
+            shape, design=design, tag="p:spPr", media_resolver=media_resolver
+        )
+        # Strict schema order: nvCxnSpPr -> spPr -> style -> extLst
+        return f"<p:cxnSp>{nv_cxn_sp_pr}{sp_pr}{_effect_style_xml(shape)}</p:cxnSp>"
 
     # 4.2 Standard Shapes & Text Boxes
     is_tx_box = shape.type == "text" and not shape.placeholder
