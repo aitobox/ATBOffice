@@ -23,6 +23,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     SheetDataModel,
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+from atboffice.utils.gc_pause import paused_gc
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,73 @@ def _map_border_style(book: Any, line_style: int, color_index: int) -> BorderSty
     return BorderStyle(style=style, color=color)
 
 
+def _style_template(book: Any, xf_idx: int) -> CellData:
+    """An empty cell with the formatting of the XF record ``xf_idx``."""
+    cell_data = CellData()
+    try:
+        xf = book.xf_list[xf_idx]
+        font = book.font_list[xf.font_index]
+
+        # Number format
+        fmt_obj = book.format_map.get(xf.format_key)
+        if fmt_obj and fmt_obj.format_str:
+            cell_data.format_code = fmt_obj.format_str
+
+        # Font styles
+        cell_data.bold = bool(getattr(font, "bold", 0))
+        cell_data.italic = bool(getattr(font, "italic", 0))
+        cell_data.underline = bool(getattr(font, "underlined", 0))
+        cell_data.strike = bool(getattr(font, "struck_out", 0))
+        if getattr(font, "name", None):
+            cell_data.font_family = font.name
+        if getattr(font, "height", None):
+            cell_data.font_size = max(6, int(round(font.height / 20.0)))
+
+        fg_color = _rgb_from_color_index(book, getattr(font, "colour_index", 0))
+        if fg_color:
+            cell_data.fg_color = fg_color
+
+        # Background
+        bg = getattr(xf, "background", None)
+        if bg:
+            bg_cidx = getattr(bg, "background_colour_index", 0)
+            bg_color = _rgb_from_color_index(book, bg_cidx)
+            if bg_color:
+                cell_data.bg_color = bg_color
+
+        protection = getattr(xf, "protection", None)
+        if protection is not None:
+            cell_data.locked = bool(protection.cell_locked)
+            cell_data.hidden = bool(protection.formula_hidden)
+
+        # Alignment
+        align = getattr(xf, "alignment", None)
+        if align:
+            cell_data.align_h = _map_hor_align(getattr(align, "hor_align", 0))
+            cell_data.align_v = _map_vert_align(getattr(align, "vert_align", 2))
+            cell_data.wrap_text = bool(getattr(align, "text_wrapped", 0))
+            cell_data.indent = int(getattr(align, "indent_level", 0))
+
+        # Borders
+        border = getattr(xf, "border", None)
+        if border:
+            cell_data.border_left = _map_border_style(
+                book, border.left_line_style, border.left_colour_index
+            )
+            cell_data.border_right = _map_border_style(
+                book, border.right_line_style, border.right_colour_index
+            )
+            cell_data.border_top = _map_border_style(
+                book, border.top_line_style, border.top_colour_index
+            )
+            cell_data.border_bottom = _map_border_style(
+                book, border.bottom_line_style, border.bottom_colour_index
+            )
+    except Exception:
+        logger.debug("Could not read the cell format %s", xf_idx, exc_info=True)
+    return cell_data
+
+
 def _extract_cell_data(
     book: Any,
     sheet: Any,
@@ -108,6 +176,7 @@ def _extract_cell_data(
     ctype: int,
     raw_val: Any,
     has_formatting: bool,
+    styles: dict[int, CellData],
 ) -> CellData | None:
     """Extract and style a single cell from raw xlrd row values."""
     if ctype == xlrd.XL_CELL_EMPTY:
@@ -141,72 +210,24 @@ def _extract_cell_data(
     else:
         value = raw_val
 
-    cell_data = CellData(value=value, format_code=format_code)
-
     if has_formatting:
         try:
             xf_idx = sheet.cell_xf_index(r, c)
-            xf = book.xf_list[xf_idx]
-            font = book.font_list[xf.font_index]
-
-            # Number format
-            if format_code == "General":
-                fmt_obj = book.format_map.get(xf.format_key)
-                if fmt_obj and fmt_obj.format_str:
-                    cell_data.format_code = fmt_obj.format_str
-
-            # Font styles
-            cell_data.bold = bool(getattr(font, "bold", 0))
-            cell_data.italic = bool(getattr(font, "italic", 0))
-            cell_data.underline = bool(getattr(font, "underlined", 0))
-            cell_data.strike = bool(getattr(font, "struck_out", 0))
-            if getattr(font, "name", None):
-                cell_data.font_family = font.name
-            if getattr(font, "height", None):
-                cell_data.font_size = max(6, int(round(font.height / 20.0)))
-
-            fg_color = _rgb_from_color_index(book, getattr(font, "colour_index", 0))
-            if fg_color:
-                cell_data.fg_color = fg_color
-
-            # Background
-            bg = getattr(xf, "background", None)
-            if bg:
-                bg_cidx = getattr(bg, "background_colour_index", 0)
-                bg_color = _rgb_from_color_index(book, bg_cidx)
-                if bg_color:
-                    cell_data.bg_color = bg_color
-
-            protection = getattr(xf, "protection", None)
-            if protection is not None:
-                cell_data.locked = bool(protection.cell_locked)
-                cell_data.hidden = bool(protection.formula_hidden)
-
-            # Alignment
-            align = getattr(xf, "alignment", None)
-            if align:
-                cell_data.align_h = _map_hor_align(getattr(align, "hor_align", 0))
-                cell_data.align_v = _map_vert_align(getattr(align, "vert_align", 2))
-                cell_data.wrap_text = bool(getattr(align, "text_wrapped", 0))
-                cell_data.indent = int(getattr(align, "indent_level", 0))
-
-            # Borders
-            border = getattr(xf, "border", None)
-            if border:
-                cell_data.border_left = _map_border_style(
-                    book, border.left_line_style, border.left_colour_index
-                )
-                cell_data.border_right = _map_border_style(
-                    book, border.right_line_style, border.right_colour_index
-                )
-                cell_data.border_top = _map_border_style(
-                    book, border.top_line_style, border.top_colour_index
-                )
-                cell_data.border_bottom = _map_border_style(
-                    book, border.bottom_line_style, border.bottom_colour_index
-                )
         except Exception:
-            logger.debug("Could not read the style of cell (%s, %s)", r, c, exc_info=True)
+            logger.debug("Cell (%s, %s) has no format", r, c, exc_info=True)
+            xf_idx = -1
+        if xf_idx < 0:
+            cell_data = CellData(value=value)
+        else:
+            # Many cells share few formats, so each one is worked out once (#1008).
+            template = styles.get(xf_idx)
+            if template is None:
+                template = styles[xf_idx] = _style_template(book, xf_idx)
+            cell_data = CellData.__new__(CellData)
+            cell_data.__dict__ = template.__dict__.copy()
+            cell_data.value = value
+    else:
+        cell_data = CellData(value=value, format_code=format_code)
 
     if ctype == xlrd.XL_CELL_BLANK:
         has_custom_style = bool(
@@ -331,6 +352,7 @@ def _import_records(source: dict[str, Any], wb: WorkbookModel, xlrd_book: Any) -
     return True
 
 
+@paused_gc()
 def read_xls(
     source: str | Path | bytes | BinaryIO,
     workbook: WorkbookModel | None = None,
@@ -436,6 +458,7 @@ def read_xls(
         wb.add_sheet("Sheet1")
         return wb
 
+    styles: dict[int, CellData] = {}
     for sheet_idx in range(num_sheets):
         if cancel_check and cancel_check():
             raise InterruptedError("XLS read cancelled by user.")
@@ -513,7 +536,7 @@ def read_xls(
                         continue
                     raw_val = row_vals[c] if c < len(row_vals) else None
                     cell_data = _extract_cell_data(
-                        book, sheet, r, c, ctype, raw_val, has_formatting
+                        book, sheet, r, c, ctype, raw_val, has_formatting, styles
                     )
                     if cell_data is not None:
                         sheet_model.set_cell(r, c, cell_data)
@@ -526,7 +549,7 @@ def read_xls(
                     if ctype == xlrd.XL_CELL_BLANK and not has_formatting:
                         continue
                     cell_data = _extract_cell_data(
-                        book, sheet, r, c, ctype, cell.value, has_formatting
+                        book, sheet, r, c, ctype, cell.value, has_formatting, styles
                     )
                     if cell_data is not None:
                         sheet_model.set_cell(r, c, cell_data)

@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -208,8 +210,14 @@ def _get_range_values(
     """Extract cell values across the specified ranges."""
     out: list[Any] = []
     for r1, c1, r2, c2 in ranges:
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
+        if (r2 - r1 + 1) * (c2 - c1 + 1) > len(sheet.cells):
+            # A rule for whole columns: only the cells there are (#1008).
+            used = sorted(p for p in sheet.cells if r1 <= p[0] <= r2 and c1 <= p[1] <= c2)
+            rows: Iterable[tuple[int, Iterable[int]]] = ((r, (c,)) for r, c in used)
+        else:
+            rows = ((r, range(c1, c2 + 1)) for r in range(r1, r2 + 1))
+        for r, columns in rows:
+            for c in columns:
                 cell = sheet.get_cell(r, c)
                 if cell is not None:
                     v = cell.value
@@ -229,11 +237,56 @@ def _get_range_values(
     return out
 
 
-def _cfvo_value(cfvo: CFVO, nums: list[float]) -> float:
-    """Calculate the threshold value for a CFVO given numbers in range."""
-    if not nums:
+class RangeStats:
+    """What rules need to know about all of their cells, worked out once (#1008).
+
+    Made for one pass over a sheet that does not change meanwhile, such as painting it. The
+    results belong to the ranges and rules of the sheet, which outlive the pass.
+    """
+
+    def __init__(self, sheet: SheetDataModel) -> None:
+        self.sheet = sheet
+        self._kept: dict[tuple[Any, ...], Any] = {}
+
+    def _once(self, key: tuple[Any, ...], work: Callable[[], Any]) -> Any:
+        if key not in self._kept:
+            self._kept[key] = work()
+        return self._kept[key]
+
+    def numbers(self, ranges: list[tuple[int, int, int, int]]) -> list[float]:
+        """The numbers in ``ranges``, cell by cell."""
+        return self._once(
+            ("numbers", *ranges), lambda: _get_range_values(self.sheet, ranges, nums_only=True)
+        )
+
+    def sorted_numbers(self, ranges: list[tuple[int, int, int, int]]) -> list[float]:
+        return self._once(("sorted", *ranges), lambda: sorted(self.numbers(ranges)))
+
+    def mean(self, ranges: list[tuple[int, int, int, int]]) -> tuple[float, float]:
+        """Average and standard deviation; there must be numbers."""
+
+        def work() -> tuple[float, float]:
+            nums = self.numbers(ranges)
+            avg = sum(nums) / len(nums)
+            return avg, math.sqrt(sum((x - avg) ** 2 for x in nums) / len(nums))
+
+        return self._once(("mean", *ranges), work)
+
+    def counts(self, ranges: list[tuple[int, int, int, int]]) -> Counter[str]:
+        """How often each value occurs, without regard to case."""
+        return self._once(
+            ("counts", *ranges),
+            lambda: Counter(str(v).strip().lower() for v in _get_range_values(self.sheet, ranges)),
+        )
+
+    def threshold(self, cfvo: CFVO, ranges: list[tuple[int, int, int, int]]) -> float:
+        return _cfvo_value(cfvo, self.sorted_numbers(ranges))
+
+
+def _cfvo_value(cfvo: CFVO, sorted_nums: list[float]) -> float:
+    """Calculate the threshold value for a CFVO given the sorted numbers in range."""
+    if not sorted_nums:
         return 0.0
-    sorted_nums = sorted(nums)
     min_v = sorted_nums[0]
     max_v = sorted_nums[-1]
 
@@ -352,6 +405,7 @@ def _rule_matches(
     r: int,
     c: int,
     val: Any,
+    stats: RangeStats,
 ) -> bool:
     """Evaluate whether rule applies to cell value."""
     rule_type = rule.type
@@ -431,9 +485,7 @@ def _rule_matches(
     elif rule_type in (CFRuleType.DUPLICATE_VALUES.value, CFRuleType.UNIQUE_VALUES.value):
         if val is None or val == "":
             return False
-        all_vals = _get_range_values(sheet, ranges, nums_only=False)
-        target_s = str(val).strip().lower()
-        count = sum(1 for v in all_vals if str(v).strip().lower() == target_s)
+        count = stats.counts(ranges)[str(val).strip().lower()]
         return count > 1 if rule_type == CFRuleType.DUPLICATE_VALUES.value else count == 1
 
     elif rule_type == CFRuleType.TOP10.value:
@@ -443,15 +495,14 @@ def _rule_matches(
             return False
         if num_v is None:
             return False
-        all_nums = _get_range_values(sheet, ranges, nums_only=True)
-        if not all_nums:
+        s = stats.sorted_numbers(ranges)
+        if not s:
             return False
-        s = sorted(all_nums, reverse=not getattr(rule, "bottom", False))
         n = getattr(rule, "rank", 10) or 10
         if getattr(rule, "percent", False):
             n = max(1, int(len(s) * n / 100))
         n = max(1, min(n, len(s)))
-        cut = s[n - 1]
+        cut = s[n - 1] if getattr(rule, "bottom", False) else s[-n]
         return num_v <= cut if getattr(rule, "bottom", False) else num_v >= cut
 
     elif rule_type == CFRuleType.ABOVE_AVERAGE.value:
@@ -461,15 +512,9 @@ def _rule_matches(
             return False
         if num_v is None:
             return False
-        all_nums = _get_range_values(sheet, ranges, nums_only=True)
-        if not all_nums:
+        if not stats.numbers(ranges):
             return False
-        avg = sum(all_nums) / len(all_nums)
-        sd = (
-            math.sqrt(sum((x - avg) ** 2 for x in all_nums) / len(all_nums))
-            if getattr(rule, "std_dev", None)
-            else 0.0
-        )
+        avg, sd = stats.mean(ranges)
         is_above = getattr(rule, "above_average", True)
         std_dev = getattr(rule, "std_dev", None)
         lim = avg + ((-1 if not is_above else 1) * std_dev * sd if std_dev else 0.0)
@@ -506,6 +551,7 @@ def _icon_for_value(
     sheet: SheetDataModel,
     ranges: list[tuple[int, int, int, int]],
     val: Any,
+    stats: RangeStats,
 ) -> dict[str, Any] | None:
     """Pick the icon for ``val`` (ported from ``ledger/js/cf.js`` icon branch)."""
     if val is None or isinstance(val, bool) or not ic.cfvos:
@@ -514,10 +560,9 @@ def _icon_for_value(
         num_val = float(val)
     except (ValueError, TypeError):
         return None
-    nums = _get_range_values(sheet, ranges, nums_only=True)
-    if not nums:
+    if not stats.numbers(ranges):
         return None
-    th = [_cfvo_value(_resolve_cfvo(cfvo, sheet, ranges), nums) for cfvo in ic.cfvos]
+    th = [stats.threshold(_resolve_cfvo(cfvo, sheet, ranges), ranges) for cfvo in ic.cfvos]
     idx = 0
     for k in range(len(th) - 1, 0, -1):
         gte = getattr(ic.cfvos[k], "gte", True)
@@ -542,11 +587,18 @@ def _icon_for_value(
     }
 
 
-def evaluate_cf_for_cell(sheet: SheetDataModel, r: int, c: int) -> CFResult | None:
-    """Evaluate all conditional formatting rules matching cell (r, c)."""
+def evaluate_cf_for_cell(
+    sheet: SheetDataModel, r: int, c: int, stats: RangeStats | None = None
+) -> CFResult | None:
+    """Evaluate all conditional formatting rules matching cell (r, c).
+
+    A caller that asks for many cells in one go passes the same ``stats`` for all of them.
+    """
     cfs: list[ConditionalFormat] = getattr(sheet, "conditional_formats", [])
     if not cfs:
         return None
+    if stats is None:
+        stats = RangeStats(sheet)
 
     cell = sheet.get_cell(r, c)
     val = cell.value if cell is not None else None
@@ -578,10 +630,9 @@ def evaluate_cf_for_cell(sheet: SheetDataModel, r: int, c: int) -> CFResult | No
             if val is not None:
                 try:
                     num_val = float(val)
-                    nums = _get_range_values(sheet, cf.ranges, nums_only=True)
-                    if nums:
+                    if stats.numbers(cf.ranges):
                         cs = rule.color_scale
-                        th = [_cfvo_value(cfvo, nums) for cfvo in cs.cfvos]
+                        th = [stats.threshold(cfvo, cf.ranges) for cfvo in cs.cfvos]
                         cols = cs.colors
                         if len(th) == 2 and len(cols) >= 2:
                             span = th[1] - th[0]
@@ -613,13 +664,12 @@ def evaluate_cf_for_cell(sheet: SheetDataModel, r: int, c: int) -> CFResult | No
             if val is not None:
                 try:
                     num_val = float(val)
-                    nums = _get_range_values(sheet, cf.ranges, nums_only=True)
-                    if nums:
+                    if stats.numbers(cf.ranges):
                         db = rule.data_bar
                         cfvo_lo = db.cfvos[0] if len(db.cfvos) > 0 else CFVO(type="min")
                         cfvo_hi = db.cfvos[1] if len(db.cfvos) > 1 else CFVO(type="max")
-                        lo = _cfvo_value(cfvo_lo, nums)
-                        hi = _cfvo_value(cfvo_hi, nums)
+                        lo = stats.threshold(cfvo_lo, cf.ranges)
+                        hi = stats.threshold(cfvo_hi, cf.ranges)
                         if lo > hi:
                             lo, hi = hi, lo
                         span = hi - lo
@@ -649,7 +699,7 @@ def evaluate_cf_for_cell(sheet: SheetDataModel, r: int, c: int) -> CFResult | No
         # 3. Icon Set Rule
         if rule.type == CFRuleType.ICON_SET.value or rule.icon_set is not None:
             if rule.icon_set is not None and result.icon is None:
-                icon = _icon_for_value(rule.icon_set, sheet, cf.ranges, val)
+                icon = _icon_for_value(rule.icon_set, sheet, cf.ranges, val, stats)
                 if icon is not None:
                     result.icon = icon
                     has_format = True
@@ -658,7 +708,7 @@ def evaluate_cf_for_cell(sheet: SheetDataModel, r: int, c: int) -> CFResult | No
             continue
 
         # 4. Standard CellIs / Text / Duplicate Rules
-        if _rule_matches(rule, sheet, cf.ranges, r, c, val):
+        if _rule_matches(rule, sheet, cf.ranges, r, c, val, stats):
             if rule.bg_color is not None and result.bg_color is None:
                 result.bg_color = rule.bg_color
                 has_format = True
