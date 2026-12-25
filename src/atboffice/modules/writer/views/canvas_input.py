@@ -1425,6 +1425,10 @@ class CanvasInputMixin:
         else:
             super().keyPressEvent(event)
 
+    def focusNextPrevChild(self, next: bool) -> bool:  # noqa: A002, N802 - Qt override
+        """Tab belongs to the document (next cell, list level, tab); it never moves focus."""
+        return False
+
     def open_spelling_dialog(self) -> None:
         """Open Spelling and Grammar check modal dialog (F7)."""
         from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
