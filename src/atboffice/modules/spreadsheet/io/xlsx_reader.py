@@ -95,6 +95,7 @@ from atboffice.modules.spreadsheet.models.row_heights import (
 )
 from atboffice.modules.spreadsheet.models.sheet_background import image_mime
 from atboffice.modules.spreadsheet.models.sheet_model import (
+    SHEET_VIEW_KEPT_ATTRS,
     BorderStyle,
     CellData,
     FormatDelta,
@@ -1144,6 +1145,10 @@ def _parse_sheet_view_state(sv_el: ET.Element, sheet: SheetDataModel) -> None:
     if zoom is not None:
         vs.zoom_scale = zoom
         sheet.extra["zoom"] = zoom
+    vs.source_zoom = (vs.view, vs.zoom_scale)
+    vs.source_attrs = {
+        name: value for name in SHEET_VIEW_KEPT_ATTRS if (value := _attr(sv_el, name))
+    }
     vs.top_left_cell = _attr(sv_el, "topLeftCell") or None
 
     # The selection belonging to the active pane wins; otherwise the last one.

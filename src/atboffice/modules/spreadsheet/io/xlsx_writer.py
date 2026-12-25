@@ -58,10 +58,13 @@ from atboffice.modules.spreadsheet.models.pivot_model import write_pivots_to_pac
 from atboffice.modules.spreadsheet.models.row_heights import THICK, height_attrs
 from atboffice.modules.spreadsheet.models.sheet_background import MEDIA_EXT, background_of
 from atboffice.modules.spreadsheet.models.sheet_model import (
+    SHEET_PROTECTION_DEFAULTS,
+    SHEET_VIEW_ZOOM_ATTRS,
     BorderStyle,
     CellData,
     RichTextRun,
     SheetDataModel,
+    SheetViewState,
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.modules.spreadsheet.printing.header_footer import normalize_field_codes
@@ -1336,29 +1339,73 @@ def _x14_icon_set_ext_xml(
     return "".join(out)
 
 
+#: Attribute order of ``CT_SheetView``.
+_SHEET_VIEW_ATTR_ORDER = (
+    "windowProtection",
+    "showFormulas",
+    "showGridLines",
+    "showRowColHeaders",
+    "showZeros",
+    "rightToLeft",
+    "tabSelected",
+    "showRuler",
+    "showOutlineSymbols",
+    "defaultGridColor",
+    "showWhiteSpace",
+    "view",
+    "topLeftCell",
+    "colorId",
+    *SHEET_VIEW_ZOOM_ATTRS,
+)
+
+
+def _sheet_view_zooms(vs: SheetViewState) -> dict[str, str]:
+    """The zoom attributes of ``<sheetView>``.
+
+    While the view and its zoom are as read they are the file's own. A new zoom is also
+    the zoom of the view it was set in; the other views keep theirs.
+    """
+    kept = {k: vs.source_attrs[k] for k in SHEET_VIEW_ZOOM_ATTRS if k in vs.source_attrs}
+    if vs.source_zoom is not None:
+        view, zoom = vs.source_zoom
+        if (view, zoom or 100) == (vs.view, vs.zoom_scale or 100):
+            return kept
+    kept.pop("zoomScale", None)
+    scale = str(max(10, min(400, int(vs.zoom_scale)))) if vs.zoom_scale else ""
+    if scale:
+        kept["zoomScale"] = scale
+    if vs.view == "pageBreakPreview":
+        # Without this attribute the preview opens at 60%.
+        kept["zoomScaleSheetLayoutView"] = scale or "100"
+    else:
+        own = "zoomScalePageLayoutView" if vs.view == "pageLayout" else "zoomScaleNormal"
+        if own in kept:
+            kept[own] = scale or "100"
+    return kept
+
+
 def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
     """Serialize ``<sheetViews>`` from ``sheet.view_state`` (attributes in CT_SheetView order)."""
     vs = sheet.view_state
-    attrs = []
+    values = {**vs.source_attrs}
+    for name in SHEET_VIEW_ZOOM_ATTRS:
+        values.pop(name, None)
+    values.update(_sheet_view_zooms(vs))
     if vs.show_formulas:
-        attrs.append('showFormulas="1"')
+        values["showFormulas"] = "1"
     if not vs.show_grid_lines:
-        attrs.append('showGridLines="0"')
+        values["showGridLines"] = "0"
     if not vs.show_headers:
-        attrs.append('showRowColHeaders="0"')
+        values["showRowColHeaders"] = "0"
     if not vs.show_zeros:
-        attrs.append('showZeros="0"')
+        values["showZeros"] = "0"
     if is_active:
-        attrs.append('tabSelected="1"')
+        values["tabSelected"] = "1"
     if vs.view in ("pageBreakPreview", "pageLayout"):
-        attrs.append(f'view="{vs.view}"')
+        values["view"] = vs.view
     if vs.top_left_cell and vs.top_left_rc() is not None:
-        attrs.append(f'topLeftCell="{_xml_escape(vs.top_left_cell)}"')
-    if vs.zoom_scale:
-        zoom = max(10, min(400, int(vs.zoom_scale)))
-        attrs.append(f'zoomScale="{zoom}"')
-        if vs.view == "pageBreakPreview":
-            attrs.append(f'zoomScaleSheetLayoutView="{zoom}"')
+        values["topLeftCell"] = vs.top_left_cell
+    attrs = [f'{k}="{_xml_escape(values[k])}"' for k in _SHEET_VIEW_ATTR_ORDER if k in values]
     attrs.append('workbookViewId="0"')
     attr_str = "".join(f" {a}" for a in attrs)
     pane_xml = ""
@@ -1677,6 +1724,8 @@ def _sheet_protection_xml(sheet: SheetDataModel) -> str:
             continue
         attrs[str(k)] = str(v)
     attrs.setdefault("sheet", "1")
+    if "permissions" in prot:  # protected here: like Excel, state only what is not the default
+        attrs = {k: v for k, v in attrs.items() if SHEET_PROTECTION_DEFAULTS.get(k) != v}
     attr_str = " ".join(f'{k}="{_xml_escape(v)}"' for k, v in attrs.items())
     return f"<sheetProtection {attr_str}/>"
 
@@ -2701,7 +2750,8 @@ def _patch_workbook_xml(
                 wp_el.set(k, v)
             insert_in_order(root, wp_el, _WORKBOOK_ELEM_ORDER)
             changed = True
-    elif getattr(workbook, "dirty", False) and old_wp is not None:
+    elif old_wp is not None and old_wp.attrib:
+        # Unprotected here. An element without attributes protects nothing and stays.
         root.remove(old_wp)
         changed = True
 
