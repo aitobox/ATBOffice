@@ -472,6 +472,7 @@ class IndexTablesDialog(QDialog):
     def get_index_tables_data(self) -> dict[str, Any]:
         return {
             "active_tab": self.tab_widget.currentIndex(),
+            "idx_right_align": self.check_idx_right.isChecked(),
             "toc_show_pages": self.check_toc_show_pages.isChecked(),
             "toc_right_align": self.check_toc_right.isChecked(),
             "toc_leader": self.combo_toc_leader.currentText(),

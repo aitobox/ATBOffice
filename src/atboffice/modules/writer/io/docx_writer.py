@@ -40,6 +40,7 @@ from atboffice.modules.writer.io.object_parts import (
     sync_theme_rel,
     theme_part,
 )
+from atboffice.modules.writer.io.sources_part import sync_sources_rel, write_sources
 from atboffice.modules.writer.io.text_link_xml import patch_text_link, write_text_link
 from atboffice.modules.writer.models.asian_layout import EqItem
 from atboffice.modules.writer.models.document import (
@@ -403,6 +404,7 @@ class DocxWriter:
         self._next_r_id = 1
         self._main_path: str = doc.keep.get("main_part") or "word/document.xml"
         self._added_media: dict[str, tuple[bytes, str]] = {}
+        self.sources_part: str | None = None  # set when the sources have to be written
         self._next_drawing_id = 1
         self._used_drawing_ids: set[int] = set()
         self._built_r_pr: dict[tuple[Any, ...], ET.Element] = {}
@@ -503,6 +505,8 @@ class DocxWriter:
             else:
                 writer.add_part(*theme, CT_THEME)
 
+        write_sources(self, writer)
+
         # Added media parts (newly inserted pictures without raw_xml)
         for part_path, (media_bytes, media_ct) in self._added_media.items():
             writer.add_part(part_path, media_bytes, media_ct)
@@ -570,6 +574,8 @@ class DocxWriter:
         theme = theme_part(self)
         if theme is not None:
             writer.add_part(*theme, CT_THEME)
+
+        write_sources(self, writer)
 
         # Added media parts
         for part_path, (media_bytes, media_ct) in self._added_media.items():
@@ -751,6 +757,7 @@ class DocxWriter:
         self._sync_comments_rels()
         self._sync_notes_and_numbering_rels()
         sync_theme_rel(self)
+        sync_sources_rel(self)
 
         # Build document.xml.rels
         rels_elem = ET.Element(

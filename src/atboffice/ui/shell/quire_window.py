@@ -1353,7 +1353,9 @@ class QuireWindow(BaseOfficeWindow):
                 lambda: doc_actions.insert_field(canvas, f"TOA \\c {category}", "", "TOA")
             )
         else:
-            self._apply_dialog(lambda: doc_actions.insert_field(canvas, "INDEX", "", "INDEX"))
+            self.run_command(
+                "quire.reference.insert_index", {"right_align": bool(data.get("idx_right_align"))}
+            )
 
     def run_command(self, name: str, params: dict[str, Any] | None = None) -> Any:
         """Run a ``quire.*`` command on this window's document, as the person's edit.
@@ -2785,6 +2787,7 @@ class QuireWindow(BaseOfficeWindow):
         """The Mail Merge toolbar's record box lists the records and shows the current one."""
         tb = getattr(self, "toolbars", {}).get("mailMerge")
         combo = tb.findChild(QComboBox, "Quire_MMRecordCombo") if tb is not None else None
+        run_ribbon_syncs(self)
         if combo is None:
             return
         engine = self.writer_view.mailmerge_engine

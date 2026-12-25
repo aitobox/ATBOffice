@@ -31,6 +31,7 @@ from atboffice.modules.writer.io.docx_shapes import (
     parse_wsp,
 )
 from atboffice.modules.writer.io.markup_compat import read_ignorable
+from atboffice.modules.writer.io.sources_part import read_sources
 from atboffice.modules.writer.io.vml_style import (
     VML_LENGTH_KEYS,
     vml_css_length_pt,
@@ -1296,6 +1297,7 @@ class DocxReader:
         self._parse_footnotes()
         self._parse_endnotes()
         self._parse_comments()
+        self._parse_sources()
         from atboffice.modules.writer.layout.portions import compute_lists
 
         compute_lists(self.doc)
@@ -3636,6 +3638,14 @@ class DocxReader:
                 )
         except Exception:
             logger.warning("Could not read the endnotes part %s", en_path, exc_info=True)
+
+    def _parse_sources(self) -> None:
+        """Read the sources the document cites (#986)."""
+        assert self.pkg is not None
+        found = read_sources(self.pkg, self.main_path)
+        if found is not None:
+            part, self.doc.bibliography = found
+            self.doc.keep["sources_part"] = (part, list(self.doc.bibliography.sources))
 
     def _parse_comments(self) -> None:
         """Parse word/comments.xml and word/commentsExtended.xml into doc.comments."""

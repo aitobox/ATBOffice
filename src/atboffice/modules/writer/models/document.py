@@ -19,6 +19,7 @@ from atboffice.modules.writer.models.properties import (
     SectionProperties,
     TableProperties,
 )
+from atboffice.modules.writer.models.sources import Bibliography
 
 _NID_COUNTER = 1
 
@@ -525,6 +526,8 @@ class Document:
     # v:background o:targetscreensize (w, h): Word renders a gradient page background
     # for a screen of this size, which sets the spacing of its diagonal bands (#763).
     background_screen_size: tuple[float, float] | None = None
+    # The sources the document cites (#986)
+    bibliography: Bibliography = field(default_factory=Bibliography)
 
     def __post_init__(self) -> None:
         if not self.styles:

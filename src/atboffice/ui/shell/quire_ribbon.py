@@ -22,6 +22,7 @@ from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
 from atboffice.ui.components.table_tools import CELL_ALIGNMENTS, TABLE_OPTION_ORDER
+from atboffice.ui.shell.quire_citation_tools import citation_menu, record_box
 from atboffice.ui.shell.quire_comment_tools import delete_menu as comment_delete_menu
 from atboffice.ui.shell.quire_document_tools import cover_menu, quick_parts_menu, rules_menu
 from atboffice.ui.shell.quire_layout_tools import (
@@ -281,6 +282,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "security_options",
         "properties",
         "-",
+        "customizeToolbar",
         "tools_options",
         "help",
         "about",
@@ -627,12 +629,33 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     ),
                 ),
                 RibbonGroupSpec(
+                    label="引文与书目",
+                    items=(
+                        RibbonItemSpec(
+                            cmd="insertCitation",
+                            size="large",
+                            label="插入引文",
+                            drop=True,
+                            menu_builder=citation_menu(window),
+                        ),
+                        "manageSources",
+                        "insertBibliography",
+                    ),
+                ),
+                RibbonGroupSpec(
                     label="题注",
                     items=(
                         RibbonItemSpec(cmd="caption", size="large", label="插入题注"),
                         RibbonItemSpec(cmd="insertTableOfFigures", label="插入表目录"),
                         "updateTableOfFigures",
                         "crossReference",
+                    ),
+                ),
+                RibbonGroupSpec(
+                    label="索引",
+                    items=(
+                        RibbonItemSpec(cmd="markIndexEntry", size="large", label="标记索引项"),
+                        "updateIndex",
                     ),
                 ),
             ),
@@ -667,6 +690,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             menu_builder=rules_menu(window),
                         ),
                         "mmMatchFields",
+                        "mmUpdateLabels",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -674,7 +698,9 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="mmViewData", size="large", label="查看合并数据"),
                         RibbonItemSpec(row=("mmFirst", "mmPrev", "mmNext", "mmLast")),
+                        RibbonItemSpec(row=(RibbonItemSpec(widget_factory=record_box(window)),)),
                         "mmFindRecipient",
+                        "mmCheckErrors",
                     ),
                 ),
                 RibbonGroupSpec(

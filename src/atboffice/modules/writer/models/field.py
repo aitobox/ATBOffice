@@ -210,6 +210,8 @@ _ARGSW: dict[str, str] = {
     "REF": "d",
     "SEQ": "rs",
     "XE": "frty",
+    "CITATION": "flpstvm",
+    "BIBLIOGRAPHY": "flm",
     "TC": "fl",
     "MERGEFIELD": "bf",
     "ADDRESSBLOCK": "cdefl",

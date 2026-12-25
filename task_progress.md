@@ -10,5 +10,5 @@ One branch, one PR; issue-scoped commits.
 | #983 | Run, paragraph and table details | done |
 | #984 | Note separators | done |
 | #985 | Hanging indent, balloon colour, crop marks | done |
-| #986 | Nine commands | open |
+| #986 | Nine commands | done |
 | #987 | Round 8 scenarios and checks | open |

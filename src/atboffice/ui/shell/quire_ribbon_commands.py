@@ -25,6 +25,7 @@ from atboffice.core.action_registry import ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.components.table_tools import TABLE_OPTION_TIP, TABLE_OPTIONS
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.shell.quire_citation_tools import install_citation_tools
 from atboffice.ui.shell.quire_comment_tools import install_comment_tools
 from atboffice.ui.shell.quire_document_tools import install_document_tools
 from atboffice.ui.shell.quire_layout_tools import install_layout_tools
@@ -428,6 +429,7 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     install_text_tools(window)
     install_reference_tools(window)
     install_document_tools(window)
+    install_citation_tools(window)
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731
     side = SideBySide(

@@ -23,6 +23,7 @@ SNAPSHOT_PARTS: tuple[str, ...] = (
     "numbering",
     "background",
     "background_screen_size",
+    "bibliography",
 )
 
 

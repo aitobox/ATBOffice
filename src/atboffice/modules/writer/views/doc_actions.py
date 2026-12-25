@@ -594,7 +594,7 @@ def update_fields(canvas: Any, all_fields: bool = False) -> int:
             if kind == "REF":
                 parts = instr.split()
                 result = _bookmark_text(doc, parts[1]) if len(parts) > 1 else None
-            elif kind in ("TOC", "SEQ", "INDEX", "HYPERLINK", "EQ", "FORMTEXT", "INCLUDEPICTURE"):
+            elif kind in _OTHER_FIELDS:
                 result = None  # rebuilt by their own commands, or not computed fields
             else:
                 ctx = FieldContext(
@@ -629,6 +629,11 @@ def headings(doc: Any, max_level: int = 3) -> list[tuple[int, str]]:
     return out
 
 
+#: Fields F9 leaves alone.
+_OTHER_FIELDS = frozenset(
+    {"TOC", "SEQ", "INDEX", "HYPERLINK", "EQ", "FORMTEXT", "INCLUDEPICTURE"}
+    | {"CITATION", "BIBLIOGRAPHY", "XE"}
+)
 _TOC_LEADERS = {".......": "dot", "-------": "hyphen", "_______": "underscore"}
 
 

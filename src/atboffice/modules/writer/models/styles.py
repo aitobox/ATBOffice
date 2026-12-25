@@ -188,6 +188,25 @@ def builtin_styles() -> dict[str, Style]:
         p_pr=ParagraphProperties(sp=SpacingProperties(after=2.0)),
     )
 
+    add("IndexHeading", "index heading", "paragraph", next_s="Index1", r_pr=RunProperties(b=True))
+    for i in range(1, 10):
+        add(
+            f"Index{i}",
+            f"index {i}",
+            "paragraph",
+            based_on="Normal",
+            next_s="Normal",
+            p_pr=ParagraphProperties(ind=IndentProperties(left=i * 12.0, first_line=-12.0)),
+        )
+    add(
+        "Bibliography",
+        "Bibliography",
+        "paragraph",
+        based_on="Normal",
+        next_s="Normal",
+        p_pr=ParagraphProperties(ind=IndentProperties(left=36.0, first_line=-36.0)),
+    )
+
     # Lists
     add(
         "ListBullet",
@@ -233,11 +252,14 @@ def ensure_builtin_style(doc: Any, style_id: str) -> str:
     A file may hold the style under another id, so it is looked up by name too.
     """
     if style_id in doc.styles:
+        # A placeholder the reader adds is not saved with the file until it is used (#986).
+        doc.styles[style_id].builtin = False
         return style_id
     style = builtin_styles()[style_id]
     for found in doc.styles.values():
         if found.style_type == style.style_type and found.name.lower() == style.name.lower():
             return found.id
+    style.builtin = False
     doc.styles[style_id] = style
     return style_id
 
