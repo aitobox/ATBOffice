@@ -546,7 +546,11 @@ def _shape_body_to_xml(
         or "bentConnector" in shape.geom
         or "curvedConnector" in shape.geom
     )
-    if shape.is_connector and (shape.cxn_start or shape.cxn_end or is_named_conn):
+    # A p:cxnSp has no text, so a loaded connector somebody typed into becomes a p:sp.
+    was_connector = shape.cxn and (shape.text is None or shape.text.is_empty())
+    if was_connector or (
+        shape.is_connector and (shape.cxn_start or shape.cxn_end or is_named_conn)
+    ):
         c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
         cxn_tags = []
         for tag, end in (("a:stCxn", shape.cxn_start), ("a:endCxn", shape.cxn_end)):
@@ -557,8 +561,11 @@ def _shape_body_to_xml(
                 cxn_tags.append(f'<{tag} id="{num_id}" idx="{idx}"/>')
         c_nv_cxn_pr = f"<p:cNvCxnSpPr>{''.join(cxn_tags)}</p:cNvCxnSpPr>"
         nv_cxn_sp_pr = f"<p:nvCxnSpPr>{c_nv_pr}{c_nv_cxn_pr}<p:nvPr/></p:nvCxnSpPr>"
-        sp_pr = shape_properties_to_xml(shape, design=design, tag="p:spPr")
-        return f"<p:cxnSp>{nv_cxn_sp_pr}{sp_pr}</p:cxnSp>"
+        sp_pr = shape_properties_to_xml(
+            shape, design=design, tag="p:spPr", media_resolver=media_resolver
+        )
+        # Strict schema order: nvCxnSpPr -> spPr -> style -> extLst
+        return f"<p:cxnSp>{nv_cxn_sp_pr}{sp_pr}{_effect_style_xml(shape)}</p:cxnSp>"
 
     # 4.2 Standard Shapes & Text Boxes
     is_tx_box = shape.type == "text" and not shape.placeholder

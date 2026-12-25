@@ -600,6 +600,7 @@ class PptxShapeParserMixin:
             custom_path=custom_path,
             cxn_start=cxn_start,
             cxn_end=cxn_end,
+            cxn=_local_tag(elem.tag) == "cxnSp",
         )
         effect_ref = _get_child(style_elem, "effectRef") if style_elem is not None else None
         if effect_ref is not None and (

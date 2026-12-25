@@ -305,6 +305,8 @@ class Shape:
     custom_path: dict[str, Any] | None = None
     cxn_start: dict[str, Any] | None = None
     cxn_end: dict[str, Any] | None = None
+    # Loaded from a p:cxnSp, and saved as one whatever its geometry and ends are.
+    cxn: bool = False
     # Picture "Set Transparent Color": hex colour rendered fully transparent (a:clrChange)
     clr_change: str | None = None
     # Picture color adjustments: brightness/contrast in [-1.0, 1.0],
@@ -461,6 +463,8 @@ class Shape:
             d["cxn_start"] = copy.deepcopy(self.cxn_start)
         if self.cxn_end:
             d["cxn_end"] = copy.deepcopy(self.cxn_end)
+        if self.cxn:
+            d["cxn"] = True
         if self.clr_change:
             d["clr_change"] = self.clr_change
         if abs(self.brightness) > 1e-4:
@@ -514,6 +518,7 @@ class Shape:
             custom_path=copy.deepcopy(data.get("custom_path")),
             cxn_start=copy.deepcopy(data.get("cxn_start")) if data.get("cxn_start") else None,
             cxn_end=copy.deepcopy(data.get("cxn_end")) if data.get("cxn_end") else None,
+            cxn=bool(data.get("cxn", False)),
             clr_change=data.get("clr_change"),
             brightness=float(data.get("brightness", 0.0) or 0.0),
             contrast=float(data.get("contrast", 0.0) or 0.0),
