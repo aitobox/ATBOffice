@@ -364,6 +364,17 @@ _NOT_PLAIN_R_PR = frozenset(
     | {"ins", "del", "moveTo", "moveFrom"}
 )
 
+# Children of w:rPr, w:pPr and w:tblPr without a model, kept as XML (#998, #1000).
+_KEPT_R_PR_TAGS = frozenset(
+    {"outline", "shadow", "emboss", "imprint", "em", "effect"}
+    | {"specVanish", "snapToGrid", "cs", "oMath"}
+)
+_KEPT_P_PR_TAGS = frozenset(
+    {"suppressLineNumbers", "suppressAutoHyphens", "mirrorIndents", "suppressOverlap"}
+    | {"textDirection", "textAlignment", "textboxTightWrap", "divId"}
+)
+_KEPT_TBL_PR_TAGS = frozenset({"bidiVisual", "tblCaption", "tblDescription"})
+
 # Children of w:sectPr without a model, kept as XML (#982).
 _KEPT_SECT_TAGS = frozenset(
     {"footnotePr", "endnotePr", "paperSrc", "noEndnote", "bidi", "rtlGutter"}
@@ -2497,6 +2508,8 @@ class DocxReader:
         contextual: bool | None = None
         snap_to_grid: bool | None = None
         asian: dict[str, bool] = {}
+        flags: dict[str, bool] = {}
+        kept: tuple[str, ...] = ()
         p_borders: dict[str, BorderProperties] = {}
         p_shd: ShadingProperties | None = None
         keep_lines = False
@@ -2651,10 +2664,13 @@ class DocxReader:
                 num = NumberingRef(id=str(num_id), lvl=int(ilvl_str or "0"))
             elif tag == "widowControl":
                 widow_control = _bool_val(child, True)
+                flags["widow_control_explicit"] = True
             elif tag == "keepNext":
                 keep_next = _bool_val(child, True)
+                flags["keep_next_off"] = not keep_next
             elif tag == "keepLines":
                 keep_lines = _bool_val(child, True)
+                flags["keep_lines_off"] = not keep_lines
             elif tag == "outlineLvl":
                 lvl_val = _get_w_attr(child, "val", _W_VAL)
                 if lvl_val is not None:
@@ -2695,6 +2711,7 @@ class DocxReader:
                 p_shd = _parse_shd(child, self.theme_colors)
             elif tag == "pageBreakBefore":
                 page_break_before = _bool_val(child, True)
+                flags["page_break_before_off"] = not page_break_before
             elif tag == "framePr":
                 attrib = child.attrib
                 fp: dict[str, str] = dict(attrib)
@@ -2727,6 +2744,8 @@ class DocxReader:
             contextual=contextual,
             snap_to_grid=snap_to_grid,
             **asian,
+            **flags,
+            kept_xml=kept,
             borders=p_borders,
             shd=p_shd,
             adjust_right_ind=adjust_right_ind,
@@ -2909,6 +2928,7 @@ class DocxReader:
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":
                 d["spacing"] = _twips_to_pt(_get_w_attr(child, "val", _W_VAL))
+                d["spacing_explicit"] = True
             elif tag == "w":
                 raw_w = _get_w_attr(child, "val", _W_VAL)
                 if raw_w:
@@ -2960,6 +2980,7 @@ class DocxReader:
                 d["vert_explicit"] = True
             elif tag == "rtl":
                 d["rtl"] = _bool_val(child, True)
+                d["rtl_off"] = not d["rtl"]
             elif tag == "rPrChange":
                 # Tracked formatting change: the run's previous direct formatting (#518).
                 c_attrs = _local_attrs(child)
@@ -2982,6 +3003,8 @@ class DocxReader:
                 d["fit_text"] = dict(_local_attrs(child))
             elif tag in W14_ORDER and str(ctag).startswith(f"{{{NS_W14}}}"):
                 d["w14"] = {**(d["w14"] or {}), tag: _own_xml(child)}
+            elif tag in _KEPT_R_PR_TAGS:
+                d["kept_xml"] = (*d["kept_xml"], _own_xml(child))
             elif capture_revs:
                 # A moved paragraph mark (moveTo / moveFrom) is shown and numbered like an
                 # inserted / deleted one (#758).
@@ -3142,6 +3165,8 @@ class DocxReader:
                     tbl_pr.tblp = dict(_local_attrs(child))
                 elif local == "tblOverlap":
                     tbl_pr.overlap = _get_w_attr(child, "val", _W_VAL, "") or ""
+                elif local in _KEPT_TBL_PR_TAGS:
+                    tbl_pr.kept_xml = (*tbl_pr.kept_xml, _own_xml(child))
 
             if style_elem is not None:
                 tbl_pr.style = _get_w_attr(style_elem, "val", _W_VAL, "TableNormal")
@@ -3347,6 +3372,8 @@ class DocxReader:
                             tc_pr.no_wrap = _bool_val(child, True)
                         elif local == "hideMark":
                             tc_pr.hide_mark = _bool_val(child, True)
+                        elif local == "textDirection":
+                            tc_pr.text_direction = _get_w_attr(child, "val", _W_VAL) or None
 
                     if w_elem is not None:
                         w_attrs = _local_attrs(w_elem)

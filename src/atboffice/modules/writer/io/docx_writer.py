@@ -866,14 +866,16 @@ class DocxWriter:
             p_style = ET.SubElement(p_pr_elem, _w("pStyle"))
             p_style.set(_w("val"), p_pr.style)
 
-        if p_pr.keep_next:
-            ET.SubElement(p_pr_elem, _w("keepNext"))
-
-        if p_pr.keep_lines:
-            ET.SubElement(p_pr_elem, _w("keepLines"))
-
-        if p_pr.page_break_before:
-            ET.SubElement(p_pr_elem, _w("pageBreakBefore"))
+        # An explicit "off" overrides the style, so it is written too (#1000).
+        for tag, on, off in (
+            ("keepNext", p_pr.keep_next, p_pr.keep_next_off),
+            ("keepLines", p_pr.keep_lines, p_pr.keep_lines_off),
+            ("pageBreakBefore", p_pr.page_break_before, p_pr.page_break_before_off),
+        ):
+            if on:
+                ET.SubElement(p_pr_elem, _w(tag))
+            elif off:
+                ET.SubElement(p_pr_elem, _w(tag)).set(_w("val"), "0")
 
         if getattr(p_pr, "frame_pr", None) is not None:
             fp = ET.SubElement(p_pr_elem, _w("framePr"))
@@ -893,6 +895,8 @@ class DocxWriter:
         if not p_pr.widow_control:
             widow = ET.SubElement(p_pr_elem, _w("widowControl"))
             widow.set(_w("val"), "0")
+        elif p_pr.widow_control_explicit:
+            ET.SubElement(p_pr_elem, _w("widowControl"))
 
         if p_pr.num:
             num_pr = ET.SubElement(p_pr_elem, _w("numPr"))
@@ -1011,6 +1015,7 @@ class DocxWriter:
             lvl_elem.set(_w("val"), str(p_pr.outline_level))
 
         _write_cnf_style(p_pr_elem, p_pr.cnf)
+        p_pr_elem.extend(ET.fromstring(xml) for xml in p_pr.kept_xml)
 
         # Check for paragraph mark styling and revisions in pPr/rPr
         mark_ins = getattr(p, "mark_ins", None) if p else None
@@ -1567,7 +1572,7 @@ class DocxWriter:
             col_elem = ET.SubElement(r_pr_elem, _w("color"))
             col_elem.set(_w("val"), clean_col)
 
-        if r_pr.spacing:
+        if r_pr.spacing or r_pr.spacing_explicit:
             sp_elem = ET.SubElement(r_pr_elem, _w("spacing"))
             sp_elem.set(_w("val"), str(pt_to_dxa(r_pr.spacing)))
 
@@ -1577,7 +1582,7 @@ class DocxWriter:
             w_elem.set(_w("val"), str(int(w_scale)))
 
         pos_pt = getattr(r_pr, "position", 0.0)
-        if pos_pt:
+        if pos_pt or r_pr.position_explicit:
             pos_elem = ET.SubElement(r_pr_elem, _w("position"))
             pos_elem.set(_w("val"), str(int(round(pos_pt * 2.0))))
 
@@ -1591,7 +1596,7 @@ class DocxWriter:
             if not r_pr.web_hidden:
                 web_elem.set(_w("val"), "0")
 
-        if r_pr.kern:
+        if r_pr.kern is not None:
             kern_elem = ET.SubElement(r_pr_elem, _w("kern"))
             kern_elem.set(_w("val"), str(round(r_pr.kern * 2)))
 
@@ -1627,12 +1632,16 @@ class DocxWriter:
         if r_pr.shd is not None:
             _write_shd(r_pr_elem, r_pr.shd)
 
-        if r_pr.vert and r_pr.vert != "baseline":
+        if r_pr.vert and (r_pr.vert != "baseline" or r_pr.vert_explicit):
             vert_elem = ET.SubElement(r_pr_elem, _w("vertAlign"))
             vert_elem.set(_w("val"), r_pr.vert)
 
         if r_pr.rtl:
             ET.SubElement(r_pr_elem, _w("rtl"))
+        elif r_pr.rtl_off:
+            ET.SubElement(r_pr_elem, _w("rtl")).set(_w("val"), "0")
+
+        r_pr_elem.extend(ET.fromstring(xml) for xml in r_pr.kept_xml)
 
         # Only the languages that are set; the others come from the styles (#983).
         langs = {
@@ -1773,6 +1782,8 @@ class DocxWriter:
             for name, value in look.items():
                 look_el.set(_w(name), value)
 
+        tbl_pr_elem.extend(ET.fromstring(xml) for xml in tbl.tbl_pr.kept_xml)
+
         # CT_TblPrBase is a sequence: Word rejects a part whose tblCellMar comes
         # before tblBorders (#752).
         enforce_schema_order(tbl_pr_elem, "wordprocessingml_tblpr", skip_ordered=True)
@@ -1892,6 +1903,10 @@ class DocxWriter:
                         flag_elem = ET.SubElement(tc_pr_elem, _w(tag))
                         if not flag:
                             flag_elem.set(_w("val"), "0")
+
+                if tc_pr.text_direction:
+                    dir_elem = ET.SubElement(tc_pr_elem, _w("textDirection"))
+                    dir_elem.set(_w("val"), tc_pr.text_direction)
 
                 # Cell Margins (w:tcMar)
                 if tc_pr.tc_mar:
