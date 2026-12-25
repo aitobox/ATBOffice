@@ -575,6 +575,7 @@ def _evaluate_hf_paragraph(
         FieldContext,
         evaluate_field,
         field_result_r_pr,
+        keeps_stored_result,
         parse_field_instruction,
     )
 
@@ -611,11 +612,15 @@ def _evaluate_hf_paragraph(
             fb_idx, fs_idx = fstack.pop()
             fb_item = runs_copy[fb_idx]
             instr = fb_item.instr or fb_item.field_type or ""
-            if parse_field_instruction(instr).type not in HF_LAYOUT_FIELD_TYPES:
+            ftype = parse_field_instruction(instr).type
+            if ftype not in HF_LAYOUT_FIELD_TYPES:
                 # Non-layout fields (DATE, AUTHOR, HYPERLINK, ...) keep their stored result
                 i += 1
                 continue
             eval_res = evaluate_field(instr, doc, ctx)
+            if keeps_stored_result(fb_item, ftype, eval_res):
+                i += 1
+                continue
 
             start_repl = (fs_idx + 1) if fs_idx >= 0 else (fb_idx + 1)
             end_repl = i

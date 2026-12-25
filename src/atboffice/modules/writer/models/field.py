@@ -854,6 +854,32 @@ def _is_live_rule(instr: str, doc: Document) -> bool:
     return getattr(engine, "data_source", None) is not None and rule_kind(instr) == "IF"
 
 
+_BOOKMARK_ERROR = "Error! Bookmark not defined."
+
+#: Switches that choose a number format. The others leave the format of the section.
+_NUMBER_SWITCHES = frozenset(
+    {"ROMAN", "ALPHABETIC", "ARABIC", "ORDINAL", "CARDTEXT", "ORDTEXT", "HEX", "DOLLARTEXT"}
+)
+
+
+def _format_page_number(number: int, switches: list[str], default: str) -> str:
+    """``number`` in the format its ``\\*`` switches ask for, else in ``default``.
+
+    The case of the switch counts: ``roman`` is iv, ``Roman`` and ``ROMAN`` are IV (#999).
+    """
+    from atboffice.modules.writer.layout.pagination import format_number
+
+    if any(str(s or "").strip().upper() in _NUMBER_SWITCHES for s in switches):
+        return apply_field_formatting(number, switches)
+    return apply_field_formatting(format_number(number, default), switches)
+
+
+def keeps_stored_result(begin: FieldBeginItem, ftype: str, result: str) -> bool:
+    """Whether a refresh after layout leaves this field alone: a page reference that came
+    with the file, or one whose bookmark is missing (#999)."""
+    return ftype == "PAGEREF" and (begin.stored or result == _BOOKMARK_ERROR)
+
+
 def evaluate_field(
     instr: str,
     doc: Document,
@@ -887,17 +913,9 @@ def evaluate_field(
             return date_val(modified)
         return date_val(now)
     if t == "PAGE":
-        num_fmt = f.fmt[0] if f.fmt else ctx.page_number_format
-        from atboffice.modules.writer.layout.pagination import format_number
-
-        val_str = format_number(ctx.page_number, num_fmt)
-        return fmt(val_str)
+        return _format_page_number(ctx.page_number, f.fmt, ctx.page_number_format)
     if t == "NUMPAGES":
-        num_fmt = f.fmt[0] if f.fmt else "decimal"
-        from atboffice.modules.writer.layout.pagination import format_number
-
-        val_str = format_number(ctx.total_pages, num_fmt)
-        return fmt(val_str)
+        return _format_page_number(ctx.total_pages, f.fmt, "decimal")
     if t == "SECTIONPAGES":
         from atboffice.modules.writer.layout.pagination import format_number
 
@@ -922,26 +940,14 @@ def evaluate_field(
         bms = find_bookmarks(doc)
         b = bms.get(target_name)
         if not b:
-            return "Error! Bookmark not defined."
+            return _BOOKMARK_ERROR
         # Locate page number of bookmark target
         target_page_num = 1
         if hasattr(doc, "_last_pagination") and doc._last_pagination:  # type: ignore[attr-defined]
             p_res: PaginationResult = doc._last_pagination  # type: ignore[attr-defined]
-            for pg in p_res.pages:
-                found = False
-                for reg in pg.regions:
-                    for col in reg.columns:
-                        for fr in col.fragments:
-                            if fr.paragraph and (fr.paragraph == b.p or fr.paragraph.id == b.p.id):
-                                target_page_num = pg.page_number
-                                found = True
-                                break
-                        if found:
-                            break
-                    if found:
-                        break
-                if found:
-                    break
+            on = p_res.find_para_pages(b.p.id)  # table cells included
+            if on:
+                target_page_num = p_res.pages[on[0]].page_number
         return fmt(str(target_page_num))
     if t == "STYLEREF":
         return fmt(_evaluate_styleref(f, doc, ctx))
@@ -1013,6 +1019,7 @@ def update_fields(
     pagination); ``None`` updates every field, as an explicit "Update Fields" does.
     Returns True if any field's cached text was modified.
     """
+    from atboffice.modules.writer.layout.pagination import _collect_table_para_ids
     from atboffice.modules.writer.models.document import reindex
 
     if not doc.main.paras and doc.main.blocks:
@@ -1034,8 +1041,11 @@ def update_fields(
             if pg.footer:
                 all_frags.extend(pg.footer.fragments)
             for fr in all_frags:
-                if fr.paragraph:
-                    para_page_map[fr.paragraph.id] = (
+                pids = [fr.paragraph.id] if fr.paragraph else []
+                if not pids and fr.table_layout is not None:
+                    _collect_table_para_ids(fr.table_layout, pids)
+                for pid in pids:
+                    para_page_map[pid] = (
                         pg.page_number,
                         pg.page_number_format,
                         pg.section_index,
@@ -1085,6 +1095,9 @@ def update_fields(
                         i += 1
                         continue
                     eval_res = evaluate_field(instr, doc, ctx)
+                    if types is not None and keeps_stored_result(fb_item, ftype, eval_res):
+                        i += 1
+                        continue
 
                     # Replace runs between fs and fe (or between fb and fe if no fs)
                     start_repl = (fs_idx + 1) if fs_idx >= 0 else (fb_idx + 1)

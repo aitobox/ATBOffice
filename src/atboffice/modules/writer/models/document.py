@@ -161,6 +161,9 @@ class FieldBeginItem(RunItem):
     instr_parts: list[tuple[str, RunProperties]] | None = field(
         default=None, repr=False, compare=False
     )
+    # The result was read from a file. Word shows a stored page reference until the person
+    # updates the fields, so layout does not replace it (#999).
+    stored: bool = field(default=False, repr=False, compare=False)
 
     def __init__(
         self,
@@ -181,6 +184,7 @@ class FieldBeginItem(RunItem):
         self.dirty = dirty
         self.ff_data = ff_data
         self.instr_parts = None
+        self.stored = False
 
 
 @dataclass

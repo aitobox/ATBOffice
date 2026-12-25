@@ -2233,6 +2233,7 @@ class DocxReader:
                                 dirty=dirty,
                                 ff_data=ff_data,
                             )
+                            fb_item.stored = not dirty
                             runs.append(fb_item)
                             self._fstack.append(
                                 {
@@ -2453,7 +2454,9 @@ class DocxReader:
             fid = f"f{self._fid_seq}"
             h_link = _parse_hyper_instr(instr) if fty == "HYPERLINK" else None
             eff_link = h_link or link_info
-            runs.append(FieldBeginItem(field_type=fty, instr=instr, r_pr=_new_r_pr(), fid=fid))
+            fb_item = FieldBeginItem(field_type=fty, instr=instr, r_pr=_new_r_pr(), fid=fid)
+            fb_item.stored = True
+            runs.append(fb_item)
             runs.append(FieldSeparateItem(r_pr=_new_r_pr()))
             for child in elem:
                 self._parse_inline_element(child, runs, inherited_r_pr, eff_link)
