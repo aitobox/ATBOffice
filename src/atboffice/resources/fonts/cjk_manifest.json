@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "fonts": [
+    {
+      "id": "noto-sans-sc-regular",
+      "filename": "NotoSansSC-Regular.otf",
+      "family": "Noto Sans SC",
+      "style": "Regular",
+      "version": "Sans2.004",
+      "license": "SIL OFL 1.1",
+      "homepage": "https://github.com/notofonts/noto-cjk",
+      "urls": [
+        "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf"
+      ],
+      "archive_member": null,
+      "size_bytes": 8331336,
+      "sha256": "faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9"
+    },
+    {
+      "id": "noto-sans-sc-bold",
+      "filename": "NotoSansSC-Bold.otf",
+      "family": "Noto Sans SC",
+      "style": "Bold",
+      "version": "Sans2.004",
+      "license": "SIL OFL 1.1",
+      "homepage": "https://github.com/notofonts/noto-cjk",
+      "urls": [
+        "https://raw.githubusercontent.com/notofonts/noto-cjk/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/SubsetOTF/SC/NotoSansSC-Bold.otf"
+      ],
+      "archive_member": null,
+      "size_bytes": 8543168,
+      "sha256": "c6cb5a93abaa9edc8ee7463b7ebb7f42d618d40e6ed2f7a5371c97b0b64767c0"
+    },
+    {
+      "id": "noto-serif-sc-regular",
+      "filename": "NotoSerifSC-Regular.otf",
+      "family": "Noto Serif SC",
+      "style": "Regular",
+      "version": "Serif2.003",
+      "license": "SIL OFL 1.1",
+      "homepage": "https://github.com/notofonts/noto-cjk",
+      "urls": [
+        "https://raw.githubusercontent.com/notofonts/noto-cjk/9b0f1436e455d902de067a2501422e5dc71ad16b/Serif/SubsetOTF/SC/NotoSerifSC-Regular.otf"
+      ],
+      "archive_member": null,
+      "size_bytes": 11625800,
+      "sha256": "e8f396decc1f0963a016a989c3d8852e863d1350996f573860a80767c83a1cd3"
+    },
+    {
+      "id": "noto-serif-sc-bold",
+      "filename": "NotoSerifSC-Bold.otf",
+      "family": "Noto Serif SC",
+      "style": "Bold",
+      "version": "Serif2.003",
+      "license": "SIL OFL 1.1",
+      "homepage": "https://github.com/notofonts/noto-cjk",
+      "urls": [
+        "https://raw.githubusercontent.com/notofonts/noto-cjk/9b0f1436e455d902de067a2501422e5dc71ad16b/Serif/SubsetOTF/SC/NotoSerifSC-Bold.otf"
+      ],
+      "archive_member": null,
+      "size_bytes": 12094336,
+      "sha256": "24693d48bdb9152f0a06b02af625638a1097abd6de4010ebba027f6e82710527"
+    },
+    {
+      "id": "lxgw-wenkai-lite-regular",
+      "filename": "LXGWWenKaiLite-Regular.ttf",
+      "family": "LXGW WenKai Lite",
+      "style": "Regular",
+      "version": "v1.530",
+      "license": "SIL OFL 1.1",
+      "homepage": "https://github.com/lxgw/LxgwWenKai-Lite",
+      "urls": [
+        "https://github.com/lxgw/LxgwWenKai-Lite/releases/download/v1.530/LXGWWenKaiLite-Regular.ttf"
+      ],
+      "archive_member": null,
+      "size_bytes": 13949472,
+      "sha256": "f799a538a3355877e597a0ae04050e897932c9ae7689eb9227c2953c5dd549ea"
+    },
+    {
+      "id": "zhuque-fangsong-regular",
+      "filename": "ZhuqueFangsong-Regular.ttf",
+      "family": "Zhuque Fangsong (technical preview)",
+      "style": "Regular",
+      "version": "v0.212",
+      "license": "SIL OFL 1.1",
+      "homepage": "https://github.com/TrionesType/zhuque",
+      "urls": [
+        "https://github.com/TrionesType/zhuque/releases/download/v0.212/ZhuqueFangsong-v0.212.zip"
+      ],
+      "archive_member": "ZhuqueFangsong-Regular.ttf",
+      "size_bytes": 8824084,
+      "sha256": "558c62730844fe54ba220146ed62f859d4e2880188d92d985f8921c6e3743bc4"
+    },
+    {
+      "id": "smiley-sans-oblique",
+      "filename": "SmileySans-Oblique.ttf",
+      "family": "Smiley Sans",
+      "style": "Oblique",
+      "version": "v2.0.1",
+      "license": "SIL OFL 1.1",
+      "homepage": "https://github.com/atelier-anchor/smiley-sans",
+      "urls": [
+        "https://github.com/atelier-anchor/smiley-sans/releases/download/v2.0.1/smiley-sans-v2.0.1.zip"
+      ],
+      "archive_member": "SmileySans-Oblique.ttf",
+      "size_bytes": 2629764,
+      "sha256": "b447d7e781f08bc95c4c9f23ba71ed2b8ebb639aa7184485c71c4ca5afcd25c4"
+    }
+  ]
+}

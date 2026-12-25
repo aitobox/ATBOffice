@@ -1001,6 +1001,7 @@ if sys.platform == "darwin":
         "PingFang SC",
         "Helvetica Neue",
         "Noto Sans CJK SC",
+        "Noto Sans SC",
         "DejaVu Sans",
     )
     UI_FONT_POINT_SIZE: Final[float] = 13.0
@@ -1010,12 +1011,14 @@ elif sys.platform == "win32":
         "Microsoft YaHei UI",
         "Tahoma",
         "Noto Sans CJK SC",
+        "Noto Sans SC",
         "DejaVu Sans",
     )
     UI_FONT_POINT_SIZE: Final[float] = 10.0
 else:
     UI_FONT_FAMILIES: Final = (
         "Noto Sans CJK SC",
+        "Noto Sans SC",
         "Noto Sans",
         "DejaVu Sans",
     )

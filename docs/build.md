@@ -40,6 +40,9 @@ scripts/build/
 ```bash
 conda activate ATBOffice
 pip install nuitka zstandard pyside6 cryptography
+# 拉取并校验内置开源中文字体（打包脚本也会自动检查并在缺失时拉取）
+python scripts/fetch_fonts.py
+python scripts/fetch_fonts.py --verify
 # macOS 构建美化 DMG 还需安装:
 pip install dmgbuild
 ```

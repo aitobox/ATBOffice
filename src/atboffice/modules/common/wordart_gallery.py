@@ -42,7 +42,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml_painter import blur_qimage
 from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_text
 from atboffice.ui.styles.luna_2003 import theme_tokens
-from atboffice.utils.font_registry import slide_font_families
+from atboffice.utils.font_registry import bundled_cjk_families, slide_font_families
 
 
 class WarpMode(StrEnum):
@@ -713,7 +713,12 @@ class WordArtTextDialog(QDialog):
 
         self.lbl_font = QLabel(self)
         self.font_combo = QComboBox(self)
-        fonts = [
+        cjk_bundled = list(bundled_cjk_families())
+        preferred_cjk = [
+            *(["Smiley Sans"] if "Smiley Sans" in cjk_bundled else []),
+            *(f for f in cjk_bundled if f != "Smiley Sans"),
+        ]
+        base_fonts = [
             "Arial Black",
             "Impact",
             "Arial",
@@ -725,6 +730,10 @@ class WordArtTextDialog(QDialog):
             "Courier New",
             "Comic Sans MS",
         ]
+        fonts: list[str] = []
+        for f in (*preferred_cjk, *base_fonts):
+            if f not in fonts:
+                fonts.append(f)
         # Append all available system and CJK font families without arbitrary truncation
         sys_fonts = QFontDatabase.families()
         for f in sys_fonts:

@@ -194,6 +194,81 @@ publish, distribute, and/or sell copies.""",
     ),
 ]
 
+_SIL_OFL_1_1_SUMMARY: Final[str] = (
+    "Licensed under the SIL Open Font License, Version 1.1.\n"
+    "Full license text is shipped in resources/fonts/OFL.txt.\n"
+    "https://openfontlicense.org"
+)
+
+OSS_COMPONENTS.extend(
+    [
+        OSSComponent(
+            name="Carlito / Caladea / Tinos",
+            license_type="SIL OFL 1.1",
+            summary=(
+                "Bundled Latin metric-compatible fonts standing in for Calibri, "
+                "Cambria, and Times New Roman."
+            ),
+            url="https://github.com/google/fonts",
+            license_text=(
+                "Carlito: Copyright 2013 The Carlito Project Authors "
+                '(Reserved Font Name "Carlito").\n'
+                "Caladea: Copyright 2012 The Caladea Project Authors.\n"
+                "Tinos: Copyright 2026 The Tinos Project Authors.\n\n"
+                f"{_SIL_OFL_1_1_SUMMARY}"
+            ),
+        ),
+        OSSComponent(
+            name="Noto Sans SC / Noto Serif SC",
+            license_type="SIL OFL 1.1",
+            summary=(
+                "Bundled Simplified Chinese sans-serif (Regular, Bold) and serif "
+                "(Regular, Bold) typefaces."
+            ),
+            url="https://github.com/notofonts/noto-cjk",
+            license_text=(
+                "Copyright 2014-2024 Adobe (http://www.adobe.com/), "
+                'with Reserved Font Name "Source".\n\n'
+                f"{_SIL_OFL_1_1_SUMMARY}"
+            ),
+        ),
+        OSSComponent(
+            name="LXGW WenKai Lite",
+            license_type="SIL OFL 1.1",
+            summary=(
+                "Bundled open-source Chinese regular script / Kai typeface "
+                "(derived from Klee One by Fontworks Inc.)."
+            ),
+            url="https://github.com/lxgw/LxgwWenKai-Lite",
+            license_text=(
+                "Copyright (c) 2021-2025 LXGW.\n"
+                "Derived from Klee One by Fontworks Inc.\n\n"
+                f"{_SIL_OFL_1_1_SUMMARY}"
+            ),
+        ),
+        OSSComponent(
+            name="Zhuque Fangsong",
+            license_type="SIL OFL 1.1",
+            summary="Bundled open-source Chinese Fangsong (imitation Song) typeface.",
+            url="https://github.com/TrionesType/zhuque",
+            license_text=(f"Copyright 2021-2025 TrionesType.\n\n{_SIL_OFL_1_1_SUMMARY}"),
+        ),
+        OSSComponent(
+            name="Smiley Sans",
+            license_type="SIL OFL 1.1",
+            summary=(
+                "Bundled open-source Chinese display typeface for Lectern titles and WordArt."
+            ),
+            url="https://github.com/atelier-anchor/smiley-sans",
+            license_text=(
+                "Copyright (c) 2022-2024 atelierAnchor, "
+                'with Reserved Font Names "Smiley" and "得意黑".\n\n'
+                f"{_SIL_OFL_1_1_SUMMARY}"
+            ),
+        ),
+    ]
+)
+
 
 class LicenseDialog(QDialog):
     """Credits and Open Source Licenses acknowledgment viewer dialog matching 010_page_licenses."""

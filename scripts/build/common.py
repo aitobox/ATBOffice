@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -71,6 +72,25 @@ def get_artifact_name(platform_name: str, arch: str, ext: str, version: str | No
         ver = ver[1:]
     ext_clean = ext.lstrip(".")
     return f"ATBOffice-{ver}-{platform_name}-{arch}.{ext_clean}"
+
+
+def ensure_bundled_cjk_fonts(*, allow_fetch: bool = True) -> None:
+    """Verify bundled CJK fonts exist and match SHA-256, fetching them if missing."""
+    script = get_project_root() / "scripts" / "fetch_fonts.py"
+    if not script.is_file():
+        raise RuntimeError(f"Missing font fetch script: {script}")
+    verify_res = subprocess.run([sys.executable, str(script), "--verify"], check=False)
+    if verify_res.returncode == 0:
+        return
+    if not allow_fetch:
+        raise RuntimeError(
+            "Bundled CJK fonts are missing or invalid. Run 'python scripts/fetch_fonts.py' first."
+        )
+    fetch_res = subprocess.run([sys.executable, str(script)], check=False)
+    if fetch_res.returncode != 0:
+        raise RuntimeError(
+            "Failed to fetch and verify bundled CJK fonts via 'scripts/fetch_fonts.py'."
+        )
 
 
 def ensure_clean_dir(path: Path) -> None:

@@ -5,10 +5,23 @@ Fonts in this folder:
 - Tinos: unmodified TrueType files from
   https://github.com/google/fonts/tree/84b6886414da172f80f966b3789c8271d39f3578/ofl/tinos.
   Tinos stands in for Times New Roman.
+- Bundled CJK fonts (fetched into cjk/ via scripts/fetch_fonts.py from cjk_manifest.json):
+  - Noto Sans SC (Regular, Bold) and Noto Serif SC (Regular, Bold): unmodified SubsetOTF SC
+    files from https://github.com/notofonts/noto-cjk (Sans2.004, Serif2.003).
+  - LXGW WenKai Lite (Regular): unmodified TrueType file from
+    https://github.com/lxgw/LxgwWenKai-Lite/releases/tag/v1.530.
+  - Zhuque Fangsong (Regular): unmodified TrueType file from
+    https://github.com/TrionesType/zhuque/releases/tag/v0.212.
+  - Smiley Sans (Oblique): unmodified TrueType file from
+    https://github.com/atelier-anchor/smiley-sans/releases/tag/v2.0.1.
 
 Carlito: Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name "Carlito"
 Caladea: Copyright 2012 The Caladea Project Authors (https://github.com/huertatipografica/Caladea)
 Tinos: Copyright 2026 The Tinos Project Authors (https://github.com/googlefonts/tinos)
+Noto Sans SC / Noto Serif SC: Copyright 2014-2024 Adobe (http://www.adobe.com/), with Reserved Font Name "Source".
+LXGW WenKai Lite: Copyright (c) 2021-2025 LXGW (https://github.com/lxgw/LxgwWenKai-Lite), derived from Klee One by Fontworks Inc.
+Zhuque Fangsong: Copyright 2021-2025 TrionesType (https://github.com/TrionesType/zhuque).
+Smiley Sans: Copyright (c) 2022-2024 atelierAnchor (https://github.com/atelier-anchor/smiley-sans), with Reserved Font Names "Smiley" and "得意黑".
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -106,6 +106,15 @@ jobs:
           ccache --set-config=max_size=2G
           ccache --zero-stats
 
+      - name: Cache bundled CJK fonts
+        uses: actions/cache@v4
+        with:
+          path: src/atboffice/resources/fonts/cjk
+          key: cjk-fonts-${{ hashFiles('src/atboffice/resources/fonts/cjk_manifest.json') }}
+
+      - name: Fetch and verify bundled CJK fonts
+        run: '"$PYTHON_BIN" scripts/fetch_fonts.py'
+
       - name: Install Python dependencies
         run: |
           "$PYTHON_BIN" -m pip install --upgrade pip
@@ -207,6 +216,15 @@ jobs:
           mkdir -p "$CCACHE_DIR"
           ccache --set-config=max_size=2G
           ccache --zero-stats
+
+      - name: Cache bundled CJK fonts
+        uses: actions/cache@v4
+        with:
+          path: src/atboffice/resources/fonts/cjk
+          key: cjk-fonts-${{ hashFiles('src/atboffice/resources/fonts/cjk_manifest.json') }}
+
+      - name: Fetch and verify bundled CJK fonts
+        run: '"$PYTHON_BIN" scripts/fetch_fonts.py'
 
       - name: Install Python dependencies
         run: |

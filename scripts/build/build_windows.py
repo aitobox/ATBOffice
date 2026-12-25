@@ -19,6 +19,7 @@ if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
 from scripts.build.common import (  # noqa: E402
+    ensure_bundled_cjk_fonts,
     ensure_clean_dir,
     get_app_version,
     get_artifact_name,
@@ -59,6 +60,7 @@ def _resolve_windows_version(version: str | None) -> str:
 
 def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
     """Run Nuitka to build the standalone Windows executable and distribution directory."""
+    ensure_bundled_cjk_fonts()
     base_args = get_base_nuitka_args(output_dir)
     ico_path = get_icon_path("atboffice.ico")
     win_version = _resolve_windows_version(version)

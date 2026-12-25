@@ -48,6 +48,12 @@ scripts/upload_store.sh
 # Compiled translations
 src/locale/**/*.mo
 
+# Fetched CJK bundled fonts (populated by scripts/fetch_fonts.py)
+src/atboffice/resources/fonts/cjk/*.ttf
+src/atboffice/resources/fonts/cjk/*.otf
+src/atboffice/resources/fonts/cjk/*.tmp
+src/atboffice/resources/fonts/cjk/*.part
+
 # Test corpora fetched by scripts/fetch_corpora.py
 tests/docs/full_corpus/
 tests/docs/.corpus*/
