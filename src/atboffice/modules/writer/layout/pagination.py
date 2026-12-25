@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -243,7 +244,7 @@ class Page:
     # They paint with the header/footer; body text wraps around them too (#564).
     hf_wrap_boxes: list[FloatBox] = field(default_factory=list)
     # Floating tables (w:tblpPr): the table paints as a column fragment; text wraps
-    # around these boxes, which carry no item of their own.
+    # around these boxes, which carry the table and no item.
     table_wrap_boxes: list[FloatBox] = field(default_factory=list)
 
     def wrap_obstacles(self) -> list[FloatBox]:
@@ -252,6 +253,11 @@ class Page:
             return self.float_boxes
         return [*self.float_boxes, *self.hf_wrap_boxes, *self.table_wrap_boxes]
 
+
+logger = logging.getLogger(__name__)
+
+#: The share of the page's text height a table in a footnote may take.
+_MAX_NOTE_TABLE = 0.8
 
 #: Room beside an object below this is not used for text, as when lines are broken.
 _MIN_TEXT_SPAN_PT = 18.0
@@ -299,27 +305,40 @@ def _place_floating_table(
     if (tblp.get("vertAnchor") or "margin") == "text":
         # Anchored to text, the table stays on the page of its paragraph.
         fb.y = max(origin_y, min(fb.y, origin_y + col.height - fb.h))
+    early = ctx.early_floats
+    given = next((o for o in page.table_wrap_boxes if o.table is t_layout.table), None)
     if t_layout.table.tbl_pr.overlap == "never":
         for other in page.table_wrap_boxes:
+            if (
+                early is not None
+                and early.holds(other.table)
+                and id(other.table) not in early.wanted
+            ):
+                continue  # this table, or one whose anchor comes later
             if other.x < fb.x + fb.w and fb.x < other.x + other.w and other.y < fb.y + fb.h:
                 fb.y = max(fb.y, other.y + other.h + other.dist.bottom)
+    fb.table = t_layout.table
+    if early is not None:
+        early.wanted[id(fb.table)] = fb
+    if given is not None:  # the text is set around it already: it stays where it was put
+        fb = given
     if not col.fragments:
         ctx.mark_page_first_block(b_idx, is_clean=False)
     placed = dataclasses.replace(t_layout, x=fb.x - origin_x, y=0.0)
     col.fragments.append(
         PageFragment(paragraph=None, top=fb.y - origin_y, height=fb.h, table_layout=placed)
     )
-    page.table_wrap_boxes.append(fb)
-    for cell_fb in table_float_boxes(
+    if given is None:
+        page.table_wrap_boxes.append(fb)
+    cell_floats = table_float_boxes(
         placed,
         fb.x,
         fb.y,
         sect,
         _body_margins(page, sect),
         odd_page=page.page_number % 2 == 1,
-    ):
-        if not any(e.item is cell_fb.item for e in page.float_boxes):
-            page.float_boxes.append(cell_fb)
+    )
+    ctx.add_cell_floats(cell_floats)
     ctx.invalidate_current_page_boundary()
     return True
 
@@ -620,6 +639,19 @@ def _evaluate_hf_paragraph(
     return p_clone
 
 
+def _footnote_table(doc: Document, table: Table, page: Page) -> TableLayout | None:
+    """The layout of a table in a footnote, or None if it is too tall for the page.
+
+    A footnote does not go on on the next page, so such a table would push the footnotes
+    off the page.
+    """
+    laid = layout_table(table, container_width=page.body_width, doc=doc)
+    if laid.height <= page.body_height * _MAX_NOTE_TABLE:
+        return laid
+    logger.info("A footnote table %.0f pt high does not fit its page", laid.height)
+    return None
+
+
 def _remove_floats(page: Page, items: list[Any]) -> None:
     """Take the boxes of ``items`` off ``page``: the paragraph anchoring them left it."""
     gone = {id(item) for item in items}
@@ -650,7 +682,7 @@ def _move_anchored_floats(
             anchor_y=para_top,
             odd_page=new_page.page_number % 2 == 1,
         )
-        keep_apart(moved, new_page.wrap_obstacles(), new_page.height)
+        keep_apart(moved, new_page.wrap_obstacles(), new_page)
         new_page.float_boxes.append(moved)
         boxes[i] = moved
 
@@ -765,7 +797,8 @@ def table_float_boxes(
 
     ``origin_x`` / ``origin_y`` are the table's page origin. Column- and
     paragraph-relative positions resolve against the cell's text box, like Word's
-    ``layoutInCell`` (#564).
+    ``layoutInCell`` (#564). So do those from the left and right margins, for an object
+    laid out in its cell (#946).
     """
     boxes: list[FloatBox] = []
     for para, pl, p_top, inner_x, inner_w in iter_table_paragraph_cells(
@@ -788,6 +821,7 @@ def table_float_boxes(
                     anchor_x=inner_x + place.x,
                     anchor_y=p_top + place.y,
                     odd_page=odd_page,
+                    in_cell=True,
                 )
             )
     return boxes
@@ -1790,7 +1824,18 @@ class _PaginationContext:
         early = self.early_floats
         if early is None:
             return boxes
-        return [fb for fb in boxes if not early.holds(fb.item) or id(fb.item) in early.wanted]
+        return [fb for fb in boxes if not early.holds(fb.owner) or id(fb.owner) in early.wanted]
+
+    def add_cell_floats(self, boxes: list[FloatBox]) -> None:
+        """Put the objects anchored in the cells of a table on the current page."""
+        page = self.current_page
+        if page is None:
+            return
+        for fb in boxes:
+            if self.early_floats is not None:
+                self.early_floats.wanted[id(fb.item)] = fb
+            if not any(e.item is fb.item for e in page.float_boxes):
+                page.float_boxes.append(fb)
 
     def get_current_region_bottom(self) -> float:
         """Return the bottom y position of the current page's content in body coordinates."""
@@ -2014,6 +2059,7 @@ class _PaginationContext:
             page.hf_wrap_boxes = _hf_wrap_boxes(hdr_out, ftr_out)
             if self.early_floats is not None:
                 page.float_boxes = self.early_floats.on_page(pg_idx)
+                page.table_wrap_boxes = self.early_floats.tables_on_page(pg_idx)
         self.pages.append(page)
         self.page_start_states.append(
             _PageStartState(
@@ -2644,9 +2690,7 @@ def _flow_section_blocks(
                 col.fragments.append(frag)
                 col.used_height += sliced_tbl.height
                 # Floats anchored in cells are laid out and painted with the page (#564).
-                for fb in cell_floats:
-                    if not any(e.item is fb.item for e in page_now.float_boxes):
-                        page_now.float_boxes.append(fb)
+                ctx.add_cell_floats(cell_floats)
                 if cell_floats:
                     ctx.invalidate_current_page_boundary()
                 ctx.keep_chain.clear()
@@ -2801,7 +2845,7 @@ def _flow_section_blocks(
                             anchor_y=para_top_y,
                             odd_page=ctx.current_page.page_number % 2 == 1,
                         )
-                        keep_apart(fb, ctx.settled_obstacles(), ctx.current_page.height)
+                        keep_apart(fb, ctx.settled_obstacles(), ctx.current_page)
                         placed = next(
                             (e for e in ctx.current_page.float_boxes if e.item is run_item), None
                         )
@@ -2869,7 +2913,7 @@ def _flow_section_blocks(
                         anchor_y=top + ay,
                         odd_page=page.page_number % 2 == 1,
                     )
-                    keep_apart(new, ctx.settled_obstacles(), page.height)
+                    keep_apart(new, ctx.settled_obstacles(), page)
                     given = next((k for k in kept if k.item is fb.item), None)
                     if early is not None:
                         early.wanted[id(fb.item)] = new
@@ -2947,6 +2991,9 @@ def _flow_section_blocks(
                                     needed_fn_h += (
                                         fn_pl.height + fn_pl.space_before + fn_pl.space_after
                                     )
+                                elif isinstance(fn_b, Table):
+                                    fn_tl = _footnote_table(doc, fn_b, ctx.current_page)
+                                    needed_fn_h += fn_tl.height if fn_tl is not None else 0.0
                                 elif isinstance(fn_b, str):
                                     needed_fn_h += 14.0
 
@@ -3256,6 +3303,19 @@ def _flow_section_blocks(
                                         )
                                         fn_cur_y += h_inc
                                         fn_added_h += h_inc
+                                    elif isinstance(fn_b, Table):
+                                        fn_tl = _footnote_table(doc, fn_b, ctx.current_page)
+                                        if fn_tl is None:
+                                            continue
+                                        ctx.current_page.footnote_area.fragments.append(
+                                            PageFragment(
+                                                top=fn_cur_y,
+                                                height=fn_tl.height,
+                                                table_layout=fn_tl,
+                                            )
+                                        )
+                                        fn_cur_y += fn_tl.height
+                                        fn_added_h += fn_tl.height
                                 ctx.current_page.footnote_area.note_ids.append(fn_id)
                                 ctx.current_page.footnote_area.height += fn_added_h
                                 ctx.current_page.footnote_area.y = (

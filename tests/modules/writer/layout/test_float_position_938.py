@@ -112,19 +112,21 @@ def test_objects_that_may_not_overlap_are_stacked(tmp_path) -> None:
     first = _shape(PositionH(offset=0.0), PositionV(offset=0.0))
     second = _shape(PositionH(offset=10.0), PositionV(offset=10.0), allow_overlap=False)
     beside = _shape(PositionH(offset=200.0), PositionV(offset=10.0), allow_overlap=False)
-    free = _shape(PositionH(offset=10.0), PositionV(offset=10.0))
-    para = Paragraph(runs=[first, second, beside, free, TextItem(TEXT * 4)])
+    free = _shape(PositionH(offset=100.0), PositionV(offset=10.0))
+    under = _shape(PositionH(offset=10.0), PositionV(offset=10.0))  # one of them is enough (#948)
+    para = Paragraph(runs=[first, second, beside, free, under, TextItem(TEXT * 4)])
     doc = _doc(para)
     result = paginate_document(doc)
     one, two, side = (_box(result, s) for s in (first, second, beside))
     assert two.y >= one.y + one.h
     assert side.y == pytest.approx(one.y + 10.0)
     assert _box(result, free).y == pytest.approx(one.y + 10.0)
+    assert _box(result, under).y >= two.y + two.h
 
     path = tmp_path / "t.docx"
     write_docx(doc, path)
     back = [r for r in read_docx(path).main.blocks[0].runs if getattr(r, "float_pr", None)]
-    assert [r.float_pr.allow_overlap for r in back] == [True, False, False, True]
+    assert [r.float_pr.allow_overlap for r in back] == [True, False, False, True, True]
 
 
 def test_an_object_that_may_not_overlap_stays_on_the_page() -> None:

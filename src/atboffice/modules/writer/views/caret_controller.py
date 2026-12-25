@@ -61,11 +61,14 @@ from atboffice.modules.writer.views.line_geometry import (
     layout_metrics_geometry,
 )
 from atboffice.modules.writer.views.table_caret import (
-    in_body_table,
     in_floating_table,
+    in_table,
     innermost_cell,
     line_edge,
+    paragraph_after,
     paragraph_ids,
+    split_floating,
+    table_above_gap,
     vertical_step,
 )
 
@@ -523,18 +526,23 @@ class CaretController(QObject):
         if area is None:
             return
         for frag in area.fragments:
+            top = area.y + frag.top
+            if frag.table_layout is not None:
+                tl = frag.table_layout
+                for para, playout, p_top, cell_x in iter_table_paragraphs(
+                    tl, page.body_left + tl.x, top
+                ):
+                    for line in playout.lines:
+                        yield para, line, cell_x + line.indent_left, p_top + line.top
+                continue
             if frag.paragraph is None:
                 continue
-            top = area.y + frag.top
             for line in frag.lines:
                 yield frag.paragraph, line, page.body_left + line.indent_left, top + line.top
 
     def _footnote_page(self, para_id: int) -> int | None:
         for idx, page in enumerate(self.pagination.pages if self.pagination else []):
-            area = getattr(page, "footnote_area", None)
-            if area is not None and any(
-                f.paragraph is not None and f.paragraph.id == para_id for f in area.fragments
-            ):
+            if any(para.id == para_id for para, _line, _x, _y in self.footnote_lines(page)):
                 return idx
         return None
 
@@ -859,13 +867,28 @@ class CaretController(QObject):
                 else min(abs(target_x - left), abs(target_x - right))
             )
 
+        # A floating table takes only the clicks on it: beside and below it is text (#945).
+        floating, flowing = split_floating(page)
+        for col, frag in reversed(floating):  # a later one covers those before it
+            f_left = page.body_left + col.left + frag.table_layout.x
+            f_top = page.body_top + col.top + frag.top
+            if (
+                f_left <= target_x <= f_left + frag.table_layout.width
+                and f_top <= target_y <= f_top + frag.height
+            ):
+                best_col, best_frag = col, frag
+                break
+
+        def _in_flow(col: ColumnFrame) -> list[PageFragment]:
+            return flowing.get(id(col), col.fragments)
+
         regions = sorted(
-            (r for r in page.regions if any(c.fragments for c in r.columns)), key=_region_dist
+            (r for r in page.regions if any(_in_flow(c) for c in r.columns)), key=_region_dist
         )
-        for reg in regions[:1]:
-            for col in sorted((c for c in reg.columns if c.fragments), key=_col_dist)[:1]:
+        for reg in regions[:1] if best_frag is None else ():
+            for col in sorted((c for c in reg.columns if _in_flow(c)), key=_col_dist)[:1]:
                 col_base_y = page.body_top + col.top
-                for frag in col.fragments:
+                for frag in _in_flow(col):
                     f_top = col_base_y + frag.top
                     f_bottom = f_top + frag.height
                     if f_top <= target_y <= f_bottom:
@@ -877,6 +900,10 @@ class CaretController(QObject):
                         best_col, best_frag = col, frag
 
         if best_col is None or best_frag is None:
+            if floating:  # nothing but floating tables: the text they are anchored to
+                anchor = paragraph_after(self.doc, floating[-1][1].table_layout.table)
+                if anchor is not None:
+                    return DocPos(anchor.id, 0)
             first_p = self._first_paragraph()
             return DocPos(first_p.id if first_p else 0, 0)
 
@@ -1115,12 +1142,14 @@ class CaretController(QObject):
 
     def _move_in_table(self, page_idx: int, y: float, down: bool, extend: bool) -> bool:
         """Up or Down from a table cell; False when the caret is not in one."""
-        if not in_body_table(self):
+        if not in_table(self):
             return False
         old, self.line_start_pos = self.line_start_pos, None
         target = vertical_step(self, page_idx, y, self.preferred_x or 0.0, down)
         if target is None:  # nothing above or below the table
             self.line_start_pos = old
+            if self.note_story() is not None:
+                return False  # the notes above and below it are in reach by position
             target = self.pos
         self.set_pos(target, extend_selection=extend, reset_preferred_x=False)
         return True
@@ -1737,6 +1766,32 @@ class CaretController(QObject):
         if self.tracking():
             between.mark_ins = self.revision_stamp()
         self.pos = DocPos(between.id, 0)
+        self.selection = Selection(self.pos, self.pos)
+        self.preferred_x = None
+        self.repaginate_and_refresh()
+
+    def type_below_table(self, page_idx: int, point_pt: QPointF) -> bool:
+        """Click and Type below a table that ends its page: a new paragraph there (#944).
+
+        False, and nothing changes, when ``point_pt`` is not in such an empty place.
+        """
+        if self.drawing_owner() or self.note_story() or self.hf_story():
+            return False
+        table = table_above_gap(self, page_idx, point_pt.x(), point_pt.y())
+        if table is None:
+            return False
+        self._add_paragraph_below(table)
+        return True
+
+    @_text_edit("键入")
+    def _add_paragraph_below(self, table: Table) -> None:
+        blocks = self.doc.main.blocks
+        at = next(i for i, b in enumerate(blocks) if b is table)
+        below = Paragraph()
+        if self.tracking():
+            below.mark_ins = self.revision_stamp()
+        blocks.insert(at + 1, below)
+        self.pos = DocPos(below.id, 0)
         self.selection = Selection(self.pos, self.pos)
         self.preferred_x = None
         self.repaginate_and_refresh()

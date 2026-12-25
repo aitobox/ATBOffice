@@ -531,7 +531,7 @@ class CanvasEditingMixin:
         pos = self.controller.pos
         curr_p = self.controller._paragraph_by_id(pos.para_id)
         if curr_p is None or not insert_table_at(self.doc, curr_p, pos.offset, tbl):
-            place_table(self.doc.main.blocks, len(self.doc.main.blocks), tbl)
+            place_table(self.doc, self.doc.main.blocks, len(self.doc.main.blocks), tbl)
             reindex(self.doc)
         first_p = tbl.rows[0].cells[0].blocks[0]
         self.controller.pos = DocPos(first_p.id, 0)

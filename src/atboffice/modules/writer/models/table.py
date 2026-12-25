@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from atboffice.modules.writer.models.document import (
+    BreakItem,
     Cell,
     Document,
     Paragraph,
@@ -17,6 +18,7 @@ from atboffice.modules.writer.models.document import (
     Table,
     TextItem,
     all_stories,
+    ilen,
     info,
     plen,
     reindex,
@@ -28,6 +30,7 @@ from atboffice.modules.writer.models.properties import (
     RowProperties,
     TableProperties,
 )
+from atboffice.modules.writer.models.styles import resolve_p_props_readonly
 
 
 @dataclass
@@ -748,14 +751,26 @@ def blocks_holding(doc: Document, table: Table) -> list[Any] | None:
     return next((b for b in (search(st.blocks) for st in all_stories(doc)) if b is not None), None)
 
 
-def place_table(blocks: list[Any], at: int, table: Table) -> None:
+def _starts_page(doc: Document, para: Paragraph) -> bool:
+    """Whether ``para`` begins with a page break, set for it, by its style or in its text."""
+    if resolve_p_props_readonly(doc, para).page_break_before:
+        # Word ignores it on an empty paragraph that only ends a section.
+        return para.sect is None or plen(para) > 0
+    first = next((run for run in para.runs if ilen(run) > 0), None)
+    return isinstance(first, BreakItem) and first.break_type == "page"
+
+
+def place_table(doc: Document, blocks: list[Any], at: int, table: Table) -> None:
     """Put ``table`` at index ``at`` of ``blocks``, followed by a paragraph.
 
     Word always keeps a paragraph after a table: one is added when the table would be the
-    last block, or would touch the next table and merge with it.
+    last block, or would touch the next table and merge with it. One is also added when the
+    next paragraph of the body starts a new page, so that the caret can go below the table
+    on its own page (#944).
     """
     blocks.insert(at, table)
-    if at + 1 >= len(blocks) or isinstance(blocks[at + 1], Table):
+    after = blocks[at + 1] if at + 1 < len(blocks) else None
+    if not isinstance(after, Paragraph) or (blocks is doc.main.blocks and _starts_page(doc, after)):
         blocks.insert(at + 1, Paragraph())
 
 
@@ -772,9 +787,10 @@ def _room_in_cell(table: Table, cell: Cell) -> float:
 def insert_table_at(doc: Document, para: Paragraph, offset: int, table: Table) -> bool:
     """Insert ``table`` after ``para``, in the container ``para`` is in.
 
-    Inside the text of ``para`` the paragraph is split around the table. In a cell the
-    table is nested, and narrowed to the cell if it is wider. False if ``para`` is not in
-    the document.
+    Inside the text of ``para`` the paragraph is split around the table. If ``para`` ends a
+    section, the table stays in that section and a new paragraph after it ends the section.
+    In a cell the table is nested, and narrowed to the cell if it is wider. False if
+    ``para`` is not in the document.
     """
     inf = info(doc, para)
     if inf is None:
@@ -789,6 +805,9 @@ def insert_table_at(doc: Document, para: Paragraph, offset: int, table: Table) -
         rest.mark_del, para.mark_del = para.mark_del, None
         rest.p_pr.sdts, para.p_pr.sdte = [], []
         blocks.insert(at, rest)
+    elif para.sect is not None:
+        blocks.insert(at, Paragraph(sect=para.sect))
+        para.sect = None
     if inf["parents"]:
         outer = inf["parents"][-1]
         room = _room_in_cell(outer["tbl"], outer["cell"])
@@ -797,7 +816,7 @@ def insert_table_at(doc: Document, para: Paragraph, offset: int, table: Table) -
             scale_table(table, room, {})
             if stated[1] != "dxa":  # a percentage or an automatic width still holds
                 table.tbl_pr.w, table.tbl_pr.w_type = stated
-    place_table(blocks, at, table)
+    place_table(doc, blocks, at, table)
     reindex(doc)
     return True
 

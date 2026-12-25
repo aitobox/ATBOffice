@@ -29,6 +29,7 @@ from atboffice.modules.writer.models.document import (
     Table,
     TextItem,
     info,
+    plen,
     reindex,
 )
 from atboffice.modules.writer.models.position import DocPos
@@ -40,8 +41,8 @@ from atboffice.modules.writer.models.table import (
     delete_rows,
     insert_cols,
     insert_rows,
+    insert_table_at,
     merge_cells,
-    place_table,
     split_table_in,
 )
 from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
@@ -127,10 +128,7 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
         for r, values in enumerate(params.data):
             for c, value in enumerate(values):
                 set_cell_text(table, r, c, value)
-        blocks = doc.main.blocks
-        idx = next(i for i, b in enumerate(blocks) if b is para) + 1
-        place_table(blocks, idx, table)
-        reindex(doc)
+        insert_table_at(doc, para, plen(para), table)
         first = table.rows[0].cells[0].blocks[0]
         q.set_selection(DocPos(first.id, 0))
         return main_tables(doc).index(table)

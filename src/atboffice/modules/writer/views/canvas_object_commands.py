@@ -20,6 +20,7 @@ from atboffice.modules.writer.io.drawing_patch import (
     LINE_WIDTH,
     mark_raw_edit,
 )
+from atboffice.modules.writer.models.document import reindex
 from atboffice.modules.writer.models.drawing import (
     ChartItem,
     Crop,
@@ -152,17 +153,29 @@ def clear_effect_extent(item: Any) -> None:
         fp.effect_extent = WrapDist(0.0, 0.0, 0.0, 0.0)
 
 
+def _is_in_cell(doc: Any, item: Any) -> bool:
+    """Whether ``item`` is anchored in a paragraph of a table cell."""
+    if doc._idx_dirty or not doc._idx:
+        reindex(doc)
+    entries = list(doc._idx.values())
+    return any(e["parents"] and any(run is item for run in e["p"].runs) for e in entries)
+
+
 def _keep_visual_position(canvas: Any, item: Any, page_idx: int, old_box: Any) -> None:
     """Place a just-floated object where it was drawn inline (#567).
 
     The object stays anchored to its paragraph; its offsets are measured from the
-    new layout, so it moves with the text afterwards like any floating object.
+    new layout, so it moves with the text afterwards like any floating object. In a table
+    cell they count from the cell, so that its text wraps around the object (#946).
     """
     from atboffice.modules.writer.views import float_edit
 
     fp = item.float_pr
     fp.use_simple_pos = False
-    fp.pos_h = PositionH(rel="margin", offset=old_box.x - canvas.doc.sect.ml)
+    if _is_in_cell(canvas.doc, item):
+        fp.pos_h = PositionH(rel="column", offset=0.0)
+    else:
+        fp.pos_h = PositionH(rel="margin", offset=old_box.x - canvas.doc.sect.ml)
     fp.pos_v = PositionV(rel="paragraph", offset=0.0)
     canvas.refresh_layout()
     pages = canvas.pagination.pages if getattr(canvas, "pagination", None) else []

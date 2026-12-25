@@ -1647,7 +1647,7 @@ def convert_text_to_table(canvas: Any) -> bool:
             cell_p.runs = [TextItem(text.strip() if sep == "," else text, r_pr=r_pr)]
     start = blocks.index(paras[0])
     del blocks[start : start + len(paras)]
-    place_table(blocks, start, tbl)
+    place_table(canvas.doc, blocks, start, tbl)
     reindex(canvas.doc)
     first = tbl.rows[0].cells[0].blocks[0]
     canvas.controller.pos = DocPos(first.id, 0)

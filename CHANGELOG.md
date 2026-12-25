@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Quire (word processor)**: The caret below tables, floating tables and wrapping in cells (Epic #943, fixes #944–#948):
+  - A table inserted before a page break or at the end of a section has a paragraph below it on the same page. Double-click below a table that ends its page to start one there.
+  - Clicks beside and below a table with text around it go to the text, not into the table.
+  - Up and Down cross tables in headers, footers, footnotes and text boxes, and tables over three or more pages, row by row. Tables in footnotes are now shown.
+  - Text in a cell wraps around a picture in it that is placed from the margin, and a picture in a cell stays where it was when it gets text wrapping.
+  - Text above a floating table, or above a table with a picture that reaches higher, wraps around it.
+  - Objects that may not overlap are kept apart in front of and behind text too, also when only one of the two forbids it, and by what they cover once turned.
 - **Quire (word processor)**: Tables and text wrapping as in Word 2010 (Epic #932, fixes #933–#936, #938, #939):
   - A table always has a paragraph after it, so typing can go on below. A table inserted in the middle of text splits the text, and one inserted in a cell is nested in it.
   - Up and Down go through tall and centred cells line by line and out of the table. They no longer stop at the start of a wrapped line.

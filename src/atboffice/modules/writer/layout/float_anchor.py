@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from atboffice.modules.writer.layout.portions import (
     AnchorPlace,
@@ -15,6 +15,11 @@ from atboffice.modules.writer.layout.portions import (
 from atboffice.modules.writer.layout.wrap import FloatBox
 from atboffice.modules.writer.models.document import Paragraph, ilen
 from atboffice.modules.writer.models.drawing import WrapMode
+
+if TYPE_CHECKING:
+    from atboffice.modules.writer.layout.pagination import Page
+
+_TOUCH = 0.01  # points two objects side by side may share through rounding
 
 TEXT_WRAPS = (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH, WrapMode.TOP_BOTTOM)
 
@@ -98,25 +103,42 @@ def anchor_places(
     return out
 
 
-def keep_apart(fb: FloatBox, others: list[FloatBox], page_height: float) -> None:
+def _may_overlap(fb: FloatBox) -> bool:
+    fp = getattr(fb.item, "float_pr", None)
+    return fp is None or bool(fp.allow_overlap)
+
+
+def keep_apart(fb: FloatBox, others: list[FloatBox], page: Page) -> None:
     """Move ``fb`` below the objects it may not overlap (wp:anchor allowOverlap="0").
 
-    It stays on the page, like a floating table that may not overlap.
+    One of the two objects is enough to forbid it, whether text wraps around them or not.
+    What counts is what they cover once turned, with their effects (#948). An object of the
+    header or footer does not forbid it to those of the body. ``fb`` stays on the page, like
+    a floating table that may not overlap.
     """
-    fp = getattr(fb.item, "float_pr", None)
-    if fp is None or fp.allow_overlap or fb.wrap_mode not in TEXT_WRAPS:
+    if getattr(fb.item, "float_pr", None) is None:
         return
-    limit = max(fb.y, page_height - fb.h)
-    for other in sorted(others, key=lambda o: o.y):
-        if other.item is fb.item or other.wrap_mode not in TEXT_WRAPS:
+    free = _may_overlap(fb)
+    left, top, right, bottom = fb.wrap_rect()
+    limit = max(top, page.height - (bottom - top))
+    start = top
+    for other in sorted(others, key=lambda o: o.wrap_rect()[1]):
+        if other.item is fb.item:
             continue
+        if free and (_may_overlap(other) or any(other is hf for hf in page.hf_wrap_boxes)):
+            continue
+        o_left, o_top, o_right, o_bottom = other.wrap_rect()
         if (
-            other.x < fb.x + fb.w
-            and fb.x < other.x + other.w
-            and other.y < fb.y + fb.h
-            and fb.y < other.y + other.h
+            o_left < right - _TOUCH
+            and left < o_right - _TOUCH
+            and o_top < bottom - _TOUCH
+            and top < o_bottom - _TOUCH
         ):
-            shift = min(other.y + other.h + other.dist.bottom, limit) - fb.y
-            fb.y = round(fb.y + shift, 2)
-            if fb.polygon:
-                fb.polygon = [(px, py + shift) for px, py in fb.polygon]
+            gap = other.dist.bottom if other.wrap_mode in TEXT_WRAPS else 0.0
+            shift = min(o_bottom + gap, limit) - top
+            top, bottom = top + shift, bottom + shift
+    if top == start:
+        return
+    fb.y = round(fb.y + top - start, 2)
+    if fb.polygon:
+        fb.polygon = [(px, py + top - start) for px, py in fb.polygon]

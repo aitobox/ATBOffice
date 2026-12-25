@@ -773,6 +773,10 @@ class CanvasObjectPaintMixin:
         # decorations, tabs, inline graphics) (#519)
         for frag in fn_area.fragments:
             frag_top = fn_area.y + frag.top
+            tl = frag.table_layout
+            if tl is not None:
+                self._paint_table_layout(painter, page_rect, tl, page.body_left + tl.x, frag_top)
+                continue
             for line in frag.lines:
                 self._paint_line_portions(
                     painter,
