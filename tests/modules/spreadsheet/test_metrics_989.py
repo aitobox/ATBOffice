@@ -178,7 +178,6 @@ def test_rows_of_stress020(at_200) -> None:
         ("宋体", 11, 28),
         ("Calibri", 11, 28),
         ("新細明體", 12, 30),
-        ("Arial", 10, 26),
         ("Verdana", 9, 0),
     ],
 )

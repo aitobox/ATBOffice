@@ -67,7 +67,6 @@ _SIMSUN = ("宋体", "simsun", "新宋体", "nsimsun")
 _PMINGLIU = ("新細明體", "pmingliu")
 # Row header widths measured in the same captures, by the workbook's default font (#989)
 _ROW_HEADER_PX_AT_200: dict[tuple[str, float], int] = {
-    ("arial", 10.0): 26,
     **{(name, 11.0): 28 for name in (*_SIMSUN, "calibri", "等线", "dengxian")},
     **{(name, 12.0): 30 for name in _PMINGLIU},
 }

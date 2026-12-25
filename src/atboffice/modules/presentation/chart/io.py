@@ -683,6 +683,14 @@ def chart_style_palette(
     return out
 
 
+def _parse_gap_width(el: ET.Element | None) -> dict[str, float]:
+    """``{"gap": percent}`` from ``c:gapWidth``; empty when it is not stated."""
+    try:
+        return {"gap": max(0.0, min(500.0, float(el.get("val", ""))))} if el is not None else {}
+    except ValueError:
+        return {}
+
+
 def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
     """Read c:view3D with Office's defaults for column/bar charts."""
 
@@ -861,6 +869,7 @@ def parse_chart_xml(
                 if tag_name == "bar3DChart":
                     view3d = _parse_view3d(chart_elem.find("c:view3D", ns), ns)
                     view3d["deep"] = grp_val == "standard"
+                    view3d.update(_parse_gap_width(child.find("c:gapWidth", ns)))
                 is_h_bar = bar_dir is not None and bar_dir.get("val") == "bar"
                 if is_h_bar:
                     kind = (

@@ -134,6 +134,11 @@ def _label_step(widths: list[float], slot: float) -> int:
     return max(1, len(widths))
 
 
+def _label_gap(room: float, excel: float) -> float:
+    """Pixels between an axis and its labels: as wide as ``excel`` where there is ``room``."""
+    return max(4.0, min(excel, room))
+
+
 def _row_label_step(height: float, spacing: float) -> int:
     """Show every ``k``-th of the labels stacked ``spacing`` apart.
 
@@ -740,16 +745,21 @@ class ChartPainter:
         if not hide_val:
             painter.setPen(QPen(val_lbl_col))
             is_pct = chart.kind == "barPct"
+            lowest = max(proj.at((x, h, 0.0)).y() for x in (0.0, w))
+            gap = _label_gap(area.bottom() - lowest - fm.height(), 10.0)
             for t in ticks:
                 p = proj.at((tick_x(t), h, 0.0))
                 text = f"{t:.0f}%" if is_pct else format_val(t)
                 tw = fm.horizontalAdvance(text) + 4.0
                 painter.drawText(
-                    QRectF(p.x() - tw / 2.0, p.y() + 4.0, tw, fm.height()),
+                    QRectF(p.x() - tw / 2.0, p.y() + gap, tw, fm.height()),
                     int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
                     text,
                 )
         if not hide_cat and cats:
+            nearest = min(proj.at((0.0, y, 0.0)).x() for y in (0.0, h))
+            widest = max(fm.horizontalAdvance(cat) for cat in cats)
+            gap = _label_gap(nearest - area.left() - widest, 13.0)
             slot = h / n_cats
             spacing = min(
                 abs(proj.at((0.0, (i + 1) * slot, 0.0)).y() - proj.at((0.0, i * slot, 0.0)).y())
@@ -765,7 +775,7 @@ class ChartPainter:
                     QRectF(
                         area.left(),
                         p.y() - fm.height() / 2.0,
-                        p.x() - area.left() - 4.0,
+                        p.x() - area.left() - gap,
                         fm.height(),
                     ),
                     int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
