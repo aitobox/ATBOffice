@@ -89,6 +89,11 @@ def main() -> None:
         action="store_true",
         help="Exit with non-zero code if any unexpected failures or timeouts occur.",
     )
+    parser.add_argument(
+        "--compare-libreoffice",
+        action="store_true",
+        help="Compare what ATBOffice and LibreOffice keep of each file instead (needs soffice).",
+    )
     args = parser.parse_args()
 
     corpus_dir: Path = args.corpus_dir.resolve()
@@ -117,6 +122,14 @@ def main() -> None:
         # An audit of nothing must not look like a passing audit.
         print("Error: no Office files to audit.", file=sys.stderr)
         sys.exit(1)
+    if args.compare_libreoffice:
+        from atboffice.deep.audit.compare import run_comparison
+
+        sys.exit(
+            run_comparison(
+                all_files, workers=args.workers, timeout=args.timeout, output=args.output
+            )
+        )
     print(f"Running audit with {args.workers} worker processes (timeout {args.timeout}s)...")
 
     session = AuditSession()

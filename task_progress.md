@@ -16,4 +16,4 @@ One branch, one PR; issue-scoped commits. #1004, #1006 and #1007 were closed as 
 | #1003 | `.xls` CF, DV, filter, charts, pictures, shapes | done; pivot tables stay values, freeform shapes are left out |
 | #1005 | Route mis-named files by content | done; the suite has no ODF reader, so an ODF file is named in a message |
 | #1008 | Whole-column conditional formatting speed | done |
-| #1009 | LibreOffice differential mode | open |
+| #1009 | LibreOffice differential mode | done |
