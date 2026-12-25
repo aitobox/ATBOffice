@@ -776,7 +776,7 @@ def test_merged_headers_of_a_file_keep_their_pictures_and_links(qapp, absolute):
     assert len([n for n in _names(saved) if n.startswith("word/media/")]) == 1
     for story in back.hf.values():
         links = [r.r_pr.link for r in story.blocks[0].runs if isinstance(r, TextItem)]
-        assert "https://example.com/" in [link["url"] for link in links if link]
+        assert [link["url"] for link in links if link] == ["https://example.com/"]
     assert _part(saved, "word/header1.xml") == _part(data, "word/header1.xml")
 
     # A picture changed after the merge is related to the header it is in.
