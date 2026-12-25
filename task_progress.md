@@ -11,4 +11,4 @@ One branch, one PR; issue-scoped commits.
 | #984 | Note separators | done |
 | #985 | Hanging indent, balloon colour, crop marks | done |
 | #986 | Nine commands | done |
-| #987 | Round 8 scenarios and checks | open |
+| #987 | Round 8 scenarios and checks | done, headless only |
