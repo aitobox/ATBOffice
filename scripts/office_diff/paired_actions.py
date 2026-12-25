@@ -370,7 +370,7 @@ _VIEW_ATTRS = (
 _PROTECT_WORKBOOK = ("ledger.protect.workbook", "ledger.protect.unprotect_workbook")
 
 
-def without_default_password(source: Path, copy: Path) -> Path:
+def readable_copy(source: Path, copy: Path) -> Path:
     """``source``, or a readable ``copy`` where Excel's default password encrypts it.
 
     Excel and Ledger open such a workbook without asking (58616.xlsx, #994), but the
@@ -1284,7 +1284,7 @@ def run_paired_scenarios(
             results.append(rec)
             continue
 
-        fixture = without_default_password(fixture, saves_dir / f"{sid}_source{fixture.suffix}")
+        fixture = readable_copy(fixture, saves_dir / f"{sid}_source{fixture.suffix}")
         atb_saved = saves_dir / f"{sid}_atb{fixture.suffix}"
         office_saved = saves_dir / f"{sid}_office{fixture.suffix}"
         verify = dict(sc.get("verify") or {})

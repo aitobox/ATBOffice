@@ -525,6 +525,6 @@ def test_a_workbook_with_the_default_password_is_read_from_a_copy(tmp_path: Path
     source = craft.REPO_ROOT / ROUND8[0]["fixture"]
     before = source.read_bytes()
     assert not zipfile.is_zipfile(source)
-    copy = paired_actions.without_default_password(source, tmp_path / "in" / "copy.xlsx")
+    copy = paired_actions.readable_copy(source, tmp_path / "in" / "copy.xlsx")
     assert zipfile.is_zipfile(copy) and source.read_bytes() == before
-    assert paired_actions.without_default_password(PIVOT4, tmp_path / "x.xlsx") == PIVOT4
+    assert paired_actions.readable_copy(PIVOT4, tmp_path / "x.xlsx") == PIVOT4
