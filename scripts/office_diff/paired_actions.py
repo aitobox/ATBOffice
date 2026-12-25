@@ -355,6 +355,58 @@ def col_width_changes(source: Path, saved: Path) -> list[str]:
     ]
 
 
+#: ``<sheetView>`` attributes a save must not drop, change or invent (#966, #971).
+_VIEW_ATTRS = (
+    "zoomScale",
+    "zoomScaleNormal",
+    "zoomScaleSheetLayoutView",
+    "zoomScalePageLayoutView",
+    "rightToLeft",
+    "showOutlineSymbols",
+    "defaultGridColor",
+    "colorId",
+)
+_PROTECT_WORKBOOK = ("ledger.protect.workbook", "ledger.protect.unprotect_workbook")
+
+
+def workbook_markup_changes(
+    source: Path, saved: Path, ops: Collection[Mapping[str, Any]] = ()
+) -> list[str]:
+    """Workbook protection and sheet view markup that differs though no operation is about it.
+
+    ``ops`` are the scenario's ``ledger.*`` operations: those that protect the workbook or
+    set the view may change what they are for.
+    """
+    cmds = [str(op.get("cmd", "")) for op in ops]
+
+    def read(path: Path) -> tuple[list[dict[str, str]], dict[str, list[dict[str, str]]]]:
+        views: dict[str, list[dict[str, str]]] = {}
+        with zipfile.ZipFile(path) as zf:
+            book = LET.fromstring(zf.read("xl/workbook.xml"))
+            for name in zf.namelist():
+                if re.fullmatch(r"xl/worksheets/[^/]+\.xml", name):
+                    root = LET.fromstring(zf.read(name))
+                    found = root.iterfind("{*}sheetViews/{*}sheetView")
+                    views[name] = [dict(view.attrib) for view in found]
+        return [dict(el.attrib) for el in book.iterfind("{*}workbookProtection")], views
+
+    (locks, views), (new_locks, new_views) = read(source), read(saved)
+    changes = []
+    if locks != new_locks and not any(cmd in _PROTECT_WORKBOOK for cmd in cmds):
+        changes.append(f"workbookProtection:{locks} -> {new_locks}")
+    if any(cmd.startswith("ledger.view.") for cmd in cmds):
+        return changes
+    for sheet, old in views.items():
+        for i, view in enumerate(old):
+            now = new_views.get(sheet, [])[i : i + 1] or [{}]
+            changes += [
+                f"{sheet}:sheetView/{attr}:{view.get(attr)} -> {now[0].get(attr)}"
+                for attr in _VIEW_ATTRS
+                if view.get(attr) != now[0].get(attr)
+            ]
+    return changes
+
+
 _NOTE_SHAPE_RE = re.compile(r"<v:shape\b[^>]*>.*?</v:shape>", re.DOTALL)
 
 
@@ -1162,6 +1214,12 @@ def run_paired_scenarios(
             if rec["comment_changes"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("comments_changed")
+            rec["workbook_markup_changes"] = workbook_markup_changes(
+                fixture, atb_saved, sc["atb_ops"]
+            )
+            if rec["workbook_markup_changes"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("workbook_markup_changed")
         if profile.key == "word" and rec["xml_semantics"]["ok"]:
             rec["comment_mark_drops"] = comment_mark_drops(fixture, atb_saved)
             if rec["comment_mark_drops"]:

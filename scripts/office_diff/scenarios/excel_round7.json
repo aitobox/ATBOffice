@@ -1,0 +1,133 @@
+[
+  {
+    "id": "xl-focus-r7-01-cjk-simsun",
+    "tier": "focus:cjk_metrics",
+    "topic": "cjk_metrics",
+    "title": "Values beside a table in 宋体 11 with stated column widths",
+    "fixture": "tests/docs/excel/craft/poi__8ff3dee63a9c__stress020.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "SimSun check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "SimSun check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r7-02-cjk-zoom",
+    "tier": "focus:cjk_metrics",
+    "topic": "cjk_metrics",
+    "title": "Values beside a cover in 宋体 and 微软雅黑 saved at 90%",
+    "fixture": "tests/docs/big_files/excel/5ba61f85707ee.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "CJK zoom check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "CJK zoom check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r7-03-iconset-cf",
+    "tier": "focus:iconset_cf",
+    "topic": "iconset_cf",
+    "title": "Values beside icon sets, data bars and a 3-D bar chart",
+    "fixture": "tests/docs/excel/xlsx/openxml-sdk__NoExtDataB1.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Icon set check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Icon set check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/charts/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true,
+      "require_xml_elements": {
+        "xl/worksheets/sheet1.xml": [
+          "iconSet",
+          "colorScale",
+          "dataBar"
+        ]
+      }
+    }
+  }
+]

@@ -383,3 +383,83 @@ def test_a_changed_column_width_fails_the_scenario(tmp_path: Path, monkeypatch: 
 
     assert issues() == ["col_widths_changed"]
     assert issues(resizes_columns=True) == []
+
+
+# -- round 7: CJK metrics, icon sets, untouched protection and views (#971) ---------------
+
+ROUND7 = json.loads((SCENARIOS_DIR / "excel_round7.json").read_text(encoding="utf-8"))
+VALIDITY = craft.REPO_ROOT / "tests/docs/excel/craft/libreoffice__07be269457bb__validity.xlsx"
+BOOK, SHEET1 = "xl/workbook.xml", "xl/worksheets/sheet1.xml"
+
+
+def test_round7_covers_cjk_metrics_and_icon_sets() -> None:
+    assert [s["topic"] for s in ROUND7] == ["cjk_metrics", "cjk_metrics", "iconset_cf"]
+    for scenario in ROUND7:
+        assert scenario in load_scenarios("excel", tier=f"focus:{scenario['topic']}")
+        assert scenario in load_scenarios("excel", tier="all")
+
+
+def _run(scenario: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
+    offline = {**scenario, "verify": {**scenario["verify"], "compare_saved_archives": False}}
+    summary = paired_actions.run_paired_scenarios(
+        "excel", [offline], work_root=tmp_path, office_exe=tmp_path / "none.exe", skip_ms_live=True
+    )
+    return summary["scenarios"][0]
+
+
+ALL_EXCEL = load_scenarios("excel", tier="all")
+
+
+@pytest.mark.parametrize("scenario", ALL_EXCEL, ids=[s["id"] for s in ALL_EXCEL])
+def test_every_excel_scenario_keeps_protection_and_views(
+    scenario: dict[str, Any], tmp_path: Path
+) -> None:
+    if not (craft.REPO_ROOT / scenario["fixture"]).is_file():
+        pytest.skip("the full corpus is not in the repository")
+    result = _run(scenario, tmp_path)
+    assert result["workbook_markup_changes"] == []
+    assert result["status"] == "PASS_HEADLESS", result
+
+
+@pytest.mark.parametrize(
+    ("part", "old", "new", "change"),
+    [
+        (BOOK, b"<workbookProtection/>", b"", "workbookProtection:[{}] -> []"),
+        (SHEET1, b' zoomScaleNormal="100"', b"", "sheetView/zoomScaleNormal:100 -> None"),
+        (SHEET1, b' zoomScalePageLayoutView="100"', b"", "zoomScalePageLayoutView:100 -> None"),
+        (
+            SHEET1,
+            b'zoomScaleNormal="100"',
+            b'zoomScaleNormal="100" zoomScaleSheetLayoutView="100"',
+            "sheetView/zoomScaleSheetLayoutView:None -> 100",
+        ),
+        (SHEET1, b'zoomScale="100"', b'zoomScale="80"', "sheetView/zoomScale:100 -> 80"),
+        (SHEET1, b' colorId="64"', b"", "sheetView/colorId:64 -> None"),
+    ],
+    ids=("protection", "normal", "page layout", "invented", "changed", "colour"),
+)
+def test_changed_protection_or_view_fails_the_scenario(
+    part: str, old: bytes, new: bytes, change: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    def save_changed(_profile: Any, src: Path, dst: Path, _ops: Any) -> dict[str, Any]:
+        _edited_copy(src, dst, part, old, new)
+        return {"ok": True}
+
+    fixture = str(VALIDITY.relative_to(craft.REPO_ROOT))
+    scenario = {**ROUND7[2], "fixture": fixture, "verify": {}}
+    assert paired_actions.workbook_markup_changes(VALIDITY, VALIDITY) == []
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_changed)
+    result = _run(scenario, tmp_path)
+    assert result["xml_semantics"]["issues"] == ["workbook_markup_changed"]
+    assert any(change in found for found in result["workbook_markup_changes"])
+
+
+def test_an_operation_may_change_what_it_is_for(tmp_path: Path) -> None:
+    changes = paired_actions.workbook_markup_changes
+    unlocked = _edited_copy(VALIDITY, tmp_path / "a.xlsx", BOOK, b"<workbookProtection/>", b"")
+    assert changes(VALIDITY, unlocked, [{"cmd": "ledger.protect.workbook"}]) == []
+    zoomed = _edited_copy(
+        VALIDITY, tmp_path / "b.xlsx", SHEET1, b'zoomScale="100"', b'zoomScale="80"'
+    )
+    assert changes(VALIDITY, zoomed, [{"cmd": "ledger.view.show_custom"}]) == []
+    assert changes(VALIDITY, zoomed, [{"cmd": "ledger.cell.set_values"}])
