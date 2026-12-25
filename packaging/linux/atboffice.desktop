@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=ATBOffice
+GenericName=Office Suite
+Comment=Cross-platform office suite (Quire, Ledger, Lectern)
+Exec=atboffice %F
+Icon=atboffice
+Terminal=false
+Categories=Office;WordProcessor;Spreadsheet;Presentation;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.presentationml.presentation;
+StartupNotify=true
+StartupWMClass=ATBOffice

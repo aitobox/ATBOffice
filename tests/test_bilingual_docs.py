@@ -104,7 +104,7 @@ def test_policy_docs_preserve_legal_invariants() -> None:
         "I agree to the ATBOffice CLA in CONTRIBUTING.md",
         "AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial",
         "LicenseRef-ATBOffice-Commercial",
-        "aitobox@outlook.com",
+        "office@aitobox.com",
         "AiToBox",
     )
     for filename in ("CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md"):
@@ -123,7 +123,7 @@ def test_policy_docs_preserve_legal_invariants() -> None:
         "Caladea",
         "Tinos",
         "OFL-1.1",
-        "aitobox@outlook.com",
+        "office@aitobox.com",
         "AiToBox",
         "https://github.com/aitobox/ATBOffice",
     )

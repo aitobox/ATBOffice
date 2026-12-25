@@ -180,7 +180,7 @@ Pushing a matching Git tag triggers `.github/workflows/release.yml`:
 ATBOffice is distributed under a **Dual-License** model:
 
 - **Open Source — GNU Affero General Public License v3.0 (AGPLv3)**: Free to use, modify, and distribute for personal use and AGPLv3-compatible open-source projects. If you distribute ATBOffice or provide interactive network services over a network (AGPLv3 Section 13), you must disclose the complete corresponding source code under AGPLv3. See [LICENSE](LICENSE).
-- **Commercial — Commercial License (`LicenseRef-ATBOffice-Commercial`)**: Required for **closed-source integration / OEM embedding**, **app store publication (such as the macOS App Store)**, or **commercial distribution and SaaS services without AGPLv3 source-disclosure obligations**. Contact copyright holder **AiToBox** at `aitobox@outlook.com` and see [docs/LICENSE-COMMERCIAL.md](docs/LICENSE-COMMERCIAL.md).
+- **Commercial — Commercial License (`LicenseRef-ATBOffice-Commercial`)**: Required for **closed-source integration / OEM embedding**, **app store publication (such as the macOS App Store)**, or **commercial distribution and SaaS services without AGPLv3 source-disclosure obligations**. Contact copyright holder **AiToBox** at `office@aitobox.com` and see [docs/LICENSE-COMMERCIAL.md](docs/LICENSE-COMMERCIAL.md).
 
 ### Third-Party Dependency Boundaries
 

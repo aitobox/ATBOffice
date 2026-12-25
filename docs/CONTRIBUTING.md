@@ -80,6 +80,6 @@ By submitting any code, documentation, assets, or other copyrightable work (coll
 
 - **Individual Contributors**: Include the following confirmation line verbatim in your Pull Request description:
   > `I agree to the ATBOffice CLA in CONTRIBUTING.md`
-- **Corporate / Organizational Contributors**: If you are contributing on behalf of a company or organization and require a formal Corporate CLA (CCLA), please contact `aitobox@outlook.com`.
+- **Corporate / Organizational Contributors**: If you are contributing on behalf of a company or organization and require a formal Corporate CLA (CCLA), please contact `office@aitobox.com`.
 
-> If you have any questions regarding this CLA, please open an Issue or email `aitobox@outlook.com` before submitting a Pull Request.
+> If you have any questions regarding this CLA, please open an Issue or email `office@aitobox.com` before submitting a Pull Request.

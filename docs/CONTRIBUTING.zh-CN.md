@@ -80,6 +80,6 @@ QT_QPA_PLATFORM=offscreen pytest -n auto
 
 - **个人贡献者**：请在提交 Pull Request 的描述中明确附上以下确认声明：
   > `I agree to the ATBOffice CLA in CONTRIBUTING.md`
-- **企业 / 组织贡献者**：如代表公司或机构贡献代码并需要签署正式的企业贡献者许可协议（CCLA），请联系 `aitobox@outlook.com`。
+- **企业 / 组织贡献者**：如代表公司或机构贡献代码并需要签署正式的企业贡献者许可协议（CCLA），请联系 `office@aitobox.com`。
 
-> 如对本 CLA 条款有疑问，请在提交 PR 前通过 Issue 或邮件 `aitobox@outlook.com` 与我们联系。
+> 如对本 CLA 条款有疑问，请在提交 PR 前通过 Issue 或邮件 `office@aitobox.com` 与我们联系。

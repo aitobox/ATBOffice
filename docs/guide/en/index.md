@@ -1,4 +1,4 @@
-**Home** · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [6. Privacy Policy](privacy_policy.md)
+**Home** · [Download & Install](download.md) · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [6. Privacy Policy](privacy_policy.md)
 
 ---
 
@@ -38,6 +38,7 @@ Not sure which button to click? Pick what you want to make:
 
 ## Handbook Chapters
 
+- **[Download & Install](download.md)** — Get ATBOffice on macOS, Windows, Linux (APT, DNF, Zypper, AUR, AppImage, `.deb`, `.rpm`, `.tar.gz`), or from source.
 1. **[Your First 5 Minutes](01-first-5-minutes.md)** — Tour the Start Center, launch a template, find any command with `Alt+Q`, and save or export your first file.
 2. **[Quire — Write & Polish Documents](02-quire-writer.md)** — Formatting, styles, tables, Track Changes, comments, WordArt, and lossless `.docx` compatibility.
 3. **[Ledger — Spreadsheets & Data](03-ledger-spreadsheet.md)** — Formulas, Smart Auto-Fill, charts, filters, PivotTables, and `.xlsx` / `.xls` support.

@@ -1,0 +1,275 @@
+name: Publish Linux APT/RPM Repos & AUR
+
+'on':
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing GitHub Release tag (leave blank to use the latest published release)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-linux-channels-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APP_NAME: 'ATBOffice'
+  APP_SLUG: 'atboffice'
+  AUR_PACKAGE_NAME: 'atboffice-bin'
+
+jobs:
+  deploy-linux-repos:
+    name: Deploy GPG-Signed APT & RPM Repos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
+
+    steps:
+      - name: Check GPG repository signing secret
+        id: check
+        env:
+          LINUX_REPO_GPG_PRIVATE_KEY: ${{ secrets.LINUX_REPO_GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "${LINUX_REPO_GPG_PRIVATE_KEY:-}" ]; then
+            echo "LINUX_REPO_GPG_PRIVATE_KEY is not set; skipping APT/RPM repository publishing."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out repository
+        if: steps.check.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v4
+
+      - name: Download pre-built Pages repository artifact (workflow_call)
+        if: steps.check.outputs.enabled == 'true' && github.event_name != 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-repo-pages
+          path: repo_pages
+
+      - name: Resolve release and rebuild APT/RPM repositories (workflow_dispatch)
+        if: steps.check.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINUX_REPO_GPG_PRIVATE_KEY: ${{ secrets.LINUX_REPO_GPG_PRIVATE_KEY }}
+          LINUX_REPO_GPG_PASSPHRASE: ${{ secrets.LINUX_REPO_GPG_PASSPHRASE }}
+          LINUX_UPDATE_SIGNING_KEY: ${{ secrets.LINUX_UPDATE_SIGNING_KEY }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG="${INPUT_TAG}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+          fi
+          if [ -z "$TAG" ]; then
+            echo "Error: could not resolve a GitHub Release tag." >&2
+            exit 1
+          fi
+          echo "Building repositories from GitHub Release ${TAG}..."
+          mkdir -p release_assets repo_pages
+          gh release download "$TAG" --dir release_assets --pattern '*.deb' --pattern '*.rpm'
+
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gnupg dpkg-dev apt-utils rpm createrepo-c python3-cryptography
+
+          VER="${TAG#v}"
+          VER="${VER#V}"
+          APP_VERSION="${VER}" bash scripts/linux/build_linux_repos.sh release_assets repo_pages
+          python3 scripts/linux/sign_artifacts.py release_assets
+
+          # Refresh RPM checksums and sig_url entries in existing latest.json / checksums.txt after rpmsign.
+          gh release download "$TAG" --dir release_assets --pattern 'latest.json' --pattern 'checksums.txt' || true
+          python3 - << 'PY_SYNC'
+          import json
+          from pathlib import Path
+          from urllib.parse import quote
+
+          assets = Path("release_assets")
+          rpm_hashes = {}
+          rpm_sigs = set()
+          for sidecar in sorted(assets.glob("*.rpm.sha256")):
+              parts = sidecar.read_text(encoding="utf-8").strip().split()
+              if parts:
+                  rpm_name = sidecar.name[:-len(".sha256")]
+                  rpm_hashes[rpm_name] = parts[0].lower()
+                  if (assets / f"{rpm_name}.sig").is_file():
+                      rpm_sigs.add(rpm_name)
+
+          latest_path = assets / "latest.json"
+          if latest_path.is_file() and rpm_hashes:
+              data = json.loads(latest_path.read_text(encoding="utf-8"))
+              changed = False
+              for entry in (data.get("platforms") or {}).values():
+                  if not isinstance(entry, dict):
+                      continue
+                  url = str(entry.get("url") or "")
+                  for rpm_name, digest in rpm_hashes.items():
+                      if url.endswith("/" + quote(rpm_name)) or url.endswith("/" + rpm_name):
+                          entry["checksum"] = digest
+                          if rpm_name in rpm_sigs:
+                              base = url.rsplit("/", 1)[0]
+                              entry["sig_url"] = f"{base}/{quote(rpm_name + '.sig')}"
+                          changed = True
+              if changed:
+                  latest_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+          sums_path = assets / "checksums.txt"
+          if sums_path.is_file() and rpm_hashes:
+              updated_lines = []
+              seen = set()
+              for line in sums_path.read_text(encoding="utf-8").splitlines():
+                  parts = line.strip().split(None, 1)
+                  if len(parts) == 2 and parts[1].strip() in rpm_hashes:
+                      name = parts[1].strip()
+                      updated_lines.append(f"{rpm_hashes[name]}  {name}")
+                      seen.add(name)
+                  elif line.strip():
+                      updated_lines.append(line)
+              for name, digest in sorted(rpm_hashes.items()):
+                  if name not in seen:
+                      updated_lines.append(f"{digest}  {name}")
+              sums_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+          PY_SYNC
+
+          shopt -s nullglob
+          UPLOAD_FILES=(
+            release_assets/Packages
+            release_assets/Packages.gz
+            release_assets/Release
+            release_assets/Release.gpg
+            release_assets/InRelease
+            "release_assets/${APP_SLUG}.gpg"
+            "release_assets/${APP_SLUG}.asc"
+            release_assets/*.rpm
+            release_assets/*.rpm.sha256
+            release_assets/*.rpm.sig
+          )
+          [ -f release_assets/latest.json ] && UPLOAD_FILES+=(release_assets/latest.json)
+          [ -f release_assets/checksums.txt ] && UPLOAD_FILES+=(release_assets/checksums.txt)
+          if [ "${#UPLOAD_FILES[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber
+          fi
+
+      - name: Configure GitHub Pages
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: repo_pages
+
+      - name: Wait for Pages artifact metadata propagation
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+        run: |
+          for attempt in $(seq 1 20); do
+            COUNT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=${ARTIFACT_NAME}" --jq '.total_count' 2>/dev/null || echo "0")
+            if [ "${COUNT:-0}" -ge 1 ]; then
+              echo "Artifact ${ARTIFACT_NAME} is visible via API (attempt ${attempt}). Waiting 10s for Twirp index propagation..."
+              sleep 10
+              exit 0
+            fi
+            echo "Waiting for ${ARTIFACT_NAME} artifact metadata (${attempt}/20)..."
+            sleep 3
+          done
+          echo "Artifact ${ARTIFACT_NAME} not yet listed via REST API; proceeding to deploy-pages anyway."
+
+      - name: Deploy RPM repository to GitHub Pages
+        if: steps.check.outputs.enabled == 'true'
+        id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: Wait before retrying GitHub Pages deployment
+        if: steps.check.outputs.enabled == 'true' && steps.deployment.outcome == 'failure'
+        run: echo "Initial Pages deployment failed; waiting 15s for artifact metadata propagation..." && sleep 15
+
+      - name: Retry deploy RPM repository to GitHub Pages
+        if: steps.check.outputs.enabled == 'true' && steps.deployment.outcome == 'failure'
+        id: deployment-retry
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+  publish-aur:
+    name: Publish AUR Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check AUR SSH secret
+        id: check
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "${AUR_SSH_PRIVATE_KEY:-}" ]; then
+            echo "AUR_SSH_PRIVATE_KEY is not set; skipping AUR publishing."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out repository
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Download Linux packages artifact (workflow_call)
+        if: steps.check.outputs.enabled == 'true' && github.event_name != 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: aur_stage
+
+      - name: Download release assets for AUR (workflow_dispatch)
+        if: steps.check.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG="${INPUT_TAG}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+          fi
+          if [ -z "$TAG" ]; then
+            echo "Error: could not resolve a GitHub Release tag." >&2
+            exit 1
+          fi
+          mkdir -p aur_stage
+          gh release download "$TAG" --dir aur_stage \
+            --pattern 'PKGBUILD' \
+            --pattern '.SRCINFO' \
+            --pattern "${APP_NAME}-*-linux-x86_64.tar.gz.sha256" || true
+          if [ ! -s aur_stage/.SRCINFO ]; then
+            SHA=$(awk '{print $1; exit}' aur_stage/"${APP_NAME}"-*-linux-x86_64.tar.gz.sha256)
+            VER="${TAG#v}"
+            VER="${VER#V}"
+            python3 scripts/linux/render_aur_pkgbuild.py \
+              --version "$VER" --tag "$TAG" --sha256 "$SHA" \
+              --output aur_stage/PKGBUILD --srcinfo-output aur_stage/.SRCINFO
+          fi
+
+      - name: Push PKGBUILD and .SRCINFO to AUR
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: bash scripts/linux/publish_aur.sh aur_stage/PKGBUILD aur_stage/.SRCINFO
