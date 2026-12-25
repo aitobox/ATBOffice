@@ -288,14 +288,21 @@ def _comments_open_at(doc: Any, p: Paragraph) -> frozenset[str]:
     return cache[1].get(id(p), frozenset())
 
 
-def _mark_comment_ranges(portions: list[Portion], p: Paragraph, doc: Any) -> None:
-    """Tag portions inside a comment's range so markup view can shade them (#761)."""
+def _mark_comment_ranges(
+    portions: list[Portion], p: Paragraph, doc: Any, starts: list[tuple[int, Any]]
+) -> None:
+    """Tag portions inside a comment's range so markup view can shade them (#761).
+
+    ``starts`` holds the first portion index of every shown item, in order. The portions are
+    matched by item: their offsets do not tell a list label from the first characters, nor
+    follow the items for every kind of content (#959).
+    """
     active = set(_comments_open_at(doc, p))
     has_markers = any(_comment_marker(item) for item in p.runs)
     if not active and not has_markers:
         return
-    spans: list[tuple[int, int, tuple[str, ...]]] = []
-    offset = 0
+    ends = [start for start, _ in starts[1:]] + [len(portions)]
+    spans = {id(item): (start, end) for (start, item), end in zip(starts, ends)}
     for item in p.runs:
         marker = _comment_marker(item)
         if marker is not None:
@@ -305,20 +312,12 @@ def _mark_comment_ranges(portions: list[Portion], p: Paragraph, doc: Any) -> Non
             else:
                 active.discard(cid)
             continue
-        length = ilen(item)
-        if active and length:
-            spans.append((offset, offset + length, tuple(sorted(active))))
-        offset += length
-    if not spans:
-        return
-    span_i = 0
-    for pt in portions:
-        if pt.type not in (PortionType.TEXT, PortionType.BLANK, PortionType.GRAPHIC):
+        if not active:
             continue
-        while span_i < len(spans) and spans[span_i][1] <= pt.char_offset:
-            span_i += 1
-        if span_i < len(spans) and spans[span_i][0] <= pt.char_offset:
-            pt.comment_ids = spans[span_i][2]
+        start, end = spans.get(id(item), (0, 0))
+        for pt in portions[start:end]:
+            if pt.type in (PortionType.TEXT, PortionType.BLANK, PortionType.GRAPHIC):
+                pt.comment_ids = tuple(sorted(active))
 
 
 # Word puts about a quarter em between ideographs and adjacent Latin text or digits.
@@ -1612,6 +1611,8 @@ def decompose_paragraph_to_portions(
     _PT_BREAK = PortionType.BREAK
     # (first portion index, shown with revision markup) per run
     rev_spans: list[tuple[int, bool]] = []
+    # (first portion index, item) per shown item
+    item_starts: list[tuple[int, Any]] = []
     # (first portion, end, w:fitText attributes) per fitted run
     fit_spans: list[tuple[int, int, dict[str, str]]] = []
     for item in p.runs:
@@ -1645,6 +1646,7 @@ def decompose_paragraph_to_portions(
         else:
             vert_spans.append((len(portions), pos_shift))
         rev_spans.append((len(portions), r_pr is not base_r_pr))
+        item_starts.append((len(portions), item))
 
         if isinstance(item, TextItem):
             text = item.text or ""
@@ -2250,6 +2252,8 @@ def decompose_paragraph_to_portions(
                         )
                     )
                     char_offset += 1
+                elif item.t == "cr":  # takes a position but shows nothing (#959)
+                    char_offset += ilen(item)
 
     if fit_spans:
         fit_text(portions, fit_spans)
@@ -2273,7 +2277,7 @@ def decompose_paragraph_to_portions(
             for pt in portions[start:end]:
                 pt.revised = True
 
-    _mark_comment_ranges(portions, p, d)
+    _mark_comment_ranges(portions, p, d, item_starts)
     _apply_east_asian_autospace(
         portions,
         latin=getattr(p_pr, "auto_space_de", None) is not False,
