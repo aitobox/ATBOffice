@@ -60,6 +60,19 @@ def _paint_bar(
         draw_box(painter, rect, col, dep[0], dep[1])
 
 
+def flat_bar_layout(chart: ChartData, n_bars: int) -> tuple[float, float, float]:
+    """How the ``n_bars`` side by side of a category fill its band.
+
+    Returns the share of the band the group takes, then a bar's width and the distance
+    from one bar to the next as shares of the group. The bars keep 60% of the band when
+    the chart states no ``gap_width``.
+    """
+    overlap = 0.0 if chart.overlap is None or n_bars < 2 else chart.overlap / 100.0
+    group = n_bars - (n_bars - 1) * overlap  # in bar widths
+    share = 0.6 if chart.gap_width is None else group / (group + chart.gap_width / 100.0)
+    return share, 1.0 / group, (1.0 - overlap) / group
+
+
 def bar_slot(chart: ChartData, ci: int, n_cats: int) -> int:
     """Slot (0 = top) of category ``ci`` in a bar chart: Office puts the first category
     at the bottom unless the category axis runs maxMin."""
@@ -150,8 +163,9 @@ def draw_columns(
 
     y_zero = val_to_y(0.0)
     slot_w = plot_rect.width() / n_cats
-    cat_pad = slot_w * 0.2
-    avail_w = slot_w - cat_pad * 2
+    share, bar_part, step_part = flat_bar_layout(chart, 1 if is_stacked else n_series)
+    avail_w = slot_w * share
+    cat_pad = (slot_w - avail_w) / 2.0
 
     if is_stacked:
         for ci in range(n_cats):
@@ -197,14 +211,14 @@ def draw_columns(
 
     # Clustered: side by side, or one depth row per series for standard 3-D
     deep = dep != (0.0, 0.0) and is_deep(chart)
-    bar_w = avail_w if deep else avail_w / n_series
+    bar_w = avail_w if deep else avail_w * bar_part
     for ci, si in _draw_order(n_cats, n_series, deep):
         s = series[si]
         cat_left = plot_rect.left() + ci * slot_w + cat_pad
         v = s.vals[ci] if ci < len(s.vals) else 0.0
         col = point_color(s, si, ci)
 
-        bx = cat_left + (0.0 if deep else si * bar_w)
+        bx = cat_left + (0.0 if deep else si * avail_w * step_part)
         y_val = val_to_y(v)
         by = min(y_val, y_zero)
         bh = abs(y_val - y_zero)
@@ -288,8 +302,9 @@ def draw_bars(
 
     x_zero = val_to_x(0.0)
     slot_h = plot_rect.height() / n_cats
-    cat_pad = slot_h * 0.2
-    avail_h = slot_h - cat_pad * 2
+    share, bar_part, step_part = flat_bar_layout(chart, 1 if is_stacked else n_series)
+    avail_h = slot_h * share
+    cat_pad = (slot_h - avail_h) / 2.0
 
     def slot_top(ci: int) -> float:
         return plot_rect.top() + bar_slot(chart, ci, n_cats) * slot_h
@@ -338,7 +353,7 @@ def draw_bars(
         return
 
     deep = dep != (0.0, 0.0) and is_deep(chart)
-    bar_h = avail_h if deep else avail_h / n_series
+    bar_h = avail_h if deep else avail_h * bar_part
     rev = bool((chart.ax.get("c") or {}).get("rev"))
     for pos, si in _draw_order(n_cats, n_series, deep):
         # Bottom slots first (see above): slot n_cats - 1 - pos holds category pos (or,
@@ -349,7 +364,7 @@ def draw_bars(
         v = s.vals[ci] if ci < len(s.vals) else 0.0
         col = point_color(s, si, ci)
 
-        by = cat_top + (0.0 if deep else si * bar_h)
+        by = cat_top + (0.0 if deep else si * avail_h * step_part)
         x_val = val_to_x(v)
         bx = min(x_val, x_zero)
         bw = abs(x_val - x_zero)

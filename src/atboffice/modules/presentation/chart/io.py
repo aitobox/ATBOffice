@@ -272,6 +272,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     shaped = c.bar_shape in ("cone", "cylinder", "pyramid")
     bar_tag = "bar3DChart" if v3 or shaped else "barChart"
     deep = bool(v3 and v3.get("deep") and kind in ("col", "bar"))
+    spacing = _bar_spacing_xml(c) if bar_tag == "barChart" else ""
     view3d_xml = ""
     if v3:
         view3d_xml = (
@@ -311,7 +312,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_type = (
             f'<c:{bar_tag}><c:barDir val="bar"/><c:grouping val="{grp}"/>'
-            f"{all_ser}{ax_ids}</c:{bar_tag}>"
+            f"{all_ser}{spacing}{ax_ids}</c:{bar_tag}>"
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_ax}</c:plotArea>"
     elif kind in ("line", "lineMarkers"):
@@ -374,7 +375,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             '<c:crossAx val="50010003"/><c:crosses val="max"/></c:valAx>'
         )
         plot_type = (
-            f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{prim}{ax_ids}'
+            f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{prim}{spacing}{ax_ids}'
             f'</c:barChart><c:lineChart><c:grouping val="standard"/>{sec}'
             f'<c:axId val="50010003"/><c:axId val="50010004"/></c:lineChart>'
         )
@@ -405,7 +406,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_type = (
             f'<c:{bar_tag}><c:barDir val="col"/><c:grouping val="{grp}"/>'
-            f"{all_ser}{ax_ids}{shape}</c:{bar_tag}>"
+            f"{all_ser}{spacing}{ax_ids}{shape}</c:{bar_tag}>"
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_ax}</c:plotArea>"
 
@@ -689,6 +690,22 @@ def _parse_gap_width(el: ET.Element | None) -> dict[str, float]:
         return {"gap": max(0.0, min(500.0, float(el.get("val", ""))))} if el is not None else {}
     except ValueError:
         return {}
+
+
+def _parse_overlap(el: ET.Element | None) -> float | None:
+    """Percent a bar covers of its neighbour, from ``c:overlap``; None when not stated."""
+    try:
+        return max(-100.0, min(100.0, float(el.get("val", "")))) if el is not None else None
+    except ValueError:
+        return None
+
+
+def _bar_spacing_xml(c: ChartData) -> str:
+    """``c:gapWidth`` and ``c:overlap`` of flat bars, where the chart states them."""
+    xml = "" if c.gap_width is None else f'<c:gapWidth val="{round(c.gap_width)}"/>'
+    if c.overlap is not None:
+        xml += f'<c:overlap val="{round(c.overlap)}"/>'
+    return xml
 
 
 def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
@@ -1143,6 +1160,9 @@ def parse_chart_xml(
         if getattr(chart, name) is None and view3d is not None:
             wall_el = chart_elem.find(f"{tag}/c:spPr", ns)
             setattr(chart, name, _wall_fill(wall_el, ns, dml_theme))
+    if chart_type_elem is not None and chart_type_elem.tag == f"{{{NS_C}}}barChart":
+        chart.gap_width = _parse_gap_width(chart_type_elem.find("c:gapWidth", ns)).get("gap")
+        chart.overlap = _parse_overlap(chart_type_elem.find("c:overlap", ns))
     parse_series_lines(chart, plot_elem, ns)
     lift_common_labels(chart)
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
