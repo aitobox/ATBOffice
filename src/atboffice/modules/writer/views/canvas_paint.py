@@ -84,6 +84,9 @@ CHANGE_BAR_GAP = 12.0
 # The lengths among the settings of a text effect.
 _EFFECT_LENGTHS = ("width", "blur", "dist", "rad")
 
+#: How far a paragraph border can be from its text: the largest w:space, and its width (pt).
+_FRAME_REACH = 40.0
+
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
     """Collect unique Paragraph objects rendered inside a TableLayout slice (including nested)."""
@@ -363,6 +366,43 @@ class CanvasPaintMixin:
                     above = (x, y + line.height, line.width)
         return ink
 
+    def _body_frame_ink(self, page_rect: QRectF, page: Page, edges: list[float]) -> QPainterPath:
+        """Where paragraph boxes and shading of the text meet ``edges``, in device units (#985).
+
+        ``edges`` are the heights of the crop marks in points. A mark that ran into the corner
+        of a box would look like a part of its border, so a little room is left around it.
+        """
+        ink = QPainterPath()
+        ink.setFillRule(Qt.FillRule.WindingFill)
+        room = 3.0
+        for reg in page.regions:
+            for col in reg.columns:
+                y_pt = page.body_top + col.top
+                for edge in edges:
+                    near = [
+                        frag
+                        for frag in col.fragments
+                        if frag.lines
+                        and y_pt + frag.top + frag.lines[0].top - _FRAME_REACH <= edge
+                        and y_pt + frag.top + frag.lines[-1].bottom + _FRAME_REACH >= edge
+                    ]
+                    for run in self._paragraph_frame_runs(
+                        near, page.body_left + col.left, col.width, y_pt
+                    ):
+                        fills, lines = paragraph_frame_ops(run)
+                        boxes = [(f.x, f.y, f.x + f.w, f.y + f.h) for f in fills]
+                        boxes += [(ln.x1, ln.y1, ln.x2, ln.y2) for ln in lines]
+                        if not boxes:
+                            continue
+                        x1, y1 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+                        x2, y2 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+                        box = QRectF(
+                            QPointF(self.pt_to_px(x1), self.pt_to_px(y1)),
+                            QPointF(self.pt_to_px(x2), self.pt_to_px(y2)),
+                        ).translated(page_rect.topLeft())
+                        ink.addRect(box.adjusted(-room, -room, room, room))
+        return ink
+
     def _paint_page_crop_marks(
         self,
         painter: QPainter,
@@ -400,6 +440,7 @@ class CanvasPaintMixin:
         painter.save()
         try:
             behind = self._header_footer_ink(page_rect, page)
+            behind.addPath(self._body_frame_ink(page_rect, page, [abs(mt), page.height - abs(mb)]))
             if not behind.isEmpty():
                 around = QPainterPath()
                 around.addRect(page_rect)
@@ -764,11 +805,15 @@ class CanvasPaintMixin:
 
     def _comment_fill_color(self, author: str) -> QColor:
         """The pale tint of an author's comment colour used for balloons and ranges."""
-        border = self._author_comment_color(author)
+        return self._pale_tint(self._author_comment_color(author))
+
+    @staticmethod
+    def _pale_tint(color: QColor) -> QColor:
+        """15 percent of ``color`` on white."""
         return QColor(
-            int(border.red() * 0.15 + 255 * 0.85),
-            int(border.green() * 0.15 + 255 * 0.85),
-            int(border.blue() * 0.15 + 255 * 0.85),
+            int(color.red() * 0.15 + 255 * 0.85),
+            int(color.green() * 0.15 + 255 * 0.85),
+            int(color.blue() * 0.15 + 255 * 0.85),
         )
 
     def _paint_run_border(
@@ -804,16 +849,10 @@ class CanvasPaintMixin:
         finally:
             painter.restore()
 
-    def _paint_paragraph_frames(
-        self,
-        painter: QPainter,
-        page_rect: QRectF,
-        fragments: list[Any],
-        x_pt: float,
-        width_pt: float,
-        y_pt: float,
-    ) -> None:
-        """Paint paragraph shading and borders (w:pBdr) behind a run of fragments.
+    def _paragraph_frame_runs(
+        self, fragments: list[Any], x_pt: float, width_pt: float, y_pt: float
+    ) -> list[list[FrameEntry]]:
+        """The neighbouring paragraphs of ``fragments`` with a border or shading, in points.
 
         ``x_pt`` / ``width_pt`` are the column (or story) bounds and ``y_pt`` the
         origin that fragment tops are relative to.
@@ -843,19 +882,26 @@ class CanvasPaintMixin:
                         ends_paragraph=p_layout is None or frag.line_end_idx >= len(p_layout.lines),
                     )
                 )
-        if not any(entries):
-            return
-
         runs: list[list[FrameEntry]] = [[]]
         for e in entries:
             if e is None:
                 runs.append([])
             else:
                 runs[-1].append(e)
+        return [run for run in runs if run]
+
+    def _paint_paragraph_frames(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        fragments: list[Any],
+        x_pt: float,
+        width_pt: float,
+        y_pt: float,
+    ) -> None:
+        """Paint paragraph shading and borders (w:pBdr) behind a run of fragments."""
         left, top = page_rect.left(), page_rect.top()
-        for run in runs:
-            if not run:
-                continue
+        for run in self._paragraph_frame_runs(fragments, x_pt, width_pt, y_pt):
             fills, lines = paragraph_frame_ops(run)
             for f in fills:
                 painter.fillRect(

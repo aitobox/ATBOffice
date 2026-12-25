@@ -404,6 +404,11 @@ def _merge_p_props_into(
     if o_ind.first_line != 0.0 or o_ind.first_line_explicit:
         r_ind.first_line = o_ind.first_line
         r_ind.first_line_explicit = True
+    elif o_ind.first_line_chars_zero:
+        num = over.num if over.num is not None else res.num
+        if num is None or str(num.id) in ("0", "") or r_ind.first_line >= 0.0:
+            r_ind.first_line = 0.0
+            r_ind.first_line_explicit = True
 
     # Spacing
     o_sp = over.sp
@@ -718,6 +723,7 @@ def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -
         or ind.right_explicit
         or ind.first_line != 0.0
         or ind.first_line_explicit
+        or ind.first_line_chars_zero
     ):
         return True
     sp = over.sp

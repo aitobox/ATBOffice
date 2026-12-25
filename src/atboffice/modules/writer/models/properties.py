@@ -178,6 +178,9 @@ class IndentProperties:
     left_explicit: bool = field(default=False, repr=False, compare=False)
     right_explicit: bool = field(default=False, repr=False, compare=False)
     first_line_explicit: bool = field(default=False, repr=False, compare=False)
+    # True for a w:firstLineChars="0" without a w:firstLine or w:hanging. It takes back an
+    # indent of the style, but not the hanging indent of a list (#985).
+    first_line_chars_zero: bool = field(default=False, repr=False, compare=False)
 
 
 @dataclass

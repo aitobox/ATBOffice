@@ -2595,7 +2595,8 @@ class DocxReader:
                 chars_fl = i_attrs.get("firstLineChars")
                 if chars_fl is not None and not ind_obj.first_line_explicit:
                     ind_obj.first_line = _chars_to_pt(chars_fl)
-                    ind_obj.first_line_explicit = True
+                    ind_obj.first_line_explicit = ind_obj.first_line != 0.0
+                    ind_obj.first_line_chars_zero = ind_obj.first_line == 0.0
                 ind = ind_obj
             elif tag == "jc":
                 jc_val = _get_w_attr(child, "val", _W_VAL)

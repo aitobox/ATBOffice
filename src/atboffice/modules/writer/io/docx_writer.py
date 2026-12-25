@@ -963,6 +963,7 @@ class DocxWriter:
             or ind.left_explicit
             or ind.right_explicit
             or ind.first_line_explicit
+            or ind.first_line_chars_zero
         ):
             ind_elem = ET.SubElement(p_pr_elem, _w("ind"))
             if ind.left or ind.left_explicit:
@@ -973,6 +974,8 @@ class DocxWriter:
                 ind_elem.set(_w("firstLine"), str(pt_to_dxa(ind.first_line)))
             elif ind.first_line < 0:
                 ind_elem.set(_w("hanging"), str(pt_to_dxa(-ind.first_line)))
+            elif ind.first_line_chars_zero:
+                ind_elem.set(_w("firstLineChars"), "0")
 
         if p_pr.contextual is not None:
             ctx_elem = ET.SubElement(p_pr_elem, _w("contextualSpacing"))

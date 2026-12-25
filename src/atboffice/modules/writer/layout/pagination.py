@@ -1148,6 +1148,7 @@ def _p_pr_fp(p_pr: Any) -> Any:
         ind.left_explicit,
         ind.right_explicit,
         ind.first_line_explicit,
+        ind.first_line_chars_zero,
         sp.before,
         sp.after,
         sp.line,
