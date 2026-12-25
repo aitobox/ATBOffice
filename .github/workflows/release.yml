@@ -110,6 +110,8 @@ jobs:
   build-linux:
     name: Build & Smoke Test Linux Packages
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-linux.yml
     with:
       build_arm64: ${{ github.event_name != 'workflow_dispatch' || inputs.build_linux_arm64 }}

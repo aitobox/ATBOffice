@@ -51,6 +51,7 @@ def test_release_workflow_syntax():
     assert "publish-linux-channels" in jobs
     assert jobs["publish-release"]["needs"] == ["build-macos", "build-linux", "build-windows"]
     assert jobs["build-linux"]["uses"] == "./.github/workflows/release-linux.yml"
+    assert jobs["build-linux"]["permissions"] == {"contents": "write"}
     assert jobs["build-linux"]["secrets"] == "inherit"
 
     channels_job = jobs["publish-linux-channels"]
@@ -147,6 +148,10 @@ def test_linux_release_and_channel_workflows_syntax():
     assert "smoke-test-arm64" in jobs
     assert "publish-linux-release" in jobs
 
+    for build_job in ("build-packages", "build-packages-arm64"):
+        step_runs = "\n".join(str(s.get("run", "")) for s in jobs[build_job]["steps"])
+        assert "scripts/fetch_fonts.py" in step_runs
+
     x86_images = {item["image"] for item in jobs["smoke-test"]["strategy"]["matrix"]["include"]}
     assert {"debian:12", "ubuntu:22.04", "fedora:latest", "opensuse/leap:15.6"} <= x86_images
     tarball_x86_images = set(jobs["smoke-test-tarball-x86_64"]["strategy"]["matrix"]["image"])
@@ -170,6 +175,32 @@ def test_linux_release_and_channel_workflows_syntax():
         and s.get("continue-on-error") is True
         for s in deploy_steps
     )
+
+
+def test_reusable_workflow_caller_permissions():
+    """Caller jobs in release.yml must grant all permissions requested by nested jobs."""
+    rank = {"none": 0, "read": 1, "write": 2}
+    caller_data = yaml.safe_load(Path(".github/workflows/release.yml").read_text(encoding="utf-8"))
+    top_perms = caller_data.get("permissions") or {}
+
+    for job_id, job in caller_data["jobs"].items():
+        uses = job.get("uses")
+        if not uses or not str(uses).startswith("./"):
+            continue
+        callee_path = Path(str(uses).removeprefix("./"))
+        assert callee_path.is_file(), f"Missing reusable workflow {callee_path} for job {job_id}"
+        callee_data = yaml.safe_load(callee_path.read_text(encoding="utf-8"))
+        caller_perms = job.get("permissions") or top_perms
+        callee_top_perms = callee_data.get("permissions") or {}
+
+        for nested_id, nested_job in callee_data["jobs"].items():
+            nested_perms = nested_job.get("permissions") or callee_top_perms
+            for scope, level in nested_perms.items():
+                granted = caller_perms.get(scope, "none")
+                assert rank[granted] >= rank[level], (
+                    f"Job '{job_id}' grants '{scope}: {granted}', "
+                    f"but nested job '{callee_path}:{nested_id}' requests '{scope}: {level}'"
+                )
 
 
 def test_no_malformed_github_env_in_workflow():
