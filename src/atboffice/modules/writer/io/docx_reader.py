@@ -836,6 +836,7 @@ def _parse_shd(elem: ET.Element, theme: dict[str, str]) -> ShadingProperties:
         color=color if color.lower() == "auto" else f"#{color.lstrip('#').upper()}",
         fill=fill if fill.lower() == "auto" else f"#{fill.lstrip('#').upper()}",
         theme_attrs=theme_attrs,
+        explicit=True,
     )
 
 
@@ -3045,6 +3046,7 @@ class DocxReader:
                 w_attrs = _local_attrs(w_elem)
                 tbl_pr.w_type = w_attrs.get("type", "auto")
                 tbl_pr.w = _parse_tbl_width(w_attrs.get("w", "0"), tbl_pr.w_type)
+                tbl_pr.w_explicit = True
             if tbl_cell_mar_elem is not None:
                 cell_mar = _parse_cell_mar(tbl_cell_mar_elem)
                 if cell_mar:
@@ -3235,6 +3237,10 @@ class DocxReader:
                             tc_mar_elem = child
                         elif local == "cnfStyle":
                             tc_pr.cnf = dict(_local_attrs(child))
+                        elif local == "noWrap":
+                            tc_pr.no_wrap = _bool_val(child, True)
+                        elif local == "hideMark":
+                            tc_pr.hide_mark = _bool_val(child, True)
 
                     if w_elem is not None:
                         w_attrs = _local_attrs(w_elem)

@@ -1544,15 +1544,8 @@ class DocxWriter:
             jc_elem = ET.SubElement(tbl_pr_elem, _w("jc"))
             jc_elem.set(_w("val"), tbl.tbl_pr.jc)
 
-        if tbl.tbl_pr.w:
-            w_elem = ET.SubElement(tbl_pr_elem, _w("tblW"))
-            w_val = (
-                str(int(round(tbl.tbl_pr.w)))
-                if tbl.tbl_pr.w_type == "pct"
-                else str(pt_to_dxa(tbl.tbl_pr.w))
-            )
-            w_elem.set(_w("w"), w_val)
-            w_elem.set(_w("type"), tbl.tbl_pr.w_type)
+        if tbl.tbl_pr.w or tbl.tbl_pr.w_explicit:
+            _write_width(tbl_pr_elem, "tblW", tbl.tbl_pr.w, tbl.tbl_pr.w_type)
 
         if tbl.tbl_pr.cell_spacing > 0:
             sp_elem = ET.SubElement(tbl_pr_elem, _w("tblCellSpacing"))
@@ -1596,13 +1589,8 @@ class DocxWriter:
 
         # Table Shading (w:shd)
         tbl_shd = getattr(tbl.tbl_pr, "shd", None)
-        if tbl_shd and (tbl_shd.fill != "auto" or tbl_shd.val != "clear" or tbl_shd.theme_attrs):
-            shd_el = ET.SubElement(tbl_pr_elem, _w("shd"))
-            shd_el.set(_w("val"), tbl_shd.val)
-            shd_el.set(_w("color"), _clean_hex(tbl_shd.color) or "auto")
-            shd_el.set(_w("fill"), _clean_hex(tbl_shd.fill) or "auto")
-            for k, v in (tbl_shd.theme_attrs or {}).items():
-                shd_el.set(_w(k), str(v))
+        if _has_shd(tbl_shd):
+            _write_shd(tbl_pr_elem, tbl_shd)
 
         # Band sizes (w:tblStyleRowBandSize / w:tblStyleColBandSize)
         row_band = int(getattr(tbl.tbl_pr, "row_band", 1) or 1)
@@ -1732,11 +1720,14 @@ class DocxWriter:
                     va = ET.SubElement(tc_pr_elem, _w("vAlign"))
                     va.set(_w("val"), tc_pr.v_align)
 
-                if tc_pr.shd and (tc_pr.shd.fill != "auto" or tc_pr.shd.val != "clear"):
-                    shd = ET.SubElement(tc_pr_elem, _w("shd"))
-                    shd.set(_w("val"), tc_pr.shd.val)
-                    shd.set(_w("color"), _clean_hex(tc_pr.shd.color) or "auto")
-                    shd.set(_w("fill"), _clean_hex(tc_pr.shd.fill) or "auto")
+                if _has_shd(tc_pr.shd):
+                    _write_shd(tc_pr_elem, tc_pr.shd)
+
+                for tag, flag in (("noWrap", tc_pr.no_wrap), ("hideMark", tc_pr.hide_mark)):
+                    if flag is not None:
+                        flag_elem = ET.SubElement(tc_pr_elem, _w(tag))
+                        if not flag:
+                            flag_elem.set(_w("val"), "0")
 
                 # Cell Margins (w:tcMar)
                 if tc_pr.tc_mar:
@@ -3009,6 +3000,14 @@ def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:
         el = ET.SubElement(parent, _w("cnfStyle"))
         for name, value in cnf.items():
             el.set(_w(name), value)
+
+
+def _has_shd(shd: Any) -> bool:
+    """True for a table or cell shading that is to be written: one that shows, or a reset
+    that the file had (#957)."""
+    return bool(shd) and bool(
+        shd.explicit or shd.fill != "auto" or shd.val != "clear" or shd.theme_attrs
+    )
 
 
 def _write_shd(parent: ET.Element, shd: Any) -> None:

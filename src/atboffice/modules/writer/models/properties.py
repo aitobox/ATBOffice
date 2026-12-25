@@ -444,6 +444,8 @@ class ShadingProperties:
     fill: str = "auto"
     # Theme attributes (themeFill, themeFillTint, ...) kept verbatim for round-trip.
     theme_attrs: dict[str, str] = field(default_factory=dict)
+    # True when w:shd was written, so one that only resets the shading is kept (#957)
+    explicit: bool = field(default=False, repr=False, compare=False)
 
     def get(self, key: str, default: Any = None) -> Any:
         return getattr(self, key, default)
@@ -516,6 +518,8 @@ class TableProperties:
     jc_explicit: bool = field(default=False, repr=False, compare=False)
     w: float = 0.0
     w_type: str = "auto"  # "auto", "dxa", "pct"
+    # True when w:tblW was written, so a zero ("auto") width survives the round trip (#957)
+    w_explicit: bool = field(default=False, repr=False, compare=False)
     ind: float | None = None  # w:tblInd (pt); None = inherit from table style
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
@@ -574,6 +578,9 @@ class CellProperties:
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
     tc_mar: dict[str, float] = field(default_factory=dict)
+    # w:noWrap and w:hideMark, None = unset. Kept for the round trip (#957).
+    no_wrap: bool | None = None
+    hide_mark: bool | None = None
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
