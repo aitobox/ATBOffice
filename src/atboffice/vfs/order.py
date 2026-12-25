@@ -321,21 +321,23 @@ def _strip_ns(tag: str) -> str:
     return tag
 
 
-def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
+def enforce_schema_order(
+    root_element: ET.Element, schema_family: str, *, skip_ordered: bool = False
+) -> None:
     """Sort child elements of root_element in-place to adhere to ECMA-376 schema.
 
     Args:
         root_element: The XML Element whose immediate children need to be reordered.
         schema_family: The schema order family key (e.g. 'spreadsheetml_worksheet').
+        skip_ordered: Leave children that are in order alone, which is much faster (#960).
+            Putting them back also drops the namespace declarations they repeat, so this is
+            for writers that hoist the namespaces when they are done.
 
     Raises:
         KeyError: If the schema_family is not defined in SCHEMA_ORDERS.
     """
     if schema_family not in SCHEMA_ORDERS:
         raise KeyError(f"Unknown schema family: {schema_family}")
-
-    if len(root_element) < 2:
-        return
 
     order_list: Sequence[str] = SCHEMA_ORDERS[schema_family]
     ranks = _RANKS.setdefault(schema_family, {})
@@ -356,8 +358,8 @@ def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
 
     children = list(root_element)
     keys = [ranks[el.tag] if el.tag in ranks else rank_of(el) for el in children]
-    if all(a <= b for a, b in zip(keys, keys[1:])):
-        return  # in order already; moving nodes is the expensive part (#960)
+    if skip_ordered and all(a <= b for a, b in zip(keys, keys[1:])):
+        return
     # A stable sort keeps the order of unknown tags.
     order = sorted(range(len(children)), key=keys.__getitem__)
     root_element[:] = [children[i] for i in order]
