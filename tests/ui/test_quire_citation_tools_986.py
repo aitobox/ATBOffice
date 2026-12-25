@@ -10,13 +10,17 @@ import zipfile
 from typing import Any
 
 import pytest
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox, QSpinBox
 
 from atboffice.modules.writer.dialogs import reference_forms
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
+from atboffice.modules.writer.io.drawing_patch import PICTURE, RAW_EDITS_KEY
 from atboffice.modules.writer.io.sources_part import NS_B
 from atboffice.modules.writer.layout.index import entry_code, escaped
+from atboffice.modules.writer.layout.pagination import get_hf_story
 from atboffice.modules.writer.models.bibliography import (
     citation_code,
     citation_text,
@@ -26,6 +30,8 @@ from atboffice.modules.writer.models.bibliography import (
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
+    FieldBeginItem,
+    FieldEndItem,
     NoteRefItem,
     Paragraph,
     Story,
@@ -33,9 +39,12 @@ from atboffice.modules.writer.models.document import (
     TextItem,
     plain_text,
     reindex,
+    sections,
 )
+from atboffice.modules.writer.models.drawing import PictureItem
 from atboffice.modules.writer.models.mailmerge import MailMergeDataSource, MailMergeEngine
 from atboffice.modules.writer.models.position import DocPos, Selection
+from atboffice.modules.writer.models.properties import SectionProperties
 from atboffice.modules.writer.models.sources import Bibliography, Source, new_tag
 from atboffice.modules.writer.models.table import create_simple_table
 from atboffice.ui.shell import quire_citation_tools as tools
@@ -627,9 +636,169 @@ def test_mail_merge_result_has_its_text_and_tables(quire):
     assert _cells(doc) == [["«Name»"]]  # the letter itself is as it was
 
 
-def test_mail_merge_starts_only_the_letters_on_new_pages(quire):
-    from atboffice.modules.writer.models.properties import SectionProperties
+def _headers(doc: Document, kind: str = "hdr", page_type: str = "default") -> list[str | None]:
+    """The text of the header each section shows, as Word and the layout look it up."""
+    sects = sections(doc)
+    found = [get_hf_story(sects, i, kind, page_type, doc.hf) for i in range(len(sects))]
+    return [plain_text(s.blocks[0]) if s is not None else None for s in found]
 
+
+def _letter(sect: SectionProperties | None = None, **stories: Story) -> Document:
+    """A letter with stories named ``hdr_default``, ``ftr_first`` ... for its last section."""
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[TextItem("Hi "), *_field()])]
+    for name, story in stories.items():
+        kind, page_type = name.split("_")
+        doc.hf[name] = story
+        doc.sect.refs[kind][page_type] = name
+    if sect is not None:
+        doc.main.blocks[0].sect = sect
+        doc.main.blocks.append(Paragraph(runs=[TextItem("page two")]))
+    reindex(doc)
+    return doc
+
+
+def _story(*runs, kind: str = "header") -> Story:
+    return Story(kind=kind, blocks=[Paragraph(runs=list(runs))])
+
+
+def _merge(doc: Document, *names: str, doc_type: str = "letters") -> Document:
+    source = MailMergeDataSource(name="people", fields=["Name"], rows=[[n] for n in names])
+    merged = MailMergeEngine(data_source=source, doc_type=doc_type).build_merged_document(doc)
+    assert merged is not None
+    return merged
+
+
+def _names(data: bytes) -> list[str]:
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert len(z.namelist()) == len(set(z.namelist()))
+        return z.namelist()
+
+
+def _png(color: str) -> bytes:
+    image = QImage(4, 4, QImage.Format.Format_RGB32)
+    image.fill(QColor(color))
+    out = QBuffer()
+    out.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(out, "PNG")
+    return bytes(out.data().data())
+
+
+def _pictures(doc: Document) -> list[bytes | None]:
+    """What the picture in each header shows, found through the relationships of its part."""
+    package = doc._source_pkg
+    main = {r.id: r for r in package.get_relationships("word/document.xml")}
+    out: list[bytes | None] = []
+    for entry in sections(doc):
+        part = main[entry["sect"].refs["hdr"]["default"]].resolve_target("word/document.xml")
+        rels = {r.id: r for r in package.get_relationships(part)}
+        blip = next(ET.fromstring(package.read_part(part)).iter("{*}blip"))
+        rel = rels.get(next(v for k, v in blip.attrib.items() if k.endswith("}embed")))
+        out.append(package.read_part(rel.resolve_target(part)) if rel is not None else None)
+    return out
+
+
+def test_mail_merge_gives_each_letter_its_own_header_and_footer():
+    table = create_simple_table(1, 1)
+    table.rows[0].cells[0].blocks = [Paragraph(runs=_field())]
+    doc = _letter(
+        hdr_default=_story(TextItem("To "), *_field()),
+        hdr_first=_story(TextItem("Letterhead")),
+        ftr_default=Story(kind="footer", blocks=[table, Paragraph()]),
+    )
+    merged = _merge(doc, "Ann", "Bob", "Cy")
+    assert _headers(doc) == ["To «Name»"]  # the letter itself is as it was
+    back = read_docx(write_docx(merged))
+    for result in (merged, back):
+        assert _headers(result) == ["To Ann", "To Bob", "To Cy"]
+        assert _headers(result, page_type="first") == ["Letterhead"] * 3
+        refs = [entry["sect"].refs for entry in sections(result)]
+        assert len({r["hdr"]["first"] for r in refs}) == 1  # nothing to merge: shared
+        footers = [result.hf[r["ftr"]["default"]].blocks[0] for r in refs]
+        texts = [plain_text(t.rows[0].cells[0].blocks[0]) for t in footers]
+        assert texts == ["Ann", "Bob", "Cy"]
+        assert len(result.hf) == 7
+
+
+def test_mail_merge_shares_headers_without_merge_fields():
+    doc = _letter(hdr_default=_story(TextItem("Letterhead")))
+    merged = _merge(doc, "Ann", "Bob")
+    assert list(merged.hf) == ["hdr_default"]
+    assert _headers(merged) == ["Letterhead"] * 2
+
+
+def test_a_directory_keeps_its_one_header():
+    doc = _letter(hdr_default=_story(*_field()))
+    merged = _merge(doc, "Ann", "Bob", doc_type="directory")
+    assert list(merged.hf) == ["hdr_default"] and len(sections(merged)) == 1
+
+
+def test_a_merged_header_does_not_go_on_into_the_next_letter():
+    doc = _letter(SectionProperties(), hdr_default=_story(*_field()))  # none on page one
+    merged = _merge(doc, "Ann", "Bob")
+    assert _headers(merged) == [None, "Ann", "", "Bob"]
+    assert _headers(read_docx(write_docx(merged))) == [None, "Ann", "", "Bob"]
+
+    first = SectionProperties()
+    first.refs["hdr"]["default"] = "hdr_default"
+    doc = _letter(first, hdr_default=_story(*_field()))
+    doc.sect.refs["hdr"].clear()  # page two goes on with the header of page one
+    assert _headers(_merge(doc, "Ann", "Bob")) == ["Ann", "Ann", "Bob", "Bob"]
+
+
+def test_a_rule_in_the_header_does_not_move_the_letter_on():
+    next_rule = [FieldBeginItem(field_type="NEXT", instr="NEXT"), FieldEndItem()]
+    doc = _letter(hdr_default=_story(*_field(), *next_rule))
+    merged = _merge(doc, "Ann", "Bob")
+    assert _headers(merged) == ["Ann", "Bob"]
+    assert [plain_text(p) for p in merged.main.paras] == ["Hi Ann", "Hi Bob"]
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_merged_headers_of_a_file_keep_their_pictures_and_links(qapp, absolute):
+    logo = _png("red")
+    picture = PictureItem(name="logo", width=20, height=20, raw_data={"bytes": logo, "ext": "png"})
+    link = TextItem("site")
+    link.r_pr.link = {"url": "https://example.com/", "anchor": ""}
+    data = write_docx(_letter(hdr_default=_story(*_field(), picture, link)))
+    assert _pictures(read_docx(data)) == [logo]  # also the first time a header is saved
+    if absolute:  # as some programs name their parts
+        data = _with_part(data, "word/_rels/document.xml.rels", b'"header1', b'"/word/header1')
+    source = read_docx(data)
+    merged = _merge(source, "Ann", "Bob")
+    used = {r.id for r in source._source_pkg.get_relationships("word/document.xml")}
+    assert len(merged.hf) == 2 and not used & set(merged.hf)
+
+    saved = write_docx(merged)
+    back = read_docx(saved)
+    assert [t[:3] for t in _headers(back)] == ["Ann", "Bob"]
+    assert _pictures(back) == [logo, logo]
+    assert len([n for n in _names(saved) if n.startswith("word/media/")]) == 1
+    for story in back.hf.values():
+        links = [r.r_pr.link for r in story.blocks[0].runs if isinstance(r, TextItem)]
+        assert [link["url"] for link in links if link] == ["https://example.com/"]
+    assert _part(saved, "word/header1.xml") == _part(data, "word/header1.xml")
+
+    # A picture changed after the merge is related to the header it is in.
+    last = back.hf[back.sect.refs["hdr"]["default"]]
+    item = next(r for r in last.blocks[0].runs if isinstance(r, PictureItem))
+    item.raw_data = {"bytes": _png("blue"), "ext": "png", RAW_EDITS_KEY: {PICTURE}}
+    assert _pictures(read_docx(write_docx(back))) == [logo, _png("blue")]
+
+
+def _with_part(data: bytes, name: str, old: bytes, new: bytes) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as z, zipfile.ZipFile(out, "w") as target:
+        for entry in z.namelist():
+            part = z.read(entry)
+            if entry == name:
+                assert old in part
+                part = part.replace(old, new)
+            target.writestr(entry, part)
+    return out.getvalue()
+
+
+def test_mail_merge_starts_only_the_letters_on_new_pages(quire):
     first = _fill(quire, "", "two columns")[0]
     first.runs = _field()
     first.r_pr.sz = 30.0

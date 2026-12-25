@@ -9,7 +9,7 @@ import copy
 import io
 import json
 import logging
-from dataclasses import fields
+from dataclasses import fields, replace
 from functools import lru_cache
 from operator import attrgetter
 from pathlib import Path
@@ -475,7 +475,7 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri(main_path, rel.target)
-                hf_xml = self._build_hf_xml(story, part_path, header=rel.type == REL_HEADER)
+                hf_xml = self._build_hf_part(writer, story, part_path, rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 if self.source_pkg.has_part(part_path):
                     writer.replace_part(part_path, hf_xml, part_ct)
@@ -561,7 +561,7 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri("word/document.xml", rel.target)
-                hf_xml = self._build_hf_xml(story, part_path, header=rel.type == REL_HEADER)
+                hf_xml = self._build_hf_part(writer, story, part_path, rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 writer.add_part(part_path, hf_xml, part_ct)
 
@@ -683,6 +683,13 @@ class DocxWriter:
         hdr_idx = 1
         ftr_idx = 1
         used_targets = {r.target for r in existing_hf_rels.values()}
+
+        def is_taken(target: str) -> bool:
+            if target in used_targets:
+                return True
+            part = resolve_part_uri(self._main_path, target)  # a target can be absolute too
+            return self.source_pkg is not None and self.source_pkg.has_part(part)
+
         ref_kinds = _hf_reference_kinds(self.doc)
         for old_id, story in self.doc.hf.items():
             is_hdr = ref_kinds.get(old_id, "hdr" if _is_header_kind(story.kind) else "ftr") == "hdr"
@@ -694,13 +701,13 @@ class DocxWriter:
             else:
                 new_id = self._gen_r_id()
                 if is_hdr:
-                    while f"header{hdr_idx}.xml" in used_targets:
+                    while is_taken(f"header{hdr_idx}.xml"):
                         hdr_idx += 1
                     target_name = f"header{hdr_idx}.xml"
                     used_targets.add(target_name)
                     hdr_idx += 1
                 else:
-                    while f"footer{ftr_idx}.xml" in used_targets:
+                    while is_taken(f"footer{ftr_idx}.xml"):
                         ftr_idx += 1
                     target_name = f"footer{ftr_idx}.xml"
                     used_targets.add(target_name)
@@ -753,11 +760,16 @@ class DocxWriter:
         sync_theme_rel(self)
         sync_sources_rel(self)
 
-        # Build document.xml.rels
+        rels_xml = self._build_rels_xml(self.rels)
+        return doc_xml, rels_xml, hf_id_map
+
+    @staticmethod
+    def _build_rels_xml(rels: list[Relationship]) -> bytes:
+        """Serialize the relationships of a part."""
         rels_elem = ET.Element(
             "{http://schemas.openxmlformats.org/package/2006/relationships}Relationships"
         )
-        for r in self.rels:
+        for r in rels:
             r_elem = ET.SubElement(
                 rels_elem,
                 "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship",
@@ -768,8 +780,7 @@ class DocxWriter:
             if r.target_mode != "Internal":
                 r_elem.set("TargetMode", r.target_mode)
 
-        rels_xml = serialize_xml(rels_elem, standalone=True)
-        return doc_xml, rels_xml, hf_id_map
+        return serialize_xml(rels_elem, standalone=True)
 
     def _serialize_block_sequence(
         self,
@@ -2066,6 +2077,43 @@ class DocxWriter:
         apply_ignorable(root, ignorable.get(part_path))  # hoists the namespaces
         return serialize_xml(root, standalone=True, hoisted=True)
 
+    def _build_hf_part(
+        self, writer: PackageWriter, story: Story, part_path: str, header: bool
+    ) -> bytes:
+        """The XML of a header or footer; its relationships go to ``writer`` when they are new.
+
+        A header has relationships of its own, so its pictures and links are not related
+        to the document. A copy of a story starts from those of the part it was read from.
+        """
+        pkg = self.source_pkg
+        is_new = pkg is None or not pkg.has_part(part_path)
+        source_part = story.source_part if is_new else part_path
+        known = pkg.get_relationships(source_part) if pkg is not None and source_part else []
+        document = self.rels, self._next_r_id
+        self.rels = list(known)
+        numbers = [int(n) for r in known if (n := r.id.removeprefix("rId")).isdecimal()]
+        self._next_r_id = max(numbers, default=0) + 1
+        try:
+            xml = self._build_hf_xml(story, part_path, header=header)
+            rels = [
+                self._rel_seen_from(part_path, source_part if i < len(known) else None, r)
+                for i, r in enumerate(self.rels)
+            ]
+        finally:
+            self.rels, self._next_r_id = document
+        if len(rels) > (0 if is_new else len(known)):
+            writer.replace_part(get_rels_path(part_path), self._build_rels_xml(rels), CT_RELS)
+        return xml
+
+    def _rel_seen_from(self, part_path: str, owner: str | None, rel: Relationship) -> Relationship:
+        """``rel`` of ``owner`` (None: the document) for a part that can be in another folder."""
+        owner = owner or self._main_path
+        if rel.is_external or rel.target.startswith(("/", "#")):
+            return rel
+        if owner.rpartition("/")[0] == part_path.rpartition("/")[0]:
+            return rel
+        return replace(rel, target=f"/{resolve_part_uri(owner, rel.target)}")
+
     def _build_hf_xml(self, story: Story, part_path: str, header: bool | None = None) -> bytes:
         """Serialize a header or footer story to XML.
 
@@ -2074,11 +2122,12 @@ class DocxWriter:
         """
         is_header = _is_header_kind(story.kind) if header is None else header
         root_tag = "hdr" if is_header else "ftr"
-        root = self._story_root(root_tag, part_path)
+        source_part = story.source_part or part_path
+        root = self._story_root(root_tag, source_part)
 
         self._serialize_block_sequence(root, story.blocks, None)
 
-        return self._story_xml(root, part_path)
+        return self._story_xml(root, source_part)
 
     def _style_element(self, st: Style) -> ET.Element:
         """Serialize one style definition as ``<w:style>``."""
