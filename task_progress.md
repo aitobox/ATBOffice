@@ -11,4 +11,4 @@ One branch, one PR; issue-scoped commits.
 | #1019 | OMML braces, SmartArt trapezoid text | done |
 | #1020 | Embedded bar chart size and gap width | done |
 | #1021 | Comment balloons, Comment035 | done |
-| #1022 | complex2010, character border, Page Setup labels, `mmRecord` | pending |
+| #1022 | complex2010, character border, Page Setup labels, `mmRecord` | done, except the parts seen only on `楼盘简介.docx` (image height, line wrapping), which is not in the repository |

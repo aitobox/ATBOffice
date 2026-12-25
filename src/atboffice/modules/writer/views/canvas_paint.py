@@ -679,9 +679,17 @@ class CanvasPaintMixin:
             y = baseline + max(1.0, fm.underlinePos())
         if leader in ("dot", "middleDot"):
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setWidthF(max(self.pt_to_px(1.0), 0.8))
+            width = max(self.pt_to_px(1.0), 0.8)
+            # As far apart as the font's own periods and set against the text after the tab,
+            # so the dots of lines with the same tab stop stand under each other (#1022).
+            pitch = max(fm.horizontalAdvance("."), 2.0 * width)
+            pen.setWidthF(width)
             pen.setStyle(Qt.PenStyle.CustomDashLine)
-            pen.setDashPattern([0.01, 2.5])  # one dot every 2.5 pen widths
+            pen.setDashPattern([0.01, pitch / width - 0.01])
+            x1 = x2 - pitch * (int((x2 - x1) / pitch) - 0.5)
+            x2 -= pitch * 0.25
+            if x1 > x2:
+                return  # no room for a dot
         elif leader == "hyphen":
             # The pattern counts in pen widths: three quarters of a hyphen's advance is
             # ink. Whole hyphens only, set against the text after the tab, as Word does.
@@ -831,8 +839,13 @@ class CanvasPaintMixin:
         if rect.width() <= 0:
             return
         style, width_pt, color = po.border
-        pen = QPen(self._resolve_color(None if color == "auto" else color))
-        pen.setWidthF(max(1.0, self.pt_to_px(width_pt)))
+        ink = QColor(self._resolve_color(None if color == "auto" else color))
+        width = self.pt_to_px(width_pt)
+        if 0.0 < width < 1.0 and not getattr(self, "_printing", False):
+            # A line thinner than a pixel is a paler one, as in Word: half a point is grey.
+            ink.setAlphaF(ink.alphaF() * width)
+        pen = QPen(ink)
+        pen.setWidthF(max(1.0, width))
         if style in ("dotted", "dashed", "dotDash"):
             pen.setStyle(Qt.PenStyle.DotLine if style == "dotted" else Qt.PenStyle.DashLine)
         pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)

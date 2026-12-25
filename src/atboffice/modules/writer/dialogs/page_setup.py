@@ -301,6 +301,26 @@ class PageSetupDialog(QDialog):
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
 
+        # A label shows the "&" of its access key as text unless it has a buddy (#1022).
+        for label, field in (
+            (self.lbl_top, self.spin_top),
+            (self.lbl_bottom, self.spin_bottom),
+            (self.lbl_left, self.spin_left),
+            (self.lbl_right, self.spin_right),
+            (self.lbl_gutter, self.spin_gutter),
+            (self.lbl_gutter_pos, self.combo_gutter_pos),
+            (self.lbl_multiple_pages, self.combo_multiple_pages),
+            (self.lbl_paper_size, self.combo_paper_size),
+            (self.lbl_paper_width, self.spin_paper_width),
+            (self.lbl_paper_height, self.spin_paper_height),
+            (self.lbl_section_start, self.combo_section_start),
+            (self.lbl_hdr_margin, self.spin_hdr_margin),
+            (self.lbl_ftr_margin, self.spin_ftr_margin),
+            (self.lbl_v_align, self.combo_v_align),
+            (self.lbl_apply, self.combo_apply),
+        ):
+            label.setBuddy(field)
+
         # Event triggers
         self._updating_controls = False
         self._connect_triggers()
