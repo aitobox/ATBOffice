@@ -78,6 +78,7 @@ from atboffice.modules.spreadsheet.models.excel_units import (
     excel_mdw,
     font_row_pt,
     screen_scale,
+    shorter_row_pt,
     taller_row_pt,
     width_to_px,
 )
@@ -1342,6 +1343,33 @@ def _grow_stored_rows(sheet: SheetDataModel) -> None:
         if grown_px > px:
             sheet.geometry.set_row_height(r, grown_px)
             record_stored(sheet, r, grown_px, text, fixed=False)
+    _shrink_stored_rows(sheet, stored)
+
+
+def _shrink_stored_rows(sheet: SheetDataModel, stored: dict[int, tuple[int, str, bool]]) -> None:
+    """Show automatic rows Excel measures shorter on this screen at that height (#967)."""
+    heights = sheet.geometry.custom_row_heights
+    fonts: dict[int, set[tuple[str | None, float | None]]] = {}
+    keep: set[int] = set()
+    for (r, c), cell in sheet.cells.items():
+        px, _text, fixed = stored.get(r, (0, "", True))
+        if fixed or heights.get(r) != px:
+            continue
+        merge = sheet.get_merge_range(r, c) if sheet.merges else None
+        if merge is not None and merge[0] != merge[2]:
+            continue  # a merge over rows does not count for their automatic height
+        if cell.wrap_text or cell.text_rotation or cell.rich_runs or "\n" in str(cell.value or ""):
+            keep.add(r)  # as tall as its text, whatever the font
+            continue
+        fonts.setdefault(r, set()).add((cell.font_family, cell.font_size))
+    for r, row_fonts in fonts.items():
+        if r in keep:
+            continue
+        px, text, _fixed = stored[r]
+        shorter = shorter_row_pt(row_fonts, float(text))
+        if shorter is not None and (new_px := int(round(shorter / 0.75))) < px:
+            sheet.geometry.set_row_height(r, new_px)
+            record_stored(sheet, r, new_px, text, fixed=False)
 
 
 _RE_EMPTY_CELL_SAMPLE = re.compile(rb'<c\s+r="[A-Z]+\d+"\s+s="(\d+)"\s*/>')
