@@ -973,11 +973,18 @@ def slide_font_families(family: str) -> list[str]:
     if QGuiApplication.instance() is None:
         return out
     name = family.casefold()
-    if name.startswith(_COURIER_STAND_IN):
-        out[1:1] = [f for f in text_font_families("Courier New")[:2] if f not in out]
-    elif name.startswith(_ARIAL_STAND_IN):
-        out[1:1] = [f for f in text_font_families("Arial")[:2] if f not in out]
-    return out
+    stand_in = (
+        "Courier New"
+        if name.startswith(_COURIER_STAND_IN)
+        else "Arial"
+        if name.startswith(_ARIAL_STAND_IN)
+        else None
+    )
+    if stand_in is None:
+        return out
+    # Ahead of every other stand-in, also of one that is in the list already (#952).
+    first = [f for f in text_font_families(stand_in)[:2] if f not in out[:1]]
+    return [*out[:1], *first, *(f for f in out[1:] if f not in first)]
 
 
 # Display faces whose characters fill much less of the em square than the text face that

@@ -21,6 +21,7 @@ from atboffice.modules.presentation.views import shape_item
 from atboffice.modules.presentation.views.picture_painter import paint_picture, shrunk_for
 from atboffice.modules.presentation.views.slide_canvas import SlideScene
 from atboffice.modules.presentation.views.vertical_layout import render_vertical_text
+from atboffice.utils import font_registry
 from atboffice.utils.font_registry import slide_font_families
 
 
@@ -85,6 +86,32 @@ def test_tw_cen_mt_is_shown_in_arial_where_it_is_missing(qapp) -> None:
     font.setFamilies(slide_font_families("Tw Cen MT"))
     arial.setFamilies(slide_font_families("Arial"))
     assert QFontInfo(font).family() == QFontInfo(arial).family()
+
+
+@pytest.mark.parametrize(
+    ("family", "stand_in", "others"),
+    [
+        ("Tw Cen MT", "Arial", ["Calibri", "Arial", "Segoe UI"]),
+        ("Tw Cen MT Condensed", "Arial", ["Calibri", "Segoe UI"]),
+        ("Poppins", "Courier New", ["Calibri", "Arial", "Courier New"]),
+    ],
+)
+def test_stand_in_comes_before_one_already_listed(
+    qapp, monkeypatch, family: str, stand_in: str, others: list[str]
+) -> None:
+    """#952: on Windows the plain list has Calibri first and Arial further down."""
+    lists = {family: [family, *others], stand_in: [stand_in, "Segoe UI", "Tahoma"]}
+    monkeypatch.setattr(font_registry, "text_font_families", lambda name: list(lists[name]))
+    fams = slide_font_families(family)
+    assert fams[:2] == [family, stand_in]
+    assert fams.index(stand_in) < fams.index("Calibri")
+    assert len(fams) == len(set(fams))
+    assert set(fams) >= {family, *others}
+
+
+def test_other_faces_keep_their_stand_ins(qapp) -> None:
+    for family in ("Calibri", "Arial", "Georgia"):
+        assert slide_font_families(family) == font_registry.text_font_families(family)
 
 
 @pytest.mark.parametrize("prompt", ["00 MONTH 2022", ""])
