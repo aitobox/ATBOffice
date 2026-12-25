@@ -54,7 +54,7 @@ When operating under a commercial license, you must retain all copyright notices
 ## 4. Contact for Commercial Licensing
 
 - **Copyright Holder**: AiToBox
-- **Commercial Contact Email**: `aitobox@outlook.com`
+- **Commercial Contact Email**: `office@aitobox.com`
 - **Repository**: <https://github.com/aitobox/ATBOffice>
 
 When inquiring about a commercial license, please include the following information to help us prepare a tailored quote and licensing proposal:

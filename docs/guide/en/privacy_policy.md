@@ -38,7 +38,7 @@ This Privacy Policy is provided to clarify our data practices in accordance with
 
 ## Contact Us
 
-If you have any questions or concerns about this Privacy Policy or how ATBOffice handles your data, please contact us at [aitobox@outlook.com](mailto:aitobox@outlook.com) or visit the [ATBOffice GitHub Repository](https://github.com/aitobox/ATBOffice).
+If you have any questions or concerns about this Privacy Policy or how ATBOffice handles your data, please contact us at [office@aitobox.com](mailto:office@aitobox.com) or visit the [ATBOffice GitHub Repository](https://github.com/aitobox/ATBOffice).
 
 ---
 

@@ -178,7 +178,7 @@ python scripts/build/build_windows.py
 ATBOffice 采用 **双协议（Dual-License）** 模式发布：
 
 - **开源版 — GNU Affero General Public License v3.0 (AGPLv3)**：个人与遵循 AGPLv3 的开源项目可免费使用、修改与分发。一旦进行分发或通过网络提供在线交互服务（AGPLv3 第 13 条），须按 AGPLv3 开源对应完整源代码。详见 [LICENSE](../LICENSE)。
-- **商业版 — Commercial License (`LicenseRef-ATBOffice-Commercial`)**：如需将 ATBOffice 用于**闭源集成 / OEM 嵌入**、**上架应用商店（如 macOS App Store）**，或在**不遵守 AGPLv3 开源义务的前提下用于商业分发与 SaaS 在线服务**，须向版权方 **AiToBox** 购买商业授权。详见 [LICENSE-COMMERCIAL.zh-CN.md](LICENSE-COMMERCIAL.zh-CN.md)，商务联系：`aitobox@outlook.com`。
+- **商业版 — Commercial License (`LicenseRef-ATBOffice-Commercial`)**：如需将 ATBOffice 用于**闭源集成 / OEM 嵌入**、**上架应用商店（如 macOS App Store）**，或在**不遵守 AGPLv3 开源义务的前提下用于商业分发与 SaaS 在线服务**，须向版权方 **AiToBox** 购买商业授权。详见 [LICENSE-COMMERCIAL.zh-CN.md](LICENSE-COMMERCIAL.zh-CN.md)，商务联系：`office@aitobox.com`。
 
 ### 第三方依赖边界说明
 

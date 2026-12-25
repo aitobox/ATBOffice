@@ -54,7 +54,7 @@ ATBOffice 同时依赖或随附以下第三方库与资源（完整鸣谢亦可�
 ## 4. 商务联系与授权申请 (Contact for Commercial Licensing)
 
 - **版权所有方（Copyright Holder）**：AiToBox
-- **商务联系邮箱（Email）**：`aitobox@outlook.com`
+- **商务联系邮箱（Email）**：`office@aitobox.com`
 - **项目仓库（Repository）**：<https://github.com/aitobox/ATBOffice>
 
 发送商务咨询邮件时，建议一并提供以下信息以便快速评估报价与授权方案：
