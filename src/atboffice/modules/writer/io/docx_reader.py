@@ -3578,6 +3578,7 @@ class DocxReader:
                             self.doc.hf[r_id] = Story(
                                 kind="header" if kind == "hdr" else "footer",
                                 blocks=hf_blocks,
+                                source_part=part_path,
                             )
                         finally:
                             self.cur_rels = saved_rels

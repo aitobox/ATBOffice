@@ -494,6 +494,9 @@ class Story:
     # The formatting of the number in the text of a note, False when the file has none
     # there, None for a note made here (#962).
     number_mark: RunProperties | bool | None = field(default=None, repr=False, compare=False)
+    # The part of the source package a header or footer was read from. The ids in its
+    # stored drawings are relationships of that part, in a copy of the story too.
+    source_part: str = field(default="", repr=False, compare=False)
 
 
 @dataclass

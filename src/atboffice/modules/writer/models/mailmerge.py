@@ -18,7 +18,7 @@ import copy
 import csv
 import io
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +32,7 @@ from atboffice.modules.writer.models.document import (
     Paragraph,
     Row,
     RunItem,
+    Story,
     Table,
     TextItem,
     next_note_id,
@@ -47,7 +48,7 @@ from atboffice.modules.writer.models.merge_rules import (
     questions,
     rule_kind,
 )
-from atboffice.modules.writer.models.properties import RunProperties
+from atboffice.modules.writer.models.properties import RunProperties, SectionProperties
 
 if TYPE_CHECKING:
     pass
@@ -106,6 +107,9 @@ TEMPLATE_TOKENS: dict[str, str] = {
     "COUNTRY": "Country",
 }
 _REF_RE = re.compile(r"^\s*REF\s+(\w+)", re.IGNORECASE)
+_MERGE_FIELD_RE = re.compile(
+    r"^(MERGEFIELD|MERGEREC|MERGESEQ|ADDRESSBLOCK|GREETINGLINE)\b", re.IGNORECASE
+)
 _SEGMENT_RE = re.compile(r"<<(.*?)>>", re.DOTALL)
 _TOKEN_RE = re.compile(r"_([A-Z0-9]+)_")
 
@@ -541,6 +545,25 @@ class MailMergeEngine:
         match = _REF_RE.match(instr)
         return self.answers.get(match.group(1)) if match is not None else None
 
+    def _is_merged(self, instr: str) -> bool:
+        """Whether a merge puts the data of the recipient in place of the field."""
+        return bool(
+            _MERGE_FIELD_RE.match(instr) or rule_kind(instr) or self._answer_of(instr) is not None
+        )
+
+    def _holds_merge_field(self, blocks: list[Any]) -> bool:
+        for block in blocks:
+            if isinstance(block, Table):
+                if any(self._holds_merge_field(c.blocks) for row in block.rows for c in row.cells):
+                    return True
+            elif any(
+                isinstance(item, FieldBeginItem)
+                and self._is_merged((item.instr or item.field_type).strip())
+                for item in block.runs
+            ):
+                return True
+        return False
+
     def _clone_and_merge_paragraph(
         self,
         src_p: Paragraph,
@@ -565,11 +588,7 @@ class MailMergeEngine:
         for it in src_p.runs:
             if isinstance(it, FieldBeginItem):
                 instr = (it.instr or it.field_type).strip()
-                if re.match(
-                    r"^(MERGEFIELD|MERGEREC|MERGESEQ|ADDRESSBLOCK|GREETINGLINE)\b",
-                    instr,
-                    re.IGNORECASE,
-                ) or (rule_kind(instr) or self._answer_of(instr) is not None):
+                if self._is_merged(instr):
                     fb_item = it
                     continue
                 out_runs.append(copy.deepcopy(it))
@@ -633,10 +652,23 @@ class MailMergeEngine:
         for question in questions(src_doc):
             self.answers.setdefault(question.bookmark, question.default)
 
+        # A letter gets its own copy of each header and footer that shows its data.
+        personal = {}
+        if self.doc_type != "directory":
+            personal = {
+                hf_id: story
+                for hf_id, story in src_doc.hf.items()
+                if self._holds_merge_field(story.blocks)
+            }
+        for hf_id in personal:
+            del merged_doc.hf[hf_id]
+        taken = _hf_ids(src_doc)
+
         merged: list[Any] = []
         source = _source_blocks(src_doc)
         record = [0]
         while record[0] < len(active_recs):
+            position = record[0]
             blocks = self._merge_blocks(source, record)
             _own_notes(src_doc, merged_doc, blocks)
 
@@ -648,6 +680,11 @@ class MailMergeEngine:
                     last = Paragraph()
                     blocks.append(last)
                 last.sect = copy.deepcopy(src_doc.sect)
+            if personal:
+                own_sects = [b.sect for b in blocks if isinstance(b, Paragraph) and b.sect]
+                if record[0] >= len(active_recs):
+                    own_sects.append(merged_doc.sect)
+                self._own_headers(merged_doc, own_sects, personal, position, taken)
             if merged and self.doc_type != "directory":
                 # The type of a section says how it starts itself, so the first one of a
                 # letter puts it on a new page; those after it start as in the letter.
@@ -660,6 +697,50 @@ class MailMergeEngine:
         merged_doc.main.blocks = merged or [Paragraph()]
         reindex(merged_doc)
         return merged_doc
+
+    def _own_headers(
+        self,
+        merged: Document,
+        sects: list[SectionProperties],
+        personal: dict[str, Story],
+        position: int,
+        taken: set[str],
+    ) -> None:
+        """Give the sections of one letter their own ``personal`` headers and footers.
+
+        ``position`` is that of the recipient, ``taken`` the ids that are in use.
+        """
+
+        def add(kind: str, story: Story) -> str:
+            number = len(taken) + 1
+            while f"rId_{kind}_{number}" in taken:
+                number += 1
+            story.id = f"rId_{kind}_{number}"
+            taken.add(story.id)
+            merged.hf[story.id] = story
+            return story.id
+
+        # A section without a header shows that of the section before it. The first one of
+        # a letter has none to show, so it must not go on with the data of the last letter.
+        for sect in sects[1:] if position else []:
+            for kind, refs in sect.refs.items():
+                first = sects[0].refs.setdefault(kind, {})
+                for page_type in [t for t in refs if t not in first]:
+                    name = "header" if kind == "hdr" else "footer"
+                    first[page_type] = add(kind, Story(kind=name, blocks=[Paragraph()]))
+
+        copies: dict[str, str] = {}
+        for sect in sects:
+            for kind, refs in sect.refs.items():
+                for page_type, hf_id in refs.items():
+                    story = personal.get(hf_id)
+                    if story is None:
+                        continue
+                    if hf_id not in copies:
+                        # A record of its own: a header does not move the letter on.
+                        blocks = self._merge_blocks(story.blocks, [position]) or [Paragraph()]
+                        copies[hf_id] = add(kind, replace(story, blocks=blocks, paras=[]))
+                    refs[page_type] = copies[hf_id]
 
     def _merge_blocks(self, blocks: list[Any], record: list[int]) -> list[Any]:
         """``blocks`` with the data of the record, tables and their cells included."""
@@ -712,6 +793,16 @@ def _source_blocks(doc: Document) -> list[Any]:
     if any(id(p) not in inside for p in doc.main.paras):
         return list(doc.main.paras)
     return doc.main.blocks
+
+
+def _hf_ids(doc: Document) -> set[str]:
+    """The ids a new header cannot have: those of the stories and of the source package."""
+    ids = set(doc.hf)
+    package = getattr(doc, "_source_pkg", None)
+    if package is not None:
+        main_part = doc.keep.get("main_part") or "word/document.xml"
+        ids.update(rel.id for rel in package.get_relationships(main_part))
+    return ids
 
 
 def _has_next_rule(blocks: list[Any]) -> bool:
