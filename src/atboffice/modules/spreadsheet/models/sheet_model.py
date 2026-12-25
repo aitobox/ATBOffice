@@ -509,6 +509,34 @@ class SheetGeometry:
             return c
 
 
+#: What a ``<sheetProtection>`` permission that is not stated means: "0" allows, "1" refuses.
+SHEET_PROTECTION_DEFAULTS: dict[str, str] = {
+    **dict.fromkeys(("selectLockedCells", "selectUnlockedCells", "objects", "scenarios"), "0"),
+    **dict.fromkeys(("formatCells", "formatColumns", "formatRows"), "1"),
+    **dict.fromkeys(("insertColumns", "insertRows", "insertHyperlinks"), "1"),
+    **dict.fromkeys(("deleteColumns", "deleteRows", "sort", "autoFilter", "pivotTables"), "1"),
+}
+
+#: The zooms of ``<sheetView>``: the one shown, then the one kept for each view.
+SHEET_VIEW_ZOOM_ATTRS = (
+    "zoomScale",
+    "zoomScaleNormal",
+    "zoomScaleSheetLayoutView",
+    "zoomScalePageLayoutView",
+)
+#: ``<sheetView>`` attributes a save writes back as the file had them.
+SHEET_VIEW_KEPT_ATTRS = (
+    "windowProtection",
+    "rightToLeft",
+    "showRuler",
+    "showOutlineSymbols",
+    "defaultGridColor",
+    "showWhiteSpace",
+    "colorId",
+    *SHEET_VIEW_ZOOM_ATTRS,
+)
+
+
 @dataclass
 class SheetViewState:
     """Saved ``<sheetView>`` state of a worksheet (cell refs kept in A1 notation)."""
@@ -520,6 +548,11 @@ class SheetViewState:
     show_zeros: bool = True  # showZeros
     show_headers: bool = True  # showRowColHeaders
     zoom_scale: int | None = None
+    # The other attributes of the file's <sheetView> (zoomScaleNormal, colorId,
+    # rightToLeft...) and its zoomScale, as written there, for saving them again.
+    source_attrs: dict[str, str] = field(default_factory=dict)
+    # (view, zoom_scale) as read; the zooms of ``source_attrs`` hold while they are current.
+    source_zoom: tuple[str, int | None] | None = None
     view: str = "normal"  # "normal" | "pageBreakPreview" | "pageLayout"
     top_left_cell: str | None = None
     # <pane topLeftCell> of frozen panes: the first cell of the scrolling pane.
@@ -589,6 +622,8 @@ class SheetDataModel:
         self.freeze_cols: int = 0
         self.view_state = SheetViewState()
         self.dirty: bool = False
+        #: Groups of small charts inside cells (:mod:`models.sparklines`)
+        self.sparklines: list[Any] = []
         self.extra: dict[str, Any] = {}
         self.code_name: str | None = None
         # Solid fills inherited by *empty* cells from row/column default styles

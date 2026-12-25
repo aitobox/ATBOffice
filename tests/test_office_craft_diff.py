@@ -924,3 +924,29 @@ def test_joined_runs_are_no_loss(tmp_path) -> None:
 
     two, one = write("two.docx", "ab", "cd"), write("one.docx", "abcd")
     assert untouched_markup_changes(two, one) == untouched_markup_changes(one, two) == []
+
+
+@pytest.mark.parametrize(("app", "region"), [("excel", "workspace"), ("word", "canvas")])
+def test_tier2_shows_ledger_with_its_scroll_bars_and_tabs(
+    tmp_path, monkeypatch, app: str, region: str
+) -> None:
+    """Excel's picture has them; without them a sheet opened a row further up (#968)."""
+    from scripts.office_diff import capture
+
+    doc = tmp_path / "a.bin"
+    doc.write_bytes(b"")
+    entry = {"file": doc.name, "path": str(doc), "ext": "", "category": "", "prior_issue": ""}
+    monkeypatch.setattr(craft, "select_tier2_targets", lambda *a, **k: [entry])
+    monkeypatch.setattr(craft, "BASE_PY", tmp_path / "none")
+    regions: list[str] = []
+
+    def render(_target, _out_dir, **kw):
+        regions.append("canvas" if kw.get("canvas_only") else kw["region"])
+        return SimpleNamespace(status="captured", error="")
+
+    monkeypatch.setattr(capture, "run_isolated_capture", render)
+    argv = ["--app", app, "--work-root", str(tmp_path / "work")]
+    argv += ["--docs-dir", str(tmp_path / "docs"), "tier2-visual-edit"]
+    args = craft.build_parser().parse_args([*argv, "--skip-ms-live", "--edit-count", "0"])
+    assert craft.cmd_tier2_visual_edit(args) == 0
+    assert regions == [region]

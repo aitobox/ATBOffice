@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Ledger (spreadsheets)**: Excel parity, round 6 (Epic #965, #970):
+  - Insert > Sparklines: line, column and win/loss charts inside cells. Sparklines of opened files are now shown and printed, and move with their cells.
+  - Review: Traditional to Simplified, Simplified to Traditional and Chinese Conversion for the selected cells or the whole sheet. Formulas stay as they are.
+  - Format Text Effects (outline, shadow, glow and reflection) for the text of shapes and for chart titles.
+  - File > Customize Toolbar: choose the commands of the Quick Access Toolbar and their order.
 - **Quire (word processor)**: Word parity, round 6 (Epic #956, #961):
   - File > Protect Document: Mark as Final, Encrypt with Password, and Restrict Editing to reading. A protected document refuses edits from people and agents until the protection is taken off. A restriction with a password is kept in the file but does not lock the document.
   - Insert: Cover Page with three designs, Quick Parts (document properties and saved text), and a Signature Line to sign on by hand.
@@ -25,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Ledger (spreadsheets)**: Excel parity, round 6 (Epic #965, fixes #966–#969, #971):
+  - Saving keeps an empty workbook protection element, the zoom of every view, right-to-left sheets and the gridline colour. A newly protected sheet states only what differs from the defaults, and a protected sheet that does not mention objects lets them be edited, as Excel does.
+  - On screens at 200%, columns of workbooks in DengXian and automatic rows in Microsoft YaHei and Trebuchet MS have Excel's size.
+  - Round icons of icon sets are shaded, the labels of 3-D bar charts keep Excel's distance, and an edited chart keeps the colour and shadow of its title.
 - **Quire (word processor)**: Word parity, round 6 (Epic #956, fixes #957–#960, #962):
   - Saving keeps automatic table widths, No Wrap and Hide End-of-Cell Mark of cells, and cell shading that only takes the shading of the style away.
   - Saving keeps the exact fonts of a run. It no longer adds SimSun and Times New Roman to runs that did not name them. Web-hidden text and bookmarks between paragraphs, rows and cells are kept as well.

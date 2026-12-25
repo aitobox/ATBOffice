@@ -35,6 +35,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.commands._common import Rect, ledger, sheet_of
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
 from atboffice.modules.spreadsheet.models.edit_ranges import is_open
+from atboffice.modules.spreadsheet.models.sheet_model import SHEET_PROTECTION_DEFAULTS
 from atboffice.modules.spreadsheet.protection_hash import hash_password, verify_password
 
 #: Protect Sheet dialog permission ids and the worksheet XML attribute each maps to.
@@ -103,7 +104,10 @@ def protection_error(
     if not protection or not protection.get("enabled", False):
         return None
     attrs = protection.get("attrs") or {}
-    if permission and attrs.get(permission) == "0":
+    if permission and attrs.get(permission, SHEET_PROTECTION_DEFAULTS.get(permission)) in (
+        "0",
+        "false",
+    ):
         return None
     if rects:
         if not any(_has_locked_cell(sheet, rect) for rect in rects):

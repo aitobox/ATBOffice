@@ -64,6 +64,7 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
     with_perspective,
 )
 from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.title_effects import paint_title
 
 
 def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
@@ -131,6 +132,15 @@ def _label_step(widths: list[float], slot: float) -> int:
         if all((a + b) / 2.0 <= slot * step for a, b in zip(shown, shown[1:], strict=False)):
             return step
     return max(1, len(widths))
+
+
+def _row_label_step(height: float, spacing: float) -> int:
+    """Show every ``k``-th of the labels stacked ``spacing`` apart.
+
+    Excel leaves some room between two labels: 16px high ones every 8px show as
+    1, 4, 7... rather than touching at 1, 3, 5... (#969)
+    """
+    return max(1, math.ceil(height * 1.1 / max(spacing, 1e-6)))
 
 
 class ChartPainter:
@@ -207,6 +217,11 @@ class ChartPainter:
 
             title_rect = QRectF(rem_rect.left(), rem_rect.top(), rem_rect.width(), th)
             shadow = chart.title_tx.get("shadow")
+            if effects := chart.title_tx.get("effects"):
+                paint_title(
+                    painter, lines, title_font, title_rect, title_color.name(), effects, PX_PER_PT
+                )
+                shadow, lines = None, []
             if isinstance(shadow, dict):
                 # The title's drop shadow, offset in points like the text (#772)
                 shade = QColor(str(shadow.get("color", "#000000")))
@@ -637,10 +652,12 @@ class ChartPainter:
         hide_cat = bool(c_ax.get("delete"))
         hide_val = bool(v_ax.get("delete"))
         dark_bg = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
-        cat_lbl_col = resolve_color(c_ax.get("color"), "#D9D9D9" if dark_bg else "#333333")
-        val_lbl_col = resolve_color(v_ax.get("color"), "#D9D9D9" if dark_bg else "#555555")
+        cat_lbl_col = resolve_color(c_ax.get("color"), "#D9D9D9" if dark_bg else "#000000")
+        val_lbl_col = resolve_color(v_ax.get("color"), "#D9D9D9" if dark_bg else "#000000")
         grid_spec = v_ax.get("grid")
-        grid_col = resolve_color(grid_spec, "#D9D9D9") if grid_spec else QColor("#D9D9D9")
+        # Excel 2010 draws labels and gridlines without a colour of their own so (#969)
+        grid_default = "#D9D9D9" if dark_bg else "#868686"
+        grid_col = resolve_color(grid_spec, grid_default)
         axis_line_col = resolve_color(
             c_ax.get("line") or v_ax.get("line"), "#6E6E6E" if dark_bg else "#868686"
         )
@@ -738,7 +755,7 @@ class ChartPainter:
                 abs(proj.at((0.0, (i + 1) * slot, 0.0)).y() - proj.at((0.0, i * slot, 0.0)).y())
                 for i in range(n_cats)
             )
-            step = max(1, math.ceil(fm.height() / max(spacing, 1e-6)))
+            step = _row_label_step(fm.height(), spacing)
             painter.setPen(QPen(cat_lbl_col))
             for ci, cat in enumerate(cats):
                 if ci % step:

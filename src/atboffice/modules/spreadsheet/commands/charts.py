@@ -13,11 +13,14 @@ from typing import Any
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.object_styles import EFFECTS, NO_SHADOW
 from atboffice.modules.presentation.chart.analysis_xml import can_analyse
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.series_lines import AREA_KINDS, LINE_KINDS
+from atboffice.modules.presentation.chart.title_effects import title_effects
 from atboffice.modules.spreadsheet.commands._common import ledger, sheet_of
 from atboffice.modules.spreadsheet.commands.drawings import _drawing, _record
+from atboffice.modules.spreadsheet.commands.object_style import MAX_LINE_WIDTH, styled_letters
 from atboffice.modules.spreadsheet.commands.protection import check_sheet, check_workbook_structure
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
 
@@ -59,6 +62,10 @@ class ChartFormatParams:
         up_down_bars: Line charts: bars from the first series to the last one.
         wall_fill: 3-D charts: colour of the walls ``#RRGGBB``, ``none``, or ``auto``.
         floor_fill: 3-D charts: colour of the floor ``#RRGGBB``, ``none``, or ``auto``.
+        title_line: Outline of the title's letters, ``#RRGGBB`` or ``none``.
+        title_line_width: Width of that outline in points.
+        title_effect: Shadow or glow of the title, with the names ``ledger.object.style`` has.
+        title_reflection: Show a reflection of the title below it.
         reset: Reset to Match Style: drop the colours given to the chart's parts first.
         sheet: Sheet name; the active sheet when omitted.
     """
@@ -81,6 +88,10 @@ class ChartFormatParams:
     up_down_bars: bool | None = None
     wall_fill: str | None = None
     floor_fill: str | None = None
+    title_line: str | None = None
+    title_line_width: float | None = None
+    title_effect: str | None = None
+    title_reflection: bool | None = None
     reset: bool = False
     sheet: str | None = None
 
@@ -197,6 +208,29 @@ def _apply(data: dict[str, Any], settings: dict[str, Any]) -> None:
             data["view3D"] = {**data["view3D"], key: float(settings[name])}
 
 
+def _style_title(data: dict[str, Any], params: ChartFormatParams, object_id: int) -> None:
+    """Give the chart's title the outline and the effects of ``params``."""
+    line, width = params.title_line, params.title_line_width
+    effect, reflection = params.title_effect, params.title_reflection
+    if line is None and width is None and effect is None and reflection is None:
+        return
+    if not data.get("title"):
+        raise _needs("此图表没有标题。请先添加图表标题。", object_id)
+    if line is not None and line != "none" and not _COLOR.fullmatch(line):
+        raise _bad("title_line", line, "a colour such as '#FFFFFF', or 'none'")
+    if width is not None and not 0 < width <= MAX_LINE_WIDTH:
+        raise _bad("title_line_width", width, "more than 0 points")
+    if effect is not None and effect not in (*EFFECTS, NO_SHADOW):
+        raise _bad("title_effect", effect, f"one of {', '.join((*EFFECTS, NO_SHADOW))}")
+    props = dict(data.get("titleTx") or {})
+    effects = styled_letters(title_effects(props), line, width, effect, reflection)
+    props.pop("shadow", None)
+    props.pop("effects", None)
+    if effects:
+        props["effects"] = effects
+    data["titleTx"] = props
+
+
 def format_chart(session: DocumentSession, params: ChartFormatParams) -> dict[str, Any]:
     """Body of ``ledger.chart.format``."""
     sheet = sheet_of(session, params.sheet)
@@ -231,6 +265,7 @@ def format_chart(session: DocumentSession, params: ChartFormatParams) -> dict[st
         raise _needs("只有折线图和面积图才有垂直线。", obj.id)
     if (params.high_low_lines or params.up_down_bars) and kind not in LINE_KINDS:
         raise _needs("只有折线图才有高低点连线和涨/跌柱线。", obj.id)
+    _style_title(data, params, obj.id)
     if params.reset:
         _reset(data)
     if params.layout is not None:

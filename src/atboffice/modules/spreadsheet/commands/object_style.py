@@ -17,6 +17,7 @@ from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, Comma
 from atboffice.control.session import DocumentSession
 from atboffice.drawing.object_styles import arrow_ends, effect_parts
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
+from atboffice.drawing.text_effects_xml import HALF_REFLECTION
 from atboffice.modules.spreadsheet.commands._common import sheet_of
 from atboffice.modules.spreadsheet.commands.drawings import _drawing, record_all
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
@@ -57,7 +58,9 @@ class StyleObjectsParams:
         effect: A shadow or a glow, "none" for neither, or "no_shadow" to keep a glow.
         text: Text colour, "#RRGGBB".
         text_line: Outline of the letters, "#RRGGBB" or "none".
+        text_line_width: Width of the letters' outline in points.
         text_effect: Shadow or glow of the letters, with the names of ``effect``.
+        text_reflection: Show a reflection of the letters below them.
         sheet: Sheet name; the active sheet when omitted.
     """
 
@@ -93,6 +96,7 @@ class StyleObjectsParams:
     ) = None
     text: str | None = None
     text_line: str | None = None
+    text_line_width: float | None = None
     text_effect: (
         Literal[
             "none",
@@ -105,6 +109,7 @@ class StyleObjectsParams:
         ]
         | None
     ) = None
+    text_reflection: bool | None = None
     sheet: str | None = None
 
 
@@ -112,21 +117,50 @@ class StyleObjectsParams:
 TEXT_LINE_WIDTH = 1.0
 
 
-def _text_effects(obj: Any, params: StyleObjectsParams) -> dict[str, Any]:
-    """The change to the letters of ``obj``: their own fill, outline, shadow and glow."""
-    now = dict(obj.text_effects or {})
+_PX_PER_PT = 96.0 / 72.0
+
+
+def styled_letters(
+    now: dict[str, Any],
+    line: str | None,
+    line_width: float | None,
+    effect: str | None,
+    reflection: bool | None,
+) -> dict[str, Any]:
+    """``now``, the effects of some letters, with the settings given. ``line_width`` is in the
+    unit of ``now``. A width for letters without an outline gives them a black one."""
     new = dict(now)
+    if line == "none":
+        new.pop("line", None)
+    elif line is not None or line_width is not None:
+        old = now.get("line") or {"width": TEXT_LINE_WIDTH, "color": "#000000", "alpha": 1.0}
+        new["line"] = dict(old)
+        if line is not None:
+            new["line"] |= {"color": line.upper(), "alpha": 1.0}
+        if line_width is not None:
+            new["line"]["width"] = line_width
+    if effect is not None:
+        shadow, glow = effect_parts(effect, now.get("glow"))
+        new |= {"shadow": shadow, "glow": glow}
+    if reflection is not None:
+        kept = now.get("reflection") or dict(HALF_REFLECTION)
+        new["reflection"] = kept if reflection else None
+    return {key: value for key, value in new.items() if value}
+
+
+def _text_effects(obj: Any, params: StyleObjectsParams) -> dict[str, Any]:
+    """The change to the letters of ``obj``: their own fill, outline and effects."""
+    now = dict(obj.text_effects or {})
+    width = params.text_line_width
+    new = styled_letters(
+        now,
+        params.text_line,
+        None if width is None else width * _PX_PER_PT,
+        params.text_effect,
+        params.text_reflection,
+    )
     if params.text is not None:
         new.pop("fill", None)  # a plain colour takes the place of a gradient or picture
-    if params.text_line == "none":
-        new.pop("line", None)
-    elif params.text_line is not None:
-        old = now.get("line") or {"width": TEXT_LINE_WIDTH}
-        new["line"] = {**old, "color": params.text_line.upper(), "alpha": 1.0}
-    if params.text_effect is not None:
-        shadow, glow = effect_parts(params.text_effect, now.get("glow"))
-        new |= {"shadow": shadow, "glow": glow}
-    new = {key: value for key, value in new.items() if value}
     return {} if new == now else {"text_effects": new or None}
 
 
@@ -146,6 +180,11 @@ def _check_color(value: str | None, what: str, none: bool = True) -> None:
     if value is None or (none and value == "none") or _HEX.fullmatch(value):
         return
     raise _invalid(f'{what} must be "#RRGGBB"{" or none" if none else ""}, not {value!r}')
+
+
+def _check_line_width(what: str, value: float | None) -> None:
+    if value is not None and not 0 < value <= MAX_LINE_WIDTH:
+        raise _invalid(f"{what} must be more than 0 points", **{what: value})
 
 
 def is_line(obj: Any) -> bool:
@@ -188,8 +227,8 @@ def style_objects(session: DocumentSession, params: StyleObjectsParams) -> dict[
     _check_color(params.line, "line")
     _check_color(params.text, "text", none=False)
     _check_color(params.text_line, "text_line")
-    if params.line_width is not None and not 0 < params.line_width <= MAX_LINE_WIDTH:
-        raise _invalid("line_width must be more than 0 points", line_width=params.line_width)
+    _check_line_width("line_width", params.line_width)
+    _check_line_width("text_line_width", params.text_line_width)
     if params.arrows is not None and not any(is_line(o) for o in objs):
         raise _invalid("only lines and connectors have arrowheads")
     common = _outline(params)
@@ -200,12 +239,21 @@ def style_objects(session: DocumentSession, params: StyleObjectsParams) -> dict[
         shape_only = {"fill_type": "solid", "fill_color": params.fill.upper(), "fill_alpha": 1.0}
     if params.text is not None:
         shape_only["text_color"] = params.text.upper()
-    letters = any(v is not None for v in (params.text, params.text_line, params.text_effect))
+    letters = any(
+        v is not None
+        for v in (
+            params.text,
+            params.text_line,
+            params.text_line_width,
+            params.text_effect,
+            params.text_reflection,
+        )
+    )
     others = params.arrows is not None or params.effect is not None
     if not (common or shape_only or letters or others):
         raise _invalid(
             "say what to change: fill, line, line_width, line_dash, arrows, effect, text, "
-            "text_line or text_effect"
+            "text_line, text_line_width, text_effect or text_reflection"
         )
     if letters and all(o.kind == "image" for o in objs):
         raise _invalid("only shapes and text boxes have a fill and text")

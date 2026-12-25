@@ -586,8 +586,11 @@ def _paint_clear_filter_icon(painter: QPainter, box: QRect) -> None:
     painter.drawLine(QPointF(cx - 3, cy + 3), QPointF(cx + 3, cy - 3))
 
 
-def wordart_text_path(text: str, font: QFont, rect: QRectF, flags: int) -> QPainterPath:
-    """The outline of ``text`` laid out in ``rect`` as ``drawText(rect, flags)`` would."""
+def wordart_text_path(
+    text: str, font: QFont, rect: QRectF, flags: int
+) -> tuple[QPainterPath, float]:
+    """The outline of ``text`` laid out in ``rect`` as ``drawText(rect, flags)`` would, and
+    the baseline of its last line."""
     from PySide6.QtGui import QTextLayout, QTextOption
 
     path = QPainterPath()
@@ -632,7 +635,7 @@ def wordart_text_path(text: str, font: QFont, rect: QRectF, flags: int) -> QPain
         if piece:
             path.addText(QPointF(x, y + fm.ascent()), font, piece)
         y += fm.height()
-    return path
+    return path, y - fm.descent()
 
 
 def paint_wordart_text(
@@ -640,5 +643,5 @@ def paint_wordart_text(
 ) -> None:
     """Shape text with WordArt styling (#772): its shadow or glow, then its gradient,
     picture or solid fill, then its outline."""
-    path = wordart_text_path(obj.text, font, rect, flags)
-    paint_text_path(painter, path, obj.text_effects or {}, obj.text_color)
+    path, baseline = wordart_text_path(obj.text, font, rect, flags)
+    paint_text_path(painter, path, obj.text_effects or {}, obj.text_color, baseline)

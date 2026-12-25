@@ -378,6 +378,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "security_options",
         "properties",
         "-",
+        "customizeToolbar",
         "tools_options",
         "help",
         "about",
@@ -618,6 +619,16 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     ),
                 ),
                 RibbonGroupSpec(
+                    label="迷你图",
+                    icon="chart",
+                    items=(
+                        RibbonItemSpec(cmd="sparklineLine", label="折线图"),
+                        RibbonItemSpec(cmd="sparklineColumn", label="柱形图"),
+                        RibbonItemSpec(cmd="sparklineWinLoss", label="盈亏"),
+                        RibbonItemSpec(cmd="sparklineClear", label="清除迷你图"),
+                    ),
+                ),
+                RibbonGroupSpec(
                     label="链接",
                     items=(RibbonItemSpec(cmd="hyperlink", size="large", label="超链接"),),
                 ),
@@ -852,6 +863,11 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         "research",
                         "thesaurus",
                     ),
+                ),
+                RibbonGroupSpec(
+                    label="中文简繁转换",
+                    icon="language",
+                    items=("toSimplified", "toTraditional", "convertChinese"),
                 ),
                 RibbonGroupSpec(
                     label="批注",
@@ -1107,6 +1123,15 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             items=_object_arrange_items(),
                         ),
                         RibbonGroupSpec(label="形状样式", items=_shape_style_items()),
+                        RibbonGroupSpec(
+                            label="艺术字样式",
+                            icon="wordart",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="formatTextEffects", label="设置文字效果格式..."
+                                ),
+                            ),
+                        ),
                         _object_size_group(),
                     ),
                 ),
@@ -1248,6 +1273,9 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                     label="文本效果",
                                     drop=True,
                                     menu_builder=text_effects_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="formatTextEffects", label="设置文字效果格式..."
                                 ),
                             ),
                         ),

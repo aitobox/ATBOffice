@@ -11,6 +11,7 @@ font's maximum digit width (MDW); default row heights follow the default font.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 # Maximum digit width per point of font size, for the faces Excel workbooks commonly use
 _MDW_PER_PT: dict[str, float] = {
@@ -57,6 +58,10 @@ _DIGIT_EM: dict[str, float] = {
     "aptos narrow": 0.507,  # Excel 2010 lacks the face: 7.5px columns (#921)
     "verdana": 0.636,
     **dict.fromkeys(_HALF_EM_DIGITS, 0.5),
+    # 63.5px for a column of 8.5 characters: 7.5px a digit at 11pt (#967)
+    **dict.fromkeys(("等线", "dengxian"), 0.517),
+    # The face's own digit width, 1104 of 2048 units: 8px at 11pt, as at 100%
+    **dict.fromkeys(("微软雅黑", "microsoft yahei"), 0.539),
 }
 _SIMSUN = ("宋体", "simsun", "新宋体", "nsimsun")
 # Row heights measured in the same captures, where they differ from those at 100%
@@ -65,6 +70,12 @@ _ROW_PT_AT_200: dict[tuple[str, float], float] = {
     ("aptos narrow", 11.0): 14.25,  # 18.5px measured, to a whole pixel (#921)
     # 42 device pixels: the 宋体 12 rows of stress020 and 5c39bbfe2e07e (#920)
     **{(name, 12.0): 15.75 for name in _SIMSUN},
+}
+# Automatic heights Excel makes *smaller* at 200%: the heights a file caches at 100% (without
+# and with a cell border) and the height measured in the captures (#967).
+_ROW_PT_SHRUNK_AT_200: dict[tuple[str, float], tuple[tuple[float, float], float]] = {
+    **{(name, 11.0): ((16.5, 17.25), 15.0) for name in ("微软雅黑", "microsoft yahei")},
+    ("trebuchet ms", 11.0): ((16.5, 17.25), 14.25),  # row 1 of NoExtDataB1.xlsx (#969)
 }
 
 # Row height (pt) Excel gives the default font at common sizes
@@ -206,6 +217,30 @@ def taller_row_pt(font_family: str | None, font_size: float | None, stored_pt: f
     if _ROW_PT.get(name, {}).get(int(sz)) != stored_pt or not sz.is_integer():
         return stored_pt
     return max(stored_pt, _ROW_PT_AT_200.get((name, sz), stored_pt))
+
+
+def shorter_row_pt(
+    fonts: Iterable[tuple[str | None, float | None]], stored_pt: float
+) -> float | None:
+    """The smaller height Excel gives an automatic row of these fonts on this screen.
+
+    None when it keeps ``stored_pt``: only a row whose cached height is that of a font
+    measured to shrink, with no other font that needs more, is measured again.
+    """
+    if _screen_scale != 2.0:
+        return None
+    height = None
+    others = 0.0
+    for family, size in fonts:
+        name, sz = (family or "Arial").strip().lower(), float(size or 11)
+        shrunk = _ROW_PT_SHRUNK_AT_200.get((name, sz))
+        if shrunk is None:
+            others = max(others, font_row_pt(family, sz))
+        elif stored_pt in shrunk[0]:
+            height = shrunk[1]
+        else:
+            return None
+    return height if height is not None and others <= height else None
 
 
 def font_row_pt(font_family: str | None, font_size: float | None) -> float:

@@ -22,10 +22,19 @@ from atboffice.core.i18n import safe_tr
 
 
 class ChineseConversionDialog(QDialog):
-    """Simplified or Traditional, for the selection or the whole document."""
+    """Simplified or Traditional, for the selection or the whole document.
 
-    def __init__(self, has_selection: bool, parent: QWidget | None = None) -> None:
+    ``all_label`` names what is converted when not only the selection is.
+    """
+
+    def __init__(
+        self,
+        has_selection: bool,
+        parent: QWidget | None = None,
+        all_label: str = "转换整篇文档(&A)",
+    ) -> None:
         super().__init__(parent)
+        self._all_label = all_label
         self.group_direction = QGroupBox(self)
         self.radio_simplified = QRadioButton(self.group_direction)
         self.radio_traditional = QRadioButton(self.group_direction)
@@ -59,7 +68,7 @@ class ChineseConversionDialog(QDialog):
         self.group_direction.setTitle(safe_tr("转换方向"))
         self.radio_simplified.setText(safe_tr("繁体中文转换为简体中文(&T)"))
         self.radio_traditional.setText(safe_tr("简体中文转换为繁体中文(&S)"))
-        self.check_all.setText(safe_tr("转换整篇文档(&A)"))
+        self.check_all.setText(safe_tr(self._all_label))
 
 
 __all__ = ["ChineseConversionDialog"]

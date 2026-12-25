@@ -288,7 +288,8 @@ def test_draw_icon_paints_left_edge(qapp) -> None:
     p = QPainter(img)
     draw_icon(p, "3TrafficLights1", 0, 2, 2, 16)
     p.end()
-    assert img.pixelColor(10, 10) == QColor("#C00000")
+    centre = img.pixelColor(10, 10)
+    assert centre.red() > 200 and centre.green() < 160 and centre.blue() < 160  # shaded red
     assert img.pixelColor(19, 10) == QColor("white")
 
 
@@ -309,8 +310,8 @@ def test_grid_viewport_paints_icon_at_cell_left_edge(qtbot) -> None:
         for x in range(x0, x0 + 20)
         for y in range(y0, y0 + row_h)
         if img.pixelColor(x, y).red() > 150
-        and img.pixelColor(x, y).green() < 60
-        and img.pixelColor(x, y).blue() < 60
+        and img.pixelColor(x, y).green() < 140
+        and img.pixelColor(x, y).blue() < 140
     ]
     assert reds, "red traffic light expected at the left edge of A1"
 

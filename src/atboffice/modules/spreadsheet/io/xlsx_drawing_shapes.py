@@ -28,6 +28,7 @@ from atboffice.drawing.shape_style import (
     resolve_shape_fill,
     resolve_shape_line,
 )
+from atboffice.drawing.text_effects_xml import parse_reflection
 from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
 from atboffice.modules.spreadsheet.models.shape_text import make_text_runs
 from atboffice.vfs import etree as ET
@@ -425,6 +426,8 @@ def _text_effects(r_pr: ET.Element | None, ctx: DrawingContext) -> dict[str, Any
             out["shadow"] = dict(eff.outer_shadow)
         if eff.glow is not None:
             out["glow"] = dict(eff.glow)
+    if reflection := parse_reflection(child(r_pr, "effectLst")):
+        out["reflection"] = reflection
     return out or None
 
 

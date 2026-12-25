@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 def ledger_commands() -> list[CommandSpec]:
     """Every ``ledger.*`` command, for the process-wide command registry."""
     from atboffice.modules.spreadsheet.commands import (
+        cell_content,
         cells,
         changes,
         chart_templates,
@@ -42,6 +43,7 @@ def ledger_commands() -> list[CommandSpec]:
     specs: list[CommandSpec] = []
     for group in (
         cells,
+        cell_content,
         formatting,
         structure,
         data,

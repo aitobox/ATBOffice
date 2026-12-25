@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any, BinaryIO
 from urllib.parse import quote
 
+from atboffice.drawing.text_effects_xml import effect_list_xml
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name, parse_range
@@ -42,7 +43,12 @@ from atboffice.modules.spreadsheet.io.xlsx_strict import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_tables import patch_table_part, table_part_xml
 from atboffice.modules.spreadsheet.models import custom_views as cviews
-from atboffice.modules.spreadsheet.models import edit_ranges, theme_effects, workbook_links
+from atboffice.modules.spreadsheet.models import (
+    edit_ranges,
+    sparklines,
+    theme_effects,
+    workbook_links,
+)
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
     DEFAULT_THEME_COLORS,
@@ -58,10 +64,13 @@ from atboffice.modules.spreadsheet.models.pivot_model import write_pivots_to_pac
 from atboffice.modules.spreadsheet.models.row_heights import THICK, height_attrs
 from atboffice.modules.spreadsheet.models.sheet_background import MEDIA_EXT, background_of
 from atboffice.modules.spreadsheet.models.sheet_model import (
+    SHEET_PROTECTION_DEFAULTS,
+    SHEET_VIEW_ZOOM_ATTRS,
     BorderStyle,
     CellData,
     RichTextRun,
     SheetDataModel,
+    SheetViewState,
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.modules.spreadsheet.printing.header_footer import normalize_field_codes
@@ -1336,29 +1345,73 @@ def _x14_icon_set_ext_xml(
     return "".join(out)
 
 
+#: Attribute order of ``CT_SheetView``.
+_SHEET_VIEW_ATTR_ORDER = (
+    "windowProtection",
+    "showFormulas",
+    "showGridLines",
+    "showRowColHeaders",
+    "showZeros",
+    "rightToLeft",
+    "tabSelected",
+    "showRuler",
+    "showOutlineSymbols",
+    "defaultGridColor",
+    "showWhiteSpace",
+    "view",
+    "topLeftCell",
+    "colorId",
+    *SHEET_VIEW_ZOOM_ATTRS,
+)
+
+
+def _sheet_view_zooms(vs: SheetViewState) -> dict[str, str]:
+    """The zoom attributes of ``<sheetView>``.
+
+    While the view and its zoom are as read they are the file's own. A new zoom is also
+    the zoom of the view it was set in; the other views keep theirs.
+    """
+    kept = {k: vs.source_attrs[k] for k in SHEET_VIEW_ZOOM_ATTRS if k in vs.source_attrs}
+    if vs.source_zoom is not None:
+        view, zoom = vs.source_zoom
+        if (view, zoom or 100) == (vs.view, vs.zoom_scale or 100):
+            return kept
+    kept.pop("zoomScale", None)
+    scale = str(max(10, min(400, int(vs.zoom_scale)))) if vs.zoom_scale else ""
+    if scale:
+        kept["zoomScale"] = scale
+    if vs.view == "pageBreakPreview":
+        # Without this attribute the preview opens at 60%.
+        kept["zoomScaleSheetLayoutView"] = scale or "100"
+    else:
+        own = "zoomScalePageLayoutView" if vs.view == "pageLayout" else "zoomScaleNormal"
+        if own in kept:
+            kept[own] = scale or "100"
+    return kept
+
+
 def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
     """Serialize ``<sheetViews>`` from ``sheet.view_state`` (attributes in CT_SheetView order)."""
     vs = sheet.view_state
-    attrs = []
+    values = {**vs.source_attrs}
+    for name in SHEET_VIEW_ZOOM_ATTRS:
+        values.pop(name, None)
+    values.update(_sheet_view_zooms(vs))
     if vs.show_formulas:
-        attrs.append('showFormulas="1"')
+        values["showFormulas"] = "1"
     if not vs.show_grid_lines:
-        attrs.append('showGridLines="0"')
+        values["showGridLines"] = "0"
     if not vs.show_headers:
-        attrs.append('showRowColHeaders="0"')
+        values["showRowColHeaders"] = "0"
     if not vs.show_zeros:
-        attrs.append('showZeros="0"')
+        values["showZeros"] = "0"
     if is_active:
-        attrs.append('tabSelected="1"')
+        values["tabSelected"] = "1"
     if vs.view in ("pageBreakPreview", "pageLayout"):
-        attrs.append(f'view="{vs.view}"')
+        values["view"] = vs.view
     if vs.top_left_cell and vs.top_left_rc() is not None:
-        attrs.append(f'topLeftCell="{_xml_escape(vs.top_left_cell)}"')
-    if vs.zoom_scale:
-        zoom = max(10, min(400, int(vs.zoom_scale)))
-        attrs.append(f'zoomScale="{zoom}"')
-        if vs.view == "pageBreakPreview":
-            attrs.append(f'zoomScaleSheetLayoutView="{zoom}"')
+        values["topLeftCell"] = vs.top_left_cell
+    attrs = [f'{k}="{_xml_escape(values[k])}"' for k in _SHEET_VIEW_ATTR_ORDER if k in values]
     attrs.append('workbookViewId="0"')
     attr_str = "".join(f" {a}" for a in attrs)
     pane_xml = ""
@@ -1677,6 +1730,8 @@ def _sheet_protection_xml(sheet: SheetDataModel) -> str:
             continue
         attrs[str(k)] = str(v)
     attrs.setdefault("sheet", "1")
+    if "permissions" in prot:  # protected here: like Excel, state only what is not the default
+        attrs = {k: v for k, v in attrs.items() if SHEET_PROTECTION_DEFAULTS.get(k) != v}
     attr_str = " ".join(f'{k}="{_xml_escape(v)}"' for k, v in attrs.items())
     return f"<sheetProtection {attr_str}/>"
 
@@ -1904,8 +1959,10 @@ def _serialize_worksheet(
         parts.append(f'<drawing r:id="{drawing_rid}"/>')
     if legacy_drawing_rid:
         parts.append(f'<legacyDrawing r:id="{legacy_drawing_rid}"/>')
-    if x14_icon_formats:
-        parts.append(_x14_icon_set_ext_xml(x14_icon_formats, style_manager))
+    exts = _x14_icon_set_ext_xml(x14_icon_formats, style_manager) if x14_icon_formats else ""
+    if spark_xml := sparklines.to_xml(sheet.sparklines):
+        exts = f"{exts.removesuffix('</extLst>') or '<extLst>'}{spark_xml}</extLst>"
+    parts.append(exts)
     parts.append("</worksheet>")
 
     return "".join(parts).encode("utf-8")
@@ -2209,30 +2266,9 @@ def _drawing_line_xml(obj: Any) -> str:
 
 
 def _drawing_effects_xml(obj: Any) -> str:
-    """spPr ``a:effectLst`` for outer shadow and glow."""
-    sh = getattr(obj, "shadow", None)
-    gl = getattr(obj, "glow", None)
-    if not isinstance(sh, dict) and not isinstance(gl, dict):
-        return ""
-    parts: list[str] = []
-    if isinstance(gl, dict):
-        rad = round(float(gl.get("rad", 4.0)) * 12700)
-        ga = float(gl.get("alpha", 0.6))
-        g_ax = f'<a:alpha val="{round(max(0.0, ga) * 100000)}"/>' if ga < 1.0 else ""
-        g_hex = _hex6(gl.get("color"), "FFC000")
-        parts.append(f'<a:glow rad="{rad}"><a:srgbClr val="{g_hex}">{g_ax}</a:srgbClr></a:glow>')
-    if isinstance(sh, dict):
-        blur = round(float(sh.get("blur", 0.0)) * 12700)
-        dist = round(float(sh.get("dist", 0.0)) * 12700)
-        ang = round((float(sh.get("angle", 45.0)) % 360) * 60000)
-        sa = float(sh.get("alpha", 0.35))
-        s_ax = f'<a:alpha val="{round(max(0.0, sa) * 100000)}"/>' if sa < 1.0 else ""
-        parts.append(
-            f'<a:outerShdw blurRad="{blur}" dist="{dist}" dir="{ang}" algn="tl" rotWithShape="0">'
-            f'<a:srgbClr val="{_hex6(sh.get("color"), "000000")}">{s_ax}</a:srgbClr>'
-            f"</a:outerShdw>"
-        )
-    return f"<a:effectLst>{''.join(parts)}</a:effectLst>"
+    """``a:effectLst`` of an object or its text: glow, outer shadow and reflection."""
+    names = ("glow", "shadow", "reflection")
+    return effect_list_xml({name: getattr(obj, name, None) for name in names})
 
 
 def _drawing_geom_xml(obj: Any, geom_map: dict[str, str]) -> str:
@@ -2701,7 +2737,8 @@ def _patch_workbook_xml(
                 wp_el.set(k, v)
             insert_in_order(root, wp_el, _WORKBOOK_ELEM_ORDER)
             changed = True
-    elif getattr(workbook, "dirty", False) and old_wp is not None:
+    elif old_wp is not None and old_wp.attrib:
+        # Unprotected here. An element without attributes protects nothing and stays.
         root.remove(old_wp)
         changed = True
 
@@ -3207,6 +3244,35 @@ def _splice_conditional_formatting(
     return serialize_lxml(root)
 
 
+#: Worksheet extensions Excel writes before the sparklines: conditional formats, validations.
+_EXTS_BEFORE_SPARKLINES = (_X14_CF_EXT_URI, "{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}")
+
+
+def _splice_sparklines(ws_bytes: bytes, sheet: SheetDataModel) -> bytes:
+    """Replace the worksheet's sparklines with the model's."""
+    root = parse_lxml(ws_bytes)
+    xml = sparklines.to_xml(sheet.sparklines)
+    ext_lst = find_local(root, "extLst")
+    at = 0
+    if ext_lst is not None:
+        for i, ext in enumerate(list(ext_lst)):
+            if ext.get("uri") in _EXTS_BEFORE_SPARKLINES:
+                at = i + 1
+        for ext in list(ext_lst):
+            if (ext.get("uri") or "").upper() == sparklines.EXT_URI.upper():
+                at = list(ext_lst).index(ext)
+                ext_lst.remove(ext)
+    if xml:
+        new = parse_fragment(f"<extLst>{xml}</extLst>", namespace_of(root))[0]
+        if ext_lst is None:
+            insert_in_order(root, new, _WORKSHEET_ORDER)
+        else:
+            ext_lst.insert(at, new[0])
+    elif ext_lst is not None and not len(ext_lst):
+        root.remove(ext_lst)
+    return serialize_lxml(root)
+
+
 def _ensure_worksheet_rel_ref(ws_bytes: bytes, tag: str, rel_id: str) -> bytes:
     """Add ``<tag r:id>`` to a worksheet in schema order if not already present."""
     root = parse_lxml(ws_bytes)
@@ -3606,6 +3672,8 @@ def write_xlsx(
                     ws_bytes = source_pkg.read_part(part_name)
                 if sheet.extra.get("cf_dirty"):
                     ws_bytes = _splice_conditional_formatting(ws_bytes, sheet, style_manager)
+                if sparklines.to_xml(sheet.sparklines) != sheet.extra.get("sparklines_loaded", ""):
+                    ws_bytes = _splice_sparklines(ws_bytes, sheet)
                 if regenerate_drawings and orig_drawing_rel is None and drawing_rid:
                     ws_bytes = _ensure_drawing_ref(ws_bytes, drawing_rid)
                 if regenerate_comments and orig_vml_rel is None and legacy_drawing_rid:
