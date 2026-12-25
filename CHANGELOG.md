@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Pictures inside text boxes stay in line with the text and keep their size.
   - Tracked paragraph formatting can be accepted or rejected, ranges people may edit in a protected document are kept, and a table inside a paragraph is no longer lost.
 - **Ledger (spreadsheets)**: Conditional formats for whole columns no longer make a sheet slow, and large `.xls` files open about three times faster (#1008). Dates of `.xls` files are numbers with their own format. A print area of several ranges and "ignore blank" turned off in data validation survive a save.
+- **Ledger (spreadsheets)**: The space between two ranges gives the cells they share, as in Excel (`B:B 3:3`); before, whole columns and rows made Ledger hang. Bond functions without a settlement date no longer calculate forever, and a formula that now gives an empty text no longer shows the old result from the file (Epic #995).
 - Files with the wrong extension open by their content, for example an `.xlsx` workbook named `.xls`, and Save As offers the right name (#1005). OpenDocument files get a message that says what they are. Workbooks with a Word object in them are no longer refused as Word documents.
 - The weekly corpus audit checks its files again; it had found none and passed (#996).
 - **Ledger (spreadsheets)**: Excel parity, round 7 (Epic #988, #989–#994):
