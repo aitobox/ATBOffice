@@ -47733,5 +47733,390 @@
     "where": [
       "src/atboffice/ui/dialogs/chinese_conversion_dialog.py"
     ]
+  },
+  "(not matched)": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "[Author]": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "[Document title]": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "[Document subtitle]": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Document title": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Document subject": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Document author": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Document comments": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Keywords": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Bookmark:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Prompt:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Default bookmark text:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Show the answer here": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert Word Field: Ask": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert Word Field: IF": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Comparison:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Compare &to:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Insert this text:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Otherwise insert this text:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Ask...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&If...Then...Else...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert Rule": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Add rules that let the mail merge make decisions": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Match Fields": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Match Fields...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Say what the columns of the recipient list mean": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "The address block and the greeting line use these items. Choose the column of the recipient list for each one.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Find Recipient": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Find a record in the recipient list": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "All fields": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Recipient found: record {0}": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "No matching recipient was found": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Highlight Merge Fields": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Highlight the merge fields in the document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Cover Page": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert Cover Page": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Remove Cover Page": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Remove Current Cover Page": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert a formatted cover page": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Sideline": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Banded": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Quick Parts": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert Quick Part": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Save Quick Part": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Delete Quick Part": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert Document Property": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert reusable text and document properties": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Save Selection to Quick Part Gallery...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "New Building Block": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Delete Building Block": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "There is already a building block named \"{0}\". Replace it?": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Signature Line...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert Signature Line": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Insert a line to sign on by hand": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Signature Setup": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Suggested signer:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Suggested signer's &title:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Suggested signer's &e-mail address:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "The line is for signing by hand after printing. It is not a digital signature.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Control what can be changed in this document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Mark as Final": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Encrypt with Password...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Restrict Editing": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Restrict Editing (Read Only)": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "This document is marked as final. To edit it, take the mark off under File > Protect Document.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Editing of this document is restricted, so it can only be read. To edit it, stop the restriction under File > Protect Document.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "The editing restriction of this document has a password. Change it in Microsoft Word.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Translate": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Translate...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Translate the selected text or the whole document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "T&ranslate:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Detect automatically": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Te&xt to translate:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "The button below sends the text above over the Internet to the Google Translate website and shows the translation in the browser. Longer text is copied to the clipboard; paste it on the page.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "Translate in &Browser": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Paste the translation here:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
+  },
+  "&Insert Translation": {
+    "where": [
+      "src/atboffice/ui/shell/quire_document_tools.py"
+    ]
   }
 }

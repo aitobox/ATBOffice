@@ -9,6 +9,7 @@ import copy
 import io
 import json
 import logging
+import pickle
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +78,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapMode,
     WrapSide,
 )
+from atboffice.modules.writer.models.merge_rules import NESTED_RE
 from atboffice.modules.writer.models.omml import parse_omml
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
@@ -96,9 +98,11 @@ from atboffice.modules.writer.models.properties import (
     TableProperties,
     TabStop,
 )
+from atboffice.modules.writer.models.protection import PROTECTION
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import parse_look
 from atboffice.modules.writer.models.text_effects import W14_ORDER
+from atboffice.utils.gc_pause import paused_gc
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import Relationship, SourcePackage
 
@@ -350,6 +354,13 @@ _SDT_CTRL_TYPES = (
     "picture",
     "repeatingSection",
     "repeatingSectionItem",
+)
+
+# Children of w:rPr whose value is an object of its own, which runs must not share, or that
+# the caller gets back as an element.
+_NOT_PLAIN_R_PR = frozenset(
+    {"shd", "bdr", "eastAsianLayout", "fitText", "rPrChange", *W14_ORDER}
+    | {"ins", "del", "moveTo", "moveFrom"}
 )
 
 _OBJ_NEW = object.__new__
@@ -836,6 +847,7 @@ def _parse_shd(elem: ET.Element, theme: dict[str, str]) -> ShadingProperties:
         color=color if color.lower() == "auto" else f"#{color.lstrip('#').upper()}",
         fill=fill if fill.lower() == "auto" else f"#{fill.lstrip('#').upper()}",
         theme_attrs=theme_attrs,
+        explicit=True,
     )
 
 
@@ -939,7 +951,7 @@ def _eq_item(state: dict[str, Any]) -> EqItem | None:
     begin: FieldBeginItem = state["item"]
     if begin.field_type != "EQ" or begin.locked or begin.dirty or begin.ff_data:
         return None
-    parts = [(text, r_pr) for text, r_pr in state.get("parts", []) if text]
+    parts = [(text, r_pr) for text, r_pr in state["item"].instr_parts or [] if text]
     return EqItem(parts, begin.r_pr) if parse_eq(begin.instr) is not None else None
 
 
@@ -1170,6 +1182,9 @@ class DocxReader:
         # VML shapes with mso-fit-shape-to-text, resized to their text once styles exist
         self._fit_text_shapes: list[ShapeItem] = []
         self._fid_seq: int = 0
+        # Parsed values by the XML they came from (#960)
+        self._known_r_pr: dict[tuple[Any, ...], dict[str, Any]] = {}
+        self._known_tc_borders: dict[tuple[Any, ...], dict[str, BorderProperties]] = {}
         self.theme_colors: dict[str, str] = load_theme_colors(None)
         self.theme_fmt: dict[str, list[ET.Element]] = load_theme_fmt(None)
         self.theme_fonts = ThemeFonts()
@@ -1490,7 +1505,7 @@ class DocxReader:
         self.doc.styles = styles
         # Lets the writer tell edited styles from untouched ones and carry the rest.
         self.doc.keep["styles_part"] = styles_path
-        self.doc.keep["styles_snapshot"] = copy.deepcopy(styles)
+        self.doc.keep["styles_snapshot"] = _copy_styles(styles)
 
     def _parse_numbering(self) -> None:
         """Parse word/numbering.xml into doc.numbering."""
@@ -1872,6 +1887,9 @@ class DocxReader:
                                             "Ignoring malformed compatibility mode", exc_info=True
                                         )
                     settings["compat"] = compat_ver if compat_ver is not None else True
+                elif tag == PROTECTION:
+                    settings[tag] = dict(_local_attrs(child))
+                    self.doc.keep["protection_src"] = dict(settings[tag])
                 elif tag == "docVars":
                     for dv in child:
                         if _local_tag(dv) == "docVar":
@@ -2137,6 +2155,9 @@ class DocxReader:
                 if fl is not None:
                     r_pr.link = dict(fl)  # type: ignore[attr-defined]
 
+            if first_is_rpr and n_children == 1 and self._fstack:
+                self._keep_instr_part("", r_pr)
+
             it = iter(elem)
             if first_is_rpr:
                 next(it)
@@ -2178,7 +2199,7 @@ class DocxReader:
                     fld_type = fc_attrs.get("fldCharType", "")
                     if fld_type == "begin":
                         if self._in_field_instr():
-                            self._fstack.append({"nested": True, "phase": "instr"})
+                            self._fstack.append({"nested": True, "phase": "instr", "code": ""})
                         else:
                             self._fid_seq += 1
                             fid = f"f{self._fid_seq}"
@@ -2224,7 +2245,9 @@ class DocxReader:
                     elif fld_type == "end":
                         if self._fstack:
                             top = self._fstack.pop()
-                            if not top.get("nested"):
+                            if top.get("nested"):
+                                self._keep_nested_field(top["code"], r_pr)
+                            else:
                                 fb_item = top["item"]
                                 if not fb_item.field_type and fb_item.instr:
                                     fb_item.field_type = _field_type_from_instr(fb_item.instr)
@@ -2236,15 +2259,7 @@ class DocxReader:
                 elif c_tag == "instrText" or c_tag == "delInstrText":
                     text = child.text or ""
                     if self._fstack:
-                        top = self._fstack[-1]
-                        instr_depth = sum(1 for f in self._fstack if f.get("phase") == "instr")
-                        if (
-                            top.get("phase") == "instr"
-                            and not top.get("nested")
-                            and (c_tag == "delInstrText" or instr_depth == 1)
-                        ):
-                            top["item"].instr += text
-                            top.setdefault("parts", []).append((text, r_pr))
+                        self._keep_instr_part(text, r_pr, deleted=c_tag == "delInstrText")
                     elif runs and isinstance(runs[-1], FieldBeginItem):
                         runs[-1].instr += text
                 elif c_tag == "pgNum":
@@ -2298,15 +2313,9 @@ class DocxReader:
                     c_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
                     runs.append(CommentRefItem(comment_id=str(c_id), r_pr=r_pr))
                 elif c_tag == "bookmarkStart":
-                    bm_attrs = _local_attrs(child)
-                    name = bm_attrs.get("name", "")
-                    b_id = int(bm_attrs.get("id", "0") or "0")
-                    runs.append(BookmarkStartItem(name=name, bookmark_id=b_id, r_pr=_new_r_pr()))
-                    if name:
-                        self.doc.props.setdefault("bookmarks", {})[name] = b_id
+                    self._parse_bookmark_mark(child, True, runs)
                 elif c_tag == "bookmarkEnd":
-                    b_id = int(_get_w_attr(child, "id", _W_ID, "0") or "0")
-                    runs.append(BookmarkEndItem(bookmark_id=b_id, r_pr=_new_r_pr()))
+                    self._parse_bookmark_mark(child, False, runs)
                 elif c_tag == "r":
                     self._parse_inline_element(child, runs, r_pr, link_info)
                 elif c_tag in _ALT_CONTENT_TAGS:
@@ -2393,16 +2402,10 @@ class DocxReader:
             runs.append(NoteRefItem(kind="en", note_id=n_id, r_pr=inherited_r_pr or _new_r_pr()))
 
         elif tag == "bookmarkStart":
-            bm_attrs = _local_attrs(elem)
-            name = bm_attrs.get("name", "")
-            b_id = int(bm_attrs.get("id", "0") or "0")
-            runs.append(BookmarkStartItem(name=name, bookmark_id=b_id, r_pr=_new_r_pr()))
-            if name:
-                self.doc.props.setdefault("bookmarks", {})[name] = b_id
+            self._parse_bookmark_mark(elem, True, runs)
 
         elif tag == "bookmarkEnd":
-            b_id = int(_get_w_attr(elem, "id", _W_ID, "0") or "0")
-            runs.append(BookmarkEndItem(bookmark_id=b_id, r_pr=_new_r_pr()))
+            self._parse_bookmark_mark(elem, False, runs)
 
         elif tag == "commentRangeStart":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
@@ -2723,6 +2726,43 @@ class DocxReader:
             space=space,
         )
 
+    def _keep_instr_part(self, text: str, r_pr: RunProperties, deleted: bool = False) -> None:
+        """Add one run of field code to the field that is being read, if it is in its code."""
+        top = self._fstack[-1]
+        if top.get("phase") != "instr":
+            return
+        if top.get("nested"):
+            top["code"] += text
+            return
+        if deleted or sum(1 for f in self._fstack if f.get("phase") == "instr") == 1:
+            item = top["item"]
+            item.instr += text
+            if item.instr_parts is None:
+                item.instr_parts = []
+            item.instr_parts.append((text, r_pr))
+
+    def _keep_nested_field(self, code: str, r_pr: RunProperties) -> None:
+        """Write the merge field an IF rule compares into its code, in braces (#961)."""
+        outer = self._fstack[-1] if self._fstack else None
+        if outer is None or outer.get("nested") or outer.get("phase") != "instr":
+            return
+        nested = f"{{ {code.strip()} }}"
+        if NESTED_RE.fullmatch(nested) and outer["item"].instr.lstrip()[:3].upper() == "IF ":
+            self._keep_instr_part(nested, r_pr)
+
+    def _parse_bookmark_mark(self, elem: ET.Element, start: bool, runs: list[RunItem]) -> None:
+        """Append a bookmark start or end, inline or tucked in by ``tuck_comment_marks``."""
+        attrs = dict(_local_attrs(elem))
+        lift = int(attrs.pop(LIFT, 0))
+        b_id = int(attrs.pop("id", "0") or "0")
+        if not start:
+            runs.append(BookmarkEndItem(b_id, _new_r_pr(), lift=lift, attrs=attrs or None))
+            return
+        name = attrs.pop("name", "")
+        runs.append(BookmarkStartItem(name, b_id, _new_r_pr(), lift=lift, attrs=attrs or None))
+        if name:
+            self.doc.props.setdefault("bookmarks", {})[name] = b_id
+
     def _parse_r_pr(self, r_pr_elem: ET.Element) -> RunProperties:
         """Parse <w:rPr> element into RunProperties."""
         return self._parse_r_pr_inner(r_pr_elem, False)[0]
@@ -2736,7 +2776,17 @@ class DocxReader:
     def _parse_r_pr_inner(
         self, r_pr_elem: ET.Element, capture_revs: bool
     ) -> tuple[RunProperties, ET.Element | None, ET.Element | None]:
-        """Single-pass <w:rPr> parser constructing RunProperties directly from a dict template."""
+        """Single-pass <w:rPr> parser constructing RunProperties directly from a dict template.
+
+        A document has few different run formats and many runs. One that is only plain values
+        is parsed once, and its values are copied for the next run with the same XML (#960).
+        """
+        key = tuple([(child.tag, *child.items()) for child in r_pr_elem])
+        known = self._known_r_pr.get(key)
+        if known is not None:
+            r_pr = _OBJ_NEW(RunProperties)
+            _OBJ_SETATTR(r_pr, "__dict__", known.copy())
+            return r_pr, None, None
         d = _DEFAULT_R_PR_DICT.copy()
         ins_elem: ET.Element | None = None
         del_elem: ET.Element | None = None
@@ -2761,6 +2811,13 @@ class DocxReader:
                 if ascii_f:
                     d["font"] = ascii_f
                     d["font_explicit"] = True
+                    # A slot that names no face, or a theme font without one, stays unset.
+                    latin = (
+                        tf.resolve(f_attrs.get("asciiTheme")) or f_attrs.get("ascii"),
+                        tf.resolve(f_attrs.get("hAnsiTheme")) or f_attrs.get("hAnsi"),
+                    )
+                    if latin[0] != latin[1]:
+                        d["font_src"] = (ascii_f, *latin)
                 ea_f = tf.resolve(f_attrs.get("eastAsiaTheme")) or f_attrs.get("eastAsia")
                 if ea_f:
                     d["font_ea"] = ea_f
@@ -2769,6 +2826,7 @@ class DocxReader:
                 if cs_f:
                     d["font_cs"] = cs_f
                     d["font_cs_explicit"] = True
+                d["font_hint"] = f_attrs.get("hint") or None
             elif tag == "sz":
                 d["sz"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL), 12.0)
                 d["sz_explicit"] = True
@@ -2826,6 +2884,8 @@ class DocxReader:
                 v_val = _bool_val(child, True)
                 d["vanish"] = v_val
                 d["vanish_off"] = not v_val
+            elif tag == "webHidden":
+                d["web_hidden"] = _bool_val(child, True)
             elif tag == "highlight":
                 d["highlight"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "shd":
@@ -2893,6 +2953,8 @@ class DocxReader:
                     if wlocal in ("del", "moveFrom"):
                         del_elem = child
 
+        if _NOT_PLAIN_R_PR.isdisjoint([_local_tag_str(k[0]) for k in key]):
+            self._known_r_pr[key] = d.copy()
         r_pr = _OBJ_NEW(RunProperties)
         _OBJ_SETATTR(r_pr, "__dict__", d)
         return r_pr, ins_elem, del_elem
@@ -3045,6 +3107,7 @@ class DocxReader:
                 w_attrs = _local_attrs(w_elem)
                 tbl_pr.w_type = w_attrs.get("type", "auto")
                 tbl_pr.w = _parse_tbl_width(w_attrs.get("w", "0"), tbl_pr.w_type)
+                tbl_pr.w_explicit = True
             if tbl_cell_mar_elem is not None:
                 cell_mar = _parse_cell_mar(tbl_cell_mar_elem)
                 if cell_mar:
@@ -3235,6 +3298,10 @@ class DocxReader:
                             tc_mar_elem = child
                         elif local == "cnfStyle":
                             tc_pr.cnf = dict(_local_attrs(child))
+                        elif local == "noWrap":
+                            tc_pr.no_wrap = _bool_val(child, True)
+                        elif local == "hideMark":
+                            tc_pr.hide_mark = _bool_val(child, True)
 
                     if w_elem is not None:
                         w_attrs = _local_attrs(w_elem)
@@ -3255,7 +3322,7 @@ class DocxReader:
                     if tc_mar_elem is not None:
                         tc_pr.tc_mar = _parse_cell_mar(tc_mar_elem)
                     if tc_bds_elem is not None:
-                        tc_pr.borders = _parse_border_set(tc_bds_elem, _CELL_BORDER_SIDES)
+                        tc_pr.borders = self._parse_tc_borders(tc_bds_elem)
 
                 # Cell Blocks (pass blocks=[] to avoid allocating a throwaway default Paragraph)
                 cell_blocks: list[Paragraph | Table] = []
@@ -3270,6 +3337,15 @@ class DocxReader:
 
         tbl.rows = rows
         return tbl
+
+    def _parse_tc_borders(self, bds_elem: ET.Element) -> dict[str, BorderProperties]:
+        """``w:tcBorders`` of a cell; cells share few sets of borders (#960)."""
+        key = tuple([(child.tag, *child.items()) for child in bds_elem])
+        known = self._known_tc_borders.get(key)
+        if known is None:
+            known = _parse_border_set(bds_elem, _CELL_BORDER_SIDES)
+            self._known_tc_borders[key] = known
+        return {side: BorderProperties(b.val, b.sz, b.color, b.space) for side, b in known.items()}
 
     def _parse_sect_pr(self, sect_elem: ET.Element) -> SectionProperties:
         """Parse <w:sectPr> element into SectionProperties."""
@@ -3449,6 +3525,14 @@ class DocxReader:
                             "Could not read the header or footer part %s", part_path, exc_info=True
                         )
 
+    def _parse_number_mark(self, note: ET.Element) -> RunProperties | bool:
+        """The formatting of the note's own number in its text, or False without one (#962)."""
+        mark = next(note.iter("{*}footnoteRef", "{*}endnoteRef"), None)
+        if mark is None:
+            return False
+        r_pr_elem = _find_elem(mark.getparent(), "rPr", W_NAMESPACES)
+        return self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else _new_r_pr()
+
     def _parse_footnotes(self) -> None:
         """Parse word/footnotes.xml into doc.fn."""
         fn_path = self._rel_target("footnotes") or "word/footnotes.xml"
@@ -3470,7 +3554,9 @@ class DocxReader:
                 self._collect_story_blocks(fn, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
-                self.doc.fn[fn_id] = Story(kind="footnote", blocks=blocks)
+                self.doc.fn[fn_id] = Story(
+                    kind="footnote", blocks=blocks, number_mark=self._parse_number_mark(fn)
+                )
         except Exception:
             logger.warning("Could not read the footnotes part %s", fn_path, exc_info=True)
 
@@ -3495,7 +3581,9 @@ class DocxReader:
                 self._collect_story_blocks(en, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
-                self.doc.en[en_id] = Story(kind="endnote", blocks=blocks)
+                self.doc.en[en_id] = Story(
+                    kind="endnote", blocks=blocks, number_mark=self._parse_number_mark(en)
+                )
         except Exception:
             logger.warning("Could not read the endnotes part %s", en_path, exc_info=True)
 
@@ -4272,6 +4360,19 @@ class DocxReader:
         return res
 
 
+def _copy_styles(styles: dict[str, Style]) -> dict[str, Style]:
+    """An independent copy of the style definitions, which are plain data.
+
+    Pickling does what ``copy.deepcopy`` does several times faster, which counts in a file
+    with megabytes of table styles (#960).
+    """
+    try:
+        return pickle.loads(pickle.dumps(styles, pickle.HIGHEST_PROTOCOL))
+    except (pickle.PicklingError, TypeError, AttributeError):
+        logger.debug("A style holds more than plain data; copying it field by field", exc_info=True)
+        return copy.deepcopy(styles)
+
+
 def _story_root(data: bytes) -> ET.Element:
     """Parse a story part (body, header, notes, comments), flattening absurdly deep tables.
 
@@ -4308,6 +4409,7 @@ def _custom_note_mark(el: ET.Element | None) -> str:
     return ""
 
 
+@paused_gc()
 def read_docx(source: str | Path | bytes | io.BytesIO) -> Document:
     """Convenience function to read a DOCX/DOCM file or buffer into Document."""
     if isinstance(source, (str, Path)):

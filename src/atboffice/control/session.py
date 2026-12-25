@@ -260,6 +260,10 @@ class DocumentSession:
         """The flush hooks registered on this session."""
         return list(self._before_command)
 
+    def edit_refusal(self) -> str | None:
+        """Why the whole document may not be edited, in words, or None when it may."""
+        return None
+
     def flush_before_command(self) -> None:
         """Run every flush hook. A hook that raises is logged, not propagated."""
         for hook in list(self._before_command):

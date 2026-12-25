@@ -21,6 +21,10 @@ import re
 MAX_TABLE_DEPTH = 32
 
 _TOKEN_RE = re.compile(rb"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<[^>]+>", re.S)
+#: The end of a table tag's name. It starts with a literal, which is what makes it fast.
+_TBL_RE = re.compile(rb"tbl(?=[\s/>])")
+#: What stands before that in a tag: the bracket, a slash when it closes, the prefix.
+_TBL_OPEN_RE = re.compile(rb"<(/?)(?:[^\s<>/:]+:)?")
 _NAME_RE = re.compile(rb"</?\s*([^\s/>]+)")
 #: Table structure elements unwrapped below the kept depth (their content stays).
 _UNWRAP = {b"tr", b"tc", b"tbl"}
@@ -35,8 +39,27 @@ def _local(tag: bytes) -> bytes:
 
 
 def might_be_too_deep(xml: bytes, max_depth: int = MAX_TABLE_DEPTH) -> bool:
-    """Cheap check: fewer table start tags than ``max_depth`` cannot nest that deep."""
-    return xml.count(b"tbl>") + xml.count(b"tbl ") > max_depth
+    """Whether some table of ``xml`` may be nested below ``max_depth``.
+
+    Counting the tags settles most parts. In a part with many tables only their tags are
+    followed, which is far cheaper than ``flatten_deep_tables`` (#960).
+    """
+    if xml.count(b"tbl>") + xml.count(b"tbl ") <= max_depth:
+        return False
+    if b"<!--" in xml or b"<![CDATA[" in xml or b"<?" in xml[1:]:
+        return True  # something that looks like a tag may be text
+    depth = 0
+    for m in _TBL_RE.finditer(xml):
+        tag = _TBL_OPEN_RE.fullmatch(xml, max(0, xml.rfind(b"<", 0, m.start())), m.start())
+        if tag is None:
+            continue  # text, or a longer name that ends in "tbl"
+        if tag.group(1):
+            depth -= 1
+        elif depth + 1 > max_depth:
+            return True
+        elif xml[xml.find(b">", m.end()) - 1 : xml.find(b">", m.end())] != b"/":
+            depth += 1
+    return False
 
 
 def flatten_deep_tables(xml: bytes, max_depth: int = MAX_TABLE_DEPTH) -> bytes:

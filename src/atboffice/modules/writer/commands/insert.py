@@ -52,6 +52,7 @@ from atboffice.modules.writer.models.editing import (
     split_paragraph,
     track_delete_span,
 )
+from atboffice.modules.writer.models.merge_rules import rule_kind
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.properties import RunProperties
 
@@ -94,6 +95,18 @@ def insert_items_at(doc: Document, pos: DocPos, items: list[Any]) -> DocPos:
     """Insert inline run items at ``pos``; returns the position after them."""
     p = paragraph_at(doc, pos)
     idx = split_runs_at(p, pos.offset)
+    while idx < len(p.runs) and (
+        p.runs[idx].t == "fe" or rule_kind(getattr(p.runs[idx], "instr", ""))
+    ):
+        # Behind a field that ends here, not in its result, and behind the rules of a mail
+        # merge that show nothing: they work in the order they stand in.
+        if p.runs[idx].t == "fe":
+            idx += 1
+            continue
+        end = next((i for i in range(idx, len(p.runs)) if p.runs[i].t == "fe"), None)
+        if end is None or any(ilen(it) for it in p.runs[idx:end]):
+            break
+        idx = end + 1
     for k, item in enumerate(items):
         p.runs.insert(idx + k, item)
     return DocPos(p.id, pos.offset + sum(ilen(it) for it in items))

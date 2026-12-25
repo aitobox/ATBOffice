@@ -23,6 +23,7 @@ from atboffice.ui.components.ribbon_bar import (
 )
 from atboffice.ui.components.table_tools import CELL_ALIGNMENTS, TABLE_OPTION_ORDER
 from atboffice.ui.shell.quire_comment_tools import delete_menu as comment_delete_menu
+from atboffice.ui.shell.quire_document_tools import cover_menu, quick_parts_menu, rules_menu
 from atboffice.ui.shell.quire_layout_tools import (
     group_menu,
     page_color_menu,
@@ -276,6 +277,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "export_pdf",
         "saveAndSend",
         "-",
+        "protectDocument",
         "security_options",
         "properties",
         "-",
@@ -432,6 +434,13 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="页",
                     items=(
+                        RibbonItemSpec(
+                            cmd="coverPage",
+                            size="large",
+                            label="封面",
+                            drop=True,
+                            menu_builder=cover_menu(window),
+                        ),
                         RibbonItemSpec(cmd="insert_blank_page", size="large", label="空白页"),
                         RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),
                     ),
@@ -484,8 +493,15 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="文本",
                     items=(
                         RibbonItemSpec(cmd="textBox", size="large", label="文本框"),
+                        RibbonItemSpec(
+                            cmd="quickParts",
+                            label="文档部件",
+                            drop=True,
+                            menu_builder=quick_parts_menu(window),
+                        ),
                         "dropCap",
                         "insertWordArt",
+                        RibbonItemSpec(cmd="signatureLine", label="签名行"),
                         "insert_date_time",
                         "insertObject",
                     ),
@@ -639,13 +655,26 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="编写和插入域",
-                    items=("mmAddress", "mmGreeting", "mmInsertField"),
+                    items=(
+                        "mmHighlight",
+                        "mmAddress",
+                        "mmGreeting",
+                        "mmInsertField",
+                        RibbonItemSpec(
+                            cmd="mmRules",
+                            label="规则",
+                            drop=True,
+                            menu_builder=rules_menu(window),
+                        ),
+                        "mmMatchFields",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="预览结果",
                     items=(
                         RibbonItemSpec(cmd="mmViewData", size="large", label="查看合并数据"),
                         RibbonItemSpec(row=("mmFirst", "mmPrev", "mmNext", "mmLast")),
+                        "mmFindRecipient",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -672,7 +701,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="语言",
-                    items=(RibbonItemSpec(cmd="tools_language", size="large", label="语言"),),
+                    items=(
+                        RibbonItemSpec(cmd="translate", size="large", label="翻译"),
+                        RibbonItemSpec(cmd="tools_language", size="large", label="语言"),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="中文简繁转换",

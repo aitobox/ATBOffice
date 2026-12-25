@@ -1,10 +1,10 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Comment and move range marks that stand between blocks, rows or cells (#893).
+"""Comment, move and bookmark marks that stand between blocks, rows or cells (#893, #958).
 
-WordprocessingML allows ``w:commentRangeStart`` and ``w:commentRangeEnd`` as a child of
-the body, a table, a row, a cell or a content control, not only inside a paragraph. The
+WordprocessingML allows ``w:commentRangeStart``, ``w:bookmarkStart`` and their ends as a
+child of the body, a table, a row, a cell or a content control, not only inside a paragraph. The
 model keeps every mark among the runs of a paragraph, where shading, navigation and
 "delete comment" look for it. So the reader moves such a mark into the paragraph next to
 it and notes how many elements it has to climb to get back out; the writer undoes that.
@@ -31,6 +31,8 @@ _MARKS = (
     "moveFromRangeEnd",
     "moveToRangeStart",
     "moveToRangeEnd",
+    "bookmarkStart",
+    "bookmarkEnd",
 )
 # Elements the model keeps, so leaving one of them is a step up.
 _STEPS = frozenset({"tbl", "tr", "tc", "sdt"})
@@ -93,7 +95,7 @@ def tuck_comment_marks(root: Any) -> None:
     for group in _groups(outside):
         # Ends close what precedes them and starts open what follows. Splitting the group at
         # its first start keeps the order of the marks.
-        cut = next((i for i, m in enumerate(group) if _local(m).endswith("RangeStart")), len(group))
+        cut = next((i for i, m in enumerate(group) if _local(m).endswith("Start")), len(group))
         previous, following = _neighbour(group[0], True), _neighbour(group[-1], False)
         for part, after in ((group[:cut], True), (group[cut:], False)):
             target = previous if after else following

@@ -194,6 +194,8 @@ class CanvasEditingMixin:
                     r.chg.old = old
                 apply(r)
 
+        if self.refuses_edit():
+            return
         with self.controller.edit_scope("设置格式"):
             self._format_range(fn)
 
@@ -330,7 +332,12 @@ class CanvasEditingMixin:
 
     def set_font_family(self, name: str) -> None:
         """Set font family for selection."""
-        self.format_range(lambda r: setattr(r, "font", name))
+
+        def apply(r_pr: RunProperties) -> None:
+            r_pr.font = name
+            r_pr.font_explicit = True  # also when it is the default face
+
+        self.format_range(apply)
 
     def set_font_size(self, size_pt: float) -> None:
         """Set font size in points for selection."""

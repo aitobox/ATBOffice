@@ -1276,7 +1276,7 @@ class CanvasInputMixin:
                 p_len = plen(p)
                 start_off = max(0, min(p_len, self.controller.pos.offset + rep_start))
                 end_off = max(start_off, min(p_len, start_off + rep_len))
-                if end_off > start_off:
+                if end_off > start_off and not self.refuses_edit():
                     with self.controller.edit_scope("键入"):
                         delete_range_in_paragraph(p, start_off, end_off)
                         self.controller.pos = DocPos(p.id, start_off)
@@ -1846,11 +1846,15 @@ class CanvasInputMixin:
     def cut_selection(self) -> None:
         """Cut selected text to system clipboard."""
         self.copy_selection()
+        if self.refuses_edit():
+            return
         with self.controller.edit_scope("剪切"):
             self.controller.delete_selection()
 
     def paste_from_clipboard(self) -> None:
         """Paste a Quire fragment, a picture, formatted HTML or plain text."""
+        if self.refuses_edit():
+            return
         clip = self._clipboard_fragment()
         if clip is not None and self.paste_fragment(clip):
             return
@@ -1894,7 +1898,7 @@ class CanvasInputMixin:
         )
 
         blocks = html_to_blocks(html_text)
-        if not blocks:
+        if not blocks or self.refuses_edit():
             return False
         structured = any(
             isinstance(b, HtmlTable)
@@ -1915,7 +1919,7 @@ class CanvasInputMixin:
     def paste_plain_text(self, text: str) -> bool:
         """Paste text only, in the formatting at the caret (Paste Special > Unformatted)."""
         text = (text or "").replace("\ufffc", "")
-        if not text:
+        if not text or self.refuses_edit():
             return False
         with self.controller.edit_scope("粘贴"):
             self.controller.insert_multiline_text(text)

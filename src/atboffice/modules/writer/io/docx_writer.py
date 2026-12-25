@@ -5,14 +5,19 @@
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 import logging
+from dataclasses import fields
+from functools import lru_cache
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 
 from atboffice.modules.writer.io.comment_marks import LIFT, lift_comment_marks
 from atboffice.modules.writer.io.docx_reader import (
+    _CELL_BORDER_SIDES,
     ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
     normalize_strict_namespaces,
@@ -70,6 +75,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapMode,
     WrapSide,
 )
+from atboffice.modules.writer.models.merge_rules import NESTED_RE, has_nested_field
 from atboffice.modules.writer.models.omml import OfficeMathItem, serialize_omml
 from atboffice.modules.writer.models.picture_style import color_mode
 from atboffice.modules.writer.models.properties import (
@@ -79,10 +85,12 @@ from atboffice.modules.writer.models.properties import (
     SectionProperties,
     pt_to_dxa,
 )
+from atboffice.modules.writer.models.protection import PROTECTION
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import look_attrs
 from atboffice.modules.writer.models.text_effects import W14_ORDER
 from atboffice.modules.writer.models.text_links import saved_links
+from atboffice.utils.gc_pause import paused_gc
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import (
     PackageWriter,
@@ -234,6 +242,13 @@ def _hf_reference_kinds(doc: Document) -> dict[str, str]:
     return kinds
 
 
+# What ``_build_r_pr`` reads. The other fields are written around the run.
+_R_PR_VALUES = attrgetter(
+    *(f.name for f in fields(RunProperties) if f.name not in ("link", "ins", "del_rev"))
+)
+
+
+@lru_cache(maxsize=2048)
 def _w(tag: str) -> str:
     """Helper to return Clark notation for WordprocessingML tag."""
     return f"{{{NS_W}}}{tag}"
@@ -379,6 +394,8 @@ class DocxWriter:
         self._added_media: dict[str, tuple[bytes, str]] = {}
         self._next_drawing_id = 1
         self._used_drawing_ids: set[int] = set()
+        self._built_r_pr: dict[tuple[Any, ...], ET.Element] = {}
+        self._built_tc_borders: dict[tuple[Any, ...], ET.Element] = {}
 
     def _gen_r_id(self) -> str:
         r_id = f"rId{self._next_r_id}"
@@ -409,6 +426,7 @@ class DocxWriter:
             return False
         return comments_signature(self.doc.comments) == self.doc.keep["comments_snapshot"]
 
+    @paused_gc()
     def write(self, target: str | Path | io.BytesIO | None = None) -> bytes:
         """Serialize Document and write to file path, BytesIO, or return bytes."""
         if isinstance(target, (str, Path)):
@@ -809,7 +827,7 @@ class DocxWriter:
 
         # Enforce strict schema ordering on pPr
         if len(p_pr_elem) > 0:
-            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr")
+            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr", skip_ordered=True)
             p_elem.append(p_pr_elem)
 
         # Runs & Inline Items
@@ -1140,11 +1158,13 @@ class DocxWriter:
             bm_s = ET.SubElement(parent, _w("bookmarkStart"))
             bm_s.set(_w("id"), str(item.bookmark_id))
             bm_s.set(_w("name"), item.name)
+            _finish_bookmark(bm_s, item)
             return
 
         if isinstance(item, BookmarkEndItem):
             bm_e = ET.SubElement(parent, _w("bookmarkEnd"))
             bm_e.set(_w("id"), str(item.bookmark_id))
+            _finish_bookmark(bm_e, item)
             return
 
         if isinstance(item, MoveRangeItem):
@@ -1261,11 +1281,36 @@ class DocxWriter:
             ff_data = getattr(item, "ff_data", None)
             if isinstance(ff_data, dict) and ff_data:
                 self._serialize_ff_data(fc, ff_data)
-            if item.instr:
-                r_instr = ET.SubElement(parent, _w("r"))
-                instr_elem = ET.SubElement(r_instr, _w("instrText"))
-                instr_elem.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-                instr_elem.text = item.instr
+            parts: list[tuple[str, RunProperties | None]] = [(item.instr, None)]
+            if item.instr_parts and "".join(t for t, _ in item.instr_parts) == item.instr:
+                parts = list(item.instr_parts)
+            for text, part_pr in parts:
+                r_instr = ET.Element(_w("r"))
+                if part_pr is not None:
+                    part_pr_elem = ET.Element(_w("rPr"))
+                    self._populate_r_pr(part_pr_elem, part_pr)
+                    self._finish_r_pr(r_instr, part_pr_elem)
+                if not text:
+                    if len(r_instr) > 0:
+                        parent.append(r_instr)
+                    continue
+                # A merge field in braces in the code of a rule is a field of its own.
+                nested = NESTED_RE if has_nested_field(item.instr) else None
+                for i, code in enumerate(nested.split(text) if nested else [text]):
+                    marks = ("begin", "", "end") if i % 2 else ("",)
+                    for mark in marks:
+                        if not (mark or code):
+                            continue
+                        part = copy.copy(r_instr)
+                        if mark:
+                            ET.SubElement(part, _w("fldChar")).set(_w("fldCharType"), mark)
+                        else:
+                            instr_elem = ET.SubElement(part, _w("instrText"))
+                            instr_elem.set(
+                                "{http://www.w3.org/XML/1998/namespace}space", "preserve"
+                            )
+                            instr_elem.text = f" {code} " if i % 2 else code
+                        parent.append(part)
 
         elif isinstance(item, FieldSeparateItem):
             fc = ET.SubElement(r_elem, _w("fldChar"))
@@ -1318,7 +1363,7 @@ class DocxWriter:
     @staticmethod
     def _finish_r_pr(run: ET.Element, r_pr_elem: ET.Element) -> None:
         """Put the filled w:rPr into ``run``."""
-        enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
+        enforce_schema_order(r_pr_elem, "wordprocessingml_rpr", skip_ordered=True)
         if len(r_pr_elem) > 0:
             run.insert(0, r_pr_elem)
 
@@ -1391,28 +1436,45 @@ class DocxWriter:
                 le.set(_w("val"), str(entry))
 
     def _populate_r_pr(self, r_pr_elem: ET.Element, r_pr: RunProperties) -> None:
-        """Add child formatting elements to <w:rPr>."""
+        """Add child formatting elements to <w:rPr>.
+
+        A document has few different run formats and many runs, so each one is built once and
+        copied (#960). Formatting that holds more than plain values is built every time.
+        """
+        key = _R_PR_VALUES(r_pr)
+        try:
+            built = self._built_r_pr.get(key)
+        except TypeError:  # a part that cannot be hashed: a border, a tracked change, ...
+            self._build_r_pr(r_pr_elem, r_pr)
+            return
+        if built is None:
+            built = ET.Element(_w("rPr"))
+            self._build_r_pr(built, r_pr)
+            self._built_r_pr[key] = built
+        r_pr_elem.extend(copy.copy(built))
+
+    def _build_r_pr(self, r_pr_elem: ET.Element, r_pr: RunProperties) -> None:
         if r_pr.style:
             r_style = ET.SubElement(r_pr_elem, _w("rStyle"))
             r_style.set(_w("val"), r_pr.style)
 
-        font_changed = (
-            r_pr.font != "Times New Roman"
-            or r_pr.font_ea != "SimSun"
-            or r_pr.font_cs != "Times New Roman"
-            or r_pr.font_explicit
-            or r_pr.font_ea_explicit
-            or r_pr.font_cs_explicit
-        )
-        if font_changed:
+        # Only the slots that are set: naming the default face in another one would override
+        # the face it inherits (#958).
+        fonts: dict[str, str | None] = {}
+        if r_pr.font_explicit or r_pr.font != "Times New Roman":
+            src = r_pr.font_src
+            same = src is not None and src[0] == r_pr.font
+            fonts["ascii"], fonts["hAnsi"] = src[1:] if src and same else (r_pr.font, r_pr.font)
+        if r_pr.font_ea_explicit or r_pr.font_ea != "SimSun":
+            fonts["eastAsia"] = r_pr.font_ea
+        if r_pr.font_cs_explicit or r_pr.font_cs != "Times New Roman":
+            fonts["cs"] = r_pr.font_cs
+        fonts["hint"] = r_pr.font_hint
+        if any(fonts.values()):
             r_fonts = ET.SubElement(r_pr_elem, _w("rFonts"))
-            if r_pr.font:
-                r_fonts.set(_w("ascii"), r_pr.font)
-                r_fonts.set(_w("hAnsi"), r_pr.font)
-            if r_pr.font_ea:
-                r_fonts.set(_w("eastAsia"), r_pr.font_ea)
-            if r_pr.font_cs:
-                r_fonts.set(_w("cs"), r_pr.font_cs)
+            for slot, face in fonts.items():
+                if face:
+                    r_fonts.set(_w(slot), face)
 
         for on, off, tag in (
             (r_pr.b, r_pr.b_off, "b"),
@@ -1458,6 +1520,11 @@ class DocxWriter:
             ET.SubElement(r_pr_elem, _w("vanish"))
         elif getattr(r_pr, "vanish_off", False):
             ET.SubElement(r_pr_elem, _w("vanish")).set(_w("val"), "0")
+
+        if r_pr.web_hidden is not None:
+            web_elem = ET.SubElement(r_pr_elem, _w("webHidden"))
+            if not r_pr.web_hidden:
+                web_elem.set(_w("val"), "0")
 
         if r_pr.kern:
             kern_elem = ET.SubElement(r_pr_elem, _w("kern"))
@@ -1505,8 +1572,8 @@ class DocxWriter:
             if r_pr.lang_ea:
                 lang_elem.set(_w("eastAsia"), r_pr.lang_ea)
 
-        for name in W14_ORDER:
-            if (r_pr.w14 or {}).get(name):
+        for name in W14_ORDER if r_pr.w14 else ():
+            if r_pr.w14.get(name):  # type: ignore[union-attr]
                 r_pr_elem.append(ET.fromstring(r_pr.w14[name]))  # type: ignore[index]
 
         if r_pr.chg is not None:  # tracked formatting change (#518)
@@ -1521,7 +1588,28 @@ class DocxWriter:
                     setattr(old, key, value)
             old_elem = ET.SubElement(chg, _w("rPr"))
             self._populate_r_pr(old_elem, old)
-            enforce_schema_order(old_elem, "wordprocessingml_rpr")
+            enforce_schema_order(old_elem, "wordprocessingml_rpr", skip_ordered=True)
+
+    def _tc_borders_element(self, borders: dict[str, Any]) -> ET.Element:
+        """``<w:tcBorders>``; cells share few sets of borders, so each is built once (#960)."""
+        sides = tuple(
+            [
+                (side, borders[side].val, borders[side].sz, borders[side].color)
+                for side in _CELL_BORDER_SIDES
+                if side in borders
+            ]
+        )
+        built = self._built_tc_borders.get(sides)
+        if built is None:
+            built = ET.Element(_w("tcBorders"))
+            for side, val, sz, color in sides:
+                b_el = ET.SubElement(built, _w(side))
+                b_el.set(_w("val"), val)
+                b_el.set(_w("sz"), str(int(round(sz * 8.0))))
+                b_el.set(_w("space"), "0")
+                b_el.set(_w("color"), _clean_hex(color) or "auto")
+            self._built_tc_borders[sides] = built
+        return copy.copy(built)
 
     def _serialize_table(self, tbl: Table, hf_id_map: dict[str, str] | None = None) -> ET.Element:
         """Serialize Table into <w:tbl>."""
@@ -1544,15 +1632,8 @@ class DocxWriter:
             jc_elem = ET.SubElement(tbl_pr_elem, _w("jc"))
             jc_elem.set(_w("val"), tbl.tbl_pr.jc)
 
-        if tbl.tbl_pr.w:
-            w_elem = ET.SubElement(tbl_pr_elem, _w("tblW"))
-            w_val = (
-                str(int(round(tbl.tbl_pr.w)))
-                if tbl.tbl_pr.w_type == "pct"
-                else str(pt_to_dxa(tbl.tbl_pr.w))
-            )
-            w_elem.set(_w("w"), w_val)
-            w_elem.set(_w("type"), tbl.tbl_pr.w_type)
+        if tbl.tbl_pr.w or tbl.tbl_pr.w_explicit:
+            _write_width(tbl_pr_elem, "tblW", tbl.tbl_pr.w, tbl.tbl_pr.w_type)
 
         if tbl.tbl_pr.cell_spacing > 0:
             sp_elem = ET.SubElement(tbl_pr_elem, _w("tblCellSpacing"))
@@ -1596,13 +1677,8 @@ class DocxWriter:
 
         # Table Shading (w:shd)
         tbl_shd = getattr(tbl.tbl_pr, "shd", None)
-        if tbl_shd and (tbl_shd.fill != "auto" or tbl_shd.val != "clear" or tbl_shd.theme_attrs):
-            shd_el = ET.SubElement(tbl_pr_elem, _w("shd"))
-            shd_el.set(_w("val"), tbl_shd.val)
-            shd_el.set(_w("color"), _clean_hex(tbl_shd.color) or "auto")
-            shd_el.set(_w("fill"), _clean_hex(tbl_shd.fill) or "auto")
-            for k, v in (tbl_shd.theme_attrs or {}).items():
-                shd_el.set(_w(k), str(v))
+        if _has_shd(tbl_shd):
+            _write_shd(tbl_pr_elem, tbl_shd)
 
         # Band sizes (w:tblStyleRowBandSize / w:tblStyleColBandSize)
         row_band = int(getattr(tbl.tbl_pr, "row_band", 1) or 1)
@@ -1623,7 +1699,7 @@ class DocxWriter:
 
         # CT_TblPrBase is a sequence: Word rejects a part whose tblCellMar comes
         # before tblBorders (#752).
-        enforce_schema_order(tbl_pr_elem, "wordprocessingml_tblpr")
+        enforce_schema_order(tbl_pr_elem, "wordprocessingml_tblpr", skip_ordered=True)
 
         # Table Grid
         if tbl.grid:
@@ -1732,11 +1808,14 @@ class DocxWriter:
                     va = ET.SubElement(tc_pr_elem, _w("vAlign"))
                     va.set(_w("val"), tc_pr.v_align)
 
-                if tc_pr.shd and (tc_pr.shd.fill != "auto" or tc_pr.shd.val != "clear"):
-                    shd = ET.SubElement(tc_pr_elem, _w("shd"))
-                    shd.set(_w("val"), tc_pr.shd.val)
-                    shd.set(_w("color"), _clean_hex(tc_pr.shd.color) or "auto")
-                    shd.set(_w("fill"), _clean_hex(tc_pr.shd.fill) or "auto")
+                if _has_shd(tc_pr.shd):
+                    _write_shd(tc_pr_elem, tc_pr.shd)
+
+                for tag, flag in (("noWrap", tc_pr.no_wrap), ("hideMark", tc_pr.hide_mark)):
+                    if flag is not None:
+                        flag_elem = ET.SubElement(tc_pr_elem, _w(tag))
+                        if not flag:
+                            flag_elem.set(_w("val"), "0")
 
                 # Cell Margins (w:tcMar)
                 if tc_pr.tc_mar:
@@ -1754,26 +1833,9 @@ class DocxWriter:
 
                 # Cell Borders (w:tcBorders)
                 if tc_pr.borders:
-                    bds_elem = ET.SubElement(tc_pr_elem, _w("tcBorders"))
-                    for b_tag in (
-                        "top",
-                        "left",
-                        "bottom",
-                        "right",
-                        "insideH",
-                        "insideV",
-                        "tl2br",
-                        "tr2bl",
-                    ):
-                        if b_tag in tc_pr.borders:
-                            bp = tc_pr.borders[b_tag]
-                            b_el = ET.SubElement(bds_elem, _w(b_tag))
-                            b_el.set(_w("val"), bp.val)
-                            b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
-                            b_el.set(_w("space"), "0")
-                            b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+                    tc_pr_elem.append(self._tc_borders_element(tc_pr.borders))
 
-                enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr")
+                enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr", skip_ordered=True)
 
                 # Cell Blocks
                 self._serialize_block_sequence(tc_elem, cell.blocks, hf_id_map)
@@ -1905,8 +1967,8 @@ class DocxWriter:
         """Serialize a story part with ``mc:Ignorable`` back on its root (#867)."""
         finish_moves(root, self._rev_id)
         ignorable = self.doc.keep.get("mc_ignorable") or {}
-        apply_ignorable(root, ignorable.get(part_path))
-        return serialize_xml(root, standalone=True)
+        apply_ignorable(root, ignorable.get(part_path))  # hoists the namespaces
+        return serialize_xml(root, standalone=True, hoisted=True)
 
     def _build_hf_xml(self, story: Story, part_path: str, header: bool | None = None) -> bytes:
         """Serialize a header or footer story to XML.
@@ -1944,13 +2006,13 @@ class DocxWriter:
         p_pr_elem = ET.Element(_w("pPr"))
         self._populate_p_pr(p_pr_elem, st.p_pr)
         if len(p_pr_elem) > 0:
-            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr")
+            enforce_schema_order(p_pr_elem, "wordprocessingml_ppr", skip_ordered=True)
             s_elem.append(p_pr_elem)
 
         r_pr_elem = ET.Element(_w("rPr"))
         self._populate_r_pr(r_pr_elem, st.r_pr)
         if len(r_pr_elem) > 0:
-            enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
+            enforce_schema_order(r_pr_elem, "wordprocessingml_rpr", skip_ordered=True)
             s_elem.append(r_pr_elem)
 
         if st.style_type == "table":
@@ -1969,13 +2031,13 @@ class DocxWriter:
                     cp = ET.Element(_w("pPr"))
                     self._populate_p_pr(cp, cond_entry["p_pr"])
                     if len(cp) > 0:
-                        enforce_schema_order(cp, "wordprocessingml_ppr")
+                        enforce_schema_order(cp, "wordprocessingml_ppr", skip_ordered=True)
                         cond_el.append(cp)
                 if cond_entry.get("r_pr") is not None:
                     cr = ET.Element(_w("rPr"))
                     self._populate_r_pr(cr, cond_entry["r_pr"])
                     if len(cr) > 0:
-                        enforce_schema_order(cr, "wordprocessingml_rpr")
+                        enforce_schema_order(cr, "wordprocessingml_rpr", skip_ordered=True)
                         cond_el.append(cr)
                 if cond_entry.get("tbl_pr"):
                     ctbl = self._serialize_style_tbl_pr(cond_entry["tbl_pr"])
@@ -2148,13 +2210,24 @@ class DocxWriter:
             settings.get("watermark")
             or settings.get("autoHyphenation")
             or settings.get("displayBackgroundShape")
+            or self._protection_changed()
         )
+
+    def _protection_changed(self) -> bool:
+        now = (getattr(self.doc, "settings", None) or {}).get(PROTECTION)
+        return bool(now != self.doc.keep.get("protection_src"))
 
     def _apply_settings_to_root(self, root: ET.Element) -> None:
         settings = getattr(self.doc, "settings", None) or {}
         for name in _ON_OFF_SETTINGS:
             if name in settings:
                 _set_on_off_setting(root, name, bool(settings[name]))
+        if self._protection_changed():
+            _set_on_off_setting(root, PROTECTION, False)
+            if isinstance(settings.get(PROTECTION), dict):
+                _set_on_off_setting(root, PROTECTION, True)
+                for name, value in settings[PROTECTION].items():
+                    root.find(_w(PROTECTION)).set(_w(name), str(value))
         if settings.get("autoHyphenation"):
             if root.find(_w("autoHyphenation")) is None:
                 ET.SubElement(root, _w("autoHyphenation"))
@@ -2851,6 +2924,12 @@ class DocxWriter:
         root_tag = "endnotes" if is_en else "footnotes"
         item_tag = "endnote" if is_en else "footnote"
         notes = self.doc.en if is_en else self.doc.fn
+        custom = {  # notes with a mark of the person's own instead of a number
+            str(item.note_id)
+            for p in self.doc.main.paras
+            for item in p.runs
+            if isinstance(item, NoteRefItem) and item.kind == kind and item.custom_mark
+        }
 
         root = self._story_root(root_tag, part_path)
         for sep_id, sep_type in (("-1", "separator"), ("0", "continuationSeparator")):
@@ -2866,6 +2945,18 @@ class DocxWriter:
             el.set(_w("id"), str(nid))
             blocks = list(getattr(story, "blocks", None) or []) or [Paragraph()]
             self._serialize_block_sequence(el, blocks)
+            mark = getattr(story, "number_mark", None)
+            if mark is None and str(nid) not in custom:  # a note made here
+                mark = RunProperties(vert="superscript")
+            first = next(el.iter(_w("p")), None)
+            if mark and first is not None:
+                # Word shows no number beside the text of a note without this (#962).
+                r_el = ET.Element(_w("r"))
+                r_pr_el = ET.Element(_w("rPr"))
+                self._populate_r_pr(r_pr_el, mark)
+                self._finish_r_pr(r_el, r_pr_el)
+                ET.SubElement(r_el, _w(f"{item_tag}Ref"))
+                first.insert(int(len(first) > 0 and first[0].tag == _w("pPr")), r_el)
 
         # A note must not refer to another note: Word calls such a file corrupt (#788).
         for ref in [*root.iter(_w("footnoteReference")), *root.iter(_w("endnoteReference"))]:
@@ -2996,6 +3087,14 @@ def _doc_grid_attrs(grid: DocGridProperties) -> dict[str, str] | None:
     return attrs
 
 
+def _finish_bookmark(mark: ET.Element, item: BookmarkStartItem | BookmarkEndItem) -> None:
+    """Add the attributes the model has no field for, and the note where the mark belongs."""
+    for name, value in (item.attrs or {}).items():
+        mark.set(_w(name), value)
+    if item.lift:
+        mark.set(LIFT, str(item.lift))
+
+
 def _write_width(parent: ET.Element, tag: str, width: float, w_type: str) -> None:
     """Add a CT_TblWidth element: points, or fiftieths of a percent for "pct"."""
     elem = ET.SubElement(parent, _w(tag))
@@ -3009,6 +3108,14 @@ def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:
         el = ET.SubElement(parent, _w("cnfStyle"))
         for name, value in cnf.items():
             el.set(_w(name), value)
+
+
+def _has_shd(shd: Any) -> bool:
+    """True for a table or cell shading that is to be written: one that shows, or a reset
+    that the file had (#957)."""
+    return bool(shd) and bool(
+        shd.explicit or shd.fill != "auto" or shd.val != "clear" or shd.theme_attrs
+    )
 
 
 def _write_shd(parent: ET.Element, shd: Any) -> None:

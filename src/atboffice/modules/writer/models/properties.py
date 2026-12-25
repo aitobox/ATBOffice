@@ -327,6 +327,12 @@ class RunProperties:
     w_scale: int = 100  # w:rPr/w:w horizontal text scaling percentage (100 = normal)
     position: float = 0.0  # w:rPr/w:position vertical offset in pt (positive = raised)
     vanish: bool = False  # w:rPr/w:vanish hidden text
+    # w:webHidden (None = unset) and w:rFonts/@w:hint, kept for the round trip (#958)
+    web_hidden: bool | None = None
+    font_hint: str | None = None
+    # The w:ascii and w:hAnsi faces as read, when they are not one and the same. They are
+    # written back while ``font`` is still the face they were read as (#958).
+    font_src: tuple[str, str | None, str | None] | None = field(default=None, repr=False)
     lang: str = "en-US"
     lang_ea: str = "zh-CN"
     rtl: bool = False
@@ -444,6 +450,8 @@ class ShadingProperties:
     fill: str = "auto"
     # Theme attributes (themeFill, themeFillTint, ...) kept verbatim for round-trip.
     theme_attrs: dict[str, str] = field(default_factory=dict)
+    # True when w:shd was written, so one that only resets the shading is kept (#957)
+    explicit: bool = field(default=False, repr=False, compare=False)
 
     def get(self, key: str, default: Any = None) -> Any:
         return getattr(self, key, default)
@@ -516,6 +524,8 @@ class TableProperties:
     jc_explicit: bool = field(default=False, repr=False, compare=False)
     w: float = 0.0
     w_type: str = "auto"  # "auto", "dxa", "pct"
+    # True when w:tblW was written, so a zero ("auto") width survives the round trip (#957)
+    w_explicit: bool = field(default=False, repr=False, compare=False)
     ind: float | None = None  # w:tblInd (pt); None = inherit from table style
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
@@ -574,6 +584,9 @@ class CellProperties:
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
     tc_mar: dict[str, float] = field(default_factory=dict)
+    # w:noWrap and w:hideMark, None = unset. Kept for the round trip (#957).
+    no_wrap: bool | None = None
+    hide_mark: bool | None = None
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)

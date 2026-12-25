@@ -33,6 +33,7 @@ from scripts.office_diff.paired_actions import (
     paired_reopen_failures,
     prepare_office_ops,
     run_paired_scenarios,
+    untouched_markup_changes,
 )
 
 DOCX = craft.REPO_ROOT / "tests" / "docs" / "word" / "docx"
@@ -780,3 +781,146 @@ def test_an_unknown_office_operation_fails_its_scenario(tmp_path) -> None:
     )
     assert summary["failed"] == 1
     assert "add_chart" in summary["scenarios"][0]["error"]
+
+
+# -- round 7: notes, section headers, cell properties (#962) ------------------------------
+
+WORD_R7 = json.loads((SCENARIOS_DIR / "word_round7.json").read_text(encoding="utf-8"))
+
+
+def test_round7_word_covers_notes_headers_and_cell_properties() -> None:
+    assert [s["topic"] for s in WORD_R7] == [
+        "footnotes_endnotes",
+        "headers_footers",
+        "table_cell_props",
+    ]
+    for scenario in WORD_R7:
+        assert scenario in load_scenarios("word", tier=f"focus:{scenario['topic']}")
+        assert (craft.REPO_ROOT / scenario["fixture"]).is_file()
+        assert all(op["params"]["at_end"] is True for op in scenario["atb_ops"])
+    assert {s["id"] for s in WORD_R7} <= {s["id"] for s in load_scenarios("word", tier="all")}
+
+
+@pytest.mark.parametrize("scenario", WORD_R7, ids=[s["id"] for s in WORD_R7])
+def test_round7_word_scenario_passes_headless(scenario, tmp_path) -> None:
+    summary = run_paired_scenarios(
+        "word",
+        [{**scenario, "verify": {**scenario["verify"], "compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    assert summary["passed"] == 1, summary["scenarios"]
+
+
+def _saved(scenario, tmp_path) -> tuple[Path, Path]:
+    src = craft.REPO_ROOT / scenario["fixture"]
+    dst = tmp_path / f"out{src.suffix}"
+    profile = craft.get_app_profile("word")
+    assert _apply_atb_ops_and_save(profile, src, dst, scenario["atb_ops"])["ok"]
+    return src, dst
+
+
+def test_notes_keep_their_references_numbers_and_text(tmp_path) -> None:
+    src, dst = _saved(WORD_R7[0], tmp_path)
+    for part, tags in (
+        ("word/document.xml", (b"<w:footnoteReference ", b"<w:endnoteReference ")),
+        ("word/footnotes.xml", (b"<w:footnoteRef/>", b"Third footnote.")),
+        ("word/endnotes.xml", (b"<w:endnoteRef/>", b"Second endnote.")),
+    ):
+        with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst) as after:
+            for tag in tags:
+                assert after.read(part).count(tag) == before.read(part).count(tag) > 0
+
+
+def test_a_section_without_headers_stays_linked(tmp_path) -> None:
+    pattern = rb'<w:(header|footer)Reference w:type="(\w+)"'
+    found = []
+    for path in _saved(WORD_R7[1], tmp_path):
+        with zipfile.ZipFile(path) as zf:
+            body = zf.read("word/document.xml")
+        sections = re.findall(rb"<w:sectPr.*?</w:sectPr>", body, re.DOTALL)
+        found.append([sorted(re.findall(pattern, s)) for s in sections])
+    assert found[0] == found[1]
+    assert [len(refs) for refs in found[1]] == [3, 0, 1]
+
+
+@pytest.mark.parametrize("scenario", load_scenarios("word", tier="all"), ids=lambda s: s["id"])
+def test_word_scenarios_keep_the_untouched_markup(scenario, tmp_path) -> None:
+    if not (craft.REPO_ROOT / scenario["fixture"]).is_file():
+        pytest.skip("the full corpus is not in the repository")
+    assert untouched_markup_changes(*_saved(scenario, tmp_path)) == []
+
+
+def _replaced(src: Path, dst: Path, pattern: bytes, new: bytes) -> Path:
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
+        for name in before.namelist():
+            data = before.read(name)
+            if name == "word/document.xml":
+                data, changed = re.subn(pattern, new, data, count=1)
+                assert changed
+            after.writestr(name, data)
+    return dst
+
+
+CELLS = "tests/docs/word/craft/libreoffice__02220d7bc652__floattable-overlap-cell.docx"
+HINTS = "tests/docs/word/craft/openxml-sdk__14121c8fe842__crossTableComment.docx"
+TOC = "tests/docs/word/craft/libreoffice__022c7f947eb9__tdf154478.docx"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "pattern", "new", "change"),
+    [
+        (CELLS, rb"<w:tblW [^>]*/>", b"", "tblW:"),
+        (CELLS, rb"<w:noWrap/>", b"", "noWrap:10 -> 9"),
+        (CELLS, rb"<w:hideMark/>", b"", "hideMark:8 -> 7"),
+        (HINTS, rb'<w:rFonts w:hint="eastAsia"/>', b"", "rFonts/hint:"),
+        (TOC, rb"<w:webHidden/>", b"", "webHidden:26 -> 25"),
+        (TOC, rb"<w:bookmarkStart [^>]*displacedBy[^>]*/>", b"", "bookmarkStart between blocks:"),
+        (TOC, rb"<w:bookmarkEnd [^>]*/>", b"", "bookmarkEnd"),
+        (
+            TOC,
+            rb'<w:rFonts w:ascii="Arial Black"',
+            b'<w:rFonts w:eastAsia="SimSun" w:ascii="Arial Black"',
+            "rFonts/eastAsia=SimSun:0 -> ",
+        ),
+    ],
+    ids=("tblW", "noWrap", "hideMark", "hint", "webHidden", "start", "end", "SimSun"),
+)
+def test_changed_untouched_markup_fails_the_scenario(
+    fixture, pattern, new, change, tmp_path, monkeypatch
+) -> None:
+    def save_changed(_profile, src, dst, _ops) -> dict:
+        _replaced(src, dst, pattern, new)
+        return {"ok": True}
+
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_changed)
+    summary = run_paired_scenarios(
+        "word",
+        [{**WORD_R7[2], "fixture": fixture, "verify": {"compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    record = summary["scenarios"][0]
+    assert summary["failed"] == 1
+    assert "untouched_markup_changed" in record["xml_semantics"]["issues"]
+    assert len(record["untouched_markup_changes"]) == 1
+    assert record["untouched_markup_changes"][0].startswith(change)
+
+
+def test_joined_runs_are_no_loss(tmp_path) -> None:
+    run = '<w:r><w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr><w:t>{}</w:t></w:r>'
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    def write(name: str, *texts: str) -> Path:
+        body = "".join(run.format(t) for t in texts)
+        with zipfile.ZipFile(tmp_path / name, "w") as zf:
+            zf.writestr(
+                "word/document.xml",
+                f'<w:document xmlns:w="{ns}"><w:body><w:p>{body}</w:p></w:body></w:document>',
+            )
+        return tmp_path / name
+
+    two, one = write("two.docx", "ab", "cd"), write("one.docx", "abcd")
+    assert untouched_markup_changes(two, one) == untouched_markup_changes(one, two) == []

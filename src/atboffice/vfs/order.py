@@ -306,6 +306,9 @@ SCHEMA_ORDERS["sld"] = SCHEMA_ORDERS["presentationml_slide"]
 SCHEMA_ORDERS["presentation"] = SCHEMA_ORDERS["presentationml_presentation"]
 
 
+# Rank of the child tags met so far, per family.
+_RANKS: dict[str, dict[str, int]] = {}
+
 _W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
 
 
@@ -318,12 +321,17 @@ def _strip_ns(tag: str) -> str:
     return tag
 
 
-def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
+def enforce_schema_order(
+    root_element: ET.Element, schema_family: str, *, skip_ordered: bool = False
+) -> None:
     """Sort child elements of root_element in-place to adhere to ECMA-376 schema.
 
     Args:
         root_element: The XML Element whose immediate children need to be reordered.
         schema_family: The schema order family key (e.g. 'spreadsheetml_worksheet').
+        skip_ordered: Leave children that are in order alone, which is much faster (#960).
+            Putting them back also drops the namespace declarations they repeat, so this is
+            for writers that hoist the namespaces when they are done.
 
     Raises:
         KeyError: If the schema_family is not defined in SCHEMA_ORDERS.
@@ -332,13 +340,9 @@ def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
         raise KeyError(f"Unknown schema family: {schema_family}")
 
     order_list: Sequence[str] = SCHEMA_ORDERS[schema_family]
-    order_index: dict[str, int] = {name: idx for idx, name in enumerate(order_list)}
+    ranks = _RANKS.setdefault(schema_family, {})
 
-    # Index children with original sequence to guarantee stable sort for unknown tags
-    children_with_idx = list(enumerate(root_element))
-
-    def sort_key(item: tuple[int, ET.Element]) -> tuple[int, int]:
-        orig_idx, elem = item
+    def rank_of(elem: ET.Element) -> int:
         local_name = _strip_ns(elem.tag)
         if elem.tag.startswith(_W14):  # w14:shadow is not w:shadow
             local_name = f"w14:{local_name}"
@@ -346,9 +350,16 @@ def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
             # The block stands where the element it holds would.
             payload = next((child for branch in elem for child in branch), None)
             local_name = _strip_ns(payload.tag) if payload is not None else local_name
-        if local_name in order_index:
-            return (order_index[local_name], orig_idx)
-        return (len(order_list), orig_idx)
+            return order_list.index(local_name) if local_name in order_list else len(order_list)
+        rank = order_list.index(local_name) if local_name in order_list else len(order_list)
+        if len(ranks) < 1024:
+            ranks[elem.tag] = rank
+        return rank
 
-    sorted_children = sorted(children_with_idx, key=sort_key)
-    root_element[:] = [elem for _, elem in sorted_children]
+    children = list(root_element)
+    keys = [ranks[el.tag] if el.tag in ranks else rank_of(el) for el in children]
+    if skip_ordered and all(a <= b for a, b in zip(keys, keys[1:])):
+        return
+    # A stable sort keeps the order of unknown tags.
+    order = sorted(range(len(children)), key=keys.__getitem__)
+    root_element[:] = [children[i] for i in order]

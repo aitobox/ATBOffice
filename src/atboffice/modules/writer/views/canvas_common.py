@@ -30,6 +30,8 @@ def _undoable(label: str, parts: tuple[str, ...] = ()) -> Callable[[Any], Any]:
     def deco(fn: Any) -> Any:
         @functools.wraps(fn)
         def wrapper(self: WriterCanvasView, *args: Any, **kwargs: Any) -> Any:
+            if self.refuses_edit():
+                return None
             with self.controller.edit_scope(label, parts):
                 return fn(self, *args, **kwargs)
 
@@ -55,6 +57,9 @@ def _undoable_document(label: str) -> Callable[[Any], Any]:
 
 # Standard Word 2003 visual styling constants matching .vibeoffice looks
 COLOR_WORKSPACE_BG = QColor(144, 151, 163)  # Classic neutral gray workspace (#9097A3)
+
+
+COLOR_FIELD_SHADE = QColor(200, 200, 200)  # Highlight Merge Fields, as Word's field shading
 
 
 COLOR_PAGE_PAPER = QColor(255, 255, 255)  # Pure white paper sheet

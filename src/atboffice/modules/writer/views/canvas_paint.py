@@ -56,6 +56,7 @@ from atboffice.modules.writer.views.canvas_common import (
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
     COLOR_CARET,
+    COLOR_FIELD_SHADE,
     COLOR_PAGE_BORDER,
     COLOR_PAGE_PAPER,
     COLOR_SELECTION,
@@ -106,6 +107,14 @@ def _same_band(po: Any, after: Any) -> bool:
 
     text = (PortionType.TEXT, PortionType.BLANK)
     return bool(po.shading) and po.type in text and after.type in text and band(po) == band(after)
+
+
+def _same_comment(po: Any, after: Any) -> bool:
+    """Whether ``after`` is shaded for the same comment as ``po`` (#959)."""
+    shaded = (PortionType.TEXT, PortionType.BLANK)
+    return bool(
+        after.comment_ids and po.comment_ids[-1:] == after.comment_ids[-1:] and after.type in shaded
+    )
 
 
 class _QtRtlLine:
@@ -334,15 +343,24 @@ class CanvasPaintMixin:
             )
 
         for hf in (page.header, page.footer):
+            above: tuple[float, float, float] | None = None  # x, bottom and width of a line
             for frag in hf.fragments if hf is not None else ():
                 table = frag.table_layout
                 if table is not None:
                     add(page.body_left + table.x, hf.y + frag.top, table.width, table.height)
+                    above = None
                     continue
                 for line in frag.lines:
-                    if line.width > 0:
-                        x = page.body_left + line.indent_left
-                        add(x, hf.y + frag.top + line.top, line.width, line.height)
+                    if line.width <= 0:
+                        above = None
+                        continue
+                    x, y = page.body_left + line.indent_left, hf.y + frag.top + line.top
+                    if above is not None and above[1] < y:
+                        # The space between two lines: a piece of the mark left standing
+                        # there reads as part of the text (#959).
+                        add(above[0], above[1], above[2], y - above[1])
+                    add(x, y, line.width, line.height)
+                    above = (x, y + line.height, line.width)
         return ink
 
     def _paint_page_crop_marks(
@@ -737,6 +755,13 @@ class CanvasPaintMixin:
             self._comment_fill_color(getattr(story, "author", "")),
         )
 
+    def _merge_field_shade(self) -> QColor | None:
+        """The grey behind merge fields while Highlight Merge Fields is on (#961)."""
+        engine = getattr(self.doc, "mailmerge_engine", None)
+        if not getattr(engine, "highlight", False) or getattr(self, "_printing", False):
+            return None
+        return COLOR_FIELD_SHADE
+
     def _comment_fill_color(self, author: str) -> QColor:
         """The pale tint of an author's comment colour used for balloons and ranges."""
         border = self._author_comment_color(author)
@@ -980,6 +1005,7 @@ class CanvasPaintMixin:
         # Character borders go on top, once the shading of every portion is down (#928).
         boxes: list[tuple[Any, QRectF]] = []
         prev_box = None
+        merge_shade = self._merge_field_shade()
         for po_idx, slot in enumerate(drawn):
             po = slot.portion
             cur_px = line_left_px + slot.x
@@ -997,7 +1023,7 @@ class CanvasPaintMixin:
                 else:
                     boxes.append((po, rect))
             prev_box = box
-            shade_px = adv_px
+            shade_px = comment_px = adv_px
             if po_idx + 1 < len(drawn) and (justified or po_idx < last_ink_idx):
                 after = drawn[po_idx + 1]
                 if _same_band(po, after.portion):
@@ -1006,8 +1032,16 @@ class CanvasPaintMixin:
                     # pixel show as a light line.
                     shade_px = max(adv_px, after.x - slot.x)
                     shade_px += 0.0 if getattr(self, "_printing", False) else 1.0
+            if po.merge_field and merge_shade is not None:
+                _font, band_fm, _col = self._get_portion_font_and_metrics(po)
+                top = baseline_px - band_fm.ascent()
+                painter.fillRect(
+                    QRectF(cur_px, top, adv_px, band_fm.ascent() + band_fm.descent()), merge_shade
+                )
             if po.comment_ids and po.type in (PortionType.TEXT, PortionType.BLANK):
-                self._paint_comment_range(painter, po, cur_px, adv_px, baseline_px)
+                if po_idx + 1 < len(drawn) and _same_comment(po, drawn[po_idx + 1].portion):
+                    comment_px = max(adv_px, drawn[po_idx + 1].x - slot.x) + 1.0  # as above
+                self._paint_comment_range(painter, po, cur_px, comment_px, baseline_px)
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)

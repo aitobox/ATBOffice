@@ -55,6 +55,7 @@ from atboffice.modules.writer.dialogs import (
     WatermarkDialog,
 )
 from atboffice.modules.writer.layout.pagination import paginate_document
+from atboffice.modules.writer.models import protection
 from atboffice.modules.writer.models.document import ilen, sections
 from atboffice.modules.writer.models.revision import is_tracking
 from atboffice.modules.writer.models.styles import (
@@ -1088,6 +1089,8 @@ class QuireWindow(BaseOfficeWindow):
             def apply(r_pr: Any) -> None:
                 for name in fields:
                     setattr(r_pr, name, copy.deepcopy(getattr(new, name)))
+                    if name in ("font", "font_ea", "font_cs"):  # also when it is the default face
+                        setattr(r_pr, f"{name}_explicit", True)
 
             self._apply_dialog(lambda: canvas.format_range(apply))
         return dlg
@@ -1327,7 +1330,8 @@ class QuireWindow(BaseOfficeWindow):
         """Apply a dialog's result to the document as one undoable, repainted edit."""
         canvas = self.writer_view.canvas_view
         result = canvas.run_undoable(mutate)
-        self.set_modified(True)
+        if protection.edit_refusal(canvas.doc) is None:
+            self.set_modified(True)
         self._sync_toolbar_states()
         return result
 
@@ -2003,6 +2007,25 @@ class QuireWindow(BaseOfficeWindow):
             return False
         adapter.write(doc, path, WriteOptions())
         return True
+
+    def _load_doc_props(self, path: Path, password: str | None) -> Any:  # type: ignore[override]
+        """The properties of an opened file; one of them marks the document as final (#961)."""
+        props = super()._load_doc_props(path, password)
+        mark = props.custom.get(protection.FINAL_PROPERTY, {}) if props is not None else {}
+        final = str(mark.get("value", "")).strip().lower() in ("1", "true")
+        protection.set_marked_final(self.writer_view.canvas_view.doc, final)
+        return props
+
+    def _write_doc_props(self, staged: Path) -> None:
+        from atboffice.vfs.doc_props import DocProps
+
+        final = protection.is_marked_final(self.writer_view.canvas_view.doc)
+        if final:
+            self._doc_props = getattr(self, "_doc_props", None) or DocProps()
+            self._doc_props.custom[protection.FINAL_PROPERTY] = {"type": "bool", "value": "true"}
+        elif getattr(self, "_doc_props", None) is not None:
+            self._doc_props.custom.pop(protection.FINAL_PROPERTY, None)
+        super()._write_doc_props(staged)
 
     def do_open(self, path: Path) -> bool:
         """Parse and load a document through the Quire format adapters, with rollback.
@@ -3259,6 +3282,7 @@ class QuireWindow(BaseOfficeWindow):
             "rev_show_ins_del": bool(canvas.show_ins_del),
             "rev_show_formatting": bool(canvas.show_formatting_changes),
             "mmViewData": bool(self.writer_view.mailmerge_engine.preview),
+            "mmHighlight": bool(self.writer_view.mailmerge_engine.highlight),
         }
         outline = getattr(self.writer_view, "outline_widget", None)
         if outline is not None:

@@ -37,6 +37,7 @@ from atboffice.ui.components.style_drops import (
     style_handlers,
 )
 from atboffice.ui.shell.format_painter import PainterClicks, painter_step
+from atboffice.ui.shell.quire_document_tools import ask_merge_questions
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.quire_window import QuireWindow
@@ -529,6 +530,8 @@ class QuireToolbarCommands:
     # ------------------------------------------------------------------ Mail merge
     def merge_to_new_document(self) -> bool:
         engine = getattr(self.window.writer_view, "mailmerge_engine", None)
+        if engine is not None and not ask_merge_questions(self.window):
+            return False
         merged = engine.build_merged_document(self.canvas.doc) if engine is not None else None
         if merged is None:
             self._status(safe_tr("请先打开邮件合并数据源"))
@@ -542,6 +545,8 @@ class QuireToolbarCommands:
 
     def merge_to_printer(self) -> bool:
         engine = getattr(self.window.writer_view, "mailmerge_engine", None)
+        if engine is not None and not ask_merge_questions(self.window):
+            return False
         merged = engine.build_merged_document(self.canvas.doc) if engine is not None else None
         if merged is None:
             self._status(safe_tr("请先打开邮件合并数据源"))
@@ -606,6 +611,8 @@ def insert_picture_bytes(canvas: Any, data: bytes, name: str, ext: str = "png") 
 
 
 def _insert_picture_item(canvas: Any, pic: Any) -> bool:
+    if canvas.refuses_edit():
+        return False
     with canvas.controller.edit_scope("插入图片"):
         doc_actions.insert_items(canvas, [pic])
     canvas.refresh_layout()
