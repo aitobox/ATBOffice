@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Formula text from the parsed expressions of BIFF8 (#1002).
+"""Formula text from the parsed expressions of ``.xls`` files (#1002).
 
 Excel 97-2003 stores a formula as tokens in reverse Polish order, [MS-XLS] 2.5.198. Brackets
 are tokens of their own, so putting the operators back between their operands gives the
@@ -15,7 +15,7 @@ import struct
 from dataclasses import dataclass
 
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, col_name, quote_sheet
-from atboffice.modules.spreadsheet.io.xls_records import XlsRecords, read_string
+from atboffice.modules.spreadsheet.io.xls_records import XlsRecords
 
 _ROWS, _COLS = 65536, 256
 
@@ -70,6 +70,7 @@ class _Decoder:
         self.base = base
         self.pos = 0
         self.stack: list[str] = []
+        self._rows = 16384 if book.biff5 else _ROWS
 
     # -- operands -------------------------------------------------------------
 
@@ -92,7 +93,7 @@ class _Decoder:
         rel_row, rel_col = bool(col & 0x8000), bool(col & 0x4000)
         col &= 0xFF
         if offsets and rel_row:
-            row = self._from_base(row, self.base.row, _ROWS, MAXR)
+            row = self._from_base(row, self.base.row, self._rows, MAXR)
         if offsets and rel_col:
             col = self._from_base(col, self.base.col, _COLS, MAXC)
         return row, col, rel_row, rel_col
@@ -102,15 +103,22 @@ class _Decoder:
             return (base + offset - limit) % new_limit
         return (base + offset) % limit
 
+    def _corners(self, count: int) -> list[tuple[int, int]]:
+        """``count`` rows and their columns, the flags for relative ones with the column."""
+        if not self.book.biff5:
+            values = self._take(f"<{2 * count}H")
+            return list(zip(values[:count], values[count:]))
+        values = self._take(f"<{count}H{count}B")
+        # Excel 5 has the flags with the row.
+        return [(r & 0x3FFF, c | r & 0xC000) for r, c in zip(values[:count], values[count:])]
+
     def _ref(self, offsets: bool = False) -> str:
-        row, col, rel_row, rel_col = self._cell(*self._take("<HH"), offsets)
+        row, col, rel_row, rel_col = self._cell(*self._corners(1)[0], offsets)
         return f"{'' if rel_col else '$'}{col_name(col)}{'' if rel_row else '$'}{row + 1}"
 
     def _area(self, offsets: bool = False) -> str:
-        r1, r2, c1, c2 = self._take("<HHHH")
-        first = self._cell(r1, c1, offsets)
-        last = self._cell(r2, c2, offsets)
-        all_rows = first[0] == 0 and last[0] == _ROWS - 1
+        first, last = (self._cell(*corner, offsets) for corner in self._corners(2))
+        all_rows = first[0] == 0 and last[0] == self._rows - 1
         all_cols = first[1] == 0 and last[1] == _COLS - 1
         if all_rows and all_cols:  # the whole sheet, which has more rows now
             return f"$1:${MAXR}"
@@ -132,6 +140,16 @@ class _Decoder:
         source, first, last = self.book.extern_sheets[index]
         if source >= len(self.book.supbooks) or self.book.supbooks[source].kind != "internal":
             raise FormulaTokenError("reference to another workbook")
+        return self._sheets(first, last)
+
+    def _sheet5(self) -> str | None:
+        """The sheets a BIFF5 reference names itself, as :meth:`_sheet`."""
+        source, first, last = self._take("<h8xhh")
+        if source >= 0:
+            raise FormulaTokenError("reference to another workbook")
+        return self._sheets(first, last)
+
+    def _sheets(self, first: int, last: int) -> str | None:
         if first < 0 or last < 0:
             return None
         if max(first, last) >= len(self.book.sheet_index):
@@ -178,7 +196,7 @@ class _Decoder:
                     values.append(_number(struct.unpack_from("<d", self.extra, pos + 1)[0]))
                 elif kind == 2:
                     (count,) = struct.unpack_from("<H", self.extra, pos + 1)
-                    text, end = read_string(self.extra, pos + 3, count)
+                    text, end = self.book.string(self.extra, pos + 3, count)
                     values.append(_text(text))
                     pos = end
                     continue
@@ -224,7 +242,7 @@ class _Decoder:
             return ""
         if token == 0x17:
             (count,) = self._take("<B")
-            text, self.pos = read_string(self.data, self.pos, count)
+            text, self.pos = self.book.string(self.data, self.pos, count)
             return _text(text)
         if token == 0x1C:
             return _ERRORS.get(self._take("<B")[0], "#N/A")
@@ -243,24 +261,30 @@ class _Decoder:
             count, index = self._take("<BH")
             return self._function(index & 0x7FFF, count & 0x7F)
         if token == 0x23:
-            return self._name(self._take("<HH")[0])
+            return self._name(self._take("<H12x" if self.book.biff5 else "<HH")[0])
         if token in (0x24, 0x2C):
             return self._ref(token == 0x2C)
         if token in (0x25, 0x2D):
             return self._area(token == 0x2D)
         if token in (0x2A, 0x2B):
-            self.pos += 4 if token == 0x2A else 8
+            self._corners(1 if token == 0x2A else 2)
             return "#REF!"
+        if token == 0x39 and self.book.biff5:
+            source, index = self._take("<h8xH12x")
+            if source >= 0:
+                raise FormulaTokenError("name of another workbook")
+            return self._name(index)
         if token == 0x39:
             sheet, index, _ = self._take("<HHH")
             return self._outer_name(sheet, index)
         if token in (0x3A, 0x3B):
-            sheet = self._sheet(self._take("<H")[0])
+            sheet = self._sheet5() if self.book.biff5 else self._sheet(self._take("<H")[0])
             # In a name, relative parts count from the cell that uses it.
             ref = (self._ref if token == 0x3A else self._area)(self.base.signed)
             return "#REF!" if sheet is None else sheet + ref
         if token in (0x3C, 0x3D):
-            self.pos += 6 if token == 0x3C else 10
+            self._take("<14x" if self.book.biff5 else "<2x")
+            self._corners(1 if token == 0x3C else 2)
             return "#REF!"
         raise FormulaTokenError(f"unknown token {token:#x}")
 

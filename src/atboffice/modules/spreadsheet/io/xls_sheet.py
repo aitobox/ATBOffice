@@ -148,8 +148,11 @@ def import_protection(records: list[Record], sheet: SheetDataModel) -> None:
     sheet.extra["protection"] = dict(attrs)
 
 
-def import_names(book: XlsRecords, workbook: Any) -> None:
-    """Every defined name: ranges, formulas, constants, print areas and sheet names."""
+def import_names(book: XlsRecords, workbook: Any, places: dict[int, int]) -> None:
+    """Every defined name: ranges, formulas, constants, print areas and sheet names.
+
+    ``places`` says where each worksheet is among the sheets of ``workbook``.
+    """
     from atboffice.modules.spreadsheet.models import defined_names
 
     names = []
@@ -166,8 +169,9 @@ def import_names(book: XlsRecords, workbook: Any) -> None:
             logger.debug("The name %r is left out: %s", record.name, err)
             continue
         name = f"_xlnm.{record.name}" if record.builtin else record.name
+        scope = None if record.sheet is None else places.get(record.sheet)
         attrs = {"hidden": "1"} if record.hidden else {}
-        names.append(defined_names.DefinedName(name, ref, record.sheet, attrs))
+        names.append(defined_names.DefinedName(name, ref, scope, attrs))
     if names:
         defined_names.write(workbook, names)
         defined_names.apply_print_names(workbook)

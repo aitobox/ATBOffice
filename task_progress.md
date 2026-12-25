@@ -13,7 +13,7 @@ One branch, one PR; issue-scoped commits. #1004, #1006 and #1007 were closed as 
 | #1000 | Dropped character and paragraph properties | done |
 | #1001 | Inline drawings, nested tables, tracked moves and changes | done |
 | #1002 | `.xls` formulas, names, protection | done |
-| #1003 | `.xls` CF, DV, filter, charts, pictures, shapes | open |
+| #1003 | `.xls` CF, DV, filter, charts, pictures, shapes | done; pivot tables stay values, freeform shapes are left out |
 | #1005 | Route mis-named files by content | open |
 | #1008 | Whole-column conditional formatting speed | open |
 | #1009 | LibreOffice differential mode | open |

@@ -1,11 +1,12 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""The BIFF8 records of an ``.xls`` workbook that xlrd reads past (#1002, #1003).
+"""The records of an ``.xls`` workbook that xlrd reads past (#1002, #1003).
 
 xlrd gives cell values and styles. Formulas, protection, conditional formats and drawings
 stay in the record stream, so this module opens the same stream once more and hands out its
-records. Offsets and names follow [MS-XLS].
+records. Offsets and names follow [MS-XLS]. BIFF8 is Excel 97 and later; BIFF5, of Excel 5
+and 95, has 8-bit strings and names the sheets of a reference in the reference itself.
 """
 
 from __future__ import annotations
@@ -67,6 +68,8 @@ class XlsRecords:
     """The workbook globals, and the stream position of every worksheet."""
 
     stream: bytes
+    biff5: bool = False
+    encoding: str = "latin-1"  # of BIFF5 strings
     sheet_names: list[str] = field(default_factory=list)
     offsets: list[int] = field(default_factory=list)
     names: list[NameRecord] = field(default_factory=list)
@@ -75,10 +78,18 @@ class XlsRecords:
     drawing_group: bytes = b""
     # Index of every sheet, charts and macros too -> index of worksheets, or None
     sheet_index: list[int | None] = field(default_factory=list)
+    # Name and stream position of the chart sheets, by their index of every sheet
+    chart_sheets: dict[int, tuple[str, int]] = field(default_factory=dict)
 
     def sheet_records(self, index: int) -> Iterator[Record]:
         """The records of a worksheet, embedded charts included."""
         return iter_records(self.stream, self.offsets[index])
+
+    def string(self, data: bytes, pos: int, count: int) -> tuple[str, int]:
+        """A string of ``count`` characters, and the position after it."""
+        if self.biff5:
+            return data[pos : pos + count].decode(self.encoding, "replace"), pos + count
+        return read_string(data, pos, count)
 
 
 def iter_records(stream: bytes, pos: int) -> Iterator[Record]:
@@ -121,7 +132,7 @@ def read_string(data: bytes, pos: int, count: int) -> tuple[str, int]:
 
 
 def _workbook_stream(content: bytes) -> bytes | None:
-    """The workbook stream of a BIFF8 file, or None for older files."""
+    """The workbook stream, or None for files older than Excel 5."""
     from xlrd.book import Book
 
     book = Book()
@@ -133,14 +144,17 @@ def _workbook_stream(content: bytes) -> bytes | None:
         stream = bytes(book.mem[book.base : book.base + book.stream_len])
     finally:
         book.release_resources()
-    if len(stream) < 8 or struct.unpack_from("<HHH", stream)[::2] != (BOF, 0x0600):
+    if len(stream) < 8:
+        return None
+    kind, _size, version = struct.unpack_from("<HHH", stream)
+    if kind != BOF or version not in (0x0500, 0x0600):
         return None
     return stream
 
 
-def _read_name(data: bytes) -> tuple[NameRecord, int]:
+def _read_name(book: XlsRecords, data: bytes) -> tuple[NameRecord, int]:
     flags, _key, chars, size, _ext, tab = struct.unpack_from("<HBBHHH", data)
-    text, pos = read_string(data, 14, chars)
+    text, pos = book.string(data, 14, chars)
     builtin = bool(flags & 0x20)
     if builtin:
         code = ord(text[0]) if text else 99
@@ -156,12 +170,13 @@ def _read_name(data: bytes) -> tuple[NameRecord, int]:
     return name, tab
 
 
-def open_records(content: bytes) -> XlsRecords | None:
-    """Read the globals of the workbook ``content``; None when it is not BIFF8."""
+def open_records(content: bytes, encoding: str | None = None) -> XlsRecords | None:
+    """Read the globals of the workbook ``content``; None when it is older than Excel 5."""
     stream = _workbook_stream(content)
     if stream is None:
         return None
-    book = XlsRecords(stream)
+    biff5 = struct.unpack_from("<H", stream, 4)[0] == 0x0500
+    book = XlsRecords(stream, biff5, encoding or "latin-1")
     scopes: list[int] = []
     for rec in iter_records(stream, 0):
         data = rec.data
@@ -170,13 +185,20 @@ def open_records(content: bytes) -> XlsRecords | None:
             if kind == 0:
                 book.sheet_index.append(len(book.offsets))
                 book.offsets.append(offset)
-                book.sheet_names.append(read_string(data, 7, chars)[0])
+                book.sheet_names.append(book.string(data, 7, chars)[0])
             else:
+                if kind == 2:
+                    chart = (book.string(data, 7, chars)[0], offset)
+                    book.chart_sheets[len(book.sheet_index)] = chart
                 book.sheet_index.append(None)
         elif rec.type == _NAME:
-            name, tab = _read_name(data)
+            name, tab = _read_name(book, data)
             book.names.append(name)
             scopes.append(tab)
+        elif rec.type == MSODRAWINGGROUP:
+            book.drawing_group += data
+        elif biff5:
+            continue  # its references need none of the tables below
         elif rec.type == _SUPBOOK:
             mark = struct.unpack_from("<H", data, 2)[0]
             kind_of = {0x0401: "internal", 0x3A01: "addin"}
@@ -189,8 +211,6 @@ def open_records(content: bytes) -> XlsRecords | None:
             book.extern_sheets += [
                 struct.unpack_from("<Hhh", data, 2 + 6 * i) for i in range(count)
             ]
-        elif rec.type == MSODRAWINGGROUP:
-            book.drawing_group += data
     for name, tab in zip(book.names, scopes):
         if 0 < tab <= len(book.sheet_index):
             name.sheet = book.sheet_index[tab - 1]

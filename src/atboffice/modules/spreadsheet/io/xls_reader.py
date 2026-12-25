@@ -274,38 +274,57 @@ def _import_names(book: Any, wb: WorkbookModel) -> None:
             logger.warning("Skipping .xls name %r that is not a cell range", nobj.name)
 
 
-def _import_records(source: dict[str, Any], wb: WorkbookModel) -> bool:
-    """What xlrd leaves in the record stream: formulas, names, protection (#1002).
+def _import_records(source: dict[str, Any], wb: WorkbookModel, xlrd_book: Any) -> bool:
+    """What xlrd leaves in the record stream: formulas, names, rules, drawings (#1002, #1003).
 
     Returns False when there is nothing to read (a file older than Excel 97) or the names
     could not be read. The values are in place already, so an unreadable part costs only
     itself.
     """
-    from atboffice.modules.spreadsheet.io import xls_sheet
+    from atboffice.modules.spreadsheet.io import xls_rules, xls_sheet
+    from atboffice.modules.spreadsheet.io.xls_drawings import import_chart_sheets, import_drawings
     from atboffice.modules.spreadsheet.io.xls_records import open_records
 
     try:
         content = source.get("file_contents")
         if content is None:
             content = Path(source["filename"]).read_bytes()
-        records = open_records(content)
+        records = open_records(content, xlrd_book.encoding)
     except Exception:
         logger.warning("Could not read the records of the .xls workbook", exc_info=True)
         return False
     if records is None or len(records.offsets) != len(wb.sheets):
         return False
+
+    def colour(color_index: int) -> str | None:
+        return _rgb_from_color_index(xlrd_book, color_index)
+
+    def font(font_index: int) -> tuple[str, float, bool, bool, str | None] | None:
+        fonts = getattr(xlrd_book, "font_list", None) or []
+        if font_index >= len(fonts):
+            return None
+        found = fonts[font_index]
+        look = (bool(found.bold), bool(found.italic), colour(found.colour_index))
+        return (found.name, found.height / 20.0, *look)
+
     failed = 0
     for index, sheet in enumerate(wb.sheets):
         try:
             own = xls_sheet.own_records(records.sheet_records(index))
             failed += xls_sheet.import_formulas(records, own, sheet)
             xls_sheet.import_protection(own, sheet)
+            xls_rules.import_conditional_formats(records, own, sheet, colour)
+            xls_rules.import_validations(records, own, sheet)
+            xls_rules.import_auto_filter(records, own, index, sheet)
         except Exception:
             logger.warning("Could not read all of the sheet %r", sheet.name, exc_info=True)
     if failed:
         logger.warning("%d formulas of the .xls workbook are kept as values", failed)
+    import_drawings(records, wb, colour, font)
+    places = import_chart_sheets(records, wb)
+    wb._active_sheet_index = 0
     try:
-        xls_sheet.import_names(records, wb)
+        xls_sheet.import_names(records, wb, places)
     except Exception:
         logger.warning("Could not read the names of the .xls workbook", exc_info=True)
         return False
@@ -517,7 +536,7 @@ def read_xls(
 
     if book.datemode == 1:
         wb.extra["date1904"] = True
-    if not _import_records(book_kwargs, wb):
+    if not _import_records(book_kwargs, wb, book):
         _import_names(book, wb)
 
     if progress_callback:
