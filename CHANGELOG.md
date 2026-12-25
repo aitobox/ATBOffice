@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Ledger (spreadsheets)**: Excel parity, round 7 (Epic #988, #989–#994):
+  - After you go to another sheet and save, only that sheet's tab is selected. Before, Excel could open the file with both sheets grouped and edit them together.
+  - On displays at 200%, rows in 宋体, 新細明體, 微软雅黑 and Times New Roman and the row headers have the size Excel gives them. Heights stated in the file are saved unchanged.
+  - A wrapped cell whose text fits on one line no longer gets a row two lines high.
+  - Page Layout view has a vertical ruler, and both rulers follow the page of the active cell and mark the selected cells. Pages without data show "Click to add data".
+  - A page setup that states no paper size is for Letter paper, as in Excel, no longer A4.
+  - The levels of a compact PivotTable step right together with their [-] buttons.
+  - Horizontal 3-D bar charts in perspective use the gap width of the file and have light side faces.
 - **Quire (word processor)**: Word parity, round 7 (Epic #981, fixes #982–#987):
   - Saving keeps page numbering, the kind of section break, form protection, text direction, vertical alignment and the paper code of a section.
   - Saving keeps theme fonts and theme colours, "do not check spelling", bold and italic of complex scripts, right-to-left marks and an alignment to the left that overrides the style. It no longer writes a language into every run or cell margins into every table.
