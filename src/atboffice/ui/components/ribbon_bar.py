@@ -9,10 +9,11 @@ corresponding to ``.vibeoffice/public/common/ribbon.js``.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt
@@ -938,9 +939,77 @@ class RibbonBar(QWidget):
 
         root.addWidget(self._panel_wrap)
 
+    # -- Quick Access Toolbar (#970) ---------------------------------------------------
+
+    def _qat_key(self) -> str:
+        return f"ui/ribbon_quick_access_{self.spec.app_id}"
+
+    def _spec_items(self) -> dict[str, RibbonItemSpec]:
+        """Every command of the Ribbon that a button of its own can run, by id."""
+        found: dict[str, RibbonItemSpec] = {}
+
+        def visit(raw: RibbonItemSpec | str) -> None:
+            item = RibbonItemSpec(cmd=raw) if isinstance(raw, str) else raw
+            for part in item.row or ():
+                visit(part)
+            if item.cmd and item.cmd not in ("-", "|") and (item.split or not item.drop):
+                found.setdefault(item.cmd, item)
+
+        for own in self.spec.qat:
+            visit(own)
+        for aid in self.spec.file_actions:
+            visit(aid)
+        for tab in (*self.spec.tabs, *(t for s in self.spec.contextual for t in s.tabs)):
+            for group in tab.groups:
+                for raw in group.items:
+                    visit(raw)
+        return found
+
+    def quick_access_choices(self) -> dict[str, tuple[str, QIcon]]:
+        """The commands the Quick Access Toolbar can show: id -> name and icon."""
+        out = {}
+        for cmd, item in self._spec_items().items():
+            act = self.action_registry.get_action(cmd)
+            if act is not None and act.isVisible() and act.text():
+                out[cmd] = (_clean_ribbon_label(act.text()), self.resolve_icon(cmd, item.icon))
+        return out
+
+    def default_quick_access(self) -> list[str]:
+        cmds = (raw if isinstance(raw, str) else raw.cmd for raw in self.spec.qat)
+        return [cmd for cmd in cmds if cmd]
+
+    def quick_access(self) -> list[str]:
+        """The commands of the toolbar: as the person chose them, else the editor's own."""
+        saved = get_app_settings().get_value(self._qat_key(), "")
+        if saved:
+            try:
+                ids = json.loads(saved)
+            except (TypeError, ValueError):
+                logger.exception("Unreadable Quick Access Toolbar; using the default")
+                return self.default_quick_access()
+            if isinstance(ids, list):
+                return [str(cmd) for cmd in ids]
+        return self.default_quick_access()
+
+    def set_quick_access(self, ids: list[str]) -> None:
+        """Show ``ids`` on the toolbar and remember them; the default list is not stored."""
+        own = ids == self.default_quick_access()
+        get_app_settings().set_value(self._qat_key(), "" if own else json.dumps(ids))
+        self.clear_keytips()
+        for btn, _act, _item, _icon in self._qat_buttons:
+            self._qat_layout.removeWidget(btn)
+            btn.hide()
+            btn.deleteLater()
+        self._qat_buttons.clear()
+        self._build_qat()
+
     def _build_qat(self) -> None:
-        for raw in self.spec.qat:
-            item = RibbonItemSpec(cmd=raw, size="small") if isinstance(raw, str) else raw
+        items = self._spec_items()
+        for cmd in self.quick_access():
+            chosen = items.get(cmd)
+            if chosen is None:
+                continue  # a command this version does not have
+            item = replace(chosen, size="small", row=None)
             btn = QToolButton(self._qat_widget)
             btn.setAutoRaise(True)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)

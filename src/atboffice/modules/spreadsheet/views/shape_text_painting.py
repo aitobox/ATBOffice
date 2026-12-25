@@ -96,7 +96,8 @@ def _paint_styled_runs(
             face = glyphs.rawFont()
             for index, at in zip(glyphs.glyphIndexes(), glyphs.positions(), strict=True):
                 path.addPath(face.pathForGlyph(index).translated(origin + at))
-        paint_text_path(painter, path, run["effects"], run["color"])
+        baseline = origin.y() + row.y() + row.ascent()
+        paint_text_path(painter, path, run["effects"], run["color"], baseline)
 
 
 def paint_text_lines(

@@ -55,7 +55,7 @@ from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
 )
-from atboffice.modules.spreadsheet.models import edit_ranges
+from atboffice.modules.spreadsheet.models import edit_ranges, sparklines
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
     DEFAULT_THEME_COLORS,
@@ -2107,6 +2107,9 @@ def _parse_worksheet(
         sheet.add_conditional_format(cf)
 
     # 4b. x14 extension rules (icon sets with custom icons / 2009 icon sets)
+    sheet.sparklines = _parse_sparklines(root, theme_colors, palette)
+    if sheet.sparklines:
+        sheet.extra["sparklines_loaded"] = sparklines.to_xml(sheet.sparklines)
     for cf in _parse_x14_icon_set_formats(root):
         sheet.add_conditional_format(cf)
 
@@ -2757,6 +2760,38 @@ def _apply_x14_data_bar(
     )
     if neg_val:
         bar.neg_color = _norm_hex(neg_val) or bar.neg_color
+
+
+def _parse_sparklines(
+    root: ET.Element,
+    theme_colors: Sequence[str] | None = None,
+    palette: Sequence[str] | None = None,
+) -> list[sparklines.SparklineGroup]:
+    """``<x14:sparklineGroups>`` of the worksheet's ``extLst`` (#970)."""
+    groups = []
+    for ext_el in _find_children(_find_child(root, "extLst"), "ext"):
+        for group_el in _find_children(_find_child(ext_el, "sparklineGroups"), "sparklineGroup"):
+            group = sparklines.SparklineGroup(
+                {k: v for k, v in group_el.items() if "}" not in k}  # not its xr2:uid
+            )
+            for tag in sparklines.COLOR_TAGS:
+                color_el = _find_child(group_el, tag)
+                if color_el is not None:
+                    group.colors[tag] = dict(color_el.items())
+                    shown = _parse_color(color_el, theme_colors, palette)
+                    if shown:
+                        group.shown[tag] = shown
+            group.date_range = _child_text(group_el, "f")
+            for el in _find_children(_find_child(group_el, "sparklines"), "sparkline"):
+                item = sparklines.Sparkline(_child_text(el, "f"), _child_text(el, "sqref"))
+                group.items.append(item)
+            groups.append(group)
+    return groups
+
+
+def _child_text(el: ET.Element, tag: str) -> str:
+    found = _find_child(el, tag)
+    return (found.text or "").strip() if found is not None else ""
 
 
 def _parse_x14_icon_set_formats(root: ET.Element) -> list[ConditionalFormat]:

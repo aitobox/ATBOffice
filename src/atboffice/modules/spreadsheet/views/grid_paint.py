@@ -565,6 +565,9 @@ class GridPaintMixin:
                 psy,
             )
 
+        if getattr(self.model, "sparklines", None):
+            self._paint_sparklines(painter, (pr_start, pr_end, pc_start, pc_end), psx, psy)
+
         # Pass 2: Cell text (with bidirectional spill) and offscreen overflow
         for r, c, cell, merge, item_rect, cf_res in items:
             if cell is None:
@@ -1416,6 +1419,21 @@ class GridPaintMixin:
                     size,
                 )
                 painter.restore()
+
+    def _paint_sparklines(
+        self, painter: QPainter, cells: tuple[int, int, int, int], psx: int, psy: int
+    ) -> None:
+        """Draw the pane's sparklines over the fills and behind the text (#970)."""
+        from atboffice.modules.spreadsheet.views.sparkline_painting import paint_sheet_sparklines
+
+        geo = self.geometry_mapper
+        left, top = self.row_header_width - psx, self.col_header_height - psy
+
+        def cell_box(r1: int, c1: int, r2: int, c2: int) -> QRect:
+            x, y = geo.col_pos(c1), geo.row_pos(r1)
+            return QRect(left + x, top + y, geo.col_end(c2) - x, geo.row_end(r2) - y)
+
+        paint_sheet_sparklines(painter, self.model, self._resolve_workbook(), cell_box, cells)
 
     def _paint_cell_item_borders(
         self,

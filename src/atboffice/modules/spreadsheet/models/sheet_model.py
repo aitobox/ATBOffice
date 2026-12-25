@@ -622,6 +622,8 @@ class SheetDataModel:
         self.freeze_cols: int = 0
         self.view_state = SheetViewState()
         self.dirty: bool = False
+        #: Groups of small charts inside cells (:mod:`models.sparklines`)
+        self.sparklines: list[Any] = []
         self.extra: dict[str, Any] = {}
         self.code_name: str | None = None
         # Solid fills inherited by *empty* cells from row/column default styles

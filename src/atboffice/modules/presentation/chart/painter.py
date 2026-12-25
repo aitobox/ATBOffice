@@ -64,6 +64,7 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
     with_perspective,
 )
 from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.title_effects import paint_title
 
 
 def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
@@ -216,6 +217,11 @@ class ChartPainter:
 
             title_rect = QRectF(rem_rect.left(), rem_rect.top(), rem_rect.width(), th)
             shadow = chart.title_tx.get("shadow")
+            if effects := chart.title_tx.get("effects"):
+                paint_title(
+                    painter, lines, title_font, title_rect, title_color.name(), effects, PX_PER_PT
+                )
+                shadow, lines = None, []
             if isinstance(shadow, dict):
                 # The title's drop shadow, offset in points like the text (#772)
                 shade = QColor(str(shadow.get("color", "#000000")))

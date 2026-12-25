@@ -154,7 +154,7 @@ def test_refused_picture_commands_change_nothing() -> None:
     book = _book(_picture())
     assert book.error("ledger.picture.adjust", object_id=7, recolor="x")["code"] == "invalid_params"
     assert book.error("ledger.picture.compress", object_id=7, ppi=1)["code"] == "invalid_params"
-    book.sheet().protection = {"enabled": True, "attrs": {}}
+    book.sheet().protection = {"enabled": True, "attrs": {"objects": "1"}}
     assert book.error("ledger.picture.adjust", object_id=7, contrast=9)["code"] == "protected"
     assert book.steps == 0
 

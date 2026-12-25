@@ -48118,5 +48118,157 @@
     "where": [
       "src/atboffice/ui/shell/quire_document_tools.py"
     ]
+  },
+  "Move Do&wn": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/panes/pivot_fields_pane.py",
+      "src/atboffice/modules/writer/dialogs/table_dialogs.py",
+      "src/atboffice/ui/dialogs/customize_toolbar_dialog.py"
+    ]
+  },
+  "R&estore Defaults": {
+    "where": [
+      "src/atboffice/ui/dialogs/customize_toolbar_dialog.py"
+    ]
+  },
+  "Available &commands:": {
+    "where": [
+      "src/atboffice/ui/dialogs/customize_toolbar_dialog.py"
+    ]
+  },
+  "Commands on the &toolbar:": {
+    "where": [
+      "src/atboffice/ui/dialogs/customize_toolbar_dialog.py"
+    ]
+  },
+  "Find a command": {
+    "where": [
+      "src/atboffice/ui/dialogs/customize_toolbar_dialog.py"
+    ]
+  },
+  "Customize Toolbar...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "Customize Quick Access Toolbar": {
+    "where": [
+      "src/atboffice/ui/dialogs/customize_toolbar_dialog.py"
+    ]
+  },
+  "Choose the commands on the Quick Access Toolbar": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "The Quick Access Toolbar is only shown with the Ribbon": {
+    "where": [
+      "src/atboffice/ui/shell/quick_access.py"
+    ]
+  },
+  "Sparklines": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py",
+      "src/atboffice/modules/spreadsheet/dialogs/sparkline_dialog.py",
+      "src/atboffice/ui/shell/ledger_content_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Insert Sparklines": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py",
+      "src/atboffice/modules/spreadsheet/dialogs/sparkline_dialog.py"
+    ]
+  },
+  "Clear Sparklines": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py",
+      "src/atboffice/ui/shell/ledger_content_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Win/Loss": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py",
+      "src/atboffice/modules/spreadsheet/dialogs/sparkline_dialog.py",
+      "src/atboffice/ui/shell/ledger_content_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "&Location range:": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/sparkline_dialog.py"
+    ]
+  },
+  "Insert a line chart within cells": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "Insert a column chart within cells": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "Insert a win/loss chart within cells": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "Insert line, column or win/loss sparklines within cells": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py"
+    ]
+  },
+  "Clear the sparklines in a range": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py"
+    ]
+  },
+  "Clear the sparklines in the selected cells": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "The location range has too many cells.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py"
+    ]
+  },
+  "The location range must be a single row or column of cells.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py"
+    ]
+  },
+  "The data range must have as many rows or columns as the location range has cells.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py"
+    ]
+  },
+  "Sparklines must be placed on the current sheet.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py"
+    ]
+  },
+  "This chart has no title. Add a chart title first.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/charts.py",
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "Set the outline, shadow, glow and reflection of the text in shapes or of a chart title": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "Convert the whole &sheet": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_content_tools.py"
+    ]
+  },
+  "Convert the text in cells between Simplified and Traditional Chinese": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/cell_content.py"
+    ]
   }
 }

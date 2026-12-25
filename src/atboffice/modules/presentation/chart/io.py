@@ -35,6 +35,7 @@ from atboffice.modules.presentation.chart.point_format import (
     point_colors_xml,
 )
 from atboffice.modules.presentation.chart.series_lines import parse_series_lines, series_lines_xml
+from atboffice.modules.presentation.chart.title_effects import parse_title_effects, title_run_xml
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
 
@@ -133,13 +134,14 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     if c.title:
         title_sz = int(round(c.title_size() * 100))
         title_b = int(bool(c.title_tx.get("b", True)))
+        title_format = title_run_xml(c.title_tx)
         title_lines = c.title.split("\n")
         para_xmls = []
         for line in title_lines:
             escaped = html.escape(line)
             para_xmls.append(
                 f'<a:p><a:pPr><a:defRPr sz="{title_sz}" b="{title_b}"/></a:pPr>'
-                f'<a:r><a:rPr lang="en-US" sz="{title_sz}" b="{title_b}"/>'
+                f'<a:r><a:rPr lang="en-US" sz="{title_sz}" b="{title_b}">{title_format}</a:rPr>'
                 f"<a:t>{escaped}</a:t></a:r></a:p>"
             )
         title_xml = (
@@ -526,6 +528,8 @@ def _title_text_props(
             shdw = rpr.find("a:effectLst/a:outerShdw", ns)
             if shdw is not None:
                 props["shadow"] = _title_shadow(shdw, ns, theme)
+        if "effects" not in props and (effects := parse_title_effects(rpr, theme)):
+            props["effects"] = effects
     return props
 
 

@@ -20,6 +20,7 @@ import copy
 import logging
 from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 from atboffice.modules.spreadsheet.calc.references import (
@@ -32,6 +33,7 @@ from atboffice.modules.spreadsheet.calc.references import (
     rename_sheet,
 )
 from atboffice.modules.spreadsheet.calc.tokens import AreaRefNode, ASTNode, CellRefNode
+from atboffice.modules.spreadsheet.models import sparklines
 from atboffice.modules.spreadsheet.models.excel_units import COL_WIDTH_TEXT
 from atboffice.modules.spreadsheet.models.row_heights import ROW_KEYS, remap_rows
 
@@ -55,13 +57,14 @@ _SHEET_ATTRS = (
     "invalid_circles",
     "edit_ranges",
     "change_base",
+    "sparklines",
 )
 # Records of plain values, which a shallow copy keeps
 _OUTLINE_KEYS = ("outline_rows", "outline_cols", COL_WIDTH_TEXT)
 # Attributes that hold cell content; a light capture (``cells=False``) skips them.
 _CELL_ATTRS = frozenset(
     {"cells", "merges", "comments", "links", "conditional_formats", "data_validations", "tables"}
-    | {"change_base"}
+    | {"change_base", "sparklines"}
 )
 # Sheet-level settings that commands such as Page Setup or Freeze Panes change.
 _STATE_ATTRS = ("freeze_rows", "freeze_cols", "view_state", "pivot_reports")
@@ -336,6 +339,8 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
         _adjust_defined_names(workbook, lambda t: _adjust_formula(t, op, sheet.name, None))
     for sh in sheets:
         _adjust_chart_sources(sh, lambda t, home=sh.name: _adjust_formula(t, op, sheet.name, home))
+        sparklines.rewrite(sh, lambda t, home=sh.name: _adjust_formula(t, op, sheet.name, home))
+    sparklines.move(sheet, op.point)
 
     # Cells and comments.
     cells = {}
@@ -638,6 +643,7 @@ def rename_sheet_refs(workbook: Any, old: str, new: str | None) -> None:
                 fixed = fix(cell.formula)
                 if fixed is not None:
                     cell.formula = fixed
+        sparklines.rewrite(sh, fix)
     _adjust_defined_names(workbook, fix)
 
 
@@ -736,6 +742,7 @@ def move_cells(
         return ("=" if text.startswith("=") else "") + to_text(out)
 
     # Take the block out of the source sheet.
+    moved_sparklines = sparklines.take(src_sheet, lambda r, c: _inside(rect, r, c))
     block = {
         (r - rect[0], c - rect[1]): cell
         for (r, c), cell in src_sheet.cells.items()
@@ -772,6 +779,7 @@ def move_cells(
                 new = fix(cell.formula, sh.name)
                 if new is not None:
                     cell.formula = new
+        sparklines.rewrite(sh, lambda t, home=sh.name: fix(t, home))
     if workbook is not None:
         _adjust_defined_names(workbook, lambda t: fix(t, src_sheet.name))
     for cell in block.values():
@@ -784,6 +792,11 @@ def move_cells(
                 cell.formula = text
 
     # Overwrite the destination.
+    sparklines.take(dst_sheet, lambda r, c: _inside(dst, r, c))
+    moving = SimpleNamespace(sparklines=moved_sparklines)
+    sparklines.rewrite(moving, lambda t: fix(t, src_sheet.name))
+    sparklines.move(moving, lambda r, c: (r + dr, c + dc))
+    dst_sheet.sparklines = [*dst_sheet.sparklines, *moving.sparklines]
     for key in [k for k in dst_sheet.cells if _inside(dst, *k)]:
         del dst_sheet.cells[key]
     for key in [k for k in dst_sheet.comments if _inside(dst, *k)]:
