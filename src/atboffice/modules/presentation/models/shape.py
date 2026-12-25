@@ -31,6 +31,8 @@ class Fill:
     image_path: str = ""
     tile: bool = False
     image_bytes: bytes | None = field(default=None, repr=False, compare=False)
+    # False (rotWithShape="0"): a gradient keeps its direction when the shape is flipped.
+    rot_with_shape: bool = True
 
     @classmethod
     def none(cls) -> Fill:
@@ -72,6 +74,8 @@ class Fill:
             d["path"] = self.path
             if self.fill_to_rect is not None:
                 d["fill_to_rect"] = list(self.fill_to_rect)
+            if not self.rot_with_shape:
+                d["rot_with_shape"] = False
         elif self.type == "patt":
             d["prst"] = self.pattern
             d["fg"] = self.fg
@@ -101,6 +105,7 @@ class Fill:
                 angle=float(data.get("ang", 90.0)),
                 path=data.get("path", "lin"),
                 fill_to_rect=tuple(float(v) for v in ftr) if ftr else None,  # type: ignore[arg-type]
+                rot_with_shape=bool(data.get("rot_with_shape", True)),
             )
         if t == "patt":
             return cls(
