@@ -49,6 +49,13 @@ class FloatBox:
     # How far the wrap area reaches beyond the box (left, top, right, bottom): the
     # effect extent and the bounds of a rotated object (#567).
     pad: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    # The floating table (w:tblpPr) the box is for; such a box has no item.
+    table: Any = None
+
+    @property
+    def owner(self) -> Any:
+        """What the box is for: its drawing object or its floating table."""
+        return self.item if self.item is not None else self.table
 
     def wrap_rect(self) -> tuple[float, float, float, float]:
         """(left, top, right, bottom) of the area text keeps clear of, before distances."""
@@ -271,6 +278,7 @@ def resolve_float_box(
     anchor_x: float = 0.0,
     anchor_y: float = 0.0,
     odd_page: bool = True,
+    in_cell: bool = False,
 ) -> FloatBox:
     """Calculate absolute page coordinates for a floating drawing object.
 
@@ -283,6 +291,8 @@ def resolve_float_box(
         anchor_x: X-coordinate of inline anchor.
         anchor_y: Y-coordinate of inline anchor.
         odd_page: The page is odd-numbered, so "inside" is its left side (#567).
+        in_cell: The anchor is in a table cell, whose text area ``col_dims`` is. For an
+            object laid out in the cell that is also its horizontal margin (#946).
 
     Returns:
         FloatBox with resolved x, y, width, height.
@@ -317,7 +327,7 @@ def resolve_float_box(
     if pos_h.rel == "page":
         x0 = 0.0
         aw = pw
-    elif pos_h.rel == "margin":
+    elif pos_h.rel == "margin" and not (in_cell and f_pr.layout_in_cell):
         x0 = ml
         aw = pw - ml - mr
     elif pos_h.rel == "leftMargin":
@@ -332,7 +342,7 @@ def resolve_float_box(
     elif pos_h.rel == "character":
         x0 = anchor_x
         aw = 0.0
-    else:  # "column"
+    else:  # "column", or the margin of a cell
         x0 = cl
         aw = cw
 

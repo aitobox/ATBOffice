@@ -458,6 +458,10 @@ def _wrapped_float_bottom(p: Paragraph, pl: ParagraphLayout, top: float, inner_w
     return bottom
 
 
+#: Horizontal positions that are counted from the cell an object is laid out in.
+_CELL_ANCHORS = ("column", "character", "margin")
+
+
 def _cell_float_boxes(
     p: Paragraph,
     pl: ParagraphLayout,
@@ -479,7 +483,7 @@ def _cell_float_boxes(
             continue
         if f_pr.wrap not in _TEXT_WRAPS or f_pr.pos_v.rel not in ("paragraph", "line"):
             continue
-        if f_pr.wrap != WrapMode.TOP_BOTTOM and f_pr.pos_h.rel not in ("column", "character"):
+        if f_pr.wrap != WrapMode.TOP_BOTTOM and f_pr.pos_h.rel not in _CELL_ANCHORS:
             continue
         ax, ay = anchor_place(pl, p, run) or (0.0, 0.0)
         fb = resolve_float_box(
@@ -490,6 +494,7 @@ def _cell_float_boxes(
             para_top=top,
             anchor_x=left + ax,
             anchor_y=top + ay,
+            in_cell=True,
         )
         if width - run.width < _MIN_WRAP_WIDTH:  # too little room beside it: text goes below
             fb.wrap_mode = WrapMode.TOP_BOTTOM
