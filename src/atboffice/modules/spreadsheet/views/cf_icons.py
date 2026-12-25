@@ -14,7 +14,15 @@ import math
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+)
 
 _RED, _AMBER, _GREEN, _GREY = "#C00000", "#E6B200", "#00A050", "#808080"
 _BLUE, _DARK, _LIGHT = "#1F5DA8", "#404040", "#C9C9C9"
@@ -64,6 +72,22 @@ ICON_SETS: dict[str, list[tuple[str, Any, str]]] = {
     "3Smilies": [("face", -1, _RED), ("face", 0, _AMBER), ("face", 1, _GREEN)],
     "5Boxes": [("boxes", k, _BLUE) for k in range(5)],
 }
+
+# Excel's round icons are shaded from the top left to the bottom right inside a darker rim.
+# The red one is measured in Excel 2010 (#969); the others keep their hue with its shading.
+_DOT_SHADES: dict[str, tuple[str, str, str]] = {  # light, dark, rim
+    _RED: ("#FAB2B2", "#F25E61", "#C4544F"),
+}
+
+
+def _dot_shades(color: str) -> tuple[QColor, QColor, QColor]:
+    shades = _DOT_SHADES.get(color)
+    if shades is not None:
+        return QColor(shades[0]), QColor(shades[1]), QColor(shades[2])
+    base = QColor(color)
+    light = QColor(*((c + 255) // 2 for c in (base.red(), base.green(), base.blue())))
+    return light, base, base.darker(125)
+
 
 _ARROW_ANGLE = {"up": -90.0, "upside": -45.0, "side": 0.0, "downside": 45.0, "down": 90.0}
 
@@ -117,9 +141,13 @@ def draw_icon(painter: QPainter, set_name: str, index: int, x: float, y: float, 
             ]
         )
     elif kind in ("dot", "light"):
-        if kind == "light":
-            painter.setPen(QPen(QColor("#333333"), 1))
-        circle()
+        light, dark, rim = _dot_shades(col_hex)
+        shading = QLinearGradient(cx - r * 0.7, cy - r * 0.7, cx + r * 0.7, cy + r * 0.7)
+        shading.setColorAt(0.0, light)
+        shading.setColorAt(1.0, dark)
+        painter.setBrush(QBrush(shading))
+        painter.setPen(QPen(QColor("#333333") if kind == "light" else rim, 1))
+        circle(r if kind == "light" else r - 0.5)
     elif kind == "diamond":
         poly([(cx, y + 1), (x + s - 1, cy), (cx, y + s - 1), (x + 1, cy)])
     elif kind == "tri":
