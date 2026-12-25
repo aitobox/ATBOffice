@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from atboffice.core.i18n import get_i18n_manager
 from atboffice.drawing.dml import theme_map as dml_theme_map
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
@@ -74,9 +75,11 @@ from atboffice.modules.spreadsheet.models.conditional_format import (
 )
 from atboffice.modules.spreadsheet.models.excel_units import (
     COL_WIDTH_TEXT,
+    body_row_face,
     default_col_px,
     excel_mdw,
     font_row_pt,
+    row_header_px,
     screen_scale,
     shorter_row_pt,
     taller_row_pt,
@@ -754,6 +757,8 @@ class StyleBundle(list):
         super().__init__(*args, **kwargs)
         self.dxfs: list[dict[str, Any]] = []
         self.table_styles: list[dict[str, Any]] = []
+        #: Whether the workbook's default font is its theme's body font.
+        self.body_font_default = False
 
 
 def _norm_hex(col: str | None) -> str | None:
@@ -835,6 +840,7 @@ def _parse_styles(
                 name_el = _find_child(f, "rFont")
             if name_el is not None and _attr(name_el, "val"):
                 font_info["name"] = _attr(name_el, "val")
+            font_info["scheme"] = _attr(_find_child(f, "scheme"), "val")
             sz_el = _find_child(f, "sz")
             if sz_el is not None and _attr(sz_el, "val"):
                 try:
@@ -925,6 +931,8 @@ def _parse_styles(
                         finfo = fonts[fid]
                         if "name" in finfo:
                             delta.font_family = finfo["name"]
+                        if not deltas:
+                            deltas.body_font_default = finfo["scheme"] == "minor"
                         if "sz" in finfo:
                             delta.font_size = finfo["sz"]
                         if "b" in finfo:
@@ -1210,12 +1218,72 @@ def _est_text_width_pt(text: str, font_size: float) -> float:
     return w
 
 
+# Advance widths of ASCII 32-126 in Arial, in thousandths of an em.
+_ARIAL_WIDTHS = (
+    *(278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278),
+    *(556,) * 10,
+    *(278, 278, 584, 584, 584, 556, 1015),
+    *(667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833),
+    *(722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611),
+    *(278, 278, 278, 469, 556, 333),
+    *(556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833),
+    *(556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500),
+    *(334, 260, 334, 584),
+)
+# Faces no wider than Arial.
+_ARIAL_WIDE = frozenset({"arial", "calibri", "aptos narrow", "helvetica"})
+# Faces where every one of these characters is half an em wide.
+_HALF_EM = frozenset({"宋体", "simsun", "新宋体", "nsimsun"})
+
+
+def _fits_on_one_line(text: str, family: str, size: float, bold: bool, avail_pt: float) -> bool:
+    """Whether ASCII text surely fits a wrapped cell without wrapping (#989).
+
+    The estimate below takes 0.56 em for any character, too much for text full of commas
+    and brackets, and gave its row a second line. False where the widths are not known.
+    """
+    if not all(" " <= ch <= "~" for ch in text):
+        return False
+    name = family.strip().lower()
+    if name in _ARIAL_WIDE:
+        em = sum(_ARIAL_WIDTHS[ord(ch) - 32] for ch in text) / 1000
+    elif name in _HALF_EM:
+        em = len(text) * 0.5
+    else:
+        return False
+    return em * size * (1.1 if bold else 1.0) <= avail_pt
+
+
+def _whole_sheet_style_row_px(
+    root: ET.Element, default_height: str | None, style_deltas: list[FormatDelta]
+) -> int:
+    """Row height of a style given to every column of the sheet, or 0 (#989).
+
+    An empty row is as tall as the fonts of its columns need. Excel states that height as
+    the sheet's default; it measures it again, so the font's own height counts here.
+    """
+    cols_el = _find_child(root, "cols")
+    for col_el in _find_children(cols_el, "col") if cols_el is not None else ():
+        try:
+            if int(_attr(col_el, "min") or 0) != 1 or int(_attr(col_el, "max") or 0) < 16384:
+                continue
+            style = style_deltas[int(_attr(col_el, "style") or 0)]
+            stated = float(default_height or 0)
+        except (IndexError, ValueError):
+            logger.debug("Ignoring malformed whole-sheet column style", exc_info=True)
+            continue
+        if style.font_family and style.font_size:
+            return int(round(min(stated, font_row_pt(style.font_family, style.font_size)) / 0.75))
+    return 0
+
+
 def _auto_fit_loaded_rows(
     sheet: SheetDataModel,
     def_family: str,
     def_size: float,
     base_row_pt: float,
     explicit_custom_rows: set[int],
+    def_row_family: str | None = None,
 ) -> None:
     """Estimate row heights for non-custom rows with large fonts, wrapped lines, or zeroHeight."""
     if not sheet.cells or max((r for r, _ in sheet.cells), default=0) > 20000:
@@ -1282,7 +1350,9 @@ def _auto_fit_loaded_rows(
             avail_pt = max(6.0, (col_px - 6) * 0.75)
             if cell.wrap_text and not is_vert_merge:
                 lines = sum(
-                    max(1, math.ceil(_est_text_width_pt(p, sz) / avail_pt)) if p else 1
+                    1
+                    if not p or _fits_on_one_line(p, fam, sz, cell.bold, avail_pt)
+                    else max(1, math.ceil(_est_text_width_pt(p, sz) / avail_pt))
                     for p in text.split("\n")
                 )
             elif "\n" in text and not is_vert_merge:
@@ -1308,7 +1378,8 @@ def _auto_fit_loaded_rows(
                         + 4.0
                     )
 
-            base_pt = font_row_pt(fam, sz)
+            row_fam = def_row_family if def_row_family and fam == def_family else fam
+            base_pt = font_row_pt(row_fam, sz)
             if zero_h:
                 base_pt = max(base_pt, base_row_pt)
             need_pt = max(base_pt, lines * (sz * 1.25) + 4.0) if lines > 1 else base_pt
@@ -1366,11 +1437,15 @@ def _shrink_stored_rows(sheet: SheetDataModel, stored: dict[int, tuple[int, str,
     for (r, c), cell in sheet.cells.items():
         if r not in rows or any(m[0] <= r <= m[2] and m[1] <= c <= m[3] for m in tall):
             continue
-        if cell.wrap_text or cell.text_rotation or cell.rich_runs or "\n" in str(cell.value or ""):
+        if cell.wrap_text or cell.text_rotation or "\n" in str(cell.value or ""):
             fonts.pop(r)  # as tall as its text, whatever the font
             rows.discard(r)
             continue
         fonts[r].add((cell.font_family, cell.font_size))
+        fonts[r].update(
+            (run.font_family or cell.font_family, run.font_size or cell.font_size)
+            for run in cell.rich_runs or ()
+        )
     for r, row_fonts in fonts.items():
         text = stored[r][1]
         shorter = shorter_row_pt(row_fonts, float(text))
@@ -1436,6 +1511,7 @@ def _parse_worksheet(
     palette: Sequence[str] | None = None,
     theme_fmt: Mapping[str, list[Any]] | None = None,
     aliased_xfs: frozenset[int] = frozenset(),
+    hans_body_face: str = "",
 ) -> None:
     """Parse a single worksheet XML part into SheetDataModel.
 
@@ -1611,11 +1687,13 @@ def _parse_worksheet(
     def_size = getattr(def_font, "font_size", None) or 11.0
     mdw = excel_mdw(def_family, def_size)
     sheet.extra["excel_mdw"] = mdw
-    row_h_px = int(round(font_row_pt(def_family, def_size) / 0.75))
+    row_family = body_row_face(def_family, hans_body_face)
+    row_h_px = int(round(font_row_pt(row_family, def_size) / 0.75))
     def_col_w: float | None = None
     base_col_w: float | None = None
     # Column headers are as tall as a row of the default font, whatever the sheet's rows are.
     sheet.extra["header_row_height"] = row_h_px
+    sheet.extra["row_header_px"] = row_header_px(def_family, def_size)
     zero_height = False
     sfp = _find_child(root, "sheetFormatPr")
     if sfp is not None:
@@ -1642,6 +1720,8 @@ def _parse_worksheet(
             base_col_w = float(_attr(sfp, "baseColWidth") or "")
         except ValueError:
             base_col_w = None
+        if not fixed_h and not zero_height:
+            row_h_px = max(row_h_px, _whole_sheet_style_row_px(root, def_row_h, style_deltas))
     base_row_pt = float(row_h_px) * 0.75
     if zero_height:
         sheet.geometry.zero_height = True
@@ -1973,7 +2053,9 @@ def _parse_worksheet(
                     merge_rects.append((rg["r1"], rg["c1"], rg["r2"], rg["c2"]))
         _bulk_add_merges(sheet, merge_rects)
 
-    _auto_fit_loaded_rows(sheet, def_family, def_size, base_row_pt, explicit_custom_rows)
+    _auto_fit_loaded_rows(
+        sheet, def_family, def_size, base_row_pt, explicit_custom_rows, row_family
+    )
     _grow_stored_rows(sheet)
 
     # 4. Conditional Formatting (<conditionalFormatting>)
@@ -3058,6 +3140,11 @@ def read_xlsx(
             # indices carried in untouched XML (cols, rows, CF dxfIds) stay valid.
             wb.extra["xlsx_styles_part"] = styles_path
             wb.extra["xlsx_style_deltas"] = style_deltas
+        # The body font in the theme's Chinese face, as Chinese Excel shows it.
+        hans_body_face = ""
+        body_font_default = getattr(style_deltas, "body_font_default", False)
+        if body_font_default and get_i18n_manager().current_locale == "zh-CN":
+            hans_body_face = (wb.extra.get("theme") or {}).get("minor_hans", "")
         from atboffice.modules.spreadsheet.io.xlsx_writer import aliased_xf_indices
 
         aliased_xfs = aliased_xf_indices(style_deltas) if styles_path else frozenset()
@@ -3141,6 +3228,7 @@ def read_xlsx(
                     palette=active_palette,
                     theme_fmt=(wb.extra.get("theme") or {}).get("fmt_scheme"),
                     aliased_xfs=aliased_xfs,
+                    hans_body_face=hans_body_face,
                 )
             if parsed_defined_names:
                 solver_params = solver_params_from_defined_names(parsed_defined_names, idx, s_name)

@@ -64,18 +64,27 @@ _DIGIT_EM: dict[str, float] = {
     **dict.fromkeys(("微软雅黑", "microsoft yahei"), 0.539),
 }
 _SIMSUN = ("宋体", "simsun", "新宋体", "nsimsun")
+_PMINGLIU = ("新細明體", "pmingliu")
+# Row header widths measured in the same captures, by the workbook's default font (#989)
+_ROW_HEADER_PX_AT_200: dict[tuple[str, float], int] = {
+    ("arial", 10.0): 26,
+    **{(name, 11.0): 28 for name in (*_SIMSUN, "calibri", "等线", "dengxian")},
+    **{(name, 12.0): 30 for name in _PMINGLIU},
+}
 # Row heights measured in the same captures, where they differ from those at 100%
 _ROW_PT_AT_200: dict[tuple[str, float], float] = {
     ("calibri", 11.0): 14.25,
     ("aptos narrow", 11.0): 14.25,  # 18.5px measured, to a whole pixel (#921)
     # 42 device pixels: the 宋体 12 rows of stress020 and 5c39bbfe2e07e (#920)
     **{(name, 12.0): 15.75 for name in _SIMSUN},
+    **{(name, 20.0): 26.25 for name in _SIMSUN},  # row 1 of stress020 (#989)
 }
 # Automatic heights Excel makes *smaller* at 200%: the heights a file caches at 100% (without
 # and with a cell border) and the height measured in the captures (#967).
 _ROW_PT_SHRUNK_AT_200: dict[tuple[str, float], tuple[tuple[float, float], float]] = {
     **{(name, 11.0): ((16.5, 17.25), 15.0) for name in ("微软雅黑", "microsoft yahei")},
     ("trebuchet ms", 11.0): ((16.5, 17.25), 14.25),  # row 1 of NoExtDataB1.xlsx (#969)
+    ("times new roman", 11.0): ((15.0,), 13.5),  # row 3 of stress020.xlsx (#989)
 }
 
 # Row height (pt) Excel gives the default font at common sizes
@@ -105,7 +114,9 @@ _ROW_PT: dict[str, dict[int, float]] = {
         24: 31.5,
     },
     # Other sizes follow the 11pt height below; 12pt is 14.25 in the files Excel saves.
-    **{name: {12: 14.25} for name in _SIMSUN},
+    **{name: {12: 14.25, 20: 25.5} for name in _SIMSUN},
+    # The defaultRowHeight Excel saves for the face at 12pt; 21.5px measured at 200% (#989)
+    **{name: {12: 16.5} for name in _PMINGLIU},
 }
 # East Asian faces, from their row height at 11pt in localized Excel workbooks
 _EA_ROW_PT_AT_11: dict[str, float] = {
@@ -203,6 +214,25 @@ def default_col_px(
     digit = round(mdw * _screen_scale)
     device = math.ceil((base * digit + 2 * math.ceil(digit / 4) + 1) / 8) * 8
     return math.floor(device / _screen_scale + 0.5)
+
+
+def row_header_px(font_family: str | None, font_size: float | None) -> int:
+    """Least width of the row headers on this screen; 0 where Excel's was not measured."""
+    if _screen_scale != 2.0:
+        return 0
+    key = ((font_family or "Arial").strip().lower(), float(font_size or 11))
+    return _ROW_HEADER_PX_AT_200.get(key, 0)
+
+
+def body_row_face(font_family: str, hans_face: str) -> str:
+    """The face that sizes the rows of a theme body font in Chinese Excel.
+
+    It shows the theme's body font in the theme's own Chinese face, so Calibri rows of
+    a theme with 宋体 are those of 宋体: 18px at 200%, not 19 (#989). Only that was measured.
+    """
+    if _screen_scale == 2.0 and hans_face.strip().lower() in _SIMSUN:
+        return hans_face
+    return font_family
 
 
 def taller_row_pt(font_family: str | None, font_size: float | None, stored_pt: float) -> float:

@@ -633,8 +633,13 @@ class GridOverlayPaintMixin:
         last_row = geo.find_row_at(int(scroll_y + view_h)) + 2
         metrics = QFontMetrics(self._header_font())
         label_w = metrics.horizontalAdvance(str(last_row))
-        width = max(self.MIN_ROW_HEADER_WIDTH, math.ceil(label_w + 10))
-        row_h = (getattr(model, "extra", None) or {}).get("header_row_height")
+        extra = getattr(model, "extra", None) or {}
+        width = max(
+            self.MIN_ROW_HEADER_WIDTH,
+            math.ceil(label_w + 10),
+            int(extra.get("row_header_px") or 0),
+        )
+        row_h = extra.get("header_row_height")
         height = max(self.MIN_COL_HEADER_HEIGHT, int(round(row_h or geo.default_row_height)))
         if not getattr(self, "show_headers", True):
             width = height = 0  # Tools > Options > View: Row & column headers off
