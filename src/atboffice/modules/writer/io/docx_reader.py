@@ -1214,6 +1214,7 @@ class DocxReader:
         self._fid_seq: int = 0
         # Parsed values by the XML they came from (#960)
         self._lifted_tables: list[ET.Element] = []  # tables found in a paragraph
+        self._update_fields: bool | None = None
         self._known_r_pr: dict[tuple[Any, ...], dict[str, Any]] = {}
         self._known_tc_borders: dict[tuple[Any, ...], dict[str, BorderProperties]] = {}
         self.theme_colors: dict[str, str] = load_theme_colors(None)
@@ -2019,6 +2020,14 @@ class DocxReader:
         """True when any open frame on the active complex-field stack is in instruction phase."""
         return any(f.get("phase") == "instr" for f in self._fstack)
 
+    def _updates_fields(self) -> bool:
+        """Whether the file asks for its fields to be updated when it is opened."""
+        if self._update_fields is None:
+            root = self._settings_root
+            found = None if root is None else _find_desc(root, "updateFields", W_NAMESPACES)
+            self._update_fields = found is not None and _bool_val(found, True)
+        return self._update_fields
+
     def _active_field_link(self) -> dict[str, Any] | None:
         """Return innermost active complex HYPERLINK field's link dict during result phase."""
         for frame in reversed(self._fstack):
@@ -2028,12 +2037,20 @@ class DocxReader:
 
     def _collect_story_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
         """Collect blocks for an independent story with an isolated field stack."""
-        saved_fstack = self._fstack
-        self._fstack = []
+        saved_fstack, saved_tables = self._fstack, self._lifted_tables
+        self._fstack, self._lifted_tables = [], []
         try:
             self._collect_blocks(parent, blocks)
         finally:
-            self._fstack = saved_fstack
+            self._fstack, self._lifted_tables = saved_fstack, saved_tables
+
+    def _collect_shape_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
+        """Collect the text of a shape; tables lifted from the paragraph around it stay there."""
+        saved_tables, self._lifted_tables = self._lifted_tables, []
+        try:
+            self._collect_blocks(parent, blocks)
+        finally:
+            self._lifted_tables = saved_tables
 
     def _collect_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
         """Recursively collect paragraph and table blocks from a container element."""
@@ -2044,12 +2061,17 @@ class DocxReader:
             if tag is None:
                 tag = _local_tag_str(ctag)
             if tag == "p":
-                blocks.append(self._parse_paragraph(child))
+                host = self._parse_paragraph(child)
+                blocks.append(host)
                 if self._lifted_tables:
                     lifted, self._lifted_tables = self._lifted_tables, []
                     for table in lifted:
                         # A cell or story ends in a paragraph, also after a table.
-                        blocks += [self._parse_table(table), Paragraph(r_pr=_new_r_pr())]
+                        end = Paragraph(r_pr=_new_r_pr())
+                        blocks += [self._parse_table(table), end]
+                        # A section that ends with the paragraph ends behind its table.
+                        end.sect, host.sect = host.sect, None
+                        host = end
             elif tag == "tbl":
                 blocks.append(self._parse_table(child))
             elif tag == "sdt":
@@ -2251,7 +2273,7 @@ class DocxReader:
                                 dirty=dirty,
                                 ff_data=ff_data,
                             )
-                            fb_item.stored = not dirty
+                            fb_item.stored = not dirty and not self._updates_fields()
                             runs.append(fb_item)
                             self._fstack.append(
                                 {
@@ -2480,7 +2502,8 @@ class DocxReader:
             h_link = _parse_hyper_instr(instr) if fty == "HYPERLINK" else None
             eff_link = h_link or link_info
             fb_item = FieldBeginItem(field_type=fty, instr=instr, r_pr=_new_r_pr(), fid=fid)
-            fb_item.stored = True
+            asked = str(_get_attr(elem, "dirty") or "").lower() in ("1", "true", "on")
+            fb_item.stored = not asked and not self._updates_fields()
             runs.append(fb_item)
             runs.append(FieldSeparateItem(r_pr=_new_r_pr()))
             for child in elem:
@@ -4007,7 +4030,7 @@ class DocxReader:
                     width_pt,
                     height_pt,
                     self.theme_colors,
-                    self._collect_blocks,
+                    self._collect_shape_blocks,
                     media_resolver=self._resolve_rel_bytes,
                     theme_fmt=self.theme_fmt,
                 )
@@ -4017,7 +4040,7 @@ class DocxReader:
                     width_pt,
                     height_pt,
                     self.theme_colors,
-                    self._collect_blocks,
+                    self._collect_shape_blocks,
                     self._blip_part,
                     media_resolver=self._resolve_rel_bytes,
                     theme_fmt=self.theme_fmt,

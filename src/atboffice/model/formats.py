@@ -560,7 +560,7 @@ class FormatRegistry:
 
         ``head`` is read from the file only when a registered adapter needs it
         and the caller did not supply it, so routing a ``.docx`` by name still
-        touches no bytes.
+        reads only the directory of the package.
 
         Args:
             path: File to route.

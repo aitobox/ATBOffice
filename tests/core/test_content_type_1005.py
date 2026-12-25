@@ -150,3 +150,21 @@ def test_window_says_what_it_cannot_open(
     assert not window.open_file(path)
     assert window.last_open_failure == "rejected"
     assert len(shown) == 1 and says in shown[0]
+
+
+@pytest.mark.parametrize(("real", "named"), [(".xls", ".xlsx"), (".xlsx", ".xls")])
+def test_save_asks_for_a_name_and_keeps_the_original(
+    qtbot, monkeypatch, tmp_path: Path, real: str, named: str
+) -> None:
+    path = tmp_path / f"book{named}"
+    path.write_bytes(_content(real))
+    window = LedgerWindow()
+    qtbot.addWidget(window)
+    assert window.open_file(path)
+    if real == ".xls":
+        assert window.is_read_only_import and "97" in window.status_bar.currentMessage()
+    asked: list[bool] = []
+    monkeypatch.setattr(window, "save_file_as", lambda: asked.append(True) or False)
+    assert not window.save_file()
+    assert asked == [True]
+    assert mismatched_extension(path) == real  # not written over

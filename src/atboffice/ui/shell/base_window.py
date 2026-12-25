@@ -788,13 +788,23 @@ class BaseOfficeWindow(QMainWindow):
             raise FileOpenWarningHandled(f"{path.name} holds {found}, which is not opened here")
         return False
 
+    def _saves_under_another_name(self) -> bool:
+        """Whether Save asks for a name: the file was opened by its content, and writing it
+        back would leave a wrong extension or replace a format that is only imported."""
+        from atboffice.model.content_type import mismatched_extension
+
+        path = self.current_file_path
+        return (
+            path is not None and not self._is_autosaving and mismatched_extension(path) is not None
+        )
+
     def _tell_content_mismatch(self, path: Path) -> None:
         """Say in the status bar that the file was opened by its content, not its name."""
         from atboffice.model.content_type import mismatched_extension
 
         real = mismatched_extension(path)
         bar = getattr(self, "status_bar", None)
-        if real is not None and bar is not None:
+        if real is not None and bar is not None and not getattr(self, "is_read_only_import", False):
             text = safe_tr("“{name}”的扩展名与内容不符，已按 {ext} 格式打开。")
             bar.showMessage(text.format(name=path.name, ext=real), 10000)
 
@@ -1436,7 +1446,9 @@ class BaseOfficeWindow(QMainWindow):
         if isinstance(file_path, bool):
             file_path = None
 
-        if file_path is None and self.current_file_path is None:
+        if file_path is None and (
+            self.current_file_path is None or self._saves_under_another_name()
+        ):
             return self.save_file_as()
 
         target = Path(file_path).resolve() if file_path is not None else self.current_file_path

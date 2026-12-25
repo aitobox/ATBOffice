@@ -874,10 +874,16 @@ def _format_page_number(number: int, switches: list[str], default: str) -> str:
     return apply_field_formatting(format_number(number, default), switches)
 
 
-def keeps_stored_result(begin: FieldBeginItem, ftype: str, result: str) -> bool:
+def keeps_stored_result(
+    begin: FieldBeginItem, ftype: str, result: str, stored: list[RunItem]
+) -> bool:
     """Whether a refresh after layout leaves this field alone: a page reference that came
-    with the file, or one whose bookmark is missing (#999)."""
-    return ftype == "PAGEREF" and (begin.stored or result == _BOOKMARK_ERROR)
+    with a result in the file, or one whose bookmark is missing (#999)."""
+    if ftype != "PAGEREF":
+        return False
+    return result == _BOOKMARK_ERROR or (
+        begin.stored and any(getattr(run, "text", "").strip() for run in stored)
+    )
 
 
 def evaluate_field(
@@ -1095,13 +1101,14 @@ def update_fields(
                         i += 1
                         continue
                     eval_res = evaluate_field(instr, doc, ctx)
-                    if types is not None and keeps_stored_result(fb_item, ftype, eval_res):
-                        i += 1
-                        continue
-
                     # Replace runs between fs and fe (or between fb and fe if no fs)
                     start_repl = (fs_idx + 1) if fs_idx >= 0 else (fb_idx + 1)
                     end_repl = i
+                    if types is not None and keeps_stored_result(
+                        fb_item, ftype, eval_res, p.runs[start_repl:end_repl]
+                    ):
+                        i += 1
+                        continue
 
                     old_text = "".join(
                         getattr(run, "text", "") if isinstance(run, TextItem) else "\n"

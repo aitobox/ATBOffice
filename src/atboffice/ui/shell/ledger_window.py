@@ -902,6 +902,8 @@ class LedgerWindow(
         """Save workbook while enforcing read-only constraint on imported .xls/.xlt files."""
         if isinstance(file_path, bool):
             file_path = None
+        if file_path is None and self._saves_under_another_name():
+            return self.save_file_as()
 
         target = Path(file_path).resolve() if file_path is not None else self.current_file_path
         if target is not None and target.suffix.lower() in {".xls", ".xlt"}:

@@ -14,15 +14,21 @@ import pytest
 from lxml import etree
 
 from atboffice.modules.writer.io import read_docx, write_docx
-from atboffice.modules.writer.layout.pagination import paginate_document
-from atboffice.modules.writer.models.document import Table, TextItem
+from atboffice.modules.writer.io.clipboard_fragment import extract_fragment
+from atboffice.modules.writer.layout.pagination import _p_pr_fp, _r_pr_fp, paginate_document
+from atboffice.modules.writer.models.document import Table, TextItem, reindex
 from atboffice.modules.writer.models.field import (
     FieldContext,
     evaluate_field,
     insert_field,
     update_fields,
 )
-from atboffice.modules.writer.models.revision import list_revisions, reject_revision
+from atboffice.modules.writer.models.properties import ParagraphProperties, RunProperties
+from atboffice.modules.writer.models.revision import (
+    list_revisions,
+    reject_all_revisions,
+    reject_revision,
+)
 from atboffice.modules.writer.models.styles import merge_p_props, merge_r_props
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -346,6 +352,86 @@ def test_permission_ranges_round_trip_where_they_stand() -> None:
     ]
     parents = [etree.QName(el.getparent()).localname for el in marks]
     assert parents == ["p", "p", "tr", "tr"]
+
+
+def test_rejecting_an_inserted_paragraph_leaves_the_next_one_alone() -> None:
+    stamp = 'w:id="9" w:author="Ann"'
+    inserted = (
+        f"<w:p><w:pPr><w:rPr><w:ins {stamp}/></w:rPr><w:pPrChange {stamp}><w:pPr>"
+        '<w:pStyle w:val="Old"/><w:jc w:val="center"/></w:pPr></w:pPrChange></w:pPr>'
+        f"<w:ins {stamp}><w:r><w:t>new</w:t></w:r></w:ins></w:p>"
+    )
+    plain = '<w:p><w:pPr><w:pStyle w:val="Q"/></w:pPr><w:r><w:t>kept</w:t></w:r></w:p>'
+    doc = read_docx(_docx(inserted + plain))
+    reject_all_revisions(doc)
+    (para,) = doc.main.paras
+    assert (para.p_pr.style, para.p_pr.jc) == ("Q", "left")
+
+
+def test_nested_table_is_not_taken_by_a_text_box_and_stays_in_its_section() -> None:
+    table = "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>in</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+    text = (
+        "<wps:txbx><w:txbxContent><w:p><w:r><w:t>box</w:t></w:r></w:p></w:txbxContent></wps:txbx>"
+    )
+    size = '<w:sectPr><w:pgSz w:w="9000" w:h="9000"/></w:sectPr>'
+    body = f"<w:p><w:pPr>{size}</w:pPr>{table}{_drawing('inline', 1270000, text)}</w:p><w:p/>"
+    doc = read_docx(_docx(body))
+    host, lifted, end = doc.main.blocks[:3]
+    assert isinstance(lifted, Table)
+    assert host.sect is None and end.sect is not None and end.sect.pg_w == 450
+    assert "".join(_root(write_docx(doc)).itertext()).count("in") == 1
+
+
+@pytest.mark.parametrize(
+    ("result", "settings", "want"),
+    [("42", "", "42"), ("", "", "2"), ("0", "<w:updateFields/>", "2")],
+)
+def test_layout_fills_page_references_the_file_leaves_open(
+    qapp, result: str, settings: str, want: str
+) -> None:
+    page = f"<w:p><w:pPr><w:pageBreakBefore/></w:pPr>{_TARGET}</w:p>"
+    data = _docx(f"<w:p>{_field('PAGEREF here', result)}</w:p>{page}")
+    if settings:
+        rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"
+        buf = io.BytesIO(data)
+        with zipfile.ZipFile(buf, "a") as z:
+            z.writestr("word/settings.xml", f'<w:settings xmlns:w="{W}">{settings}</w:settings>')
+            z.writestr(
+                "word/_rels/document.xml.rels",
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                f'relationships"><Relationship Id="rId1" Type="{rel}" Target="settings.xml"/>'
+                "</Relationships>",
+            )
+        data = buf.getvalue()
+    doc = read_docx(data)
+    paginate_document(doc)
+    texts = [r.text for r in doc.main.paras[0].runs if isinstance(r, TextItem) and r.text]
+    assert texts == [want]
+
+
+def test_layout_notices_an_explicit_off() -> None:
+    run, para = RunProperties(), ParagraphProperties()
+    before = _r_pr_fp(run), _p_pr_fp(para)
+    for name in ("spacing_explicit", "rtl_off", "position_explicit", "vert_explicit"):
+        assert _r_pr_fp(RunProperties(**{name: True})) != before[0]
+    for name in ("keep_next_off", "keep_lines_off", "page_break_before_off"):
+        assert _p_pr_fp(ParagraphProperties(**{name: True})) != before[1]
+    assert _p_pr_fp(ParagraphProperties(widow_control_explicit=True)) != before[1]
+
+
+def test_copied_text_brings_no_permission_marks() -> None:
+    from atboffice.modules.writer.models.position import DocPos
+
+    body = (
+        '<w:p><w:permStart w:id="1" w:edGrp="everyone"/><w:r><w:t>abc</w:t></w:r>'
+        '<w:permEnd w:id="1"/></w:p>'
+    )
+    doc = read_docx(_docx(body))
+    reindex(doc)
+    para = doc.main.paras[0]
+    (copied,) = extract_fragment(doc, DocPos(para.id, 0), DocPos(para.id, 3))
+    assert [r.t for r in copied.runs] == ["text"]
+    assert [r.t for r in para.runs] == ["perm", "text", "perm"]
 
 
 # -- the evidence files, when scripts/fetch_corpora.py was run ----------------
