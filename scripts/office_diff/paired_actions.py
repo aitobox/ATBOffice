@@ -21,7 +21,7 @@ import subprocess
 import time
 import zipfile
 from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -370,10 +370,36 @@ _VIEW_ATTRS = (
 _PROTECT_WORKBOOK = ("ledger.protect.workbook", "ledger.protect.unprotect_workbook")
 
 
+def without_default_password(source: Path, copy: Path) -> Path:
+    """``source``, or a readable ``copy`` where Excel's default password encrypts it.
+
+    Excel and Ledger open such a workbook without asking (58616.xlsx, #994), but the
+    checks here read the package itself.
+    """
+    from atboffice.vfs.crypto import EXCEL_DEFAULT_PASSWORD, decrypt_package, is_encrypted_package
+
+    if source.suffix.lower() not in (".xlsx", ".xlsm") or not is_encrypted_package(source):
+        return source
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_bytes(decrypt_package(source.read_bytes(), EXCEL_DEFAULT_PASSWORD))
+    return copy
+
+
+def _selected_tabs(views: Mapping[str, Sequence[Mapping[str, str]]]) -> set[str]:
+    """The sheets whose tab is selected in the first window."""
+    return {
+        sheet
+        for sheet, found in views.items()
+        if found and found[0].get("tabSelected") in ("1", "true")
+    }
+
+
 def workbook_markup_changes(
     source: Path, saved: Path, ops: Collection[Mapping[str, Any]] = ()
 ) -> list[str]:
     """Workbook protection and sheet view markup that differs though no operation is about it.
+
+    A group of selected tabs the source did not have counts as well (#993).
 
     ``ops`` are the scenario's ``ledger.*`` operations: those that protect the workbook or
     set the view may change what they are for.
@@ -395,6 +421,10 @@ def workbook_markup_changes(
     changes = []
     if locks != new_locks and not any(cmd in _PROTECT_WORKBOOK for cmd in cmds):
         changes.append(f"workbookProtection:{locks} -> {new_locks}")
+    old_tabs, new_tabs = _selected_tabs(views), _selected_tabs(new_views)
+    if len(new_tabs) > 1 and new_tabs - old_tabs:
+        # Excel opens the file with these sheets grouped and edits them together.
+        changes.append(f"tabSelected:{sorted(old_tabs)} -> {sorted(new_tabs)}")
     if any(cmd.startswith("ledger.view.") for cmd in cmds):
         return changes
     for sheet, old in views.items():
@@ -1033,6 +1063,8 @@ def _edit_and_save(app, pids, wd):
                 kind = op.get("op")
                 if kind == "set_values":
                     vals = op.get("values") or []
+                    if op.get("sheet"):
+                        ws = doc.Worksheets(str(op["sheet"]))
                     start = ws.Range(str(op.get("range", "Z1")))
                     for r_idx, row in enumerate(vals):
                         for c_idx, val in enumerate(row):
@@ -1252,6 +1284,7 @@ def run_paired_scenarios(
             results.append(rec)
             continue
 
+        fixture = without_default_password(fixture, saves_dir / f"{sid}_source{fixture.suffix}")
         atb_saved = saves_dir / f"{sid}_atb{fixture.suffix}"
         office_saved = saves_dir / f"{sid}_office{fixture.suffix}"
         verify = dict(sc.get("verify") or {})

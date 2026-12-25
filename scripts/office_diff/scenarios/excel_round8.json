@@ -1,0 +1,170 @@
+[
+  {
+    "id": "xl-focus-r8-01-page-layout-58616",
+    "tier": "focus:page_layout",
+    "topic": "page_layout",
+    "title": "Values in another sheet of a protected form saved in Page Layout view",
+    "fixture": "tests/docs/excel/craft/poi__0ef0aa7c0ed8__58616.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Page Layout check",
+            2026
+          ]
+        ],
+        "sheet": "Upversion"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Page Layout check",
+              2026
+            ]
+          ],
+          "sheet": "Upversion"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r8-02-pivot4-compact",
+    "tier": "focus:pivot_compact",
+    "topic": "pivot_compact",
+    "title": "Values beside a compact PivotTable of four row levels",
+    "fixture": "tests/docs/excel/craft/openxml-sdk__5dc27e92b3e0__Pivot4.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Pivot check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Pivot check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/pivotTables/",
+        "xl/pivotCache/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r8-03-wrap-autofit-formatkm",
+    "tier": "focus:wrap_autofit",
+    "topic": "wrap_autofit",
+    "title": "Values beside wrapped cells whose text fits on one line",
+    "fixture": "tests/docs/excel/craft/poi__9855e5fc97d6__FormatKM.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Wrap check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Wrap check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r8-04-cjk-dengxian-pmingliu",
+    "tier": "focus:cjk_metrics",
+    "topic": "cjk_metrics",
+    "title": "Values beside a cover in 等线 with 微软雅黑 columns",
+    "fixture": "tests/docs/big_files/excel/5c3c366286843.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "DengXian check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "DengXian check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  }
+]
