@@ -20,7 +20,7 @@ import re
 import subprocess
 import time
 import zipfile
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -509,6 +509,35 @@ def added_parts(source: Path, saved: Path, prefixes: Collection[str]) -> list[st
     with zipfile.ZipFile(source) as before, zipfile.ZipFile(saved) as after:
         added = set(after.namelist()) - set(before.namelist())
     return sorted(name for name in added if name.startswith(tuple(prefixes)))
+
+
+def duplicated_media(source: Path, saved: Path) -> list[str]:
+    """New media parts of ``saved`` with the bytes of one ``source`` has (#951).
+
+    This holds for every scenario: a picture nobody touched is never written again.
+    """
+    with zipfile.ZipFile(source) as before, zipfile.ZipFile(saved) as after:
+        old = set(before.namelist())
+        known = {before.read(name) for name in old if name.startswith("ppt/media/")}
+        new = [n for n in after.namelist() if n.startswith("ppt/media/") and n not in old]
+        return sorted(name for name in new if after.read(name) in known)
+
+
+def missing_xml_elements(saved: Path, required: Mapping[str, Collection[str]]) -> list[str]:
+    """``part:element`` for each element ``required`` names that its part does not have.
+
+    ``required`` maps a part to local names, as ``{"ppt/slides/slide1.xml": ["controls"]}``.
+    """
+    missing: list[str] = []
+    with zipfile.ZipFile(saved) as zf:
+        names = set(zf.namelist())
+        for part, elements in required.items():
+            found: set[str] = set()
+            if part in names:
+                root = LET.fromstring(zf.read(part))
+                found = {_local_name(el.tag) for el in root.iter() if isinstance(el.tag, str)}
+            missing += [f"{part}:{name}" for name in elements if name not in found]
+    return missing
 
 
 def compare_paired_saves(
@@ -1042,6 +1071,18 @@ def run_paired_scenarios(
             if rec["forbidden_added"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("untouched_parts_duplicated")
+        if verify.get("require_xml_elements"):
+            rec["missing_elements"] = missing_xml_elements(
+                atb_saved, verify["require_xml_elements"]
+            )
+            if rec["missing_elements"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("required_elements_missing")
+        if profile.key == "powerpoint":
+            rec["duplicated_media"] = duplicated_media(fixture, atb_saved)
+            if rec["duplicated_media"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("untouched_media_duplicated")
         if profile.key == "excel" and not verify.get("resizes_columns"):
             rec["col_width_changes"] = col_width_changes(fixture, atb_saved)
             if rec["col_width_changes"]:

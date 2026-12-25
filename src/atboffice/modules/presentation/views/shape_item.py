@@ -880,6 +880,9 @@ class ShapeGraphicsItem(QGraphicsObject):
 
             painter.save()
             painter.setClipPath(path)
+            if fill_type == "grad" and getattr(fill_obj, "rot_with_shape", True):
+                # The gradient is mirrored with the shape; ``path`` is flipped already (#953).
+                painter.setTransform(flip_transform(w, h, mdl.flip_h, mdl.flip_v), True)
             paint_fill_rect(
                 painter,
                 QRectF(0.0, 0.0, w, h),

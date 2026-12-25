@@ -423,6 +423,33 @@ def calculate_shape_autofit_size(
     return round(w, 2), round(h, 2)
 
 
+def fit_single_line_heights(doc: QTextDocument, paragraphs: list[Paragraph]) -> None:
+    """Give a one-line paragraph the height of its largest run, as PowerPoint does (#954).
+
+    ``doc`` holds ``paragraphs`` with line heights that come from their first runs. A larger
+    run after a small one would then run into the line above, as in a two-line seal or badge.
+    Exact spacing (``spcPts``) stays, and so do paragraphs that wrap.
+    """
+    if doc.blockCount() != len(paragraphs):
+        return  # a line break in a run made a block of its own
+    block = doc.begin()
+    laid_out = False
+    for para in paragraphs:
+        sizes = [run.size for run in para.runs if run.text and not run.baseline]
+        first = para.runs[0].size if para.runs else None
+        tallest = max((size for size in sizes if size is not None), default=0.0)
+        exact = (para.props.get("lnSpc") or {}).get("pts") is not None
+        if first and tallest > first and not exact:
+            if not laid_out:
+                doc.size()  # lays the document out, so that its lines can be counted
+                laid_out = True
+            if block.layout().lineCount() == 1:
+                fmt = block.blockFormat()
+                fmt.setLineHeight(fmt.lineHeight() * tallest / first, fmt.lineHeightType())
+                QTextCursor(block).setBlockFormat(fmt)
+        block = block.next()
+
+
 def measure_text_body_height(
     text_body: TextBody,
     avail_w: float,
@@ -576,6 +603,7 @@ def measure_text_body_height(
             cursor.insertText(prefix + run.text, char_fmt)
 
     cursor.endEditBlock()
+    fit_single_line_heights(doc, paragraphs)
     settle_decimal_tabs(doc)
     return float(doc.size().height())
 
@@ -1252,9 +1280,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     layer_cursor.insertText(prefix + display_text, shd_fmt)
 
         cursor.endEditBlock()
+        fit_single_line_heights(doc, paragraphs)
         settle_decimal_tabs(doc)
         for _fx, layer_doc, layer_cursor in shadow_layers.values():
             layer_cursor.endEditBlock()
+            fit_single_line_heights(layer_doc, paragraphs)
             settle_decimal_tabs(layer_doc)
 
         if text_body.wrap and any(p.props.get("algn") == "dist" for p in paragraphs):

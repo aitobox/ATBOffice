@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QTextLayout
 
 from atboffice.modules.presentation.models.placeholder_resolver import evaluate_field_text
 from atboffice.modules.presentation.models.text import (
@@ -241,12 +241,48 @@ def _total_width(columns: list[_Column]) -> float:
     return sum(c.width * c.pitch + c.gap for c in columns)
 
 
+def _ink_overhang(cell: _Cell) -> tuple[float, float]:
+    """How far the drawn character reaches above and below its cell; negative inside it.
+
+    A cell is one em high and the character is centred by the line height of its face,
+    which is taller for East Asian faces and not even about their characters.
+    """
+    if cell.sideways or not cell.text.strip():
+        return 0.0, 0.0
+    glyph, turn = vertical_glyph(cell.text, cell.font)
+    if turn:
+        return 0.0, 0.0
+    layout = QTextLayout(glyph, cell.font)  # knows the face that has the character
+    layout.beginLayout()
+    line = layout.createLine()
+    layout.endLayout()
+    ink = QFontMetricsF(cell.font).tightBoundingRect(glyph)
+    if not line.isValid() or ink.isEmpty():
+        return 0.0, 0.0
+    baseline = cell.step / 2.0 - (line.ascent() + line.descent()) / 2.0 + line.ascent()
+    return -(baseline + ink.top()), baseline + ink.bottom() - cell.step
+
+
+def _distribute(cells: list[_Cell], spare: float) -> tuple[float, float]:
+    """Offset of the first cell and the space between cells for ``algn="dist"``.
+
+    The first and last characters reach the ends of the column without being cut there.
+    """
+    above, below = _ink_overhang(cells[0])[0], _ink_overhang(cells[-1])[1]
+    start = max(0.0, above)
+    room = spare - start - max(0.0, below)
+    if room < 0.0:  # a full column: use what is free above the first character
+        return max(above, start + room), 0.0
+    return start, room / (len(cells) - 1)
+
+
 def _paint_cell(painter: QPainter, cell: _Cell, box: QRectF) -> None:
     painter.setFont(cell.font)
     painter.setPen(cell.color)
     glyph, turn = (cell.text, True) if cell.sideways else vertical_glyph(cell.text, cell.font)
     if not turn:
-        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, glyph)
+        # Faces taller than the em would be cut at the cell without TextDontClip.
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip, glyph)
         return
     painter.save()
     painter.translate(box.center())
@@ -303,7 +339,8 @@ def render_vertical_text(
         elif col.align == "r":
             y += spare
         elif col.align == "dist" and len(col.cells) > 1:
-            spread = max(0.0, spare) / (len(col.cells) - 1)
+            lead, spread = _distribute(col.cells, spare)
+            y += lead
         for cell in col.cells:
             _paint_cell(painter, cell, QRectF(x, y, col.width, cell.step))
             y += cell.step + spread

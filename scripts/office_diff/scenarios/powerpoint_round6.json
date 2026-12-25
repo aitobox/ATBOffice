@@ -1,0 +1,98 @@
+[
+  {
+    "id": "ppt-focus-r6-01-macros-vba",
+    "tier": "focus:macros_vba",
+    "topic": "macros_vba",
+    "title": "Text box in a presentation with a VBA project",
+    "fixture": "tests/docs/powerpoint/craft/libreoffice__8312b8523db8__macro.pptm",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R6 macros check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R6 macros check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/",
+        "ppt/vbaProject.bin"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/",
+        "ppt/media/"
+      ]
+    }
+  },
+  {
+    "id": "ppt-focus-r6-02-gradfill-flip",
+    "tier": "focus:gradfill_flip",
+    "topic": "gradfill_flip",
+    "title": "Text box beside flipped shapes with gradient fills",
+    "fixture": "tests/docs/powerpoint/craft/atboffice__gradfill_flip.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R6 gradient flip check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R6 gradient flip check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/diagrams/",
+        "ppt/embeddings/",
+        "ppt/media/"
+      ],
+      "require_xml_elements": {
+        "ppt/slides/slide1.xml": [
+          "gradFill"
+        ]
+      }
+    }
+  }
+]

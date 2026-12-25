@@ -65,6 +65,7 @@ from atboffice.modules.presentation.io.pptx_shape_parser import PptxShapeParserM
 from atboffice.modules.presentation.io.pptx_slide_extras import PptxSlideExtrasMixin
 from atboffice.modules.presentation.io.pptx_text_parser import PptxTextParserMixin
 from atboffice.modules.presentation.io.pptx_theme_parser import PptxThemeParserMixin
+from atboffice.modules.presentation.io.source_controls import SourceControl, SourceControls
 from atboffice.modules.presentation.models.custom_layouts import CustomLayout
 from atboffice.modules.presentation.models.designs import (
     ColorScheme,
@@ -241,6 +242,8 @@ class PptxReader(
                             if sh.source_frame is not None:
                                 # A group has scaled its members by now.
                                 sh.source_frame = sh.source_frame.sized(sh)
+                            if sh.source_control is not None:
+                                sh.source_control.note(sh)
                         num_id = sld_id_elem.get("id")
                         if num_id and num_id.isdigit():
                             slide.pres_slide_id = int(num_id)
@@ -717,10 +720,13 @@ class PptxReader(
 
             # ActiveX controls (<p:controls>) sit beside the shape tree. Show the
             # preview picture PowerPoint stores for each one; the control itself is
-            # not modelled, so a save keeps that picture in its place.
-            slide.shapes.extend(
-                self._parse_controls(_get_child(c_sld, "controls"), slide_path, rel_map)
+            # not modelled, so a save puts its markup back (#950).
+            previews, entries = self._parse_controls(
+                _get_child(c_sld, "controls"), slide_path, rel_map
             )
+            slide.shapes.extend(previews)
+            if entries:
+                slide.source_controls = SourceControls(self.package, slide_path, entries)
 
         # 1.0 Theme typefaces (+mj-lt / +mn-lt) still on runs become the master's fonts
         m_fonts = layout_info.master if layout_info else None
@@ -768,20 +774,25 @@ class PptxReader(
 
     def _parse_controls(
         self, controls: ET.Element | None, part_path: str, rel_map: dict[str, Any]
-    ) -> list[Shape]:
-        """Return the preview pictures of the ActiveX controls in ``<p:controls>``."""
+    ) -> tuple[list[Shape], list[SourceControl]]:
+        """The preview pictures of the ActiveX controls in ``<p:controls>``, and its entries."""
         if controls is None:
-            return []
-        found: list[ET.Element] = []
+            return [], []
+        found: list[tuple[ET.Element, SourceControl]] = []
+        entries: list[SourceControl] = []
         for child in controls:
+            inner: list[ET.Element] = []
             if mce.is_alternate_content(child):
                 branch = mce.select_branch(child)
                 if branch is not None:
-                    found.extend(c for c in branch if _local_tag(c.tag) == "control")
+                    inner = [c for c in branch if _local_tag(c.tag) == "control"]
             elif _local_tag(child.tag) == "control":
-                found.append(child)
+                inner = [child]
+            entry = SourceControl(ET.tostring(child, encoding="unicode", with_tail=False))
+            entries.append(entry)
+            found.extend((ctrl, entry) for ctrl in inner)
         shapes: list[Shape] = []
-        for idx, ctrl in enumerate(found):
+        for idx, (ctrl, entry) in enumerate(found):
             pic = _get_child(ctrl, "pic")
             if pic is None:
                 continue
@@ -799,8 +810,11 @@ class PptxReader(
             name = _get_attr(ctrl, "name")
             if name:
                 shape.name = name
+            if not entry.has_preview:
+                shape.source_control = entry
+                entry.has_preview = True
             shapes.append(shape)
-        return shapes
+        return shapes, entries
 
     @staticmethod
     def _parse_atb_hf(root: ET.Element) -> Any | None:

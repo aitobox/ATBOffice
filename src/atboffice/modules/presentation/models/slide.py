@@ -235,6 +235,8 @@ class Slide:
     # the master's graphics, which the layout can hide (showMasterSp="0").
     layout_decos: list[Shape] = field(default_factory=list)
     layout_hides_master: bool = False
+    # SourceControls of a loaded slide with ActiveX controls. A duplicate has none.
+    source_controls: Any = field(default=None, repr=False, compare=False)
 
     def add_shape(self, shape: Shape) -> None:
         self.shapes.append(shape)

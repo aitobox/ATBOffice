@@ -206,6 +206,21 @@ class RelationshipBuilder:
         )
         return rel_id
 
+    def parts(self, owner: str, rel_type: str | None = None) -> dict[str, str]:
+        """The part each internal relationship of ``owner`` leads to, by id.
+
+        A target that leads out of the package is left out rather than failing the save.
+        """
+        found: dict[str, str] = {}
+        for r in self._rels:
+            if r["target_mode"] != "Internal" or rel_type not in (None, r["type"]):
+                continue
+            try:
+                found[r["id"]] = str(resolve_part_uri(owner, r["target"]))
+            except ValueError:
+                continue
+        return found
+
     def targets_of(self, rel_type: str) -> list[str]:
         """Targets of every relationship of ``rel_type``."""
         return [r["target"] for r in self._rels if r["type"] == rel_type]
@@ -319,7 +334,10 @@ def fill_to_xml(
         else:
             ang_val = int(round((((fill.angle % 360) + 360) % 360) * 60000))
             grad_geom = f'<a:lin ang="{ang_val}" scaled="1"/>'
-        return f'<a:gradFill rotWithShape="1"><a:gsLst>{gs_lst}</a:gsLst>{grad_geom}</a:gradFill>'
+        rot = "1" if getattr(fill, "rot_with_shape", True) else "0"
+        return (
+            f'<a:gradFill rotWithShape="{rot}"><a:gsLst>{gs_lst}</a:gsLst>{grad_geom}</a:gradFill>'
+        )
 
     if fill.type == "patt":
         prst = fill.pattern or "pct50"
