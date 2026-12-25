@@ -2461,6 +2461,51 @@ def _compat_version(doc: Document) -> int:
         return 0
 
 
+def _space_kept_at_page_top(doc: Document, p: Paragraph, prev: Any) -> float:
+    """Space before ``p`` that Word leaves above it on a page ``p`` itself starts.
+
+    ``prev`` is the block that ends the page before, ``None`` at the start of the document.
+    Word measures the space from the end of the previous paragraph, so that paragraph's
+    space after is taken off it: 36pt before following 20pt after leaves 16pt. Automatic
+    spacing (``w:beforeAutospacing``) is never drawn at the top of a page.
+    """
+    p_pr = resolve_p_props_readonly(doc, p)
+    if p_pr.sp.before_auto:
+        return 0.0
+    before = resolved_paragraph_spacing(p_pr.sp)[0]
+    if before <= 0.0 or not isinstance(prev, Paragraph):
+        return max(0.0, before)
+    prev_pr = resolve_p_props_readonly(doc, prev)
+    after = resolved_paragraph_spacing(prev_pr.sp)[1]
+    if (prev_pr.style or "Normal") == (p_pr.style or "Normal"):
+        if p_pr.contextual:
+            return 0.0
+        if prev_pr.contextual:
+            after = 0.0
+    return max(0.0, before - after)
+
+
+def _section_top_space(ctx: _PaginationContext, si: int, blocks: list[Any]) -> float:
+    """Space kept above the first paragraph of section ``si``, about to start on its page.
+
+    Word keeps it at the start of the document and after a next-page section break. Other
+    section starts keep none here: what Word does there has not been measured.
+    """
+    col = ctx.current_column()
+    if col is None or col.fragments or col.used_height > 0.0 or col.top > 0.0:
+        return 0.0
+    if not blocks or not isinstance(blocks[0], Paragraph):
+        return 0.0
+    if si == 0:
+        return _space_kept_at_page_top(ctx.doc, blocks[0], None)
+    info = ctx.sect_list[si]
+    sect = info["sect"]
+    s_type = getattr(sect, "sect_type", None) or getattr(sect, "type", "nextPage") or "nextPage"
+    if s_type != "nextPage" or not ctx.page_start_states[-1].first_of_section:
+        return 0.0
+    return _space_kept_at_page_top(ctx.doc, blocks[0], ctx.doc.main.blocks[info["from"] - 1])
+
+
 def _next_section_starts_page(ctx: _PaginationContext, si: int) -> bool:
     """Return True when section ``si + 1`` exists and starts on a new physical page."""
     if si + 1 >= len(ctx.sect_list):
@@ -2552,6 +2597,11 @@ def _flow_section_blocks(
     b_idx = start_b_idx
     guard = 0
     num_blocks = len(blocks)
+    # The block that keeps space before at a column top, that column, and how much. At any
+    # other column top (text flowed on, a manual break) Word drops it.
+    top_space_idx = 0
+    top_space_col = ctx.current_column()
+    top_space = _section_top_space(ctx, si, blocks) if start_b_idx == 0 else 0.0
 
     def _check_sync(next_b_idx: int) -> tuple[bool, int | None]:
         if sync_fn is None or ctx.keep_chain:
@@ -2739,6 +2789,7 @@ def _flow_section_blocks(
                 p_pr = resolve_p_props_readonly(doc, p_seg)
 
             col = ctx.current_column()
+            own_page_top = False
             # Word ignores pageBreakBefore on an empty paragraph that only carries a section break.
             if p_pr.page_break_before and col and col.fragments and not is_empty_sect_para:
                 ctx.keep_chain.clear()
@@ -2750,6 +2801,13 @@ def _flow_section_blocks(
                     if synced is not None:
                         return False, synced
                 col = ctx.current_column()
+                # Up to Word 2010 the paragraph keeps its space; from mode 15 it does not.
+                if seg_idx == 0 and col and col.index == 0 and _compat_version(doc) < 15:
+                    top_space_idx, top_space_col = b_idx, col
+                    top_space = _space_kept_at_page_top(
+                        doc, block, blocks[b_idx - 1] if b_idx else None
+                    )
+                    own_page_top = resolved_paragraph_spacing(p_pr.sp)[0] > 0.0
 
             col_w = col.width if col else ctx.current_page.body_width
             is_top = (col.used_height == 0.0) if col else True
@@ -2789,13 +2847,19 @@ def _flow_section_blocks(
                     col.used_height += fb.h + fb.dist.bottom
                 continue
 
+            def _kept_top_space(c: ColumnFrame) -> float:
+                """Space before kept at the top of the empty column ``c``."""
+                if b_idx != top_space_idx or seg_idx > 0:
+                    return 0.0
+                return top_space if c is top_space_col and not c.fragments else 0.0
+
             # Page y of this paragraph's first line: body top + column top + space before
             # (#515). Floats positioned relative to the paragraph and the wrap test of its
             # lines both use it.
             def _para_origin_y(c: ColumnFrame | None) -> float:
                 if c is None:
                     return ctx.current_page.body_top
-                before = 0.0
+                before = _kept_top_space(c)
                 if c.used_height > 0.0:
                     before = resolved_paragraph_spacing(p_pr.sp)[0]
                     above = c.fragments[-1] if c.fragments else None
@@ -3090,7 +3154,9 @@ def _flow_section_blocks(
 
                 sp_before = p_layout.effective_space_before if is_top else p_layout.space_before
                 if col.used_height == 0.0:
-                    sp_before = 0.0
+                    sp_before = _kept_top_space(col) if line_offset == 0 else 0.0
+                    if sp_before + lines_to_place[0].height > col.height:
+                        sp_before = 0.0  # no room below it: the text stays on the page
                 elif line_offset == 0 and col.fragments:
                     # Word: the larger of the previous paragraph's space after and this
                     # paragraph's space before separates them (a table adds none).
@@ -3235,7 +3301,9 @@ def _flow_section_blocks(
                     frag_h = 0.0
 
                 if not col.fragments:
-                    ctx.mark_page_first_block(b_idx, is_clean=(seg_idx == 0 and line_offset == 0))
+                    ctx.mark_page_first_block(
+                        b_idx, is_clean=(seg_idx == 0 and line_offset == 0 and not own_page_top)
+                    )
 
                 frag = PageFragment(
                     paragraph=block,  # Keep reference to original block

@@ -23,6 +23,7 @@ from atboffice.modules.writer.models.properties import (
     NumberingRef,
     ParagraphProperties,
     RevisionStamp,
+    SpacingProperties,
 )
 from atboffice.modules.writer.models.styles import merge_p_props, resolve_p_props
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
@@ -147,10 +148,20 @@ def _inked(image: QImage, x: float, y: float, reach: int) -> bool:
 
 
 def test_crop_mark_keeps_off_a_boxed_heading(qtbot: Any) -> None:
-    image, area = _marks(_canvas(qtbot, _craft_doc("openxml-sdk__38054008ad6d__style2.docx")))
+    doc = _craft_doc("openxml-sdk__38054008ad6d__style2.docx")
+    heading = doc.main.blocks[0]
+    heading.p_pr.sp = SpacingProperties(before=0.0, after=0.0, before_explicit=True)
+    image, area = _marks(_canvas(qtbot, doc))
     for x in (area.left(), area.right()):
         assert not _inked(image, x, area.top(), 1)
         assert _inked(image, x, area.top() - 8, 2)  # the rest of the mark is still there
+
+
+def test_crop_mark_is_whole_above_a_boxed_heading_with_space_before(qtbot: Any) -> None:
+    """As in the Word 2010 screenshot: the heading starts 24pt below the marks."""
+    image, area = _marks(_canvas(qtbot, _craft_doc("openxml-sdk__38054008ad6d__style2.docx")))
+    for x in (area.left(), area.right()):
+        assert _inked(image, x, area.top(), 1)
 
 
 def test_crop_mark_is_whole_beside_plain_text(qtbot: Any) -> None:
