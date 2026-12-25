@@ -1189,7 +1189,7 @@ def _run_fp(it: Any) -> Any:
             getattr(it, "custom_mark", ""),
             _r_pr_fp(it.r_pr),
         )
-    if t in ("fb", "fs", "fe", "bs", "be", "cs", "ce", "cr", "mr", "sdts", "sdte"):
+    if t in ("fb", "fs", "fe", "bs", "be", "cs", "ce", "cr", "mr", "perm", "sdts", "sdte"):
         return (t, getattr(it, "instr", ""), getattr(it, "field_type", ""), _r_pr_fp(it.r_pr))
     if t == "ruby":
         texts = (it.base, it.rt, _r_pr_fp(it.base_r_pr), _r_pr_fp(it.rt_r_pr))

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Comment, move and bookmark marks that stand between blocks, rows or cells (#893, #958).
+"""Comment, move, bookmark and permission marks between blocks, rows or cells (#893, #958).
 
 WordprocessingML allows ``w:commentRangeStart``, ``w:bookmarkStart`` and their ends as a
 child of the body, a table, a row, a cell or a content control, not only inside a paragraph. The
@@ -33,6 +33,8 @@ _MARKS = (
     "moveToRangeEnd",
     "bookmarkStart",
     "bookmarkEnd",
+    "permStart",
+    "permEnd",
 )
 # Elements the model keeps, so leaving one of them is a step up.
 _STEPS = frozenset({"tbl", "tr", "tc", "sdt"})

@@ -58,6 +58,7 @@ from atboffice.modules.writer.models.document import (
     MoveRangeItem,
     NoteRefItem,
     Paragraph,
+    PermissionMarkItem,
     RubyItem,
     RunItem,
     SdtEndItem,
@@ -1054,6 +1055,20 @@ class DocxWriter:
             if len(r_pr_elem):
                 p_pr_elem.append(r_pr_elem)
 
+        if p_pr.chg is not None:  # tracked formatting change (#1001)
+            chg = ET.SubElement(p_pr_elem, _w("pPrChange"))
+            chg.set(_w("id"), self._rev_id())
+            chg.set(_w("author"), p_pr.chg.author or "Author")
+            if p_pr.chg.date:
+                chg.set(_w("date"), p_pr.chg.date)
+            old = ParagraphProperties()
+            for key, value in (p_pr.chg.old or {}).items():
+                if hasattr(old, key) and key not in ("chg", "sdts", "sdte"):
+                    setattr(old, key, value)
+            old_elem = ET.SubElement(chg, _w("pPr"))
+            self._populate_p_pr(old_elem, old)
+            enforce_schema_order(old_elem, "wordprocessingml_ppr", skip_ordered=True)
+
     def _serialize_runs_sequence(self, p_elem: ET.Element, runs: list[RunItem]) -> None:
         """Serialize inline runs handling inline SDTs, links, and revisions."""
         i = 0
@@ -1224,6 +1239,14 @@ class DocxWriter:
             mark = ET.SubElement(
                 parent, _w(f"{item.side}Range{'Start' if item.is_start else 'End'}")
             )
+            for name, value in item.attrs.items():
+                mark.set(_w(name), value)
+            if item.lift:
+                mark.set(LIFT, str(item.lift))
+            return
+
+        if isinstance(item, PermissionMarkItem):
+            mark = ET.SubElement(parent, _w("permStart" if item.is_start else "permEnd"))
             for name, value in item.attrs.items():
                 mark.set(_w(name), value)
             if item.lift:

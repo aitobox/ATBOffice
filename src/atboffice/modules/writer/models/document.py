@@ -270,6 +270,24 @@ class MoveRangeItem(RunItem):
 
 
 @dataclass
+class PermissionMarkItem(RunItem):
+    """``w:permStart`` or ``w:permEnd``: a range some people may edit in a protected document.
+
+    Kept for the round trip (#1001). ``attrs`` and ``lift`` are as for move ranges.
+    """
+
+    is_start: bool = True
+    attrs: dict[str, str] = field(default_factory=dict)
+    lift: int = 0
+
+    def __init__(self, is_start: bool = True, attrs: dict[str, str] | None = None, lift: int = 0):
+        super().__init__(t="perm", r_pr=RunProperties())
+        self.is_start = is_start
+        self.attrs = dict(attrs or {})
+        self.lift = lift
+
+
+@dataclass
 class CommentRefItem(RunItem):
     """Comment reference marker."""
 

@@ -51,7 +51,7 @@ def test_corpus_audit_extensions_match_the_format_registry(tmp_path: Path) -> No
 
 @pytest.mark.parametrize("ext", ["dotx", "docm"])
 def test_corpus_audit_worker_reads_templates(tmp_path: Path, ext: str) -> None:
-    source = next((_ROOT / "tests" / "docs" / "word").rglob("*.docx"))
+    source = next((_ROOT / "tests" / "docs" / "word" / "docx").glob("poi__*.docx"))
     target = tmp_path / f"file.{ext}"
     target.write_bytes(source.read_bytes())
 

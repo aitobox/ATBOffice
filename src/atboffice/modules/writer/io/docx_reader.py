@@ -54,6 +54,7 @@ from atboffice.modules.writer.models.document import (
     MoveRangeItem,
     NoteRefItem,
     Paragraph,
+    PermissionMarkItem,
     Row,
     RubyItem,
     RunItem,
@@ -1212,6 +1213,7 @@ class DocxReader:
         self._fit_text_shapes: list[ShapeItem] = []
         self._fid_seq: int = 0
         # Parsed values by the XML they came from (#960)
+        self._lifted_tables: list[ET.Element] = []  # tables found in a paragraph
         self._known_r_pr: dict[tuple[Any, ...], dict[str, Any]] = {}
         self._known_tc_borders: dict[tuple[Any, ...], dict[str, BorderProperties]] = {}
         self.theme_colors: dict[str, str] = load_theme_colors(None)
@@ -2043,6 +2045,11 @@ class DocxReader:
                 tag = _local_tag_str(ctag)
             if tag == "p":
                 blocks.append(self._parse_paragraph(child))
+                if self._lifted_tables:
+                    lifted, self._lifted_tables = self._lifted_tables, []
+                    for table in lifted:
+                        # A cell or story ends in a paragraph, also after a table.
+                        blocks += [self._parse_table(table), Paragraph(r_pr=_new_r_pr())]
             elif tag == "tbl":
                 blocks.append(self._parse_table(child))
             elif tag == "sdt":
@@ -2454,6 +2461,13 @@ class DocxReader:
             lift = int(elem.get(LIFT, 0))
             runs.append(MoveRangeItem(side, end == "Start", attrs, lift=lift))
 
+        elif tag in ("permStart", "permEnd"):
+            attrs = {k: v for k, v in _local_attrs(elem).items() if k != LIFT}
+            runs.append(PermissionMarkItem(tag == "permStart", attrs, int(elem.get(LIFT, 0))))
+
+        elif tag == "tbl":  # not allowed in a paragraph; Word puts it behind (#1001)
+            self._lifted_tables.append(elem)
+
         elif tag == "commentReference":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
             runs.append(CommentRefItem(comment_id=str(c_id), r_pr=_new_r_pr()))
@@ -2521,6 +2535,7 @@ class DocxReader:
         num: NumberingRef | None = None
         tabs: list[TabStop] | None = None
         raw_jc: str | None = None
+        chg: RevisionStamp | None = None
         r_pr_elem: ET.Element | None = None
         sect_elem: ET.Element | None = None
 
@@ -2723,6 +2738,18 @@ class DocxReader:
                 frame_pr = fp
             elif tag == "cnfStyle":
                 cnf = dict(_local_attrs(child))
+            elif tag == "pPrChange":
+                # Tracked formatting change: the paragraph's previous formatting (#1001).
+                c_attrs = _local_attrs(child)
+                old_el = next((c for c in child if _local_tag_str(c.tag) == "pPr"), None)
+                old = {} if old_el is None else dict(vars(self._parse_p_pr(old_el)))
+                for name in ("chg", "sdts", "sdte"):
+                    old.pop(name, None)
+                chg = RevisionStamp(
+                    author=c_attrs.get("author", ""), date=c_attrs.get("date", ""), old=old
+                )
+            elif tag in _KEPT_P_PR_TAGS:
+                kept = (*kept, _own_xml(child))
 
         if bidi and raw_jc in ("start", "end"):
             jc = "right" if raw_jc == "start" else "left"
@@ -2752,6 +2779,7 @@ class DocxReader:
             jc_explicit=jc_explicit,
             jc_src=(jc, raw_jc) if raw_jc is not None and (bidi or raw_jc != jc) else None,
             cnf=cnf,
+            chg=chg,
         )
         return p_pr, r_pr_elem, sect_elem
 
