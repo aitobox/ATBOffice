@@ -61,8 +61,8 @@ from atboffice.modules.writer.views.line_geometry import (
     layout_metrics_geometry,
 )
 from atboffice.modules.writer.views.table_caret import (
-    in_body_table,
     in_floating_table,
+    in_table,
     innermost_cell,
     line_edge,
     paragraph_after,
@@ -526,18 +526,23 @@ class CaretController(QObject):
         if area is None:
             return
         for frag in area.fragments:
+            top = area.y + frag.top
+            if frag.table_layout is not None:
+                tl = frag.table_layout
+                for para, playout, p_top, cell_x in iter_table_paragraphs(
+                    tl, page.body_left + tl.x, top
+                ):
+                    for line in playout.lines:
+                        yield para, line, cell_x + line.indent_left, p_top + line.top
+                continue
             if frag.paragraph is None:
                 continue
-            top = area.y + frag.top
             for line in frag.lines:
                 yield frag.paragraph, line, page.body_left + line.indent_left, top + line.top
 
     def _footnote_page(self, para_id: int) -> int | None:
         for idx, page in enumerate(self.pagination.pages if self.pagination else []):
-            area = getattr(page, "footnote_area", None)
-            if area is not None and any(
-                f.paragraph is not None and f.paragraph.id == para_id for f in area.fragments
-            ):
+            if any(para.id == para_id for para, _line, _x, _y in self.footnote_lines(page)):
                 return idx
         return None
 
@@ -1137,12 +1142,14 @@ class CaretController(QObject):
 
     def _move_in_table(self, page_idx: int, y: float, down: bool, extend: bool) -> bool:
         """Up or Down from a table cell; False when the caret is not in one."""
-        if not in_body_table(self):
+        if not in_table(self):
             return False
         old, self.line_start_pos = self.line_start_pos, None
         target = vertical_step(self, page_idx, y, self.preferred_x or 0.0, down)
         if target is None:  # nothing above or below the table
             self.line_start_pos = old
+            if self.note_story() is not None:
+                return False  # the notes above and below it are in reach by position
             target = self.pos
         self.set_pos(target, extend_selection=extend, reset_preferred_x=False)
         return True

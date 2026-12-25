@@ -169,24 +169,76 @@ def table_above_gap(ctl: CaretController, page_idx: int, px: float, py: float) -
     return None if goes_on and after.table_layout.table is table else table
 
 
-class _Walker:
-    """One Up or Down step of the caret of ``ctl``, near page ``page``."""
+#: A paragraph with lines of it, or else a table, and its place on a page (page, x, y).
+_Piece = tuple[int, Any, Any, float, float]
 
-    def __init__(self, ctl: CaretController, page: int, x: float, down: bool) -> None:
+
+def _fragment_pieces(page: int, fragments: Any, left: float, top: float) -> Iterator[_Piece]:
+    for frag in fragments:
+        tl = frag.table_layout
+        if tl is not None:
+            yield page, None, tl, left + tl.x, top + frag.top
+        elif frag.paragraph is not None:
+            yield page, frag.paragraph, frag.lines, left, top + frag.top
+
+
+class _Walker:
+    """One Up or Down step of the caret of ``ctl`` in its story."""
+
+    def __init__(self, ctl: CaretController, x: float, down: bool) -> None:
         self.ctl = ctl
         self.x = x
         self.down = down
-        pages = ctl.pagination.pages
-        self.pages = [(i, pages[i]) for i in range(max(0, page - 1), min(len(pages), page + 2))]
+        inf = info(ctl.doc, ctl.pos.para_id) or {}
+        self.owner = inf.get("owner")
+        self.story = inf.get("story")
+        self._table_pages: dict[int, list[int]] = {}
 
     # -- what is laid out ------------------------------------------------------------
 
-    def _fragments(self) -> Iterator[tuple[int, Any, float, float]]:
-        for i, page in self.pages:
+    def _pieces(self, pages: list[int]) -> Iterator[_Piece]:
+        """What is laid out of the caret's story: of the body, on ``pages``."""
+        ctl = self.ctl
+        if self.owner is not None:
+            frame = ctl.drawing_frame(self.owner)
+            if frame is None:
+                return
+            page, fb = frame
+            for tb in ctl._drawing_text_blocks(self.owner):
+                x, y = fb.x + tb.x, fb.y + tb.y
+                if tb.kind == "table":
+                    yield page, None, tb.layout, x, y
+                elif tb.para is not None:
+                    line = tb.layout
+                    yield page, tb.para, [line], x - line.indent_left, y - line.top
+            return
+        all_pages = ctl.pagination.pages
+        if self.story is not ctl.doc.main:
+            hf = ctl.hf_frame(self.story)
+            if hf is not None:
+                left = all_pages[hf[0]].body_left
+                yield from _fragment_pieces(hf[0], hf[1].fragments, left, hf[1].y)
+                return
+            at = ctl._footnote_page(ctl.pos.para_id)
+            area = all_pages[at].footnote_area if at is not None else None
+            if at is not None and area is not None:
+                yield from _fragment_pieces(at, area.fragments, all_pages[at].body_left, area.y)
+            return
+        for i in pages:
+            page = all_pages[i]
             for region in page.regions:
                 for col in region.columns:
-                    for frag in col.fragments:
-                        yield i, frag, page.body_left + col.left, page.body_top + col.top + frag.top
+                    yield from _fragment_pieces(
+                        i, col.fragments, page.body_left + col.left, page.body_top + col.top
+                    )
+
+    def _pages_of(self, table: Table) -> list[int]:
+        """The pages ``table`` is on, however many."""
+        if id(table) not in self._table_pages:
+            ids = {pid for row in table.rows for cell in row.cells for pid in paragraph_ids(cell)}
+            pages = {page for pid in ids for page in self.ctl._find_para_pages(pid)}
+            self._table_pages[id(table)] = sorted(pages)
+        return self._table_pages[id(table)]
 
     def _layouts(self, table: Table) -> list[tuple[int, TableLayout, float, float]]:
         """Each part of ``table`` on the pages, with its page and place."""
@@ -202,9 +254,9 @@ class _Walker:
                         if isinstance(item, TableLayout):
                             search(page, item, ix, iy)
 
-        for page, frag, x, y in self._fragments():
-            if frag.table_layout is not None:
-                search(page, frag.table_layout, x + frag.table_layout.x, y)
+        for page, para, laid, x, y in self._pieces(self._pages_of(table)):
+            if para is None:
+                search(page, laid, x, y)
         return out
 
     @staticmethod
@@ -243,9 +295,9 @@ class _Walker:
 
     def _body_stops(self, para: Paragraph) -> list[_Stop]:
         stops: list[_Stop] = []
-        for page, frag, x, y in self._fragments():
-            if frag.paragraph is not None and frag.paragraph.id == para.id:
-                self._add_lines(stops, page, para, frag.lines, x, y)
+        for page, found, lines, x, y in self._pieces(list(self.ctl._find_para_pages(para.id))):
+            if found is not None and found.id == para.id:
+                self._add_lines(stops, page, para, lines, x, y)
         return stops
 
     # -- where to go -----------------------------------------------------------------
@@ -299,8 +351,8 @@ class _Walker:
         return DocPos(first.id, 0) if first is not None else None
 
     def _beside(self, block: Paragraph | Table) -> DocPos | None:
-        """Into the block of the body after ``block``, or before it."""
-        blocks = self.ctl.doc.main.blocks
+        """Into the block of the story after ``block``, or before it."""
+        blocks = self.story.blocks if self.story is not None else []
         at = next((i for i, b in enumerate(blocks) if b is block), None)
         if at is None:
             return None
@@ -342,7 +394,7 @@ class _Walker:
     def step(self, pos: DocPos, page: int, y: float) -> DocPos | None:
         """Where the caret at ``pos``, drawn on ``page`` at ``y``, goes; None if nowhere."""
         inf = info(self.ctl.doc, pos.para_id)
-        if inf is None or inf["story"] is not self.ctl.doc.main:
+        if inf is None or not _is_laid_out(self.ctl, inf):
             return None
         parents = inf["parents"]
         para = inf["p"]
@@ -385,23 +437,31 @@ class _Walker:
         return self._beside(para)
 
 
-def in_body_table(ctl: CaretController) -> bool:
-    """Whether the caret is in a table of the body."""
+def _is_laid_out(ctl: CaretController, inf: dict[str, Any]) -> bool:
+    """Whether the lines of the story of ``inf`` can be walked: those of the body, a header,
+    footer or footnote, and the text of a shape."""
+    if inf["story"] is ctl.doc.main or inf.get("owner") is not None:
+        return True
+    return any(inf["story"] is s for s in (*ctl.doc.hf.values(), *ctl.doc.fn.values()))
+
+
+def in_table(ctl: CaretController) -> bool:
+    """Whether the caret is in a table that Up and Down can cross row by row."""
     inf = info(ctl.doc, ctl.pos.para_id)
-    return bool(inf and inf["parents"] and inf["story"] is ctl.doc.main)
+    return bool(inf and inf["parents"] and _is_laid_out(ctl, inf))
 
 
 def in_floating_table(ctl: CaretController, pos: DocPos) -> bool:
-    """Whether ``pos`` is in a table of the body that text wraps around."""
+    """Whether ``pos`` is in a table that text wraps around."""
     inf = info(ctl.doc, pos.para_id)
     return bool(inf and inf["parents"] and inf["parents"][0]["tbl"].tbl_pr.tblp is not None)
 
 
 def line_edge(ctl: CaretController, page: int, y: float, end: bool) -> DocPos | None:
     """Home or End for the caret drawn on ``page`` at height ``y``; None outside the body."""
-    return _Walker(ctl, page, 0.0, end).line_edge(ctl.pos, page, y, end)
+    return _Walker(ctl, 0.0, end).line_edge(ctl.pos, page, y, end)
 
 
 def vertical_step(ctl: CaretController, page: int, y: float, x: float, down: bool) -> DocPos | None:
     """The position one line up or down from the caret, drawn on ``page`` at height ``y``."""
-    return _Walker(ctl, page, x, down).step(ctl.pos, page, y)
+    return _Walker(ctl, x, down).step(ctl.pos, page, y)

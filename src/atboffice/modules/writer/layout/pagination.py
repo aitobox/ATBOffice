@@ -2947,6 +2947,12 @@ def _flow_section_blocks(
                                     needed_fn_h += (
                                         fn_pl.height + fn_pl.space_before + fn_pl.space_after
                                     )
+                                elif isinstance(fn_b, Table):
+                                    needed_fn_h += layout_table(
+                                        fn_b,
+                                        container_width=ctx.current_page.body_width,
+                                        doc=doc,
+                                    ).height
                                 elif isinstance(fn_b, str):
                                     needed_fn_h += 14.0
 
@@ -3256,6 +3262,21 @@ def _flow_section_blocks(
                                         )
                                         fn_cur_y += h_inc
                                         fn_added_h += h_inc
+                                    elif isinstance(fn_b, Table):
+                                        fn_tl = layout_table(
+                                            fn_b,
+                                            container_width=ctx.current_page.body_width,
+                                            doc=doc,
+                                        )
+                                        ctx.current_page.footnote_area.fragments.append(
+                                            PageFragment(
+                                                top=fn_cur_y,
+                                                height=fn_tl.height,
+                                                table_layout=fn_tl,
+                                            )
+                                        )
+                                        fn_cur_y += fn_tl.height
+                                        fn_added_h += fn_tl.height
                                 ctx.current_page.footnote_area.note_ids.append(fn_id)
                                 ctx.current_page.footnote_area.height += fn_added_h
                                 ctx.current_page.footnote_area.y = (
