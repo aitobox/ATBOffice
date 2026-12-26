@@ -26,6 +26,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     _local_tag,
     _resolve_path,
     emu_to_pt,
+    has_geometry,
     safe_float,
     safe_int,
 )
@@ -298,6 +299,10 @@ class PptxTextParserMixin:
             text_body = self._parse_text_body(tx_body) if tx_body is not None else None
             lst_el = _get_child(tx_body, "lstStyle") if tx_body is not None else None
 
+            geom, adj, custom_path = (
+                self._parse_geometry_with_adj(sp_pr) if has_geometry(sp_pr) else ("", None, None)
+            )
+
             placeholders.append(
                 PlaceholderTemplate(
                     type=ph_type,
@@ -309,6 +314,9 @@ class PptxTextParserMixin:
                     text_body=text_body,
                     custom_prompt=_get_attr(ph_elem, "hasCustomPrompt") in ("1", "true"),
                     lst_levels=self._parse_style_levels(lst_el) if lst_el is not None else {},
+                    geom=geom,
+                    adj=adj,
+                    custom_path=custom_path,
                 )
             )
         return placeholders

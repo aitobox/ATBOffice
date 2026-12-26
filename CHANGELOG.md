@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: A new slide shows the prompts of its layout in the layout's own style, so they can be read on dark designs, and typing starts in that style. An object that only touches an empty placeholder's prompt no longer hides it (#1033).
 - **Lectern (presentations)**: The status bar shows the name of the theme instead of "Master slideMaster1" (#1035).
 - **Lectern (presentations)**: Presentations with a video or sound open in PowerPoint again after saving. The poster's crop and the play and pause actions are kept (Epic #1038, #1039).
+- **Lectern (presentations)**: Pictures in a placeholder take their place, size and shape from the layout, and stay in the placeholder when saved (#1040).
 
 ## [1.5.0] - 2026-12-25
 

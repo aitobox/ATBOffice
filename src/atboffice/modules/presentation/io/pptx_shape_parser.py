@@ -24,6 +24,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     REL_MEDIA,
     REL_VIDEO,
     LayoutInfo,
+    PlaceholderTemplate,
     _diagram_color_style,
     _eval_guides,
     _get_attr,
@@ -35,6 +36,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     _mirror_in_group,
     _resolve_path,
     emu_to_pt,
+    has_geometry,
     safe_float,
     safe_int,
 )
@@ -232,7 +234,9 @@ class PptxShapeParserMixin:
                 group_fill=group_fill,
             )
         elif tag == "pic":
-            return self._parse_pic_element(elem, slide_path, rel_map, timing_map=timing_map)
+            return self._parse_pic_element(
+                elem, slide_path, rel_map, timing_map=timing_map, layout_info=layout_info
+            )
         elif tag == "graphicFrame":
             return self._parse_graphic_frame(
                 elem,
@@ -635,6 +639,7 @@ class PptxShapeParserMixin:
         slide_path: str,
         rel_map: dict[str, Any],
         timing_map: dict[str, PlaybackSettings] | None = None,
+        layout_info: LayoutInfo | None = None,
     ) -> Shape:
         """Parse <p:pic> image or multimedia element."""
         nv_pic_pr = _get_child(elem, "nvPicPr")
@@ -646,6 +651,12 @@ class PptxShapeParserMixin:
         sp_pr = _get_child(elem, "spPr")
         x, y, w, h, rot = self._parse_transform(sp_pr)
         flip_h, flip_v = self._parse_flip(sp_pr)
+
+        # A picture in a placeholder takes what its spPr leaves out from the layout, or from
+        # the master where the layout has no such placeholder of its own.
+        placeholder, templates = self._picture_placeholder(nv_pr, layout_info)
+        if placeholder is not None and (sp_pr is None or _get_child(sp_pr, "xfrm") is None):
+            x, y, w, h, rot = next((t.xfrm for t in templates if t.xfrm), (x, y, w, h, rot))
 
         # 1. Poster image embed relationship from <p:blipFill>/<a:blip>
         blip_fill = _get_child(elem, "blipFill")
@@ -775,10 +786,19 @@ class PptxShapeParserMixin:
             )
 
         media_key = poster_path or (media_item.media_path if media_item else None)
-        pic_line = self._parse_line(sp_pr)
+        inherited_line = next(
+            (t.line for t in templates if t.line and t.line.type != "none"), Line.none()
+        )
+        pic_line = self._parse_line(sp_pr, base_line=copy.deepcopy(inherited_line))
         pic_shadow = self._parse_shadow(sp_pr)
         pic_glow = self._parse_glow(sp_pr)
         pic_geom, pic_adj, pic_custom = self._parse_geometry_with_adj(sp_pr)
+        if placeholder is not None and not has_geometry(sp_pr):
+            shaped = next((t for t in templates if t.geom), None)
+            if shaped is not None:
+                pic_geom = shaped.geom
+                pic_adj = copy.deepcopy(shaped.adj)
+                pic_custom = copy.deepcopy(shaped.custom_path)
         wordart_spec: dict[str, Any] | None = None
         pic_ext_lst = _get_child(elem, "extLst")
         if pic_ext_lst is not None:
@@ -822,10 +842,37 @@ class PptxShapeParserMixin:
             contrast=pic_contrast,
             color_mode=pic_color_mode,
             wordart=wordart_spec,
+            placeholder=placeholder,
         )
+        if placeholder is not None:
+            # Lets the writer leave out an outline the slide never set itself.
+            setattr(pic, "_inherited_line", inherited_line.to_dict())
         if pic_scene3d is not None:
             setattr(pic, "scene3d", pic_scene3d)
         return pic
+
+    def _picture_placeholder(
+        self, nv_pr: ET.Element | None, layout_info: LayoutInfo | None
+    ) -> tuple[PlaceholderInfo | None, list[PlaceholderTemplate]]:
+        """The placeholder a picture fills, and those it inherits from, nearest first."""
+        ph_elem = _get_child(nv_pr, "ph") if nv_pr is not None else None
+        if ph_elem is None:
+            return None, []
+        placeholder = PlaceholderInfo(
+            type=_get_attr(ph_elem, "type", "obj") or "obj",
+            idx=safe_int(_get_attr(ph_elem, "idx", "0"), 0),
+            sz=_get_attr(ph_elem, "sz", "") or "",
+        )
+        if layout_info is None:
+            return placeholder, []
+        masters = layout_info.master.placeholders if layout_info.master else []
+        # A slide's placeholder is the layout's one with the same idx, whatever its type.
+        same_idx = (t for t in layout_info.placeholders if placeholder.idx == t.idx != 0)
+        found = (
+            next(same_idx, None) or self._match_layout_ph(layout_info.placeholders, placeholder),
+            self._match_master_ph(masters, placeholder.type),
+        )
+        return placeholder, [t for t in found if t is not None]
 
     @staticmethod
     def _parse_src_rect(blip_fill: ET.Element | None) -> dict[str, float] | None:
