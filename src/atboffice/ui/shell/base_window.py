@@ -71,10 +71,6 @@ class BaseOfficeWindow(QMainWindow):
     """Universal office window base class with document lifecycle and dirty tracking."""
 
     window_closed = Signal(QMainWindow)
-    #: An MCP agent connected or disconnected. Emitted from the server's own
-    #: thread, so the slot is reached through Qt's queued connection and the
-    #: status bar is only ever touched on the GUI thread.
-    agent_status_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -103,7 +99,6 @@ class BaseOfficeWindow(QMainWindow):
         self._session_hook_remover: Any | None = None
         self._session_observer_remover: Any | None = None
         self._agent_indicator: Any | None = None
-        self._agent_status_remover: Any | None = None
         self._ribbon_bar: Any | None = None
         self._ribbon_toolbar_host: Any | None = None
         self._classic_toolbar_visibility: dict[str, bool] = {}
@@ -998,6 +993,7 @@ class BaseOfficeWindow(QMainWindow):
         super().showEvent(event)
         if not getattr(self, "_initial_focus_done", False):
             self._initial_focus_done = True
+            self._ensure_agent_indicator()
             # After the window is laid out, so the toolbars can't grab focus first.
             QTimer.singleShot(0, self.focus_document)
 
@@ -1132,62 +1128,41 @@ class BaseOfficeWindow(QMainWindow):
     # -- the AI agent indicator -------------------------------------------------
 
     def _ensure_agent_indicator(self) -> None:
-        """Put a quiet marker in the status bar for when an agent is connected."""
+        """Put the MCP field into the status bar, left of the permanent fields there.
+
+        The field follows the server and every tool call by itself.
+        """
         if self._agent_indicator is not None:
             return
         bar = self.statusBar()
         if bar is None or not hasattr(bar, "addPermanentWidget"):
             return
-        from PySide6.QtWidgets import QLabel
-
-        label = QLabel("", self)
-        label.setObjectName("agentIndicator")
-        label.hide()
-        bar.addPermanentWidget(label)
-        self._agent_indicator = label
-
         try:
-            from atboffice.mcp.server import get_local_server
+            from atboffice.ui.components.mcp_status_widget import McpStatusWidget
 
-            server = get_local_server()
-            self.agent_status_changed.connect(self._on_agent_status)
-            self._agent_status_remover = server.add_status_listener(self.agent_status_changed.emit)
-            self._on_agent_status(server.status())
+            indicator = McpStatusWidget(self)
         except Exception:
-            logger.debug("No in-app MCP server to watch", exc_info=True)
+            logger.exception("Could not show the MCP state in %s", self.app_name)
+            return
+        self._agent_indicator = indicator
+        if hasattr(bar, "add_leading_permanent"):
+            bar.add_leading_permanent(indicator)
+        else:
+            bar.addPermanentWidget(indicator)
+            bar.setSizeGripEnabled(False)
+        indicator.fit_into(bar)
 
-    def _on_agent_status(self, status: Any) -> None:
-        """Show or hide the indicator as agents connect and disconnect."""
-        label = self._agent_indicator
-        if label is None or not is_alive(label):
-            return
-        connected = int(getattr(status, "agents_connected", 0) or 0)
-        if connected <= 0:
-            label.hide()
-            return
-        label.setText(safe_tr("AI 助手已连接"))
-        label.setToolTip(safe_tr("正在监听 {0}", getattr(status, "url", "")))
-        label.show()
+    def show_mcp_console(self) -> Any:
+        """Tools > AI Assistant (MCP) Console."""
+        from atboffice.ui.components.mcp_controller import show_mcp_console
+
+        return show_mcp_console()
 
     def _show_agent_activity(self) -> None:
-        """Say that an agent is editing right now, then fall back to connected."""
-        label = self._agent_indicator
-        if label is None or not is_alive(label):
-            return
-        label.setText(safe_tr("AI 助手正在编辑"))
-        label.show()
-
-        def restore() -> None:
-            if not is_alive(label):
-                return
-            try:
-                from atboffice.mcp.server import get_local_server
-
-                self._on_agent_status(get_local_server().status())
-            except Exception:
-                label.hide()
-
-        QTimer.singleShot(2000, restore)
+        """Say that an agent has just edited this document."""
+        indicator = self._agent_indicator
+        if indicator is not None and is_alive(indicator):
+            indicator.show_editing()
 
     def _close_session(self) -> None:
         """Let go of the document session when the window goes away."""
@@ -1196,7 +1171,6 @@ class BaseOfficeWindow(QMainWindow):
         for attribute in (
             "_session_hook_remover",
             "_session_observer_remover",
-            "_agent_status_remover",
         ):
             remover = getattr(self, attribute, None)
             setattr(self, attribute, None)
@@ -2288,6 +2262,8 @@ class BaseOfficeWindow(QMainWindow):
     def retranslate_ui(self) -> None:
         """Update localized UI strings when application language changes."""
         self.update_window_title()
+        if self._agent_indicator is not None and is_alive(self._agent_indicator):
+            self._agent_indicator.retranslate_ui()
         if self.task_pane_dock is not None:
             self.task_pane_dock.retranslate_ui()
         if getattr(self, "context_pane_controller", None) is not None:

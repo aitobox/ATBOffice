@@ -33,7 +33,6 @@ def auto_start() -> bool:
     first window is not held up. A port that is taken is reported through the
     server's status, not raised. Returns whether a start was attempted.
     """
-    global _starting
     from atboffice.core.settings import get_app_settings
 
     # Cheap check first: an installation that never enabled MCP loads nothing.
@@ -44,29 +43,41 @@ def auto_start() -> bool:
         logger.info("The Mac App Store build does not run the in-app MCP server")
         return False
 
+    start_in_background(
+        int(settings.get_value("mcp/port", 7345)),
+        restrict=bool(settings.get_value("mcp/restrict_to_open_documents", False)),
+    )
+    return True
+
+
+def start_in_background(port: int, *, restrict: bool) -> None:
+    """Start the server on ``port`` without holding up the GUI thread, which calls this.
+
+    Whoever watches the server's status hears how it went; a missing SDK is
+    reported there too.
+    """
+    global _starting
     from atboffice.control.commands import get_command_bus
     from atboffice.mcp.server import get_local_server, mcp_available
 
     # The commands load Qt-side modules; do that here, on the GUI thread, so the
     # server's thread only ever finds them ready.
     get_command_bus()
-    server = get_local_server(port=int(settings.get_value("mcp/port", 7345)))
-    server.set_restrict_to_open_documents(
-        bool(settings.get_value("mcp/restrict_to_open_documents", False))
-    )
+    server = get_local_server(port=port)
+    server.set_restrict_to_open_documents(restrict)
 
     def run() -> None:
         try:
             if mcp_available():
                 server.start()
             else:
-                logger.warning("The MCP SDK is not installed; the in-app server stays off")
-        except Exception:
+                server.report_problem('pip install "atboffice[mcp]"')
+        except Exception as err:
             logger.exception("Could not start the in-app MCP server")
+            server.report_problem(str(err) or type(err).__name__)
 
     _starting = threading.Thread(target=run, name="atboffice-mcp-start", daemon=True)
     _starting.start()
-    return True
 
 
 def shut_down() -> None:

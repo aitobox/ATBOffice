@@ -545,6 +545,7 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_protect, "protectWorkbook", "tools_protect_workbook_menu")
         menu_tools.addSeparator()
 
+        self._reg_act(menu_tools, "tools_mcp_console")
         self._reg_act(menu_tools, "tools_options", "tools_options")
 
         # 7. App-specific standalone menu instances (prepared but dynamically mounted)
@@ -734,6 +735,7 @@ class MacMenuBar(QMenuBar):
 
         connect_if("theme_selector", "show_theme_dialog")
 
+        connect_if("tools_mcp_console", "show_mcp_console")
         connect_if("tools_options", "show_options_dialog")
         connect_if("tools_goal_seek", "open_goal_seek")
         connect_if("tools_solver", "open_solver")
@@ -1054,6 +1056,10 @@ class MacMenuBar(QMenuBar):
             "tools_language": (
                 _src("语言选择…"),
                 _src("配置文本校对及界面显示语言"),
+            ),
+            "tools_mcp_console": (
+                _src("AI 助手（MCP）控制台…"),
+                _src("启动或停止 MCP 服务器，查看 AI 助手的操作记录并配置客户端"),
             ),
             "tools_options": (
                 _src("选项…"),

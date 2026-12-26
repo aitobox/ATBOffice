@@ -755,6 +755,7 @@ class StartCenterWindow(BaseOfficeWindow):
             "new",
             "open",
             "close",
+            "tools_mcp_console",
             "tools_options",
             "theme_apple",
             "theme_luna_blue",
@@ -782,6 +783,7 @@ class StartCenterWindow(BaseOfficeWindow):
         registry.set_handler("new", self._on_nav_templates_clicked)
         registry.set_handler("open", self.open_file_dialog)
         registry.set_handler("close", self.close)
+        registry.set_handler("tools_mcp_console", self.show_mcp_console)
         registry.set_handler("tools_options", self._on_settings_clicked)
         registry.set_handler("about", self.show_about)
         registry.set_handler("help", self.show_help)

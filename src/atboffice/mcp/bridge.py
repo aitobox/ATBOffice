@@ -59,7 +59,7 @@ DRAIN_TIMEOUT_S = 10.0
 
 _GONE = (
     "The ATBOffice desktop MCP server is no longer reachable. Turn it on again in "
-    "ATBOffice (Tools > Options > AI Assistant) and reconnect this MCP server, or run "
+    "ATBOffice (Tools > AI Assistant (MCP) Console) and reconnect this MCP server, or run "
     "`atboffice --mcp --headless` to work on files without the desktop application."
 )
 _MAYBE_DONE = " The request was already sent, so check whether it took effect before repeating it."

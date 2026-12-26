@@ -20,6 +20,7 @@ Two transports:
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -394,7 +395,8 @@ class LocalMcpServer:
         self._thread: threading.Thread | None = None
         self._uvicorn: Any = None
         self._lock = threading.RLock()
-        self._agents = 0
+        self._connections: dict[str, int] = {}
+        self._anonymous = itertools.count(1)
         self._listeners: list[Callable[[LocalServerStatus], None]] = []
         #: The port really bound, which differs from ``port`` when that is 0.
         self._bound_port = 0
@@ -421,7 +423,7 @@ class LocalMcpServer:
             host=self.host if self.running else "",
             port=self._bound_port if self.running else 0,
             token=self._token,
-            agents_connected=self._agents,
+            agents_connected=len(self._connections),
             last_error=self._last_error,
             restrict_to_open_documents=self._restrict_to_open_documents,
         )
@@ -463,16 +465,31 @@ class LocalMcpServer:
             except Exception:
                 logger.exception("MCP status listener failed")
 
-    def agent_connected(self) -> None:
-        """An agent opened a connection; the status bar says so."""
-        with self._lock:
-            self._agents += 1
-        self._notify()
+    def agent_connected(self, session: str | None = None) -> str:
+        """An agent opened a connection; the status bar says so.
 
-    def agent_disconnected(self) -> None:
-        """An agent's connection closed."""
+        One agent may hold several connections, a stream it listens on and the
+        call it is making; they count once when they name the same ``session``.
+        Returns the key to pass to :meth:`agent_disconnected`.
+        """
         with self._lock:
-            self._agents = max(0, self._agents - 1)
+            key = session or f"anonymous-{next(self._anonymous)}"
+            self._connections[key] = self._connections.get(key, 0) + 1
+            changed = self._connections[key] == 1
+        if changed:
+            self._notify()
+        return key
+
+    def agent_disconnected(self, key: str | None = None) -> None:
+        """An agent's connection closed; the latest one when ``key`` is omitted."""
+        with self._lock:
+            if key is None:
+                key = next(reversed(self._connections), "")
+            left = self._connections.get(key, 0) - 1
+            if left > 0:
+                self._connections[key] = left
+                return
+            self._connections.pop(key, None)
         self._notify()
 
     # -- lifecycle -------------------------------------------------------------
@@ -567,12 +584,18 @@ class LocalMcpServer:
             thread.join(timeout=0.02)
             get_command_bus().run_waiting_calls()
 
+    def report_problem(self, problem: str) -> None:
+        """Say why the server could not be started, to whoever watches its status."""
+        logger.warning("The in-app MCP server did not start: %s", problem)
+        self._last_error = problem
+        self._notify()
+
     def _forget_run(self) -> None:
         """Clear everything that belonged to one run of the server."""
         self._uvicorn = None
         self._thread = None
         self._token = ""
-        self._agents = 0
+        self._connections.clear()
         self._bound_port = 0
 
     def _publish(self) -> None:
@@ -702,13 +725,14 @@ class TokenGuard:
         if kind == "http" and scope.get("path") == discovery.HEALTH_PATH:
             await self._answer_health(send)
             return
-        self.server.agent_connected()
+        named = dict(scope.get("headers") or ()).get(b"mcp-session-id", b"")
+        agent = self.server.agent_connected(named.decode("latin-1"))
         transport = telemetry.current_transport.set(self._transport(scope))
         try:
             await self.app(scope, receive, send)
         finally:
             telemetry.current_transport.reset(transport)
-            self.server.agent_disconnected()
+            self.server.agent_disconnected(agent)
 
     def _authorised(self, scope: Any) -> bool:
         """Whether the request carries this run's token."""
