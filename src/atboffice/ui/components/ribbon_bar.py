@@ -230,6 +230,9 @@ class RibbonGroupWidget(QWidget):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(5, 4, 5, 4)
         outer.setSpacing(5)
+        self._outer_layout = outer
+        self._is_tight = False
+        self._needs_layout = False
 
         self._content_col = QWidget(self)
         self._content_layout = QVBoxLayout(self._content_col)
@@ -311,6 +314,36 @@ class RibbonGroupWidget(QWidget):
     def is_folded(self) -> bool:
         """Return whether this group is currently folded to a single drop button."""
         return self._is_folded
+
+    def set_tight(self, tight: bool) -> None:
+        """Draw the group with little space around its buttons, or with the usual space."""
+        if self._is_tight == tight:
+            return
+        self._is_tight = tight
+        self._needs_layout = True
+        side = 2 if tight else 5
+        self._outer_layout.setContentsMargins(side, 4, side, 4)
+        self._outer_layout.setSpacing(side)
+        self._body_layout.setSpacing(2 if tight else 4)
+        # The next sizeHint() must count this; Qt would only pass it up with an event.
+        for layout in (self._body_layout, self._content_layout, self._outer_layout):
+            layout.invalidate()
+        self.updateGeometry()
+
+    def settle(self) -> None:
+        """Lay out now after :meth:`set_tight`, outermost first.
+
+        Left to Qt's events the new spacing would reach the buttons several turns of
+        the event loop later, and they would show cut off until then.
+        """
+        if not self._needs_layout:
+            return
+        self._needs_layout = False
+        for widget in (self, *self.findChildren(QWidget)):
+            layout = widget.layout()
+            if layout is not None:
+                layout.invalidate()
+                layout.activate()
 
     def _resolve_fold_icon(self) -> QIcon:
         if self.group_spec.icon:
@@ -1319,18 +1352,37 @@ class RibbonBar(QWidget):
             self._pin_btn.setToolTip(safe_tr("折叠功能区 (Ctrl+F1)"))
 
     def fit_groups(self) -> None:
-        """Fold groups from right to left when viewport narrows below total group width."""
+        """Fold groups from right to left when viewport narrows below total group width.
+
+        Groups first give up the space around their buttons, so a window only a little
+        too narrow (a high-resolution screen at 200%) still shows every command (#1028).
+        """
         groups = self._groups_by_tab.get(self._current_tab_id)
         if not groups:
             return
         for g in groups:
             g.set_folded(False)
+            g.set_tight(False)
         avail = self._panel_stack.width() or max(self.width() - 24, 0)
-        if avail <= 0:
+        if avail > 0:
+            self._fit_into(groups, avail)
+        panel = groups[0].parentWidget()
+        if panel is not None and panel.layout() is not None:
+            panel.layout().activate()
+        for g in groups:
+            g.settle()
+
+    @staticmethod
+    def _fit_into(groups: list[RibbonGroupWidget], avail: int) -> None:
+        def needed() -> int:
+            return sum(g.sizeHint().width() for g in groups) + max(0, len(groups) - 1) * 2
+
+        if needed() <= avail:
             return
+        for g in groups:
+            g.set_tight(True)
         for i in range(len(groups) - 1, 0, -1):
-            needed = sum(g.sizeHint().width() for g in groups) + max(0, len(groups) - 1) * 2
-            if needed <= avail:
+            if needed() <= avail:
                 break
             groups[i].set_folded(True)
 

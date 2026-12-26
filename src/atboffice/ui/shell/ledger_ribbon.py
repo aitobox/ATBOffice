@@ -512,7 +512,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="单元格",
                     en_label="Cells",
                     items=(
-                        "insertCellsMenu",
+                        RibbonItemSpec(cmd="insertCellsMenu", label="插入"),
                         "deleteCellsMenu",
                         RibbonItemSpec(cmd="format_cells", label="格式"),
                     ),
@@ -521,36 +521,27 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="编辑",
                     en_label="Editing",
                     items=(
+                        # Stacked with their names, as in Excel 2010 (#1028)
                         RibbonItemSpec(
-                            row=(
-                                RibbonItemSpec(
-                                    cmd="autoSum",
-                                    size="small",
-                                    label="求和",
-                                    split=True,
-                                    menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
-                                ),
-                                RibbonItemSpec(cmd="fillDown", size="small", label="填充"),
-                            )
+                            cmd="autoSum",
+                            label="求和",
+                            split=True,
+                            menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
                         ),
+                        RibbonItemSpec(cmd="fillDown", label="填充"),
                         RibbonItemSpec(
-                            row=(
-                                RibbonItemSpec(
-                                    label="清除",
-                                    icon="eraser",
-                                    size="small",
-                                    drop=True,
-                                    menu_builder=_menu_actions(
-                                        window,
-                                        (
-                                            "clearAll",
-                                            "clearFormats",
-                                            "clearContents",
-                                            "clearComments",
-                                        ),
-                                    ),
+                            label="清除",
+                            icon="eraser",
+                            drop=True,
+                            menu_builder=_menu_actions(
+                                window,
+                                (
+                                    "clearAll",
+                                    "clearFormats",
+                                    "clearContents",
+                                    "clearComments",
                                 ),
-                            )
+                            ),
                         ),
                         RibbonItemSpec(
                             label="排序和筛选",

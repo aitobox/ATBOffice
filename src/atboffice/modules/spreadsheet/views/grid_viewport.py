@@ -59,6 +59,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
     SheetDataModel,
 )
+from atboffice.utils.font_registry import worksheet_family
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.views.editor_controller import (
@@ -1202,7 +1203,7 @@ class GridViewport(
             if r.vert_align in ("subscript", "superscript"):
                 sz = max(1.0, sz * 0.7)
 
-            rf = QFont(fam, int(sz) if isinstance(sz, int) else round(sz))
+            rf = QFont(worksheet_family(fam), int(sz) if isinstance(sz, int) else round(sz))
             if isinstance(sz, float):
                 rf.setPointSizeF(sz * self._print_font_factor)
             rf.setBold(r.bold if r.bold is not None else cell.bold)
