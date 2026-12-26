@@ -77,7 +77,8 @@ class FloatingObject:
 
     id: int = 1
     name: str = "Shape 1"
-    kind: str = "rect"  # "rect", "roundRect", "oval", "arrow", "line", "textbox", "image", "chart"
+    # "rect", "roundRect", "oval", "arrow", "line", "textbox", "image", "chart", "diagram"
+    kind: str = "rect"
     anchor_type: AnchorType = AnchorType.TWO_CELL
     from_point: CellAnchorPoint = field(default_factory=CellAnchorPoint)
     to_point: CellAnchorPoint = field(default_factory=CellAnchorPoint)
@@ -149,6 +150,9 @@ class FloatingObject:
     group_frac: tuple[float, float, float, float] | None = None
     # Excel 2010 slicer (kind "slicer"): an io.xlsx_slicers.SlicerInfo
     slicer: Any = None
+    # SmartArt (kind "diagram", drawn from ``children``) and other graphic frames we do not
+    # edit: {"xml", "part": its drawing part, "rids": relationships of that part it needs}
+    frame: dict[str, Any] | None = None
     # Picture adjustments made here: the picture before them, and what is applied to it
     # ("brightness", "contrast", "recolor", "effect"). A save keeps only the result.
     image_original: bytes | None = None

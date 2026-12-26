@@ -732,7 +732,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         draw_text: bool = True,
     ) -> None:
         """Render a single floating object on canvas."""
-        if obj.kind == "group":
+        if obj.kind in ("group", "diagram"):
             if obj.glow or obj.shadow:
                 from atboffice.modules.spreadsheet.views.object_painting import group_outline
 

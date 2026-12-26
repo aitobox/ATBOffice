@@ -8,7 +8,7 @@ the reopen and similarity figures the issues ask for still need a run on Windows
 | Issue | Subject | Status |
 |---|---|---|
 | #1054 | Array (CSE) formulas | done: a file's array owns its range from loading on, and moves with rows and columns; `#SPILL!`/`#CALC!` are saved as `#VALUE!` |
-| #1055 | SmartArt | in progress |
+| #1055 | SmartArt | done: drawn from the stored drawing, else laid out from the data by code shared with Quire; frames we cannot edit are written back as they were |
 | #1056 | Gradients, hatches, diagonals, `&K`, `rPr` order | to do |
 | #1057 | 3-D pie, custom labels | to do |
 | #1058 | Data bar `autoMin`/`autoMax` | to do |

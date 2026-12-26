@@ -14,20 +14,18 @@ like the original ``smartArtFromData``.
 from __future__ import annotations
 
 import logging
-import math
 import re
 from collections.abc import Mapping
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.diagram_data import layout_data_model
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.dml import (
-    COLOR_TAGS,
     DmlFill,
     child,
     first_color,
     local_name,
-    resolve_color,
 )
 from atboffice.drawing.shape_style import (
     DmlLine,
@@ -213,70 +211,6 @@ def _run_props(r_pr: ET.Element | None, theme: Mapping[str, str]) -> RunProperti
 # ---------------------------------------------------------------------------
 
 
-def _pick_list_color(lst: ET.Element, idx: int, count: int, theme: Mapping[str, str]) -> str | None:
-    """Pick the color a ``dgm:*ClrLst`` gives the ``idx``-th of ``count`` shapes.
-
-    ``repeat`` keeps the last color for later shapes, ``cycle`` wraps around and ``span``
-    spreads the list over all shapes (the nearest stop is used, without blending).
-    """
-    colors = [
-        res[0]
-        for c in lst
-        if local_name(c.tag) in COLOR_TAGS and (res := resolve_color(c, theme)) is not None
-    ]
-    if not colors:
-        return None
-    n = len(colors)
-    meth = lst.get("meth", "repeat") or "repeat"
-    if meth == "cycle":
-        return colors[idx % n]
-    if meth == "span" and n > 1 and count > 1:
-        return colors[min(n - 1, round(idx * (n - 1) / (count - 1)))]
-    return colors[min(max(idx, 0), n - 1)]
-
-
-def smartart_text_colors(
-    data: ET.Element | None, colors: ET.Element | None, theme: Mapping[str, str]
-) -> dict[str, str]:
-    """Map each presentation point's ``modelId`` to its text color from the colors part.
-
-    The text fill of a diagram shape comes from the colors definition
-    (``dgm:styleLbl/dgm:txFillClrLst``) for the point's ``presStyleLbl``. Word paints with
-    it even when the cached drawing's ``fontRef`` names another color (tdf#54095, where the
-    drawing says ``lt1`` on a white box and Word shows ``dk2`` text).
-    """
-    if data is None or colors is None:
-        return {}
-    tx_fill: dict[str, ET.Element] = {}
-    for lbl in colors.iter():
-        if local_name(lbl.tag) != "styleLbl":
-            continue
-        lst = child(lbl, "txFillClrLst")
-        if lst is not None and len(lst):
-            tx_fill[lbl.get("name", "")] = lst
-    if not tx_fill:
-        return {}
-    out: dict[str, str] = {}
-    for pt in data.iter():
-        if local_name(pt.tag) != "pt" or pt.get("type") != "pres":
-            continue
-        pr_set = child(pt, "prSet")
-        if pr_set is None:
-            continue
-        lst = tx_fill.get(pr_set.get("presStyleLbl", "") or "")
-        if lst is None:
-            continue
-        try:
-            idx = int(pr_set.get("presStyleIdx", "0") or "0")
-            cnt = int(pr_set.get("presStyleCnt", "1") or "1")
-        except ValueError:
-            idx, cnt = 0, 1
-        color = _pick_list_color(lst, idx, cnt, theme)
-        if color:
-            out[pt.get("modelId", "")] = color
-    return out
-
-
 def _sp_to_shape(
     sp: ET.Element, theme: Mapping[str, str], text_colors: Mapping[str, str] | None = None
 ) -> ShapeChild | None:
@@ -368,58 +302,6 @@ def smartart_from_drawing(
 # ---------------------------------------------------------------------------
 
 
-class _Node:
-    __slots__ = ("id", "type", "text", "kids")
-
-    def __init__(self, node_id: str, node_type: str, text: str) -> None:
-        self.id = node_id
-        self.type = node_type
-        self.text = text
-        self.kids: list[_Node] = []
-
-
-def _data_nodes(data: ET.Element) -> list[_Node]:
-    """Top-level nodes of a ``dgm:dataModel`` with their children, in source order."""
-    pts: dict[str, _Node] = {}
-    for pt in data.iter():
-        if local_name(pt.tag) != "pt":
-            continue
-        typ = pt.get("type", "node") or "node"
-        if typ not in ("node", "doc"):
-            continue
-        t_el = child(pt, "t")
-        text = ""
-        if t_el is not None:
-            paras = [
-                "".join(t.text or "" for t in ap.iter() if local_name(t.tag) == "t")
-                for ap in t_el
-                if local_name(ap.tag) == "p"
-            ]
-            text = " ".join(paras).strip()
-        pts[pt.get("modelId", "")] = _Node(pt.get("modelId", ""), typ, text)
-
-    parent: dict[str, _Node] = {}
-    links: dict[str, list[tuple[int, _Node]]] = {}
-    for cxn in data.iter():
-        if local_name(cxn.tag) != "cxn" or (cxn.get("type", "parOf") or "parOf") != "parOf":
-            continue
-        src, dst = pts.get(cxn.get("srcId", "")), pts.get(cxn.get("destId", ""))
-        if src is None or dst is None:
-            continue
-        try:
-            order = int(cxn.get("srcOrd", "0") or "0")
-        except ValueError:
-            order = 0
-        links.setdefault(src.id, []).append((order, dst))
-        parent[dst.id] = src
-    for node in pts.values():
-        node.kids = [n for _, n in sorted(links.get(node.id, []), key=lambda t: t[0])]
-    root = next((n for n in pts.values() if n.type == "doc"), None)
-    if root is not None:
-        return root.kids
-    return [n for n in pts.values() if n.id not in parent]
-
-
 def _text_story(lines: list[str], size: float, bullets: bool) -> Story:
     blocks = []
     for k, text in enumerate(lines):
@@ -443,97 +325,33 @@ def smartart_from_data(
     theme: Mapping[str, str],
 ) -> ShapeItem | None:
     """Lay out a SmartArt data model without a stored drawing (``None`` if it has no nodes)."""
-    tops = _data_nodes(data)
-    if not tops or width <= 0 or height <= 0:
+    boxes = layout_data_model(data, layout_id, width, height)
+    if not boxes:
         return None
     accent = theme.get("accent1", "#4F81BD")
     fill = DmlFill(kind="solid", color=accent, alpha=1.0)
     line = DmlLine(visible=True, color="#FFFFFF", width=1.5)
     group = ShapeItem(width=width, height=height, fill=DmlFill(kind="none"), line=DmlLine())
-
-    def box(
-        x: float,
-        y: float,
-        bw: float,
-        bh: float,
-        text: str,
-        sub: list[str] | None,
-        geom: str = "roundRect",
-    ) -> None:
-        lines = [t for t in [text, *(sub or [])] if t]
-        longest = max([4, *(len(t) for t in lines)])
-        size = max(7.0, min(18.0, bh / (len(lines) * 1.6 + 0.6), bw / longest * 1.7))
-        shape = ShapeItem(
-            width=bw,
-            height=bh,
-            geometry=geom,
-            fill=fill,
-            line=line,
-            story=_text_story(lines, size, bool(sub)),
-            insets=(4.0, 3.0, 4.0, 3.0),
-            v_anchor="ctr",
-            text_color="#FFFFFF",
-        )
-        group.children.append(ShapeChild(item=shape, x=x, y=y))
-
-    def arrow(x: float, y: float, aw: float, ah: float) -> None:
-        shape = ShapeItem(
-            width=aw,
-            height=ah,
-            geometry="rightArrow",
-            fill=DmlFill(kind="solid", color=accent, alpha=0.45),
-            line=DmlLine(),
-        )
-        group.children.append(ShapeChild(item=shape, x=x, y=y))
-
-    kind = (layout_id or "").lower()
-    n = len(tops)
-    w, h = width, height
-    if re.search(r"process|chevron|arrow", kind):
-        gap = min(w / (n * 4), 30.0)
-        bw = (w - gap * (n - 1)) / n
-        bh = min(h, bw * 0.75)
-        y = (h - bh) / 2
-        for i, node in enumerate(tops):
-            box(i * (bw + gap), y, bw, bh, node.text, [k.text for k in node.kids])
-            if i < n - 1:
-                arrow(i * (bw + gap) + bw + gap * 0.15, h / 2 - gap * 0.35, gap * 0.7, gap * 0.7)
-    elif "cycle" in kind:
-        r = min(w, h) / 2
-        bw = min(r * 0.8, (2 * math.pi * r * 0.55) / n)
-        bh = bw * 0.6
-        for i, node in enumerate(tops):
-            a = -math.pi / 2 + i * 2 * math.pi / n
-            box(
-                w / 2 + (r - bw / 2) * math.cos(a) - bw / 2,
-                h / 2 + (r - bh / 2) * math.sin(a) - bh / 2,
-                bw,
-                bh,
-                node.text,
-                None,
-                "ellipse",
+    for box in boxes:
+        if box.is_arrow:
+            shape = ShapeItem(
+                width=box.w,
+                height=box.h,
+                geometry=box.geometry,
+                fill=DmlFill(kind="solid", color=accent, alpha=0.45),
+                line=DmlLine(),
             )
-    elif re.search(r"hierarchy|orgchart", kind):
-        levels: list[list[_Node]] = []
-
-        def walk(node: _Node, depth: int) -> None:
-            while len(levels) <= depth:
-                levels.append([])
-            levels[depth].append(node)
-            for k in node.kids:
-                walk(k, depth + 1)
-
-        for t in tops:
-            walk(t, 0)
-        lh = h / len(levels)
-        for depth, row in enumerate(levels):
-            bw = min(w / len(row) * 0.85, w * 0.3)
-            gap = (w - bw * len(row)) / (len(row) + 1)
-            for i, node in enumerate(row):
-                box(gap + i * (bw + gap), depth * lh + lh * 0.12, bw, lh * 0.7, node.text, None)
-    else:
-        gap = min(h / (n * 6), 8.0)
-        bh = (h - gap * (n - 1)) / n
-        for i, node in enumerate(tops):
-            box(0.0, i * (bh + gap), w, bh, node.text, [k.text for k in node.kids])
+        else:
+            shape = ShapeItem(
+                width=box.w,
+                height=box.h,
+                geometry=box.geometry,
+                fill=fill,
+                line=line,
+                story=_text_story(box.lines, box.font_size, box.bullets),
+                insets=(4.0, 3.0, 4.0, 3.0),
+                v_anchor="ctr",
+                text_color="#FFFFFF",
+            )
+        group.children.append(ShapeChild(item=shape, x=box.x, y=box.y))
     return group

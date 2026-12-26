@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +32,7 @@ from atboffice.modules.spreadsheet.io.xlsx_comments import (
     vml_has_non_note_shapes,
     vml_without_notes,
 )
+from atboffice.modules.spreadsheet.io.xlsx_diagrams import frame_xml
 from atboffice.modules.spreadsheet.io.xlsx_drawing_patch import patched_drawing
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
@@ -2142,11 +2143,15 @@ def _patch_page_setup(xml: str, sheet: Any) -> str:
 _GROUP_CHILD_EXTENT = 1_000_000  # virtual child coordinate space for written groups
 
 
-def _iter_drawings(drawings: list[Any]) -> Iterator[Any]:
-    """Yield drawings depth-first, including the children of group shapes."""
+def _iter_drawings(drawings: list[Any], whole: Container[int] = ()) -> Iterator[Any]:
+    """Yield drawings depth-first, including the children of group shapes.
+
+    The children of an object whose ``id()`` is in ``whole`` are left out.
+    """
     for obj in drawings:
         yield obj
-        yield from _iter_drawings(getattr(obj, "children", None) or [])
+        if id(obj) not in whole:
+            yield from _iter_drawings(getattr(obj, "children", None) or [])
 
 
 def _hex6(color: str | None, default: str) -> str:
@@ -2399,7 +2404,7 @@ def _object_xml(
             "</xdr:graphicFrame>"
         )
 
-    if obj.kind == "group":
+    if obj.kind in ("group", "diagram"):
         ext = _GROUP_CHILD_EXTENT
         own = (
             _group_child_xfrm(obj)
@@ -2468,8 +2473,13 @@ def _serialize_drawings(
     image_rids: dict[int, str],
     chart_rids: dict[int, str] | None = None,
     link_rids: dict[int, str] | None = None,
+    frames: Container[int] = (),
 ) -> bytes:
-    """Serialize sheet drawings into SpreadsheetML DrawingML (xl/drawings/drawingN.xml)."""
+    """Serialize sheet drawings into SpreadsheetML DrawingML (xl/drawings/drawingN.xml).
+
+    ``frames`` holds the ``id()`` of each object written as the graphic frame it was read
+    from. SmartArt without its parts (a copy, say) is written as a group of its shapes.
+    """
     parts = [
         XML_HEADER,
         f'<xdr:wsDr xmlns:xdr="{NS_XDR}" xmlns:a="{NS_A}">',
@@ -2489,6 +2499,8 @@ def _serialize_drawings(
         if obj.kind == "slicer":
             # Slicers need their slicer and cache parts, which are not regenerated;
             # they survive a save only while the drawing part is kept as it was.
+            continue
+        if obj.kind == "diagram" and id(obj) not in frames and not obj.children:
             continue
         f_col = obj.from_point.col
         f_col_off = obj.from_point.col_off * 9525
@@ -2526,9 +2538,12 @@ def _serialize_drawings(
                 f"<xdr:row>{t_row}</xdr:row><xdr:rowOff>{t_row_off}</xdr:rowOff></xdr:to>"
             )
 
-        parts.append(
-            _object_xml(obj, image_rids, geom_map, chart_rids=chart_rids, link_rids=link_rids)
-        )
+        if id(obj) in frames:
+            parts.append(frame_xml(obj, (link_rids or {}).get(id(obj))))
+        else:
+            parts.append(
+                _object_xml(obj, image_rids, geom_map, chart_rids=chart_rids, link_rids=link_rids)
+            )
 
         parts.append(f"<xdr:clientData/></xdr:{tag}>")
 
@@ -3791,7 +3806,24 @@ def write_xlsx(
             link_rids: dict[int, str] = {}  # by id(): shapes in a group may share an id
             drawing_rels: list[tuple[str, str, str, str]] = []
             used_drawing_rids: set[str] = set()
-            for obj in _iter_drawings(sheet.drawings):
+            frames: set[int] = set()  # by id(): objects written as the frame they were
+            for obj in sheet.drawings:
+                frame = obj.frame or {}
+                rids = set(frame.get("rids") or ())
+                if (
+                    source_pkg is None
+                    or orig_drawing_rel is None
+                    or frame.get("part") != drawing_part
+                    or rids & used_drawing_rids
+                ):
+                    continue
+                frames.add(id(obj))
+                used_drawing_rids |= rids
+                for rel in source_pkg.get_relationships(drawing_part):
+                    if rel.id in rids:
+                        mode = "External" if rel.is_external else ""
+                        drawing_rels.append((rel.id, rel.type, rel.target, mode))
+            for obj in _iter_drawings(sheet.drawings, whole=frames):
                 link = getattr(obj, "hyperlink", None) or {}
                 if link.get("target") or link.get("location"):
                     link_rids[id(obj)] = rid = _unique_id(used_drawing_rids)
@@ -3828,7 +3860,7 @@ def write_xlsx(
 
             pkg_writer.add_part(
                 drawing_part,
-                _serialize_drawings(sheet.drawings, image_rids, chart_rids, link_rids),
+                _serialize_drawings(sheet.drawings, image_rids, chart_rids, link_rids, frames),
                 CT_DRAWING,
             )
             if drawing_rels:

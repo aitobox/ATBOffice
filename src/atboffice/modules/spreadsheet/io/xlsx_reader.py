@@ -39,6 +39,7 @@ from atboffice.modules.spreadsheet.io.xlsx_comments import (
     strip_author_prefix,
     vml_text,
 )
+from atboffice.modules.spreadsheet.io.xlsx_diagrams import frame_content, parse_frame
 from atboffice.modules.spreadsheet.io.xlsx_drawing_patch import ANCHOR_TAGS, remember_drawings
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     DrawingContext,
@@ -2496,6 +2497,24 @@ def _parse_worksheet_drawings(
                     slicer=slicers.get(sl_name) or SlicerInfo(caption=sl_name),
                 )
             )
+        elif frame_content(gf_el, "chart") is None:
+            if tag == "twoCellAnchor":
+                geom = sheet.geometry
+                width = geom.col_pos(to_pt.col) + to_pt.col_off
+                width -= geom.col_pos(from_pt.col) + from_pt.col_off
+                height = geom.row_pos(to_pt.row) + to_pt.row_off
+                height -= geom.row_pos(from_pt.row) + from_pt.row_off
+            else:
+                width, height = abs_rect[2:]
+            frame_obj = parse_frame(gf_el, drawing_ctx, drawing_path, width, height)
+            frame_obj.anchor_type = anchor_type
+            frame_obj.from_point = from_pt
+            frame_obj.to_point = to_pt
+            frame_obj.abs_rect = abs_rect
+            frame_obj.anchor_resolved = anchor_resolved
+            frame_obj.file_anchor = file_anchor
+            frame_obj.z_index = len(sheet.drawings)
+            sheet.drawings.append(frame_obj)
         else:
             obj_id = 1
             obj_name = "Chart"

@@ -112,7 +112,7 @@ def group_outline(group: FloatingObject, rect: QRect) -> QPainterPath:
     out.setFillRule(Qt.FillRule.WindingFill)
     for sub in getattr(group, "children", None) or ():
         sub_rect = child_rect(rect, sub.group_frac)
-        if sub.kind == "group":
+        if sub.kind in ("group", "diagram"):
             out = out.united(group_outline(sub, sub_rect))
             continue
         filled = getattr(sub, "fill_type", "none") not in ("none", None)

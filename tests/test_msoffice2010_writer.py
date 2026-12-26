@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtGui import QColor, QImage, QPainter
 
-from atboffice.modules.writer.io.docx_graphics import smartart_text_colors
+from atboffice.drawing.diagram_data import smartart_text_colors
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_shapes import load_theme_colors
 from atboffice.modules.writer.models import Paragraph, ShapeItem
