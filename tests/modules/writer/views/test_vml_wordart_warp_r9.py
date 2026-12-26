@@ -168,6 +168,19 @@ def test_flipped_word_art_is_mirrored(qapp: Any, tmp_path: Path) -> None:
     assert _top_ink(plain, middle) < 30 < _top_ink(flipped, middle)
 
 
+def test_shadow_is_that_of_the_letters(qapp: Any, tmp_path: Path) -> None:
+    shadow = '<v:shadow on="t" color="#00ff00" offset="4pt,4pt"/>'
+    image = _painted(_shape(_variant(tmp_path, ('<v:shadow color="#868686"/>', shadow))))
+    green = [
+        (x, y)
+        for x in range(image.width())
+        for y in range(image.height())
+        if (c := image.pixelColor(x, y)).green() > 200 and c.red() < 50
+    ]
+    assert green
+    assert (image.width() // 2, image.height() - 30) not in green  # below the arch
+
+
 def test_malformed_adjustment_falls_back_to_the_preset(qapp: Any, tmp_path: Path) -> None:
     path = _variant(tmp_path, ('adj="11796480"', 'adj="bad"'))
     assert _shape(path).raw_data["vml_wordart"]["adj"] is None

@@ -157,9 +157,9 @@ def paint_shape(
                 )
             return
 
-        _paint_geometry(painter, shape, rect, scale)
         if paint_text_path(painter, shape, rect, scale):
             return
+        _paint_geometry(painter, shape, rect, scale)
         if paint_line is None:
             return
         text_dir = getattr(shape, "text_dir", "horz") or "horz"
