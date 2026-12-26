@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
+    QPolygonF,
     QTextLayout,
     QTextOption,
     QTransform,
@@ -93,6 +94,11 @@ _EFFECT_LENGTHS = ("width", "blur", "dist", "rad")
 
 #: How far a paragraph border can be from its text: the largest w:space, and its width (pt).
 _FRAME_REACH = 40.0
+
+#: Points of the page per pixel of o:targetscreensize, as Word 2010 tiles a background.
+_SCREEN_TILE_PT = 0.48
+#: More tiles than this across a page are not drawn.
+_MAX_SCREEN_TILES = 40
 
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
@@ -1295,6 +1301,8 @@ class CanvasPaintMixin:
         """
         screen = getattr(self.doc, "background_screen_size", None)
         stops = list(getattr(bg, "stops", None) or ())
+        if screen and getattr(bg, "grad_type", "lin") in ("circle", "rect"):
+            return self._paint_screen_tiles_background(painter, rect, bg, screen)
         if (
             not screen
             or getattr(bg, "kind", "") != "gradient"
@@ -1322,6 +1330,60 @@ class CanvasPaintMixin:
         grad.setColorAt(0.0, second)
         grad.setColorAt(1.0, first)
         painter.fillRect(rect, QBrush(grad))
+        return True
+
+    def _paint_screen_tiles_background(
+        self, painter: QPainter, rect: QRectF, bg: Any, screen: tuple[float, float]
+    ) -> bool:
+        """A gradient background "from center" with o:targetscreensize (#1093).
+
+        Word repeats the screen from the top left corner of the page. In each tile the colours
+        run straight from the focus to the four edges, which meet in the tile's diagonals.
+        """
+        stops = list(getattr(bg, "stops", None) or ())
+        w = self.pt_to_px(screen[0] * _SCREEN_TILE_PT)
+        h = self.pt_to_px(screen[1] * _SCREEN_TILE_PT)
+        if getattr(bg, "kind", "") != "gradient" or len(stops) < 2:
+            return False
+        if w * _MAX_SCREEN_TILES < rect.width() or h * _MAX_SCREEN_TILES < rect.height():
+            return False  # no real screen is this small
+        left, top, _right, _bottom = getattr(bg, "fill_to_rect", None) or (0.5, 0.5, 0.5, 0.5)
+        fx, fy = max(0.0, min(1.0, left)) * w, max(0.0, min(1.0, top)) * h
+        colours = []
+        for pos, name, alpha in stops:
+            colour, paper, a = QColor(name), QColor(COLOR_PAGE_PAPER), float(alpha)
+            mixed = [
+                round(c * a + p * (1.0 - a))
+                for c, p in zip(colour.getRgb()[:3], paper.getRgb()[:3])
+            ]
+            colours.append((max(0.0, min(1.0, float(pos))), QColor(*mixed)))
+
+        def brush(focus: QPointF, edge: QPointF) -> QBrush:
+            grad = QLinearGradient(focus, edge)
+            for pos, colour in colours:
+                grad.setColorAt(pos, colour)
+            return QBrush(grad)
+
+        painter.save()
+        painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        painter.setPen(Qt.PenStyle.NoPen)
+        # Without soft edges the four triangles of a tile meet without a seam.
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        for row in range(math.ceil(rect.height() / h)):
+            for column in range(math.ceil(rect.width() / w)):
+                tile = QRectF(rect.left() + column * w, rect.top() + row * h, w, h)
+                focus = QPointF(tile.left() + fx, tile.top() + fy)
+                for a, b, edge in (
+                    (tile.topLeft(), tile.topRight(), QPointF(focus.x(), tile.top())),
+                    (tile.topRight(), tile.bottomRight(), QPointF(tile.right(), focus.y())),
+                    (tile.bottomRight(), tile.bottomLeft(), QPointF(focus.x(), tile.bottom())),
+                    (tile.bottomLeft(), tile.topLeft(), QPointF(tile.left(), focus.y())),
+                ):
+                    if focus == edge:
+                        continue  # the focus is on this edge
+                    painter.setBrush(brush(focus, edge))
+                    painter.drawPolygon(QPolygonF([focus, a, b]))
+        painter.restore()
         return True
 
     def _paint_page_borders(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
