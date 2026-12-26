@@ -1036,6 +1036,10 @@ class EditorController(QObject):
             return
         if not self.is_active:
             r, c = self.selection.active_cell
+            refuse = getattr(self.viewport, "refuse_typing", None)
+            if refuse is not None and refuse([(r, c, r, c)]):
+                self._update_formula_bar_from_model()
+                return
             self.begin_edit(r, c, mode=EditorMode.EDIT, initial_text=text, focus_in_cell=False)
             return
 

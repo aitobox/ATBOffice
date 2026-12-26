@@ -290,7 +290,10 @@ class LedgerDataMixin:
         command succeeded, else None.
         """
         from atboffice.control.commands import ERROR_PROTECTED, get_command_bus
-        from atboffice.modules.spreadsheet.commands.protection import PROTECTED_TITLE
+        from atboffice.modules.spreadsheet.commands.protection import (
+            PROTECTED_TITLE,
+            refusal_text,
+        )
 
         session = self.ensure_session()
         if session is None:
@@ -300,7 +303,8 @@ class LedgerDataMixin:
             error = result.error
             if error is not None:
                 title = PROTECTED_TITLE if error.code == ERROR_PROTECTED else "Ledger 电子表格"
-                QMessageBox.warning(self, safe_tr(title), error.message)
+                text = refusal_text(error, ribbon=self.is_ribbon_mode())
+                QMessageBox.warning(self, safe_tr(title), text)
             return None
         self._refresh_after_cell_edit()
         self.set_modified(True)

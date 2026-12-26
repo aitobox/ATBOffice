@@ -8961,5 +8961,6 @@
   "Mark Entry...": "Marquer l'entrée...",
   "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "« {name} » est un fichier OpenDocument ({ext}), qu'ATBOffice ne peut pas encore lire. Enregistrez-le au format .docx, .xlsx ou .pptx dans LibreOffice, puis ouvrez-le.",
   "“{name}” holds a {ext} document. Open it in {app}.": "« {name} » contient un document {ext}. Ouvrez-le dans {app}.",
-  "The extension of “{name}” does not match its content. It was opened as {ext}.": "L'extension de « {name} » ne correspond pas à son contenu. Il a été ouvert en tant que {ext}."
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "L'extension de « {name} » ne correspond pas à son contenu. Il a été ouvert en tant que {ext}.",
+  "The cell or chart you are trying to change is protected and therefore read-only.\n\nTo modify a protected cell or chart, first remove protection using Review > Unprotect Sheet.": "La cellule ou le graphique que vous essayez de modifier est protégé et donc en lecture seule.\n\nPour modifier une cellule ou un graphique protégé, ôtez d'abord la protection à l'aide de Révision > Ôter la protection de la feuille."
 }

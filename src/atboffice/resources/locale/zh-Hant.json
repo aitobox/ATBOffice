@@ -9018,5 +9018,6 @@
   "Mark Entry...": "標記索引項目...",
   "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "「{name}」是 OpenDocument 檔案 ({ext})，ATBOffice 暫不支援該格式。請在 LibreOffice 中將其另存為 .docx、.xlsx 或 .pptx 格式後再開啟。",
   "“{name}” holds a {ext} document. Open it in {app}.": "「{name}」的內容是 {ext} 格式，請改用 {app} 開啟。",
-  "The extension of “{name}” does not match its content. It was opened as {ext}.": "「{name}」的副檔名與內容不符，已按 {ext} 格式開啟。"
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "「{name}」的副檔名與內容不符，已按 {ext} 格式開啟。",
+  "The cell or chart you are trying to change is protected and therefore read-only.\n\nTo modify a protected cell or chart, first remove protection using Review > Unprotect Sheet.": "您嘗試變更的儲存格或圖表受保護，因此為唯讀。\n\n若要修改受保護的儲存格或圖表，請先使用「校閱 > 取消保護工作表」命令來移除保護。"
 }

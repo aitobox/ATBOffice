@@ -207,6 +207,9 @@ class LedgerWindow(
         self._setup_ledger_context_pane()
         self.attach_undo_history()
         self.bind_undo_service()
+        from atboffice.ui.shell.ledger_protection import bind_protected_commands
+
+        bind_protected_commands(self)
 
         self.set_modified(False)
         self.menu_bar.retranslate_ui()
