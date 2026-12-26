@@ -252,7 +252,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     is_xy = kind in ("scatter", "bubble")
     v_bounds = v_major = ""
     if is_xy:
-        cat_ax = x_axis_xml(c.ax.get("c"), ax1, ax2)
+        cat_ax = x_axis_xml(c.ax.get("c"), ax1, ax2, grid=c.grid_x)
         v_ax = c.ax.get("v") or {}
         v_bounds = axis_bounds_xml(v_ax)
         v_major = f'<c:majorUnit val="{float(v_ax["major"]):.15g}"/>' if v_ax.get("major") else ""
@@ -1118,6 +1118,7 @@ def parse_chart_xml(
 
     # Major gridlines & axis/legend styling
     grid_y = bool(plot_elem.find(".//c:valAx//c:majorGridlines", ns) is not None)
+    grid_x = False
     ax_styles: dict[str, Any] = {}
     cat_ax_el = plot_elem.find("c:catAx", ns)
     if cat_ax_el is not None:
@@ -1142,6 +1143,13 @@ def parse_chart_xml(
         along = [ax for ax in xy_axes if _ax_pos(ax, ns) in ("b", "t")]
         up = [ax for ax in xy_axes if ax not in along]
         titled = (("c", along[0] if along else None), ("v", up[0] if up else None))
+        grid_x, grid_y = (
+            any(ax.find("c:majorGridlines", ns) is not None for ax in axes) for axes in (along, up)
+        )
+        x_grid = along[0].find("c:majorGridlines/c:spPr/a:ln/a:solidFill", ns) if along else None
+        x_grid_spec = _color_of(x_grid, ns, dml_theme) if x_grid is not None else None
+        if x_grid_spec is not None:
+            ax_styles.setdefault("c", {})["grid"] = x_grid_spec
     else:
         titled = (("c", cat_ax_el), ("v", val_ax_el))
     for key, ax_el in titled:
@@ -1179,6 +1187,7 @@ def parse_chart_xml(
         title=title,
         legend=legend,
         grid_y=grid_y,
+        grid_x=grid_x,
         cats=cats,
         series=series_list,
         ax=ax_styles,

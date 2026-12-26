@@ -878,9 +878,14 @@ class GridPaintMixin:
             painter.setClipRect(pane_clip)
             for (cr, cc), cm in comments.items():
                 is_hovered = self._hover_comment_cell == (cr, cc)
-                if not (cm.visible or show_all or is_hovered):
+                stays = cm.visible or show_all
+                if not (stays or is_hovered):
                     continue
-                if cr < pr_start or cr > pr_end or cc < pc_start or cc > pc_end:
+                # A note that stays open stands where the file has it; one shown while the
+                # mouse is over its cell stands beside the cell, as in Excel.
+                pinned = self._comment_anchor_rect(cr, cc, cm, psx, psy) if stays else None
+                in_pane = pr_start <= cr <= pr_end and pc_start <= cc <= pc_end
+                if not in_pane and (pinned is None or not pinned.intersects(pane_clip)):
                     continue
                 cx = self.row_header_width + self.geometry_mapper.col_pos(cc) - psx
                 cy = self.col_header_height + self.geometry_mapper.row_pos(cr) - psy
@@ -889,14 +894,14 @@ class GridPaintMixin:
                 if cw <= 0 or ch <= 0:
                     continue
 
-                box = self._comment_callout_rect(cr, cc, cm, QRect(cx, cy, cw, ch))
+                box = pinned or self._comment_callout_rect(cr, cc, cm, QRect(cx, cy, cw, ch))
                 bx, by, bw, bh = box.x(), box.y(), box.width(), box.height()
                 flipped = bx < cx
 
                 # Connecting leader arrow pointing from the near card edge
                 # to cell top-right corner (cx + cw, cy)
                 arrow_tip = QPoint(cx + cw, cy)
-                arrow_base = QPoint(bx + bw if flipped else bx, by + 8)
+                arrow_base = QPoint(bx + bw if flipped else bx, by if pinned else by + 8)
                 painter.setPen(QPen(QColor(60, 60, 60), 1))
                 painter.drawLine(arrow_base, arrow_tip)
 

@@ -42,6 +42,7 @@ _LOOK = (
     "kind",
     "legend",
     "gridY",
+    "gridX",
     "labels",
     "lblKind",
     "fsz",

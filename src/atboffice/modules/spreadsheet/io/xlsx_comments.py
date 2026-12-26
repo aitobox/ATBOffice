@@ -333,6 +333,16 @@ def _parse_anchor(shape: str) -> Anchor | None:
     return values if len(values) == 8 else None
 
 
+def note_anchor(cell: Cell, cm: Any) -> Anchor | None:
+    """Where the file puts the note of ``cm``, which has moved with its cell; None for a
+    comment made here."""
+    source = getattr(cm, "source", None)
+    anchor = _parse_anchor(source.shape) if source is not None and source.shape else None
+    if anchor is None:
+        return None
+    return _shifted_anchor(anchor, cell[0] - source.cell[0], cell[1] - source.cell[1])
+
+
 def _shifted_anchor(anchor: Anchor, dr: int, dc: int) -> Anchor | None:
     """``anchor`` moved by whole rows and columns, or None when it leaves the sheet."""
     c1, x1, r1, y1, c2, x2, r2, y2 = anchor

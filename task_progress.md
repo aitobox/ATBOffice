@@ -11,5 +11,5 @@ the reopen and similarity figures the issues ask for still need a run on Windows
 | #1055 | SmartArt | done: drawn from the stored drawing, else laid out from the data by code shared with Quire; frames we cannot edit are written back as they were |
 | #1056 | Gradients, hatches, diagonals, `&K`, `rPr` order | done: read, painted and kept when the cell is edited; theme colour codes of headers are hidden, not yet applied |
 | #1057 | 3-D pie, custom labels | done: tilt, height and explosion; labels typed in or moved by hand; narrow slices labelled outside, clear of each other |
-| #1058 | Data bar `autoMin`/`autoMax` | to do |
-| #1059 | Comment anchor, scatter gridlines | to do |
+| #1058 | Data bar `autoMin`/`autoMax` | done: read, evaluated and saved; saving edited rules of an opened file no longer fails |
+| #1059 | Comment anchor, scatter gridlines | done: open notes stand at their VML anchor; X gridlines read, painted and saved |
