@@ -326,6 +326,11 @@ class WindowManager(QObject):
             win._session_hook_remover = session.add_before_command_hook(
                 lambda _session: win.flush_pending_edits()
             )
+            # The person sees what the agent does next, and saves the document
+            # with the protection it was opened with.
+            win._session_observer_remover = session.add_observer(win._on_session_change)
+            win._package_password = session.package_password
+            win._ensure_agent_indicator()
             history = win.undo_service()
             if history is not None:
                 session.history = history

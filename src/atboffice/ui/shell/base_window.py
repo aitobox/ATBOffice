@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QW
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.undo import UndoService
+from atboffice.model.crypto import ENCRYPTABLE_SUFFIXES
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.styles.luna_2003 import (
     apply_luna_theme,
@@ -44,27 +45,6 @@ def is_developer_checkout() -> bool:
     """
     root = Path(__file__).resolve().parents[4]
     return (root / "scripts" / "fetch_corpora.py").is_file()
-
-
-# OOXML package formats that can be wrapped in an encrypted OLE container.
-ENCRYPTABLE_SUFFIXES: frozenset[str] = frozenset(
-    {
-        ".docx",
-        ".docm",
-        ".dotx",
-        ".dotm",
-        ".xlsx",
-        ".xlsm",
-        ".xltx",
-        ".xltm",
-        ".pptx",
-        ".pptm",
-        ".ppsx",
-        ".ppsm",
-        ".potx",
-        ".potm",
-    }
-)
 
 
 class UnsupportedSaveFormatError(ValueError):
@@ -1117,6 +1097,8 @@ class BaseOfficeWindow(QMainWindow):
             history = self.undo_service()
             if history is not None and (not session.has_history or session.history is not history):
                 session.history = history
+        # An agent saving this document must keep it as protected as the window would.
+        session.package_password = self._package_password
         return session
 
     def refresh_after_external_change(self) -> None:

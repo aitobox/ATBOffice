@@ -116,6 +116,9 @@ class DocumentSession:
         #: Password of the encrypted package this document came from, so a save
         #: can re-protect it. Held in memory only, never written anywhere.
         self.package_password: str | None = None
+        #: What the reader could not take over faithfully, as translatable
+        #: source strings with ``{0}`` for the file name.
+        self.load_warnings: list[str] = []
         self._revision: int = 0
         self._history: UndoService | None = history
         self._window: Any | None = None

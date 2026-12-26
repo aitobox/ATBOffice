@@ -63,6 +63,19 @@ def _converse(
     return [json.loads(line) for line in out.getvalue().splitlines()]
 
 
+def _converse_live(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+    """The same against a server in this process, whose tools run on this (GUI) thread."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from PySide6.QtCore import QCoreApplication
+
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(_converse, *args, **kwargs)
+        while not future.done():
+            QCoreApplication.processEvents()
+        return future.result()
+
+
 def _by_id(answers: list[dict[str, Any]]) -> dict[Any, dict[str, Any]]:
     return {answer.get("id"): answer for answer in answers}
 
@@ -247,7 +260,7 @@ def test_a_conversation_reaches_the_running_application(
     desktop: LocalMcpServer, surface: ToolSurface, workbook: Path
 ) -> None:
     answers = _by_id(
-        _converse(
+        _converse_live(
             _info(),
             [*HELLO, _request(1, "tools/list"), _call(2, "open_document", path=str(workbook))],
         )
@@ -270,7 +283,9 @@ def test_paths_are_opened_before_the_first_request(
     """Relative to the client's directory, which the application does not share."""
     monkeypatch.chdir(tmp_path)
     answers = _by_id(
-        _converse(_info(), [*HELLO, _call(1, "list_sessions")], paths=[workbook.name, "none.xlsx"])
+        _converse_live(
+            _info(), [*HELLO, _call(1, "list_sessions")], paths=[workbook.name, "none.xlsx"]
+        )
     )
     sessions = _tool_result(answers[1])["sessions"]
     assert [Path(s["path"]) for s in sessions] == [workbook.resolve()]
@@ -284,7 +299,7 @@ def test_a_server_that_stops_is_reported_every_time(
     info = _info()
     desktop.stop()
     answers = _by_id(
-        _converse(info, [_call(1, "open_document", path=str(workbook)), _request(2, "ping")])
+        _converse_live(info, [_call(1, "open_document", path=str(workbook)), _request(2, "ping")])
     )
     for request_id in (1, 2):
         error = answers[request_id]["error"]
@@ -300,7 +315,7 @@ def test_a_restarted_server_asks_the_client_to_reconnect(desktop: LocalMcpServer
     desktop.stop()
     desktop.port = info.port
     assert desktop.start().running is True
-    answers = _converse(info, [_request(1, "tools/list")])
+    answers = _converse_live(info, [_request(1, "tools/list")])
     assert "reconnect" in answers[0]["error"]["message"]
 
 

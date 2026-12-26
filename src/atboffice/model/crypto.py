@@ -31,6 +31,26 @@ EXCEL_DEFAULT_PASSWORD_EXTENSIONS: frozenset[str] = frozenset(
     {".xlsx", ".xlsm", ".xltx", ".xltm", ".xls", ".xlt"}
 )
 
+#: The packages that can be saved encrypted; any other format is written plain.
+ENCRYPTABLE_SUFFIXES: frozenset[str] = frozenset(
+    {
+        ".docx",
+        ".docm",
+        ".dotx",
+        ".dotm",
+        ".xlsx",
+        ".xlsm",
+        ".xltx",
+        ".xltm",
+        ".pptx",
+        ".pptm",
+        ".ppsx",
+        ".ppsm",
+        ".potx",
+        ".potm",
+    }
+)
+
 #: Asked for the password of a file; returns None when the person cancels.
 PasswordProvider = Callable[[str], str | None]
 

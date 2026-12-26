@@ -128,7 +128,8 @@ def tool_definitions(surface: ToolSurface) -> list[ToolDefinition]:
         ),
         ToolDefinition(
             "save_document",
-            "Write an open document to disk, optionally to a new path.",
+            "Write an open document to disk, optionally to a new absolute path. "
+            "Pass overwrite=true to replace another existing file.",
             surface.save_document,
         ),
         ToolDefinition(
@@ -192,17 +193,25 @@ def build_server(surface: ToolSurface | None = None, *, name: str = SERVER_NAME)
         server = server_class(name)
 
     for definition in tool_definitions(tools):
-        _register_tool(server, definition)
+        _register_tool(server, definition, tools.host.run)
     return server
 
 
-def _register_tool(server: Any, definition: ToolDefinition) -> None:
-    """Attach one tool to ``server``, keeping its name and docstring."""
+def _register_tool(
+    server: Any,
+    definition: ToolDefinition,
+    dispatch: Callable[[Callable[[], Any]], Any] = lambda call: call(),
+) -> None:
+    """Attach one tool to ``server``, keeping its name and docstring.
+
+    ``dispatch`` runs the tool on the thread its host requires.
+    """
     call = definition.call
 
     def run(**kwargs: Any) -> dict[str, Any]:
         try:
-            return call(**kwargs)
+            result: dict[str, Any] = dispatch(lambda: call(**kwargs))
+            return result
         except TypeError as err:
             # A wrong argument name is the agent's mistake, not a crash.
             return {
@@ -457,10 +466,24 @@ class LocalMcpServer:
         if server is not None:
             server.should_exit = True
         if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=GRACEFUL_STOP_S + 3)
+            self._join(thread)
             if thread.is_alive() and server is not None:
                 server.force_exit = True
         self._notify()
+
+    @staticmethod
+    def _join(thread: threading.Thread) -> None:
+        """Wait for the server's thread, which may itself wait for this one.
+
+        A tool call in progress is blocked until the GUI thread has run it, and
+        the GUI thread is usually who stops the server.
+        """
+        from atboffice.control.commands import get_command_bus
+
+        deadline = time.monotonic() + GRACEFUL_STOP_S + 3
+        while thread.is_alive() and time.monotonic() < deadline:
+            thread.join(timeout=0.02)
+            get_command_bus().run_waiting_calls()
 
     def _forget_run(self) -> None:
         """Clear everything that belonged to one run of the server."""
@@ -509,7 +532,11 @@ class LocalMcpServer:
 
     def _build_app(self) -> Any:
         """The ASGI app, wrapped so every request must carry the token."""
-        server = build_server(self._surface)
+        from atboffice.mcp.host import LiveGuiHost
+        from atboffice.mcp.tools import ToolSurface
+
+        surface = self._surface if self._surface is not None else ToolSurface()
+        server = build_server(surface.with_host(LiveGuiHost(self)))
         app = server.streamable_http_app()
         return TokenGuard(app, self)
 

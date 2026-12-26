@@ -35,7 +35,21 @@ from atboffice.control.commands import (
     CommandError,
     get_command_bus,
 )
-from atboffice.control.session import ORIGIN_AGENT, DocumentSession, SessionManager
+from atboffice.control.session import (
+    ORIGIN_AGENT,
+    DocumentSession,
+    SessionManager,
+    session_path_key,
+)
+from atboffice.core.i18n import safe_tr
+from atboffice.mcp.host import ToolHost
+from atboffice.mcp.policy import (
+    ERROR_FILE_EXISTS,
+    ERROR_PERMISSION_DENIED,
+    Refusal,
+    check_open,
+    check_write,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +67,11 @@ def _error(code: str, message: str, **detail: Any) -> dict[str, Any]:
     if detail:
         payload["error"]["detail"] = detail
     return payload
+
+
+def _refused(refusal: Refusal) -> dict[str, Any]:
+    """A tool call the policy does not allow."""
+    return _error(refusal.code, refusal.message, **refusal.detail)
 
 
 def _ok(**data: Any) -> dict[str, Any]:
@@ -84,9 +103,16 @@ class ToolSurface:
         self,
         bus: CommandBus | None = None,
         sessions: SessionManager | None = None,
+        host: ToolHost | None = None,
     ) -> None:
         self._bus = bus
         self._sessions = sessions
+        #: The process these tools work in; headless unless the in-app server says so.
+        self.host = host if host is not None else ToolHost()
+
+    def with_host(self, host: ToolHost) -> ToolSurface:
+        """The same documents and commands, served from ``host``."""
+        return ToolSurface(self._bus, self._sessions, host)
 
     @property
     def bus(self) -> CommandBus:
@@ -118,6 +144,9 @@ class ToolSurface:
         A file already open in a window is *not* opened a second time: the agent
         gets that window's session, which is what makes live co-editing work.
         """
+        refusal = check_open(resolve_path(path), self.sessions, restricted=self.host.restricted)
+        if refusal is not None:
+            return _refused(refusal)
         from atboffice.control.runtime import (
             UnsupportedDocumentError,
             open_headless_session,
@@ -147,15 +176,24 @@ class ToolSurface:
         except Exception as err:
             logger.exception("Could not open %s for an agent", path)
             return _error(ERROR_FAILED, str(err) or type(err).__name__, path=str(path))
-        return _ok(session=describe_session(session))
+        opened = _ok(session=describe_session(session))
+        if session.load_warnings:
+            name = session.path.name if session.path is not None else str(path)
+            opened["warnings"] = [safe_tr(text, name) for text in session.load_warnings]
+        return opened
 
     def save_document(
         self,
         session_id: str,
         *,
         path: str | None = None,
+        overwrite: bool = False,
     ) -> dict[str, Any]:
-        """Write a document to disk, optionally somewhere else."""
+        """Write a document to disk, optionally somewhere else.
+
+        A file already at ``path`` is only replaced with ``overwrite=True``; the
+        document's own file needs no such permission.
+        """
         from atboffice.control.runtime import (
             HeadlessError,
             UnsupportedDocumentError,
@@ -165,19 +203,31 @@ class ToolSurface:
         session = self.sessions.get(session_id)
         if session is None or session.closed:
             return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
-        if session.read_only and path is None:
+        target = resolve_path(path) if path is not None else None
+        if session.read_only and (target is None or session_path_key(target) == session.path_key):
             return _error(
                 ERROR_INVALID_PARAMS,
                 "This document was opened read-only; pass `path` to save a copy",
                 session_id=session_id,
             )
 
+        if target is not None:
+            refusal = check_write(
+                target,
+                self.sessions,
+                own=session,
+                overwrite=overwrite,
+                restricted=self.host.restricted,
+            )
+            if refusal is not None:
+                return _refused(refusal)
+
         # A window showing this document may hold unflushed editor state.
         session.flush_before_command()
 
         def _save() -> Any:
             with session.lock:
-                return save_session(session, path)
+                return save_session(session, target)
 
         try:
             # Reading a windowed document off the GUI thread is not safe.
@@ -353,10 +403,12 @@ def resolve_path(path: str | Path) -> Path:
 
 __all__ = [
     "ERROR_FAILED",
+    "ERROR_FILE_EXISTS",
     "ERROR_INVALID_PARAMS",
     "ERROR_NO_GUI",
     "ERROR_NO_SESSION",
     "ERROR_PASSWORD_REQUIRED",
+    "ERROR_PERMISSION_DENIED",
     "ERROR_UNKNOWN_COMMAND",
     "ERROR_UNSUPPORTED",
     "TOOL_NAMES",

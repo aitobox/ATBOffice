@@ -67,11 +67,36 @@ def attach_window_to_session(session: DocumentSession) -> bool:
     if app_type is None:
         raise RuntimeError(f"No editor shows {session.kind!r} documents")
 
+    from atboffice.control.commands import run_on_gui_thread
+
+    return bool(run_on_gui_thread(lambda: _open_window(session, app_type)))
+
+
+def _open_window(session: DocumentSession, app_type: str) -> bool:
+    """Create the window; widgets may only be made on the GUI thread."""
     from atboffice.core.window_manager import WindowManager
 
     manager = WindowManager.get_instance()
     window = manager.open_session_window(session, app_type)
     return window is not None
+
+
+def sync_window_sessions() -> None:
+    """Give every document on screen a session that matches its window.
+
+    A window makes its session when the first command runs, so a document the
+    person has only been typing in would otherwise be missing from the list an
+    agent sees, and opening it would read a second copy from disk. A window that
+    has since opened another file brings its session up to date the same way.
+    Call this on the GUI thread.
+    """
+    from atboffice.core.window_manager import WindowManager
+
+    for window in WindowManager.get_instance().active_windows:
+        try:
+            window.ensure_session()
+        except Exception:
+            logger.exception("Could not prepare %s for an agent", window)
 
 
 def detach_window(session: DocumentSession, window: Any | None = None) -> None:
