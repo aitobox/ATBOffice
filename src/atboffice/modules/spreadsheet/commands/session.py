@@ -515,6 +515,10 @@ class LedgerSession(DocumentSession):
         from atboffice.core.i18n import safe_tr
 
         label = entry.get("label") or safe_tr("编辑")
+        self.workbook.note_changes(
+            getattr(entry.get("sheet") or self.workbook.active_sheet, "name", ""),
+            self.recorder.changed_cells(entry),
+        )
         self.history.record(
             str(label),
             lambda: self._apply(entry, undo=True),

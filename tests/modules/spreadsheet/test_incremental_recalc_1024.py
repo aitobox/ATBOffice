@@ -347,3 +347,203 @@ def test_positions_with_every_column_and_row_customised() -> None:
     for i in (0, 1, 7, 150, 299, 339, 340, 341, 399, 400, 5000):
         assert geo.col_pos(i) == sum(geo.col_size(c) for c in range(i))
         assert geo.row_pos(i) == sum(geo.row_size(r) for r in range(i))
+
+
+# -- found in review: what the full recalculations used to make up for -----------------
+
+
+def _same_as_full(wb: WorkbookModel) -> None:
+    full = copy.deepcopy(wb)
+    full.recalculate(force=True)
+    assert _values(wb) == _values(full)
+
+
+def test_formulas_inside_a_name_they_read_do_not_disturb_the_order() -> None:
+    wb = WorkbookModel()
+    first = wb.sheets[0]
+    wb.add_sheet("ZData")
+    data = wb.sheets[1]
+    for r in range(1, 4):
+        _put(data, {(r, 0): f"k{r}", (r, 1): r, (r, 2): f"k{r}"})
+        _put(data, {(r, 3): f"=VLOOKUP(C{r + 1},Items,2,FALSE)*10"})
+    defined_names.set_name(wb, "Items", "ZData!$A$2:$D$4")
+    _put(first, {(0, 0): "=ZData!D3", (1, 0): "=SUM(ZData!D2:D4)", (2, 0): "=A2+1"})
+    wb.recalculate()
+    for value, full in ((50, True), (70, False)):
+        data.set_cell_value(2, 1, value)
+        if full:
+            wb.recalculate()
+        else:
+            wb.recalculate_cells("ZData", [(2, 1)])
+        total = value * 10 + 40
+        assert [first.get_cell(r, 0).value for r in range(3)] == [value * 10, total, total + 1]
+
+
+@pytest.mark.parametrize(
+    "formula",
+    ['=SUMIF(Cats,"x",B1:B2)', '=SUMIF((A1:A3),"x",B1:B2)', '=SUMIF(A1:A3,"x",B1:B2)'],
+)
+def test_sumif_reads_past_a_short_sum_range(tmp_path, formula) -> None:
+    book = WorkbookModel()
+    sheet = book.sheets[0]
+    for r in range(3):
+        _put(sheet, {(r, 0): "x", (r, 1): r + 1})
+    defined_names.set_name(book, "Cats", "Sheet1!$A$1:$A$3")
+    _put(sheet, {(0, 3): formula})
+    book.recalculate()
+    wb = _reopen(book, tmp_path)
+    wb.sheets[0].set_cell_value(2, 1, 30)
+    wb.recalculate_cells("Sheet1", [(2, 1)])
+    assert wb.sheets[0].get_cell(0, 3).value == 33
+
+
+def test_filled_sumif_whose_ranges_grow_differently(tmp_path) -> None:
+    book = WorkbookModel()
+    sheet = book.sheets[0]
+    for r in range(6):
+        _put(sheet, {(r, 0): "x", (r, 1): r + 1})
+        _put(sheet, {(r, 3): f'=SUMIF(A$1:A{r + 1},"x",B$1:B$2)'})
+    book.recalculate()
+    wb = _reopen(book, tmp_path)
+    for value in (100, 200):
+        wb.sheets[0].set_cell_value(5, 1, value)
+        wb.recalculate_cells("Sheet1", [(5, 1)])
+        assert wb.sheets[0].get_cell(5, 3).value == 15 + value
+
+
+@pytest.mark.parametrize("attr", [{"calcCompleted": "0"}, {"forceFullCalc": "1"}])
+def test_files_with_unfinished_results_are_calculated(tmp_path, attr) -> None:
+    wb = _chain_book()
+    wb.sheets[0].get_cell(0, 1).value = 999
+    wb.extra["calc_pr"] = {"calcId": "191029", **attr}
+    wb = _reopen(wb, tmp_path)
+    wb.recalculate_cells(wb.sheets[0].name, [(9, 9)])
+    assert wb.sheets[0].get_cell(0, 1).value == 20
+
+
+def test_circular_references_of_the_file_stay_known(tmp_path) -> None:
+    book = _chain_book()
+    _put(book.sheets[0], {(7, 0): "=B8", (7, 1): "=A8"})
+    book.recalculate()
+    wb = _reopen(book, tmp_path)
+    while not wb.prepare_recalculation(0.0):
+        pass
+    circular = [("Sheet1", 7, 0), ("Sheet1", 7, 1)]
+    assert wb.circular_cells == circular
+    sheet = wb.sheets[0]
+    sheet.set_cell_value(0, 0, 4)
+    wb.recalculate_cells("Sheet1", [(0, 0)])
+    assert wb.circular_cells == circular
+    sheet.set_cell(7, 1, CellData(value=5))
+    wb.recalculate_cells("Sheet1", [(7, 1)])
+    assert wb.circular_cells == []
+    assert sheet.get_cell(7, 0).value == 5
+
+
+def test_an_edit_while_circular_references_are_sought_restarts_the_search(tmp_path) -> None:
+    book = _chain_book()
+    _put(book.sheets[0], {(r, 3): f"=A{r + 1}+{r}" for r in range(60)})
+    wb = _reopen(book, tmp_path)
+    wb.recalculate_cells("Sheet1", [(50, 0)])  # finishes the graph, leaves the search
+    assert wb.prepare_recalculation(0.0) is False
+    _put(wb.sheets[0], {(7, 0): "=B8", (7, 1): "=A8"})
+    wb.recalculate_cells("Sheet1", [(7, 0), (7, 1)])
+    while not wb.prepare_recalculation(0.0):
+        pass
+    assert wb.circular_cells == [("Sheet1", 7, 0), ("Sheet1", 7, 1)]
+
+
+def test_editing_in_manual_mode_drops_the_graph(tmp_path) -> None:
+    wb = _reopen(_chain_book(), tmp_path)
+    wb.prepare_recalculation()
+    wb.manual_calc = True
+    _put(wb.sheets[0], {(8, 0): "=A1+1"})
+    wb.recalculate_cells("Sheet1", [(8, 0)])
+    wb.manual_calc = False
+    wb.recalculate_cells("Sheet1", [(9, 9)])
+    assert wb.sheets[0].get_cell(8, 0).value == 3
+
+
+@pytest.fixture
+def window(qapp, tmp_path):
+    from atboffice.ui.shell.ledger_window import LedgerWindow
+
+    book = WorkbookModel()
+    _put(book.sheets[0], {(0, 0): 1, (1, 0): 2, (2, 0): 3, (0, 1): "=A1*2", (0, 2): "=B4*2"})
+    _put(book.sheets[0], {(0, 5): "=SUBTOTAL(109,A1:A3)", (0, 6): "=SUM(A1:A9)"})
+    book.add_sheet("S2")
+    _put(book.sheets[1], {(0, 0): 1, (0, 1): "=A1*2"})
+    book.recalculate()
+    path = tmp_path / "window.xlsx"
+    write_xlsx(book, path)
+    win = LedgerWindow()
+    assert win.do_open(path)
+    win.spreadsheet_view.workbook.prepare_recalculation()
+    yield win
+    win.set_modified(False)
+    win.close()
+    win.deleteLater()
+
+
+def _type(win, r: int, c: int, text: str) -> None:
+    view = win.spreadsheet_view
+    view.selection.select_cell(r, c)
+    view.editor_controller.begin_edit(r, c)
+    view.editor_controller.in_cell_editor.setText(text)
+    assert view.editor_controller.commit()
+
+
+def test_total_row_follows_later_edits(window) -> None:
+    view = window.spreadsheet_view
+    view.selection.select_block(0, 0, 2, 1)
+    window.toggle_total_row()
+    _type(window, 1, 0, "10")
+    _same_as_full(view.workbook)
+    window.toggle_total_row()
+    _same_as_full(view.workbook)
+    assert view.grid.undo()
+    _same_as_full(view.workbook)
+
+
+def test_a_ctrl_dragged_copy_follows_later_edits(window) -> None:
+    from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
+
+    view = window.spreadsheet_view
+    assert view.grid.move_range(SelectionRange(0, 1, 0, 1), SelectionRange(4, 1, 4, 1), copy=True)
+    _same_as_full(view.workbook)
+    _type(window, 4, 0, "50")
+    assert view.model.get_cell(4, 1).value == 100
+    assert view.grid.undo() and view.grid.undo()
+    _same_as_full(view.workbook)
+
+
+def test_hidden_rows_reach_subtotal_with_the_next_calculation(window) -> None:
+    view = window.spreadsheet_view
+    view.model.geometry.hidden_rows.add(1)
+    _type(window, 20, 20, "x")
+    assert view.model.get_cell(0, 5).value == 4
+    view.model.geometry.hidden_rows.clear()
+    assert view.grid.undo()
+    assert view.model.get_cell(0, 5).value == 6
+
+
+def test_undoing_an_entry_in_grouped_sheets_undoes_every_result(window, monkeypatch) -> None:
+    view = window.spreadsheet_view
+    other = view.workbook.sheets[1]
+    monkeypatch.setattr(view.editor_controller, "group_provider", lambda: [other])
+    _type(window, 0, 0, "5")
+    assert other.get_cell(0, 1).value == 10
+    for step, expected in ((view.grid.undo, 2), (view.grid.redo, 10)):
+        assert step()
+        assert other.get_cell(0, 1).value == expected
+        _same_as_full(view.workbook)
+
+
+def test_a_recorded_edit_nobody_calculated_is_made_up_for(window) -> None:
+    view = window.spreadsheet_view
+    with view.grid.undoable_edit("edit"):
+        view.model.set_cell(30, 0, CellData(formula="A1*7"))
+        view.model.set_cell_value(8, 0, 100)
+    _type(window, 20, 20, "x")
+    assert view.model.get_cell(30, 0).value == 7
+    _same_as_full(view.workbook)

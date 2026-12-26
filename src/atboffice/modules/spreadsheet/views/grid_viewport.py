@@ -1950,6 +1950,9 @@ class GridViewport(
 
         entry.setdefault("sheet", self.model)
         _RECORDER.compact(entry)
+        wb = self._resolve_workbook()
+        if wb is not None and hasattr(wb, "note_changes"):
+            wb.note_changes(getattr(entry["sheet"], "name", ""), _RECORDER.changed_cells(entry))
         self.history.record(
             entry_label(entry),
             lambda: self._apply_entry(entry, undo=True),
@@ -2087,10 +2090,6 @@ class GridViewport(
         if cmd.get(f"{side}_sel"):
             self.selection.restore_snapshot(cmd[f"{side}_sel"])
         if cells:
-            old_geo, new_geo = cmd.get("before_geometry"), cmd.get("after_geometry")
-            if old_geo is not None and new_geo is not None and old_geo[2] != new_geo[2]:
-                self._recalculate()  # SUBTOTAL follows the hidden rows, wherever it is
-            else:
-                self._recalculate_after(_RECORDER.changed_cells(cmd))
+            self._recalculate_after(_RECORDER.changed_cells(cmd))
         self.mark_dirty()
         self.viewport().update()

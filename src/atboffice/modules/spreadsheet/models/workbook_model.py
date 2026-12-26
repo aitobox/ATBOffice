@@ -69,6 +69,12 @@ class WorkbookModel(QObject):
         # for (None once anything else calculated), and a graph being built for them.
         self._stored_values: tuple[Any, Any] | None = None
         self._graph_build: tuple[Any, Any] | None = None
+        self._cycle_scan: Any = None  # looking for circular references in stored values
+        # What calculation last saw: contents of the cells it was told about, and hidden
+        # rows. Recorded edits it was not told about wait in ``_uncalculated``.
+        self._seen: dict[tuple[str, int, int], tuple[Any, Any]] = {}
+        self._uncalculated: set[tuple[str, int, int]] = set()
+        self._hidden_seen: dict[int, frozenset[int]] = {}
 
         if sheets:
             for s in sheets:
@@ -89,7 +95,7 @@ class WorkbookModel(QObject):
         for key, value in self.__dict__.items():
             if isinstance(value, SignalInstance):
                 continue  # PySide caches bound signals here; the clone has its own.
-            if key in ("_graph", "_graph_build", "_stored_values"):
+            if key in ("_graph", "_graph_build", "_stored_values", "_cycle_scan"):
                 clone.__dict__[key] = None  # they belong to this workbook's sheets
                 continue
             clone.__dict__[key] = copy.deepcopy(value, memo)
@@ -300,15 +306,18 @@ class WorkbookModel(QObject):
         from atboffice.modules.spreadsheet.calc.dag import DependencyGraph
 
         if self.manual_calc and not force:
-            self._stored_values = self._graph_build = None  # something changed uncalculated
+            self._forget_graph()  # something changed uncalculated
             return None
         enabled, count, delta = self.iteration_settings()
         graph = DependencyGraph(iterative_enabled=enabled, max_iterations=count, tolerance=delta)
-        self._stored_values = self._graph_build = None
+        self._forget_graph()
         result = graph.recalculate(self)
         self._note_cycles(result, iterating=enabled)
         self._graph = graph
         self._graph_sheets = self._sheet_signature()
+        self._seen.clear()
+        self._uncalculated.clear()
+        self._hidden_seen = self._hidden_rows()
         # Charts drawn from cell ranges follow the new values.
         from atboffice.modules.spreadsheet.tools.chart_builder import sync_range_charts
 
@@ -324,9 +333,39 @@ class WorkbookModel(QObject):
         from atboffice.modules.spreadsheet.calc.symbol_refs import symbol_signature
 
         calc = self.extra.get("calc_pr") or {}
-        self._graph = self._graph_build = self._stored_values = None
-        if str(calc.get("fullCalcOnLoad", "0")).lower() not in ("1", "true"):
+        self._forget_graph()
+        self._hidden_seen = self._hidden_rows()
+
+        def flag(name: str, default: str) -> bool:
+            return str(calc.get(name, default)).lower() in ("1", "true")
+
+        due = flag("fullCalcOnLoad", "0") or flag("forceFullCalc", "0")
+        if flag("calcCompleted", "1") and not due:
             self._stored_values = (self._sheet_signature(), symbol_signature(self))
+
+    def _forget_graph(self) -> None:
+        self._graph = self._graph_build = self._stored_values = self._cycle_scan = None
+
+    def _hidden_rows(self) -> dict[int, frozenset[int]]:
+        return {id(sh): frozenset(sh.geometry.hidden_rows) for sh in self._sheets}
+
+    def _content(self, sheet_name: str, r: int, c: int) -> tuple[Any, Any]:
+        sheet = self.get_sheet_by_name(sheet_name)
+        cell = sheet.cells.get((r, c)) if sheet is not None else None
+        if cell is None:
+            return None, None
+        return (cell.formula, None) if cell.formula else (None, cell.value)
+
+    def note_changes(self, sheet_name: str, cells: Iterable[tuple[int, int]]) -> None:
+        """Remember edited ``cells`` for the next calculation, unless it has seen them.
+
+        Every recorded edit comes through here, so an edit whose own code does not
+        recalculate is made up for by the next one that does.
+        """
+        for r, c in cells:
+            key = (sheet_name, r, c)
+            if self._seen.get(key) != self._content(*key):
+                self._uncalculated.add(key)
 
     def prepare_recalculation(self, budget: float | None = None) -> bool:
         """Build the dependency graph behind stored values; True when nothing is left to do.
@@ -338,6 +377,9 @@ class WorkbookModel(QObject):
 
         from atboffice.modules.spreadsheet.calc.dag import DependencyGraph
 
+        deadline = None if budget is None else time.perf_counter() + budget
+        if self._cycle_scan is not None and deadline is not None:
+            return self._scan_cycles(deadline)
         if self._stored_values is None or self._graph is not None:
             return True
         if self._stored_values[0] != self._sheet_signature():
@@ -350,13 +392,28 @@ class WorkbookModel(QObject):
             )
             self._graph_build = (graph, graph.register_workbook(self))
         graph, steps = self._graph_build
-        deadline = None if budget is None else time.perf_counter() + budget
         for done in steps:
             if deadline is not None and done % 16 == 0 and time.perf_counter() >= deadline:
                 return False
         self._graph, self._graph_sheets = graph, self._stored_values[0]
         self._graph_build = None
-        return True
+        if not graph.iterative_enabled:
+            self._cycle_scan = graph.cycle_steps()
+        return self._cycle_scan is None
+
+    def _scan_cycles(self, deadline: float) -> bool:
+        """Go on looking for circular references the file came with; True when done."""
+        import time
+
+        while True:
+            try:
+                next(self._cycle_scan)
+            except StopIteration as done:
+                self._cycle_scan = None
+                self._note_cycles(done.value, iterating=False)
+                return True
+            if time.perf_counter() >= deadline:
+                return False
 
     def recalculate_cells(self, sheet_name: str, cells: Iterable[tuple[int, int]]) -> Any:
         """Recalculate after editing ``cells`` of one sheet: only their dependents.
@@ -366,12 +423,17 @@ class WorkbookModel(QObject):
         sheets) must call :meth:`recalculate`.
         """
         if self.manual_calc:
-            self._stored_values = self._graph_build = None  # this edit stays uncalculated
+            self._forget_graph()  # this edit stays uncalculated
             return None
         self.prepare_recalculation()
         if self._graph is None or self._graph_sheets != self._sheet_signature():
             return self.recalculate()
-        changes = [(sheet_name, r, c) for r, c in cells]
+        edited = {(sheet_name, r, c) for r, c in cells} | self._uncalculated
+        changes = sorted(edited)
+        hidden = self._hidden_rows()
+        if hidden != self._hidden_seen:
+            self._hidden_seen = hidden
+            changes += [(a.sheet, a.r, a.c) for a in self._graph.hidden_row_readers()]
         stored, self._stored_values = self._stored_values, None
         if stored is not None:
             # First calculation since the file was read: results it did not store are due.
@@ -387,10 +449,18 @@ class WorkbookModel(QObject):
             for _ in self._graph.register_workbook(self):
                 pass
             changes += [(a.sheet, a.r, a.c) for a in self._graph.symbolic_cells()]
+        known = set(self.circular_cells)
         plan = self._graph.recalculate_cells(changes, self)
-        self._note_cycles(
-            getattr(plan, "cycle_report", None), iterating=self._graph.iterative_enabled
-        )
+        self._note_cycles(plan.cycle_report, iterating=self._graph.iterative_enabled)
+        if known and not self._graph.iterative_enabled:
+            # Circular references the edit did not reach are still there.
+            known -= {(a.sheet, a.r, a.c) for a in plan.dirty_nodes}
+            known -= edited
+            self._circular_cells = sorted(known | set(self._circular_cells))
+        if self._cycle_scan is not None:
+            self._cycle_scan = self._graph.cycle_steps()  # formulas changed under it
+        self._uncalculated.clear()
+        self._seen.update((key, self._content(*key)) for key in edited)
         from atboffice.modules.spreadsheet.tools.chart_builder import sync_range_charts
 
         sync_range_charts(self)

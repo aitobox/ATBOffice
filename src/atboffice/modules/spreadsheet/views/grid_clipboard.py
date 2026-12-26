@@ -936,5 +936,6 @@ class GridClipboardMixin:
                 "after_sel": after_sel,
             }
         )
+        self._recalculate_after(())  # the recorded cells
         self.viewport().update()
         return True

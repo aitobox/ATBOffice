@@ -614,6 +614,7 @@ class LedgerDataMixin:
                             "active": False,
                         }
                     )
+                    grid._recalculate_after(())  # the recorded cells
             self._total_row_active = False  # the row position stays for redo
             self.action_registry.set_checked("totalRow", False)
             if grid:
@@ -706,6 +707,7 @@ class LedgerDataMixin:
                     "cols": (c1, c2),
                 }
             )
+            grid._recalculate_after(())
 
         if grid:
             grid._update_scrollbars()

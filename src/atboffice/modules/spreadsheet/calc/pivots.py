@@ -770,8 +770,22 @@ def build_interactive_pivot(
 
 def refresh_pivot_report(workbook: WorkbookModel, report: PivotReport) -> bool:
     """Refresh an existing PivotReport from its source range and sync linked PivotCharts."""
+
+    def contents() -> dict[tuple[str, int, int], tuple[Any, Any]]:
+        return {
+            (sheet.name, r, c): (cell.formula, cell.value)
+            for sheet in workbook.sheets
+            for (r, c), cell in sheet.cells.items()
+        }
+
+    before = contents()
     ok = PivotCalculationEngine().refresh_report(workbook, report)
     if ok:
+        # Formulas that read the report follow with the next calculation.
+        after = contents()
+        for key in before.keys() | after.keys():
+            if before.get(key) != after.get(key):
+                workbook.note_changes(key[0], [key[1:]])
         from atboffice.modules.spreadsheet.tools.chart_builder import sync_pivot_charts
 
         sync_pivot_charts(workbook, report)

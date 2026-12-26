@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from functools import lru_cache
@@ -141,6 +141,8 @@ class PrecedentsResult:
     symbols: list[ASTNode] = field(default_factory=list)
     # Reads cells only evaluation can tell, as ``A1:INDEX(B:B,3)`` does.
     opaque: bool = False
+    # Its value also depends on which rows are hidden.
+    reads_hidden: bool = False
 
 
 @dataclass(slots=True)
@@ -204,9 +206,18 @@ def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> Precedent
             if name in VOLATILE_FUNCTIONS:
                 out.volatile = True
             elif name in _SIZED_SUM_FUNCTIONS and len(node.args) >= 3:
-                sized = _sized_sum_range(node, default_sheet)
-                if sized is not None:
-                    out.soft_refs.append(sized)
+                tested, summed = node.args[0], node.args[2]
+                if isinstance(tested, StructuredRefNode) and isinstance(summed, StructuredRefNode):
+                    # Columns of one table are equally long.
+                    out.opaque = out.opaque or tested.table != summed.table
+                elif _node_box(tested) is None or _node_box(summed) is None:
+                    out.opaque = True  # a name, a table or a formula gives the shape
+                else:
+                    sized = _sized_sum_range(node, default_sheet)
+                    if sized is not None:
+                        out.soft_refs.append(sized)
+            elif name == "SUBTOTAL":
+                out.reads_hidden = True
             elif name == "GETPIVOTDATA":
                 out.opaque = True  # names one cell of the report, reads the others
         elif isinstance(node, BinaryOpNode):
@@ -293,6 +304,13 @@ def _copy_key(body: str, r: int, c: int) -> tuple[str, int]:
     return _REF_IN_TEXT.sub(as_offset, body), found
 
 
+def _same_size(node: ASTNode) -> bool:
+    """Whether every copy of a formula gives this range the same number of cells."""
+    if isinstance(node, AreaRefNode):
+        return node.kind is not None or (node.ra1 == node.ra2 and node.ca1 == node.ca2)
+    return isinstance(node, CellRefNode)
+
+
 def _make_template(body: str, sheet: str, r: int, c: int, found: int) -> _Template | None:
     """The template of ``body``, or None when its copies cannot safely share it."""
     precs = extract_precedents(_parse_body_cached(body), default_sheet=sheet)
@@ -322,6 +340,10 @@ def _make_template(body: str, sheet: str, r: int, c: int, found: int) -> _Templa
             )
         elif isinstance(node, SheetReference):
             odd = True
+        elif isinstance(node, FunctionCallNode):
+            # The cells SUMIF sums beyond its sum range differ when a copy's ranges do.
+            if node.name.upper() in _SIZED_SUM_FUNCTIONS and len(node.args) >= 3:
+                odd = odd or not (_same_size(node.args[0]) and _same_size(node.args[2]))
 
     walk(_parse_body_cached(body), visitor)
     # Every reference that moves with a copy must be one the key wrote as an offset.
@@ -363,7 +385,13 @@ class _TemplateCache:
             else:
                 refs.append(CellRange(name, min(r1, r2), min(c1, c2), max(r1, r2), max(c1, c2)))
         shared = template.precedents
-        return PrecedentsResult(refs, shared.volatile, symbols=shared.symbols, opaque=shared.opaque)
+        return PrecedentsResult(
+            refs,
+            shared.volatile,
+            symbols=shared.symbols,
+            opaque=shared.opaque,
+            reads_hidden=shared.reads_hidden,
+        )
 
 
 def _keeps_cached(cell: Any, result: Any) -> bool:
@@ -377,6 +405,57 @@ def _keeps_cached(cell: Any, result: Any) -> bool:
     if getattr(cell, "cached_value", None) is None:
         return False
     return "[" in (cell.formula or "") or to_error(result) == NAME
+
+
+def _components(
+    nodes: list[CellAddress], after: dict[CellAddress, list[CellAddress]]
+) -> list[list[CellAddress]]:
+    """Strongly connected components of ``nodes``, each before those that depend on it.
+
+    Tarjan's algorithm with an explicit stack, so a long chain cannot overflow Python's.
+    """
+    members = set(nodes)
+    index: dict[CellAddress, int] = {}
+    low: dict[CellAddress, int] = {}
+    path: list[CellAddress] = []
+    on_path: set[CellAddress] = set()
+    out: list[list[CellAddress]] = []
+    for root in nodes:
+        if root in index:
+            continue
+        index[root] = low[root] = len(index)
+        path.append(root)
+        on_path.add(root)
+        work = [(root, iter(after[root]))]
+        while work:
+            node, deps = work[-1]
+            for dep in deps:
+                if dep not in members:
+                    continue
+                if dep not in index:
+                    index[dep] = low[dep] = len(index)
+                    path.append(dep)
+                    on_path.add(dep)
+                    work.append((dep, iter(after[dep])))
+                    break
+                if dep in on_path:
+                    low[node] = min(low[node], index[dep])
+            else:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    group = []
+                    while True:
+                        member = path.pop()
+                        on_path.discard(member)
+                        group.append(member)
+                        if member == node:
+                            break
+                    out.append(group)
+    out.reverse()  # found last to first
+    return out
 
 
 # Up to this many changed cells are looked up one by one; more are joined into columns.
@@ -452,6 +531,9 @@ class DependencyGraph:
         # Formula cells that read a defined name or a table reference
         self._symbolic_cells: set[CellAddress] = set()
 
+        # Formula cells whose value depends on which rows are hidden (SUBTOTAL)
+        self._hidden_readers: set[CellAddress] = set()
+
         # Dynamic arrays seen by evaluation: anchors that spill or show #SPILL!
         self._array_cells: set[CellAddress] = set()
 
@@ -489,6 +571,10 @@ class DependencyGraph:
         """Formula cells whose precedents depend on defined names or tables."""
         return list(self._symbolic_cells)
 
+    def hidden_row_readers(self) -> list[CellAddress]:
+        """Formula cells to recalculate when rows are hidden or shown."""
+        return list(self._hidden_readers)
+
     def _on_known_sheet(self, ref: CellAddress | CellRange) -> CellAddress | CellRange:
         """``ref`` with its sheet spelled as the workbook spells it (names ignore case)."""
         name = self._sheet_names.get(ref.sheet.lower())
@@ -516,6 +602,8 @@ class DependencyGraph:
         refs = [self._on_known_sheet(ref) for ref in precs.refs]
         soft_refs = [self._on_known_sheet(ref) for ref in precs.soft_refs]
         volatile = precs.volatile or precs.opaque
+        if precs.reads_hidden:
+            self._hidden_readers.add(addr)
         if precs.symbols:
             self._symbolic_cells.add(addr)
             if self._resolver is not None:
@@ -579,6 +667,7 @@ class DependencyGraph:
         self._formula_cells.remove(addr)
         self._volatile_cells.discard(addr)
         self._symbolic_cells.discard(addr)
+        self._hidden_readers.discard(addr)
         self._array_cells.discard(addr)
 
         # Remove from precedents
@@ -609,6 +698,7 @@ class DependencyGraph:
         self._wide_buckets.clear()
         self._volatile_cells.clear()
         self._symbolic_cells.clear()
+        self._hidden_readers.clear()
         self._array_cells.clear()
         self._unparseable.clear()
         self._node_range_entries.clear()
@@ -773,6 +863,17 @@ class DependencyGraph:
 
     def detect_cycles(self, nodes: list[CellAddress] | None = None) -> CycleReport:
         """Perform three-color DFS cycle detection over given nodes or entire graph."""
+        steps = self.cycle_steps(nodes)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                return done.value
+
+    def cycle_steps(
+        self, nodes: list[CellAddress] | None = None
+    ) -> Generator[None, None, CycleReport]:
+        """:meth:`detect_cycles`, yielding after each formula so a caller can pause it."""
         target_nodes = set(nodes) if nodes is not None else set(self._formula_cells)
         colors: dict[CellAddress, Color] = {node: Color.WHITE for node in target_nodes}
         cycles: list[list[CellAddress]] = []
@@ -821,6 +922,7 @@ class DependencyGraph:
                     stack.pop()
                     del on_stack[u]
                     colors[u] = Color.BLACK
+                    yield
 
         return CycleReport(
             has_cycle=len(circular_cells) > 0,
@@ -863,14 +965,47 @@ class DependencyGraph:
                 if in_degree[v] == 0:
                     queue.append(v)
 
-        # If circular references exist, some nodes remain with in_degree > 0
+        # Nodes on a cycle and those after one remain with in_degree > 0. Formulas inside a
+        # name or table they all read form a cycle of soft edges, which is no circular
+        # reference: what comes after it must still be evaluated after it.
         if len(order) < len(dirty_nodes):
             ordered = set(order)
-            remaining = [node for node in dirty_nodes if node not in ordered]
-            remaining.sort(key=lambda a: (a.sheet, a.r, a.c))
-            order.extend(remaining)
+            remaining = sorted(
+                (node for node in dirty_nodes if node not in ordered),
+                key=lambda a: (a.sheet, a.r, a.c),
+            )
+            for group in _components(remaining, dependents_map):
+                order.extend(group if len(group) == 1 else self._hard_order(group))
 
         return order
+
+    def _hard_order(self, group: list[CellAddress]) -> list[CellAddress]:
+        """The nodes of a cycle, by the references written in their formulas alone."""
+        group = sorted(group, key=lambda a: (a.sheet, a.r, a.c))
+        members = set(group)
+        after = {
+            node: [
+                dep
+                for dep in self.get_dependents(node.sheet, node.r, node.c, soft=False)
+                if dep in members and dep != node
+            ]
+            for node in group
+        }
+        waiting = dict.fromkeys(group, 0)
+        for deps in after.values():
+            for dep in deps:
+                waiting[dep] += 1
+        queue = deque(node for node in group if waiting[node] == 0)
+        order: list[CellAddress] = []
+        while queue:
+            node = queue.popleft()
+            order.append(node)
+            for dep in after[node]:
+                waiting[dep] -= 1
+                if waiting[dep] == 0:
+                    queue.append(dep)
+        done = set(order)
+        return order + [node for node in group if node not in done]
 
     def get_recalc_plan(
         self,

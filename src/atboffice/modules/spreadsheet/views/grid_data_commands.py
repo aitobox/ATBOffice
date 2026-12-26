@@ -271,6 +271,7 @@ class GridDataMixin:
             if ok:
                 from atboffice.modules.spreadsheet.tools.chart_builder import sync_pivot_charts
 
+                self._recalculate_after(())  # formulas reading the report
                 sync_pivot_charts(wb, pvt)
                 self.last_status_message = safe_tr("数据透视表数据已刷新。")
                 self.mark_dirty()
@@ -427,6 +428,7 @@ class GridDataMixin:
 
                 def on_sel(val=item) -> None:
                     self.model.set_cell_value(ar, ac, val)
+                    self._recalculate_after([(ar, ac)])
                     self.viewport().update()
 
                 menu.addAction(item, on_sel)
