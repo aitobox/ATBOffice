@@ -11,7 +11,13 @@ from typing import Any
 
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
-from atboffice.modules.presentation.chart.model import CH_KINDS, CH_PALETTE, ChartData, SeriesData
+from atboffice.modules.presentation.chart.model import (
+    CH_KINDS,
+    CH_PALETTE,
+    ChartData,
+    SeriesData,
+    view3d_after,
+)
 from atboffice.modules.presentation.commands._common import (
     invalid,
     lectern,
@@ -149,6 +155,7 @@ def update_chart(session: DocumentSession, params: UpdateChartParams) -> dict[st
         raise invalid(f"chart could not be read: {exc}") from exc
     _apply_data(chart, params.categories, params.series, params.title)
     if params.kind is not None:
+        chart.view3d = view3d_after(chart.view3d, chart.kind, params.kind)
         chart.kind = params.kind
     with s.edit(kind="canvas"):
         shape.chart = chart.to_dict()

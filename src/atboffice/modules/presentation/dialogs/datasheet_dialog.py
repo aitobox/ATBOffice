@@ -34,6 +34,7 @@ from atboffice.modules.presentation.chart.model import (
     CH_PALETTE,
     ChartData,
     SeriesData,
+    view3d_after,
 )
 from atboffice.modules.presentation.chart.painter import ChartPainter
 from atboffice.modules.presentation.chart.renderers.common import resolve_color
@@ -278,6 +279,7 @@ class DatasheetDialog(QDialog):
     def _on_type_changed(self) -> None:
         kind = self.cb_type.currentData()
         if kind:
+            self.chart.view3d = view3d_after(self.chart.view3d, self.chart.kind, kind)
             self.chart.kind = kind
             self._refresh_preview()
 

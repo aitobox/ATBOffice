@@ -6,25 +6,67 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
+from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
 
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
+    chart_font,
     draw_label,
+    label_font,
+    label_size,
     label_text,
     slice_color,
+    wrap_text,
 )
+
+# The share of the chart's width a label typed in by a person may take, as in Office.
+_LABEL_WIDTH = 0.2
+# Slices narrower than this many degrees have no room for a label.
+_NARROW = 15.0
+
+
+@dataclass
+class _Slice:
+    """A slice as it is drawn, with angles in degrees counter-clockwise from the right."""
+
+    index: int
+    value: float
+    start: float
+    span: float
+    center: QPointF
+    path: QPainterPath
+
+    @property
+    def middle(self) -> float:
+        return math.radians(self.start - self.span / 2.0)
+
+
+@dataclass
+class _Label:
+    fmt: dict[str, Any]
+    lines: list[str]
+    rect: QRectF
+    slice: _Slice
+    outside: bool
+    color: str
+
+    @property
+    def placed_by_hand(self) -> bool:
+        return bool(self.fmt.get("dx") or self.fmt.get("dy"))
 
 
 def draw_pie_doughnut(
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
+    bounds: QRectF | None = None,
 ) -> None:
-    """Render Pie or Doughnut chart."""
+    """Render Pie or Doughnut chart; ``bounds`` is the whole chart, where labels may stand."""
     series = chart.series or []
     if not series:
         return
@@ -47,47 +89,31 @@ def draw_pie_doughnut(
     if explode:
         radius /= 1.0 + explode  # leave room for the pulled-out slices
     inner_radius = radius * hole_ratio
-    # 3-D pie: a flattened disc standing on a darker rim.
-    tilt = 0.6 if chart.view3d and not is_doughnut else 1.0
-    rim = radius * 0.18 if tilt < 1.0 else 0.0
-    if rim:
+    # 3-D pie: a disc of some height, seen from ``rotX`` degrees above its edge.
+    tilt, rim, turn = 1.0, 0.0, 0.0
+    if chart.view3d and not is_doughnut:
+        above = math.radians(max(10.0, min(90.0, abs(float(chart.view3d.get("rotX", 30) or 0)))))
+        tilt, rim = math.sin(above), radius * 0.22 * math.cos(above)
+        turn = float(chart.view3d.get("rotY", 0) or 0)
         center = QPointF(center.x(), center.y() - rim / 2.0)
 
-    start_angle = 90.0  # 12 o'clock
-
+    start_angle = 90.0 - turn  # 12 o'clock, unless the pie is turned
+    slices: list[_Slice] = []
     for i, v in enumerate(vals):
         val = max(0.0, v)
         span_angle = (val / total) * 360.0
         if span_angle <= 0:
             continue
-
-        col = slice_color(chart, i)
-
-        painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
-        painter.setBrush(QBrush(col))
-
         mid = math.radians(start_angle - span_angle / 2.0)
         off = radius * explode
         cx = center.x() + off * math.cos(mid)
         cy = center.y() - off * math.sin(mid) * tilt
         outer_rect = QRectF(cx - radius, cy - radius * tilt, radius * 2, radius * 2 * tilt)
-        if rim:
-            side = QPainterPath()
-            side.moveTo(QPointF(cx, cy + rim))
-            side.arcTo(outer_rect.translated(0, rim), start_angle, -span_angle)
-            side.closeSubpath()
-            painter.setBrush(QBrush(col.darker(140)))
-            painter.drawPath(side)
-            painter.setBrush(QBrush(col))
 
         path = QPainterPath()
-
         if is_doughnut and inner_radius > 0:
             inner_rect = QRectF(
-                cx - inner_radius,
-                cy - inner_radius * tilt,
-                inner_radius * 2,
-                inner_radius * 2 * tilt,
+                cx - inner_radius, cy - inner_radius, inner_radius * 2, inner_radius * 2
             )
             # Outer arc
             path.arcMoveTo(outer_rect, start_angle)
@@ -99,26 +125,165 @@ def draw_pie_doughnut(
             path.moveTo(QPointF(cx, cy))
             path.arcTo(outer_rect, start_angle, -span_angle)
             path.closeSubpath()
-
-        painter.drawPath(path)
-
-        # Labels (percentages)
-        fmt = label_for(chart, s0, i)
-        if fmt is not None and span_angle > 15.0:
-            mid_angle = math.radians(start_angle - span_angle / 2.0)
-            outside = fmt.get("pos") == "outEnd" and not is_doughnut
-            label_r = (
-                radius * 1.08 + 4.0
-                if outside
-                else (radius + inner_radius) / 2.0
-                if is_doughnut
-                else radius * 0.6
-            )
-            lx = cx + label_r * math.cos(mid_angle)
-            ly = cy - label_r * math.sin(mid_angle) * tilt
-
-            pct = (val / total) * 100
-            text = label_text(chart, s0, i, val, pct, fmt.get("kind") or "percent")
-            draw_label(painter, fmt, QPointF(lx, ly), text, "#333333" if outside else "#FFFFFF")
-
+        slices.append(_Slice(i, val, start_angle, span_angle, QPointF(cx, cy), path))
         start_angle -= span_angle
+
+    # The slices at the back of a 3-D pie first: those in front may cover their edges.
+    order = sorted(slices, key=lambda s: s.center.y()) if rim and explode else slices
+    if rim and not explode:
+        for piece in slices:
+            _draw_sides(painter, chart, piece, radius, tilt, rim)
+    for piece in order:
+        if rim and explode:
+            _draw_sides(painter, chart, piece, radius, tilt, rim)
+        col = slice_color(chart, piece.index)
+        painter.setPen(QPen(col, 0.5) if rim else QPen(QColor("#FFFFFF"), 1.5))
+        painter.setBrush(QBrush(col))
+        painter.drawPath(piece.path)
+
+    font = chart_font()
+    font.setPointSizeF(max(1.0, float(chart.fsz or 10.0)))
+    painter.setFont(font)
+    labels = []
+    for piece in slices:
+        label = _label(painter, chart, piece, radius, inner_radius, tilt, total, bounds)
+        if label is not None:
+            labels.append(label)
+    _draw_labels(painter, labels, radius, tilt, bounds)
+
+
+def _draw_sides(
+    painter: QPainter, chart: ChartData, piece: _Slice, radius: float, tilt: float, rim: float
+) -> None:
+    """The cut faces and the curved edge of a slice ``rim`` high; its top covers the rest."""
+    col = slice_color(chart, piece.index)
+    mid = piece.center
+
+    def on_edge(angle: float) -> QPointF:
+        a = math.radians(angle)
+        return QPointF(mid.x() + radius * math.cos(a), mid.y() - radius * math.sin(a) * tilt)
+
+    down = QPointF(0.0, rim)
+    end = piece.start - piece.span
+    painter.setPen(QPen(col.darker(150), 0.5))
+    painter.setBrush(QBrush(col.darker(150)))
+    if piece.span < 359.9:
+        for angle in (piece.start, end):
+            tip = on_edge(angle)
+            painter.drawPolygon(QPolygonF([mid, tip, tip + down, mid + down]))
+    steps = max(2, math.ceil(piece.span / 3.0))
+    arc = [on_edge(piece.start - piece.span * k / steps) for k in range(steps + 1)]
+    painter.setPen(QPen(col.darker(140), 0.5))
+    painter.setBrush(QBrush(col.darker(140)))
+    side = QPolygonF([*arc, *(p + down for p in reversed(arc))])
+    painter.drawPolygon(side, Qt.FillRule.WindingFill)
+
+
+def _label(
+    painter: QPainter,
+    chart: ChartData,
+    piece: _Slice,
+    radius: float,
+    inner_radius: float,
+    tilt: float,
+    total: float,
+    bounds: QRectF | None,
+) -> _Label | None:
+    """The label of a slice where Office puts it by default, or was told to."""
+    series = chart.series[0]
+    fmt = label_for(chart, series, piece.index)
+    if fmt is None:
+        return None
+    is_doughnut = chart.kind == "doughnut"
+    own = (((series.lbl or {}).get("pts")) or {}).get(str(piece.index))
+    narrow = piece.span <= _NARROW
+    if is_doughnut and narrow and own is None:
+        return None  # the ring has no room, and Office puts no label outside it
+    pos = fmt.get("pos")
+    moved = bool(bounds is not None and (fmt.get("dx") or fmt.get("dy")))
+    outside = not is_doughnut and (
+        pos == "outEnd" or (pos not in ("ctr", "inEnd") and (narrow or moved))
+    )
+
+    pct = (piece.value / total) * 100
+    text = label_text(chart, series, piece.index, piece.value, pct, fmt.get("kind") or "percent")
+    font = label_font(painter, fmt)
+    lines = [text]
+    if fmt.get("text"):
+        lines = wrap_text(text, font, (bounds.width() if bounds else radius * 4) * _LABEL_WIDTH)
+    w, h = label_size(font, lines)
+
+    cos, sin = math.cos(piece.middle), math.sin(piece.middle)
+    if outside:
+        reach = max(radius * 1.08 + 4.0, radius + (abs(cos) * w + abs(sin) * h) / 2.0 + 3.0)
+    elif is_doughnut:
+        reach = (radius + inner_radius) / 2.0
+    else:
+        reach = radius * 0.6
+    x = piece.center.x() + reach * cos
+    y = piece.center.y() - reach * sin * tilt
+    rect = QRectF(x - w / 2.0, y - h / 2.0, w, h)
+    if moved and bounds is not None:
+        rect.translate(
+            float(fmt.get("dx") or 0.0) * bounds.width(),
+            float(fmt.get("dy") or 0.0) * bounds.height(),
+        )
+    if outside and bounds is not None:
+        rect = _kept_inside(rect, bounds)
+    return _Label(fmt, lines, rect, piece, outside, "#333333" if outside else "#FFFFFF")
+
+
+def _kept_inside(rect: QRectF, bounds: QRectF) -> QRectF:
+    x = max(bounds.left(), min(rect.x(), bounds.right() - rect.width()))
+    y = max(bounds.top(), min(rect.y(), bounds.bottom() - rect.height()))
+    return QRectF(x, y, rect.width(), rect.height())
+
+
+def _draw_labels(
+    painter: QPainter, labels: list[_Label], radius: float, tilt: float, bounds: QRectF | None
+) -> None:
+    """Draw the labels, those outside clear of each other and joined to their slices."""
+    taken = [lb.rect for lb in labels if not lb.outside]
+    # Labels a person placed come first: the others make way for them.
+    for label in sorted((lb for lb in labels if lb.outside), key=lambda lb: not lb.placed_by_hand):
+        label.rect = _free_place(label.rect, taken, bounds)
+        taken.append(label.rect)
+    for label in labels:
+        if label.outside and label.fmt.get("leader", True):
+            _draw_leader(painter, label, radius, tilt)
+        draw_label(painter, label.fmt, label.rect.center(), "\n".join(label.lines), label.color)
+
+
+def _free_place(rect: QRectF, taken: list[QRectF], bounds: QRectF | None) -> QRectF:
+    """``rect``, or the nearest place around it that covers no other label."""
+    if not any(rect.intersects(other) for other in taken):
+        return rect
+    for step in range(1, 100):
+        away = step * 4.0
+        for dx, dy in ((0.0, away), (0.0, -away), (away, 0.0), (-away, 0.0)):
+            place = rect.translated(dx, dy)
+            if bounds is not None and not bounds.contains(place):
+                continue
+            if not any(place.intersects(other) for other in taken):
+                return place
+    return rect
+
+
+def _draw_leader(painter: QPainter, label: _Label, radius: float, tilt: float) -> None:
+    """A line from the slice to a label that stands away from it."""
+    piece, rect = label.slice, label.rect
+    if piece.path.contains(rect.center()):
+        return
+    a = piece.middle
+    start = QPointF(
+        piece.center.x() + radius * math.cos(a), piece.center.y() - radius * math.sin(a) * tilt
+    )
+    end = QPointF(
+        max(rect.left(), min(start.x(), rect.right())),
+        max(rect.top(), min(start.y(), rect.bottom())),
+    )
+    line_height = rect.height() / max(1, len(label.lines))
+    if math.hypot(end.x() - start.x(), end.y() - start.y()) <= line_height:
+        return
+    painter.setPen(QPen(QColor(label.fmt.get("color") or label.color), 0.75))
+    painter.drawLine(start, end)

@@ -128,6 +128,11 @@ class SeriesData:
         )
 
 
+def view3d_after(view3d: Any, old_kind: str, new_kind: str) -> Any:
+    """The 3-D view of a chart made another type: that of a pie suits no other chart."""
+    return None if old_kind == "pie" and new_kind != "pie" else view3d
+
+
 # What Office 2007-2010 gives a chart title no size is stated for, in points.
 DEFAULT_TITLE_SIZE = 18.0
 
@@ -172,7 +177,7 @@ class ChartData:
     border: dict[str, Any] | None = None
     pie_colors: list[str] = field(default_factory=list)
     embedded_workbook: bytes | None = None
-    # 3-D view of a bar3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
+    # 3-D view of a bar3DChart or pie3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
     view3d: dict[str, Any] | None = None
     # Fills of a 3-D chart's walls and floor ({"c": colour} or {"t": "none"}); None: automatic
     wall: dict[str, Any] | None = None

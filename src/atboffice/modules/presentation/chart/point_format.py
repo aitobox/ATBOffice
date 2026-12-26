@@ -5,8 +5,10 @@
 
 A label format is a plain dict: ``show`` (bool), ``kind`` ("value", "percent",
 "category", "series", or several joined by "+"), ``pos`` (``c:dLblPos``), ``sz`` in
-points, ``b``, ``color`` and ``face``. A series format may hold ``pts``: the formats of
-single points, keyed by the point index as text.
+points, ``b``, ``color`` and ``face``. ``leader`` (bool) says whether a line joins a moved
+label to its slice. A series format may hold ``pts``: the formats of single points, keyed
+by the point index as text. Those may also hold ``text``, written in place of the values,
+and ``dx`` and ``dy``: how far the label was moved, as a share of the chart's size.
 """
 
 from __future__ import annotations
@@ -58,6 +60,10 @@ def parse_point_colors(ser: Any, ns: dict[str, str], color_of: ColorOf) -> dict[
 
 def _text_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, Any]:
     r_pr = el.find("c:txPr//a:defRPr", ns)
+    if r_pr is None:  # text of its own is formatted where it stands
+        r_pr = el.find("c:tx/c:rich//a:defRPr", ns)
+    if r_pr is None:
+        r_pr = el.find("c:tx/c:rich//a:rPr", ns)
     if r_pr is None:
         return {}
     out: dict[str, Any] = {}
@@ -93,6 +99,29 @@ def _label_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, A
     return out
 
 
+def _own_text(d_lbl: Any, ns: dict[str, str]) -> dict[str, Any]:
+    """The text a person gave the label of one point, and where they moved it."""
+    out: dict[str, Any] = {}
+    rich = d_lbl.find("c:tx/c:rich", ns)
+    if rich is not None:
+        lines = [
+            "".join(t.text or "" for t in p.findall(".//a:t", ns)) for p in rich.findall("a:p", ns)
+        ]
+        if text := "\n".join(lines).strip():
+            out["text"] = text
+    place = d_lbl.find("c:layout/c:manualLayout", ns)
+    for key, tag in (("dx", "x"), ("dy", "y")):
+        el = place.find(f"c:{tag}", ns) if place is not None else None
+        try:
+            share = float(el.get("val", "0")) if el is not None else 0.0
+        except ValueError:
+            logger.debug("Ignoring a malformed chart label position", exc_info=True)
+            continue
+        if share and -1.0 <= share <= 1.0:
+            out[key] = share
+    return out
+
+
 def parse_labels(
     d_lbls: Any, ns: dict[str, str], color_of: ColorOf, default_color: str = ""
 ) -> dict[str, Any] | None:
@@ -104,11 +133,14 @@ def parse_labels(
     for d_lbl in d_lbls.findall("c:dLbl", ns):
         idx = _index(d_lbl, ns)
         if idx is not None:
-            pts[str(idx)] = _label_format(d_lbl, ns, color_of)
+            fmt = _label_format(d_lbl, ns, color_of)
+            pts[str(idx)] = fmt | _own_text(d_lbl, ns) if fmt["show"] else fmt
     if not out["show"] and not any(p["show"] for p in pts.values()):
         return None
     if default_color:
         out.setdefault("color", default_color)
+    if (leader := _flag(d_lbls, "showLeaderLines", ns)) is not None:
+        out["leader"] = leader
     if pts:
         out["pts"] = pts
     return out
@@ -176,8 +208,21 @@ def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
     if fmt.get("face"):
         body += f'<a:latin typeface="{html.escape(str(fmt["face"]))}"/>'
     text = ""
-    if attrs or body:
+    if fmt.get("dx") or fmt.get("dy"):
         text = (
+            f'<c:layout><c:manualLayout><c:x val="{float(fmt.get("dx") or 0)}"/>'
+            f'<c:y val="{float(fmt.get("dy") or 0)}"/></c:manualLayout></c:layout>'
+        )
+    if fmt.get("text"):
+        paragraphs = "".join(
+            f"<a:p><a:pPr><a:defRPr{attrs}>{body}</a:defRPr></a:pPr>"
+            f'<a:r><a:rPr lang="en-US"{attrs}>{body}</a:rPr>'
+            f"<a:t>{html.escape(line)}</a:t></a:r></a:p>"
+            for line in str(fmt["text"]).split("\n")
+        )
+        text += f"<c:tx><c:rich><a:bodyPr/><a:lstStyle/>{paragraphs}</c:rich></c:tx>"
+    elif attrs or body:
+        text += (
             f"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}>{body}</a:defRPr>"
             '</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
         )
@@ -206,4 +251,8 @@ def labels_xml(chart: Any, series: Any) -> str:
         f'<c:dLbl><c:idx val="{int(i)}"/>{_format_xml(whole | p, is_pie)}</c:dLbl>'
         for i, p in sorted(pts.items(), key=lambda item: int(item[0]))
     )
-    return f"<c:dLbls>{singles}{_format_xml(whole, is_pie)}</c:dLbls>"
+    leader = whole.get("leader")
+    lines = "" if leader is None else f'<c:showLeaderLines val="{int(bool(leader))}"/>'
+    if not whole.get("show"):
+        lines = ""  # nothing may follow <c:delete>
+    return f"<c:dLbls>{singles}{_format_xml(whole, is_pie)}{lines}</c:dLbls>"

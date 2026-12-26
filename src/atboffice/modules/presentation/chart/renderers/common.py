@@ -108,6 +108,23 @@ def slice_color(chart: Any, ci: int) -> QColor:
     return resolve_color(own) if own else QColor(CH_PALETTE[ci % len(CH_PALETTE)])
 
 
+def label_font(painter: QPainter, fmt: dict[str, Any]) -> QFont:
+    """The font a data label asks for, else the painter's."""
+    if not (fmt.get("face") or fmt.get("sz") or "b" in fmt):
+        return painter.font()
+    font = with_glyph_fallbacks(QFont(str(fmt["face"]))) if fmt.get("face") else chart_font()
+    font.setPointSizeF(max(1.0, float(fmt.get("sz") or painter.font().pointSizeF())))
+    font.setBold(bool(fmt.get("b", False)))
+    return font
+
+
+def label_size(font: QFont, lines: list[str]) -> tuple[float, float]:
+    """Width and height of a data label."""
+    fm = QFontMetricsF(font)
+    width = max((fm.horizontalAdvance(line) for line in lines), default=0.0) + 2.0
+    return width, fm.height() + fm.lineSpacing() * max(0, len(lines) - 1)
+
+
 def draw_label(
     painter: QPainter,
     fmt: dict[str, Any],
@@ -117,14 +134,8 @@ def draw_label(
 ) -> None:
     """Draw a data label around ``center`` in the font and colour its format asks for."""
     painter.save()
-    if fmt.get("face") or fmt.get("sz") or "b" in fmt:
-        font = with_glyph_fallbacks(QFont(str(fmt["face"]))) if fmt.get("face") else chart_font()
-        size = float(fmt.get("sz") or painter.font().pointSizeF())
-        font.setPointSizeF(max(1.0, size))
-        font.setBold(bool(fmt.get("b", False)))
-        painter.setFont(font)
-    fm = QFontMetricsF(painter.font())
-    w, h = fm.horizontalAdvance(text) + 2.0, fm.height()
+    painter.setFont(label_font(painter, fmt))
+    w, h = label_size(painter.font(), text.split("\n"))
     painter.setPen(QPen(resolve_color(fmt.get("color"), default_color)))
     rect = QRectF(center.x() - w / 2.0, center.y() - h / 2.0, w, h)
     flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip
@@ -384,6 +395,9 @@ def label_text(
     ``kind`` overrides the chart's label content; parts joined by "+" are listed with
     a comma, as Office does.
     """
+    own = (((series.lbl or {}).get("pts") or {}).get(str(ci)) or {}).get("text")
+    if own:
+        return str(own)  # typed in by a person in place of the values
     kind = kind or getattr(chart, "lbl_kind", "") or "value"
     if "+" in kind:
         parts = [label_text(chart, series, ci, value, pct, k) for k in kind.split("+")]

@@ -350,7 +350,7 @@ class ChartPainter:
         elif kind in ("area", "areaStacked", "areaPct"):
             draw_areas(painter, chart, plot_rect)
         elif kind in ("pie", "doughnut"):
-            draw_pie_doughnut(painter, chart, plot_rect)
+            draw_pie_doughnut(painter, chart, plot_rect, bounds)
         elif kind in ("scatter", "bubble"):
             draw_scatter_bubble(painter, chart, plot_rect)
         elif kind in ("radar", "radarFilled", "radarMarkers"):
