@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainterPath
 
 from atboffice.drawing.preset_geometries.arrows import build_arrow_path
@@ -96,6 +97,34 @@ def _build_connector_path(
     return path
 
 
+#: Presets with parts laid over one another; only the outline round them all is drawn.
+_MERGED_GEOMETRIES = frozenset(
+    {
+        "cloud",
+        "cloudCallout",
+        "leftRightArrowCallout",
+        "quadArrowCallout",
+        "upDownArrowCallout",
+    }
+)
+#: Overlapping presets that show their inner edges but have no opening.
+_SOLID_GEOMETRIES = frozenset({"bevel", "flowChartMultidocument", "sun"})
+
+
+def _without_holes(geom: str, path: QPainterPath) -> QPainterPath:
+    """``path`` filled solid where parts of ``geom`` overlap (#1030).
+
+    Real openings (``donut``, ``frame``, ``noSmoking``, gears) are not touched.
+    """
+    if geom not in _MERGED_GEOMETRIES and geom not in _SOLID_GEOMETRIES:
+        return path
+    path.setFillRule(Qt.FillRule.WindingFill)
+    if geom in _MERGED_GEOMETRIES:
+        path = path.simplified()
+        path.setFillRule(Qt.FillRule.WindingFill)
+    return path
+
+
 def create_preset_path(
     geom: str,
     w: float,
@@ -122,7 +151,7 @@ def create_preset_path(
     ):
         res = builder_with_adj(geom, w, h, adj_d)
         if res is not None:
-            return res
+            return _without_holes(geom, res)
 
     fallback = QPainterPath()
     fallback.addRect(0.0, 0.0, w, h)
