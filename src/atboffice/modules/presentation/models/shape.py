@@ -424,6 +424,8 @@ class Shape:
             "bentConnector5",
             "curvedConnector2",
             "curvedConnector3",
+            "curvedConnector4",
+            "curvedConnector5",
         )
 
     def to_dict(self) -> dict[str, Any]:

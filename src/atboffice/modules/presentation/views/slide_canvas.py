@@ -675,6 +675,8 @@ class SlideScene(QGraphicsScene):
                 "bentConnector5",
                 "curvedConnector2",
                 "curvedConnector3",
+                "curvedConnector4",
+                "curvedConnector5",
             )
             cxn_start = None
             cxn_end = None

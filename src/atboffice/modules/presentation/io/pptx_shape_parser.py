@@ -598,6 +598,8 @@ class PptxShapeParserMixin:
                 "bentConnector5",
                 "curvedConnector2",
                 "curvedConnector3",
+                "curvedConnector4",
+                "curvedConnector5",
             )
             or bool(cxn_start or cxn_end)
         ):
