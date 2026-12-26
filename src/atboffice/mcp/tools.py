@@ -47,6 +47,7 @@ from atboffice.mcp.policy import (
     ERROR_FILE_EXISTS,
     ERROR_PERMISSION_DENIED,
     Refusal,
+    check_command,
     check_open,
     check_restricted,
     check_write,
@@ -460,6 +461,9 @@ class ToolSurface:
         document has moved on the call is refused with ``stale_revision`` and
         the current revision, instead of overwriting what it did not see.
         """
+        refusal = check_command(params or {}, restricted=self.host.restricted)
+        if refusal is not None:
+            return _refused(refusal)
         result = self.bus.execute(
             session_id,
             name,

@@ -259,6 +259,43 @@ def test_the_restriction_allows_only_what_is_on_screen(
     assert not copy.exists()
 
 
+def test_the_restriction_covers_commands_that_take_a_file(live: Any, workbook: Path) -> None:
+    """Inserting a picture reads a file, and saving a chart template writes one."""
+    session_id = _tool(live.surface, "list_sessions")["sessions"][0]["session_id"]
+    for name, params in (
+        ("ledger.sheet.background", {"image_path": "/etc/hosts"}),
+        ("ledger.chart.save_template", {"object_id": 1, "path": "/tmp/x.crtx"}),
+    ):
+        refused = _tool(
+            live.surface, "execute_command", session_id=session_id, name=name, params=params
+        )
+        assert refused["error"]["code"] == ERROR_PERMISSION_DENIED
+    cell = {"row": 0, "column": 0, "value": "/etc/hosts"}
+    allowed = _tool(
+        live.surface,
+        "execute_command",
+        session_id=session_id,
+        name="ledger.cell.set_value",
+        params=cell,
+    )
+    assert allowed["ok"] is True
+
+
+def test_every_command_that_opens_a_file_is_known_to_the_policy() -> None:
+    """A new one must use a parameter name the policy knows, or be added to it."""
+    import re
+
+    from atboffice.mcp.policy import FILE_PARAMS
+
+    modules = Path(__file__).resolve().parents[2] / "src" / "atboffice" / "modules"
+    used = {
+        name
+        for source in modules.glob("*/commands/*.py")
+        for name in re.findall(r"Path\(params\.(\w+)", source.read_text(encoding="utf-8"))
+    }
+    assert used == set(FILE_PARAMS)
+
+
 def test_the_person_can_lift_the_restriction_at_any_time(
     live: Any, server: Any, workbook: Path, tmp_path: Path
 ) -> None:
