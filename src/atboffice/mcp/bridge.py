@@ -32,12 +32,12 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from atboffice.mcp.discovery import RuntimeInfo
+from atboffice.mcp.telemetry import TRANSPORT_BRIDGE
 
 logger = logging.getLogger(__name__)
 
 #: Tells the server how the agent got here; it shows up in the call history.
 TRANSPORT_HEADER = "X-ATBOffice-Transport"
-TRANSPORT_STDIO_BRIDGE = "stdio-bridge"
 
 SESSION_HEADER = "Mcp-Session-Id"
 PROTOCOL_HEADER = "MCP-Protocol-Version"
@@ -154,7 +154,7 @@ class StdioBridge:
         return self._http.AsyncClient(
             headers={
                 "Authorization": f"Bearer {self._info.token}",
-                TRANSPORT_HEADER: TRANSPORT_STDIO_BRIDGE,
+                TRANSPORT_HEADER: TRANSPORT_BRIDGE,
                 "Accept": "application/json, text/event-stream",
             },
             # An export may take minutes; only connecting has a limit.

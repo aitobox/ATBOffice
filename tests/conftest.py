@@ -48,6 +48,7 @@ def pytest_configure(config: pytest.Config) -> None:
     # Keep the MCP discovery file of the person's own ATBOffice, and of other
     # workers, out of this run (and this run's out of theirs).
     os.environ["ATBOFFICE_MCP_RUNTIME_FILE"] = str(Path(_PYTEST_QSETTINGS_DIR) / "mcp-runtime.json")
+    os.environ["ATBOFFICE_MCP_LOG_FILE"] = str(Path(_PYTEST_QSETTINGS_DIR) / "mcp-history.jsonl")
     _qtcore.QSettings = _IsolatedQSettings  # type: ignore[misc]
     settings_mod = sys.modules.get("atboffice.core.settings")
     if settings_mod is not None:

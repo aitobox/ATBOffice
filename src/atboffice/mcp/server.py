@@ -32,7 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from atboffice.mcp import discovery
+from atboffice.mcp import discovery, telemetry
 
 if TYPE_CHECKING:
     from atboffice.mcp.tools import ToolSurface
@@ -246,24 +246,48 @@ def build_server(surface: ToolSurface | None = None, *, name: str = SERVER_NAME)
         # mcp 1.x FastMCP takes a positional name and no version.
         server = server_class(name)
 
+    record = _recorder(tools)
     for definition in tool_definitions(tools):
-        _register_tool(server, definition, tools.host.run)
+        _register_tool(server, definition, tools.host.run, record)
     _register_resources(server, tools)
     return server
+
+
+#: Runs a tool, given its name, arguments and body, and keeps a record of the call.
+Recorder = Callable[[str, dict[str, Any], Callable[[], dict[str, Any]]], dict[str, Any]]
+
+
+def _recorder(surface: ToolSurface) -> Recorder:
+    """Keeps every call to ``surface`` in the process's call history."""
+
+    def undoable(command: str) -> bool:
+        spec = surface.bus.registry.get(command)
+        return spec is not None and spec.records_undo
+
+    def record(
+        tool: str, arguments: dict[str, Any], run: Callable[[], dict[str, Any]]
+    ) -> dict[str, Any]:
+        return telemetry.get_call_history().call(
+            tool, arguments, run, session=surface.sessions.get, undoable=undoable
+        )
+
+    return record
 
 
 def _register_tool(
     server: Any,
     definition: ToolDefinition,
     dispatch: Callable[[Callable[[], Any]], Any] = lambda call: call(),
+    record: Recorder = lambda tool, arguments, run: run(),
 ) -> None:
     """Attach one tool to ``server``, keeping its name and docstring.
 
-    ``dispatch`` runs the tool on the thread its host requires.
+    ``dispatch`` runs the tool on the thread its host requires, and ``record``
+    notes the call and its outcome.
     """
     call = definition.call
 
-    def run(**kwargs: Any) -> dict[str, Any]:
+    def attempt(kwargs: dict[str, Any]) -> dict[str, Any]:
         try:
             result: dict[str, Any] = dispatch(lambda: call(**kwargs))
             return result
@@ -279,6 +303,9 @@ def _register_tool(
                 "ok": False,
                 "error": {"code": "failed", "message": str(err) or type(err).__name__},
             }
+
+    def run(**kwargs: Any) -> dict[str, Any]:
+        return record(definition.name, kwargs, lambda: attempt(kwargs))
 
     run.__name__ = definition.name
     run.__doc__ = definition.summary
@@ -591,6 +618,9 @@ class LocalMcpServer:
         from atboffice.mcp.tools import ToolSurface
 
         surface = self._surface if self._surface is not None else ToolSurface()
+        # Made here, before any call: the first one arrives on a worker thread,
+        # which is no place to load the editors' commands.
+        surface.bus  # noqa: B018
         server = build_server(surface.with_host(LiveGuiHost(self)))
         app = server.streamable_http_app()
         return TokenGuard(app, self)
@@ -673,9 +703,11 @@ class TokenGuard:
             await self._answer_health(send)
             return
         self.server.agent_connected()
+        transport = telemetry.current_transport.set(self._transport(scope))
         try:
             await self.app(scope, receive, send)
         finally:
+            telemetry.current_transport.reset(transport)
             self.server.agent_disconnected()
 
     def _authorised(self, scope: Any) -> bool:
@@ -692,6 +724,14 @@ class TokenGuard:
                 continue
             return secrets.compare_digest(raw.strip(), expected)
         return False
+
+    @staticmethod
+    def _transport(scope: Any) -> str:
+        """How the agent says it got here; only the bridge says anything."""
+        named = dict(scope.get("headers") or ()).get(b"x-atboffice-transport", b"")
+        if named.decode("latin-1").strip().lower() == telemetry.TRANSPORT_BRIDGE:
+            return telemetry.TRANSPORT_BRIDGE
+        return telemetry.TRANSPORT_HTTP
 
     @staticmethod
     async def _answer_health(send: Any) -> None:

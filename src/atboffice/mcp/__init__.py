@@ -23,6 +23,9 @@ hundreds of schemas into an agent's context window; instead an agent calls
   desktop application listens.
 * :mod:`atboffice.mcp.lifecycle` — starting the in-app server with the
   application, and stopping it on quit.
+* :mod:`atboffice.mcp.host` and :mod:`atboffice.mcp.policy` — the thread a tool
+  runs on, and what it may do to files.
+* :mod:`atboffice.mcp.telemetry` — the record of every call, credentials removed.
 * :mod:`atboffice.mcp.windows` — ``show_document``, the one tool that needs the
   shell; importing it is what pulls the GUI in.
 

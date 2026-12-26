@@ -85,8 +85,10 @@ def serve_through_desktop(paths: list[str]) -> int | None:
 def serve_headless(paths: list[str]) -> int:
     """Serve documents from this process, with no window anywhere."""
     from atboffice.mcp.server import McpUnavailableError, build_server
+    from atboffice.mcp.telemetry import TRANSPORT_HEADLESS, current_transport
     from atboffice.mcp.tools import ToolSurface
 
+    current_transport.set(TRANSPORT_HEADLESS)
     surface = ToolSurface()
     try:
         server = build_server(surface)
