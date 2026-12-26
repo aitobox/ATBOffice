@@ -1,14 +1,15 @@
-# Epic #1029: PowerPoint vs. Lectern Round 8
+# Epic #1038: PowerPoint vs. Lectern Round 9
 
-**Branch:** `agent/epic-1029-powerpoint-craft-diff-r8` (base `main@686d5cf`)
+**Branch:** `agent/epic-1038-powerpoint-craft-diff-r9` (base `main@09accbc`)
 
-One branch, one PR; issue-scoped commits.
+One branch, one PR; issue-scoped commits. PowerPoint is not available where this was made:
+the reopen and similarity figures the issues ask for still need a run on Windows.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #1030 | Holes in the cloud callout | done: clouds and double arrow callouts are one outline; bevel, sun and multidocument fill solid |
-| #1031 | Vertical quotes, badge over the seal | partly: quotes lie on their side and columns break as in PowerPoint's capture. The badge overlap could not be reproduced: the 41 MB deck is not in the repository, and the R6 capture and synthetic badges show no shift |
-| #1032 | Decks with large embedded fonts | cause fixed: unpacking no longer competes with opening (synthetic deck 8.0 s to 1.6 s). The two named decks (55 and 101 MB) are not in the repository and were not run |
-| #1033 | Prompts on dark masters, covered title | prompts done on `master-slides.pptx`. The title rule was fixed on a synthetic slide after `tdf106867.pptx`, which is not in the repository |
-| #1034 | Reflection and glow | done for shapes, pictures, grouped shapes and text. Bevels are not painted; `古韵中秋`'s typeface needs the deck |
-| #1035 | Theme name, Home on wide windows | done; the groups were already open from 1440 px since #1028, now under test |
+| #1039 | Video and sound markup | done: valid `hlinkClick`, `a:videoFile` and `p14:media` in `nvPr`, crop, media calls. Changed playback is written anew, without the calls |
+| #1040 | Pictures in placeholders | done: place, geometry and outline come from the layout; the placeholder is kept |
+| #1041 | Table cell borders | done: the loaded `a:tcPr` is kept and only changes are written. Diagonal borders are not drawn yet |
+| #1042 | Numbering, inherited fonts | done: all 16 boxes as in PowerPoint; fonts left out while the slide keeps its design and layout |
+| #1043 | Bullets, date fields | done |
+| #1044 | 3-D column chart | done for box columns in perspective; right-angle, stacked and cone charts are unchanged |

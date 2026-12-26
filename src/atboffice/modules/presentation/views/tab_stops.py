@@ -67,7 +67,7 @@ def _settle_block(doc: QTextDocument, block: QTextBlock) -> None:
             continue
         fmt = block.blockFormat()
         tabs = fmt.tabPositions()
-        reached = _cursor_x(line, index) - line.x()
+        reached = line_cursor_x(line, index) - line.x()
         hit = next((i for i, tab in enumerate(tabs) if tab.position > reached), None)
         if hit is None or tabs[hit].type != _QT_TYPES["dec"]:
             continue
@@ -83,9 +83,10 @@ def _settle_block(doc: QTextDocument, block: QTextBlock) -> None:
             cursor.endEditBlock()
 
 
-def _cursor_x(line: QTextLine, index: int) -> float:
+def line_cursor_x(line: QTextLine, index: int) -> float:
+    """The x of the cursor before character ``index`` of the block, on ``line``."""
     x = line.cursorToX(index)
     return float(x[0] if isinstance(x, tuple) else x)
 
 
-__all__ = ["DECIMAL_POINT", "qt_tab_positions", "settle_decimal_tabs"]
+__all__ = ["DECIMAL_POINT", "line_cursor_x", "qt_tab_positions", "settle_decimal_tabs"]

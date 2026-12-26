@@ -11,7 +11,7 @@ from collections.abc import Callable
 from atboffice.modules.presentation.io.source_controls import ControlWriter
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES, ObjectFrameWriter
 from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
-from atboffice.modules.presentation.io.writer_text import LINK_RESOLVER
+from atboffice.modules.presentation.io.writer_text import FOLLOW_THEME_FONTS, LINK_RESOLVER
 from atboffice.modules.presentation.io.writer_timing import timing_to_xml
 from atboffice.modules.presentation.io.writer_transition import transition_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
@@ -58,8 +58,13 @@ def slide_to_xml(
     lang: str = "en-US",
     controls: ControlWriter | None = None,
     objects: ObjectFrameWriter | None = None,
+    follow_theme_fonts: bool = False,
 ) -> str:
-    """Serialize Slide model into a complete PresentationML <p:sld> XML document."""
+    """Serialize Slide model into a complete PresentationML <p:sld> XML document.
+
+    ``follow_theme_fonts`` leaves out the fonts runs inherited on load; it needs the slide to
+    keep the layout it was loaded with.
+    """
     next_id_val = 2
     resolved_ids: dict[str, str] = {}
 
@@ -89,6 +94,7 @@ def slide_to_xml(
 
     token = LINK_RESOLVER.set(media_resolver)
     objects_token = OBJECT_FRAMES.set(objects)
+    fonts_token = FOLLOW_THEME_FONTS.set(follow_theme_fonts)
     try:
         shapes_xml = "".join(
             shape_to_xml(
@@ -102,6 +108,7 @@ def slide_to_xml(
             if controls is None or not controls.keeps(sh)
         )
     finally:
+        FOLLOW_THEME_FONTS.reset(fonts_token)
         OBJECT_FRAMES.reset(objects_token)
         LINK_RESOLVER.reset(token)
 

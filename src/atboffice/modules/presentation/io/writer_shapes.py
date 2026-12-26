@@ -12,6 +12,7 @@ from dataclasses import replace
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
+from atboffice.modules.presentation.io.source_cells import kept_cell_properties
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
 from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
@@ -28,6 +29,9 @@ from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.shape import Shape
 
 NS_A14 = "http://schemas.microsoft.com/office/drawing/2010/main"
+NS_P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+#: The extension of ``p:nvPr`` that holds ``p14:media``.
+MEDIA_EXT_URI = "{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"
 NS_OLE = "http://schemas.openxmlformats.org/presentationml/2006/ole"
 
 #: What the media resolver is asked for to embed or link the file of an object.
@@ -47,18 +51,26 @@ def non_visual_properties_to_xml(
     return f"<{tag} {' '.join(attrs)}/>"
 
 
-def placeholder_nv_to_xml(shape: Shape) -> str:
-    """Generate placeholder container XML (<p:nvPr><p:ph .../></p:nvPr>)."""
-    if not shape.placeholder:
-        return "<p:nvPr/>"
+def _placeholder_xml(shape: Shape) -> str:
+    """``<p:ph>`` for a shape that fills a placeholder, else ""."""
     ph = shape.placeholder
+    if not ph:
+        return ""
     ph_attrs = []
     if ph.type and ph.type != "obj":
         ph_attrs.append(f'type="{ph.type}"')
+    if ph.sz:
+        ph_attrs.append(f'sz="{escape_xml(ph.sz)}"')
     if ph.idx:
         ph_attrs.append(f'idx="{ph.idx}"')
     attr_str = f" {' '.join(ph_attrs)}" if ph_attrs else ""
-    return f"<p:nvPr><p:ph{attr_str}/></p:nvPr>"
+    return f"<p:ph{attr_str}/>"
+
+
+def placeholder_nv_to_xml(shape: Shape) -> str:
+    """Generate placeholder container XML (<p:nvPr><p:ph .../></p:nvPr>)."""
+    ph_xml = _placeholder_xml(shape)
+    return f"<p:nvPr>{ph_xml}</p:nvPr>" if ph_xml else "<p:nvPr/>"
 
 
 def _effect_style_xml(shape: Shape) -> str:
@@ -135,6 +147,13 @@ def _cell_border_xml(tag: str, line: dict | None, design: DesignTemplate | None)
 
 
 def _cell_properties_xml(cell: dict, design: DesignTemplate | None) -> str:
+    """The cell's own <a:tcPr>: as it was loaded, with the changes made since."""
+    return kept_cell_properties(cell, lambda c: _new_cell_properties_xml(c, design)) or (
+        _new_cell_properties_xml(cell, design)
+    )
+
+
+def _new_cell_properties_xml(cell: dict, design: DesignTemplate | None) -> str:
     """Serialize the cell's own <a:tcPr> (style-derived values are not baked in)."""
     own = cell.get("own")
     if own is None:
@@ -200,11 +219,11 @@ def table_to_xml(
     """Serialize Table shape to PresentationML <p:graphicFrame>."""
     c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
     c_nv_gframe = '<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr>'
-    nv_pr = placeholder_nv_to_xml(shape)
+    tbl_data = shape.tbl or {}
+    nv_pr = f"<p:nvPr>{_placeholder_xml(shape)}{tbl_data.get('ext') or ''}</p:nvPr>"
     nv_graphic_frame = f"<p:nvGraphicFramePr>{c_nv_pr}{c_nv_gframe}{nv_pr}</p:nvGraphicFramePr>"
     xfrm_xml = transform_to_xml(shape, "p:xfrm")
 
-    tbl_data = shape.tbl or {}
     cols = tbl_data.get("cols", [shape.w / 2, shape.w / 2])
     grid_xml = "".join(f'<a:gridCol w="{pt_to_emu(w)}"/>' for w in cols)
 
@@ -274,6 +293,11 @@ def _src_rect_xml(shape: Shape) -> str:
     return f"<a:srcRect{attrs}/>" if attrs else ""
 
 
+def _picture_locks_xml(shape: Shape) -> str:
+    no_group = ' noGrp="1"' if shape.placeholder else ""  # as for every placeholder
+    return f'<p:cNvPicPr><a:picLocks{no_group} noChangeAspect="1"/></p:cNvPicPr>'
+
+
 def picture_to_xml(
     shape: Shape,
     shape_id: str,
@@ -282,7 +306,7 @@ def picture_to_xml(
 ) -> str:
     """Serialize Image shape to PresentationML <p:pic>."""
     c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
-    c_nv_pic = '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>'
+    c_nv_pic = _picture_locks_xml(shape)
     nv_pr = placeholder_nv_to_xml(shape)
     nv_pic_pr = f"<p:nvPicPr>{c_nv_pr}{c_nv_pic}{nv_pr}</p:nvPicPr>"
 
@@ -342,24 +366,27 @@ def media_picture_to_xml(
 ) -> str:
     """Serialize Multimedia Video/Audio Shape to PresentationML <p:pic>."""
     c_nv_name = escape_xml(shape.name or f"Media {shape_id}")
+    hidden = ' hidden="1"' if shape.hidden else ""
+    # PowerPoint refuses the file when the action is in the r: namespace or r:id is missing.
     c_nv_pr = (
-        f'<p:cNvPr id="{shape_id}" name="{c_nv_name}">'
-        '<a:hlinkClick r:action="ppaction://media"/>'
-        "<p:extLst>"
-        '<p:ext uri="{DAA4B390-3183-40C9-BE18-7BFA0C31F651}">'
-        '<p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" '
-        f'r:embed="{media_rid}"/>'
-        "</p:ext>"
-        "</p:extLst>"
+        f'<p:cNvPr id="{shape_id}" name="{c_nv_name}"{hidden}>'
+        '<a:hlinkClick r:id="" action="ppaction://media"/>'
         "</p:cNvPr>"
     )
-    c_nv_pic = '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>'
-    media_tag = "p:audioFile" if (shape.media_item and shape.media_item.is_audio) else "p:videoFile"
-    nv_pr = f'<{media_tag} r:link="{file_rid}"/>' if file_rid else ""
-    nv_pic_pr = f"<p:nvPicPr>{c_nv_pr}{c_nv_pic}<p:nvPr>{nv_pr}</p:nvPr></p:nvPicPr>"
+    c_nv_pic = _picture_locks_xml(shape)
+    media_tag = "a:audioFile" if (shape.media_item and shape.media_item.is_audio) else "a:videoFile"
+    media_ref = f'<{media_tag} r:link="{file_rid}"/>' if file_rid else ""
+    # Strict schema order: ph -> audioFile/videoFile -> extLst
+    nv_pr = (
+        f"<p:nvPr>{_placeholder_xml(shape)}{media_ref}"
+        f'<p:extLst><p:ext uri="{MEDIA_EXT_URI}">'
+        f'<p14:media xmlns:p14="{NS_P14}" r:embed="{media_rid}"/>'
+        "</p:ext></p:extLst></p:nvPr>"
+    )
+    nv_pic_pr = f"<p:nvPicPr>{c_nv_pr}{c_nv_pic}{nv_pr}</p:nvPicPr>"
 
     blip_fill = (
-        f'<p:blipFill><a:blip r:embed="{poster_rid}"/>'
+        f'<p:blipFill><a:blip r:embed="{poster_rid}"/>{_src_rect_xml(shape)}'
         "<a:stretch><a:fillRect/></a:stretch></p:blipFill>"
     )
     sp_pr = shape_properties_to_xml(shape, design=design, tag="p:spPr")

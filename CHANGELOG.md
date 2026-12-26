@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Curly quotes in vertical Chinese text lie on their side and take half a character, so columns break where PowerPoint breaks them (#1031).
 - **Lectern (presentations)**: A new slide shows the prompts of its layout in the layout's own style, so they can be read on dark designs, and typing starts in that style. An object that only touches an empty placeholder's prompt no longer hides it (#1033).
 - **Lectern (presentations)**: The status bar shows the name of the theme instead of "Master slideMaster1" (#1035).
+- **Lectern (presentations)**: Presentations with a video or sound open in PowerPoint again after saving. The poster's crop and the play and pause actions are kept (Epic #1038, #1039).
+- **Lectern (presentations)**: Pictures in a placeholder take their place, size and shape from the layout, and stay in the placeholder when saved (#1040).
+- **Lectern (presentations)**: Saving keeps the diagonal borders, line details and theme colours of table cells. Changing one border or the shading leaves the rest as it was (#1041).
+- **Lectern (presentations)**: Numbered lists go on after an indented paragraph without a number. Saving no longer writes the theme's font into text that follows the theme, and keeps the fonts of bullets (#1042).
+- **Lectern (presentations)**: A bullet stays on the line of its text when the first word is wider than the line, and date fields with a format of their own show the text of the file (#1043).
+- **Quire, Ledger and Lectern**: 3-D column charts with a depth axis are drawn in perspective as in PowerPoint: thinner columns that leave the rear series visible, series names along the depth axis, and fewer steps on the value axis (#1044).
 
 ## [1.5.0] - 2026-12-25
 

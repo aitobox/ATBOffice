@@ -421,6 +421,7 @@ class Presentation:
                 else take_matching(
                     lambda s: (
                         s.placeholder
+                        and s.type != "image"  # a frame would stretch a loaded picture
                         and s.placeholder.type not in ("title", "ctrTitle", "dt", "ftr", "sldNum")
                     )
                 )
@@ -525,7 +526,7 @@ class Presentation:
             old_frames = layout_frames(s.layout, old_design) if old_design else []
 
             for sh in s.shapes:
-                if not sh.placeholder:
+                if not sh.placeholder or sh.type == "image":
                     continue
                 of = next(
                     (
@@ -593,7 +594,7 @@ class Presentation:
                 frames = layout_frames(s.layout, d)
 
                 for sh in s.shapes:
-                    if sh.placeholder:
+                    if sh.placeholder and sh.type != "image":
                         # Find matching frame in newly calculated frames
                         nf = next(
                             (

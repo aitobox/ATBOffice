@@ -177,10 +177,10 @@ def test_pptx_video_embed_and_lossless_roundtrip():
         video_hash = hashlib.sha256(saved_video_bytes).hexdigest()
         assert video_hash == hashlib.sha256(DUMMY_MP4).hexdigest()
 
-        # Check slide XML for <p:pic> with p14:media and p:videoFile
+        # Check slide XML for <p:pic> with p14:media and a:videoFile
         slide_xml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
         assert "p14:media" in slide_xml
-        assert "p:videoFile" in slide_xml
+        assert "a:videoFile" in slide_xml
         assert "ppaction://media" in slide_xml
 
         # Check timing node for volume and playback settings
@@ -254,7 +254,7 @@ def test_pptx_audio_embed_and_lossless_roundtrip():
 
     with zipfile.ZipFile(io.BytesIO(pptx_bytes), "r") as zf:
         slide_xml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
-        assert "p:audioFile" in slide_xml
+        assert "a:audioFile" in slide_xml
 
         rels_xml = zf.read("ppt/slides/_rels/slide1.xml.rels").decode("utf-8")
         assert "relationships/audio" in rels_xml

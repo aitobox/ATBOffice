@@ -24,6 +24,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     REL_MEDIA,
     REL_VIDEO,
     LayoutInfo,
+    PlaceholderTemplate,
     _diagram_color_style,
     _eval_guides,
     _get_attr,
@@ -35,10 +36,12 @@ from atboffice.modules.presentation.io.pptx_common import (
     _mirror_in_group,
     _resolve_path,
     emu_to_pt,
+    has_geometry,
     safe_float,
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
+from atboffice.modules.presentation.io.source_cells import frame_extensions, note_cell
 from atboffice.modules.presentation.io.source_controls import REL_VML
 from atboffice.modules.presentation.io.source_frames import source_frame
 from atboffice.modules.presentation.io.source_objects import (
@@ -75,6 +78,19 @@ from atboffice.modules.presentation.models.text import (
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
+
+
+def _p14_media_rid(owner: ET.Element | None) -> str:
+    """The relationship id ``p14:media`` names in the extensions of ``owner``, or ""."""
+    # cNvPr may have two lists: DrawingML's own and the one files before #1039 have.
+    for ext_lst in _get_children(owner, "extLst"):
+        for el in ext_lst.iter():
+            if isinstance(el.tag, str) and _local_tag(el.tag) == "media":
+                rid = _get_attr(el, "embed")
+                if rid:
+                    return rid
+    return ""
+
 
 #: The effects of shapes with a model of their own; the others are kept as they were read.
 SHAPE_EFFECTS = frozenset({"glow", "outerShdw"})
@@ -219,7 +235,9 @@ class PptxShapeParserMixin:
                 group_fill=group_fill,
             )
         elif tag == "pic":
-            return self._parse_pic_element(elem, slide_path, rel_map, timing_map=timing_map)
+            return self._parse_pic_element(
+                elem, slide_path, rel_map, timing_map=timing_map, layout_info=layout_info
+            )
         elif tag == "graphicFrame":
             return self._parse_graphic_frame(
                 elem,
@@ -622,6 +640,7 @@ class PptxShapeParserMixin:
         slide_path: str,
         rel_map: dict[str, Any],
         timing_map: dict[str, PlaybackSettings] | None = None,
+        layout_info: LayoutInfo | None = None,
     ) -> Shape:
         """Parse <p:pic> image or multimedia element."""
         nv_pic_pr = _get_child(elem, "nvPicPr")
@@ -633,6 +652,12 @@ class PptxShapeParserMixin:
         sp_pr = _get_child(elem, "spPr")
         x, y, w, h, rot = self._parse_transform(sp_pr)
         flip_h, flip_v = self._parse_flip(sp_pr)
+
+        # A picture in a placeholder takes what its spPr leaves out from the layout, or from
+        # the master where the layout has no such placeholder of its own.
+        placeholder, templates = self._picture_placeholder(nv_pr, layout_info)
+        if placeholder is not None and (sp_pr is None or _get_child(sp_pr, "xfrm") is None):
+            x, y, w, h, rot = next((t.xfrm for t in templates if t.xfrm), (x, y, w, h, rot))
 
         # 1. Poster image embed relationship from <p:blipFill>/<a:blip>
         blip_fill = _get_child(elem, "blipFill")
@@ -702,18 +727,11 @@ class PptxShapeParserMixin:
                     if media_rel_id:
                         break
 
-        # Check cNvPr extension list for p14:media
-        if not media_rel_id and c_nv_pr is not None:
-            ext_lst = _get_child(c_nv_pr, "extLst")
-            if ext_lst is not None:
-                for ext in ext_lst:
-                    for child in ext:
-                        if _local_tag(child.tag) == "media":
-                            for k, v in child.attrib.items():
-                                if _local_tag(k) == "embed":
-                                    media_rel_id = v
-                                    media_tag_name = "p14:media"
-                                    break
+        # Then p14:media: an extension of nvPr, or of cNvPr in files saved before #1039
+        if not media_rel_id:
+            media_rel_id = _p14_media_rid(nv_pr) or _p14_media_rid(c_nv_pr)
+            if media_rel_id:
+                media_tag_name = "p14:media"
 
         # Fallback: What if embed_id itself targets a video/audio file?
         if not media_rel_id and p_rel:
@@ -769,10 +787,19 @@ class PptxShapeParserMixin:
             )
 
         media_key = poster_path or (media_item.media_path if media_item else None)
-        pic_line = self._parse_line(sp_pr)
+        inherited_line = next(
+            (t.line for t in templates if t.line and t.line.type != "none"), Line.none()
+        )
+        pic_line = self._parse_line(sp_pr, base_line=copy.deepcopy(inherited_line))
         pic_shadow = self._parse_shadow(sp_pr)
         pic_glow = self._parse_glow(sp_pr)
         pic_geom, pic_adj, pic_custom = self._parse_geometry_with_adj(sp_pr)
+        if placeholder is not None and not has_geometry(sp_pr):
+            shaped = next((t for t in templates if t.geom), None)
+            if shaped is not None:
+                pic_geom = shaped.geom
+                pic_adj = copy.deepcopy(shaped.adj)
+                pic_custom = copy.deepcopy(shaped.custom_path)
         wordart_spec: dict[str, Any] | None = None
         pic_ext_lst = _get_child(elem, "extLst")
         if pic_ext_lst is not None:
@@ -816,10 +843,37 @@ class PptxShapeParserMixin:
             contrast=pic_contrast,
             color_mode=pic_color_mode,
             wordart=wordart_spec,
+            placeholder=placeholder,
         )
+        if placeholder is not None:
+            # Lets the writer leave out an outline the slide never set itself.
+            setattr(pic, "_inherited_line", inherited_line.to_dict())
         if pic_scene3d is not None:
             setattr(pic, "scene3d", pic_scene3d)
         return pic
+
+    def _picture_placeholder(
+        self, nv_pr: ET.Element | None, layout_info: LayoutInfo | None
+    ) -> tuple[PlaceholderInfo | None, list[PlaceholderTemplate]]:
+        """The placeholder a picture fills, and those it inherits from, nearest first."""
+        ph_elem = _get_child(nv_pr, "ph") if nv_pr is not None else None
+        if ph_elem is None:
+            return None, []
+        placeholder = PlaceholderInfo(
+            type=_get_attr(ph_elem, "type", "obj") or "obj",
+            idx=safe_int(_get_attr(ph_elem, "idx", "0"), 0),
+            sz=_get_attr(ph_elem, "sz", "") or "",
+        )
+        if layout_info is None:
+            return placeholder, []
+        masters = layout_info.master.placeholders if layout_info.master else []
+        # A slide's placeholder is the layout's one with the same idx, whatever its type.
+        same_idx = (t for t in layout_info.placeholders if placeholder.idx == t.idx != 0)
+        found = (
+            next(same_idx, None) or self._match_layout_ph(layout_info.placeholders, placeholder),
+            self._match_master_ph(masters, placeholder.type),
+        )
+        return placeholder, [t for t in found if t is not None]
 
     @staticmethod
     def _parse_src_rect(blip_fill: ET.Element | None) -> dict[str, float] | None:
@@ -1179,6 +1233,9 @@ class PptxShapeParserMixin:
         tbl_elem = _get_child(graphic_data, "tbl") if graphic_data is not None else None
 
         if tbl_elem is not None:
+            kept_ext = frame_extensions(_get_child(nv_frame_pr, "nvPr"))
+            if kept_ext:
+                tbl_dict["ext"] = kept_ext
             self._parse_table(tbl_elem, tbl_dict, layout_info, slide_clr_map_ovr)
 
         return Shape(
@@ -1446,6 +1503,7 @@ class PptxShapeParserMixin:
                             ("marL", "marT", "marR", "marB"), tstyles.DEFAULT_CELL_MARGINS
                         )
                     ]
+                note_cell(cell, tc_pr)
                 for key, attr in (("gs", "gridSpan"), ("rs", "rowSpan")):
                     span = safe_int(_get_attr(tc_elem, attr, "1"), 1)
                     if span > 1:
@@ -1501,7 +1559,7 @@ class PptxShapeParserMixin:
                         if r.size is None:
                             r.size = sz
                         if r.font is None:
-                            r.font = font
+                            r.font = r.font_inherited = font
                         if r.color is None and clr:
                             r.color = clr
         _grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style)

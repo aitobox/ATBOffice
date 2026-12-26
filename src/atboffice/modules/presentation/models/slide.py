@@ -225,6 +225,9 @@ class Slide:
     hide_master: bool = False
     has_timing: bool = False
     raw_timing_xml: str | None = None
+    # What ``raw_timing_xml`` says as the model reads it (io.writer_timing.timing_key); the
+    # markup is saved again while the slide still says the same. A duplicate has none.
+    raw_timing_key: str = field(default="", repr=False, compare=False)
     is_imported: bool = False
     clr_map_ovr: dict[str, str] = field(default_factory=dict)
     hf: Any | None = None

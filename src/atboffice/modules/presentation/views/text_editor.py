@@ -30,6 +30,7 @@ from PySide6.QtGui import (
     QTextDocument,
     QTextDocumentFragment,
     QTextFormat,
+    QTextLine,
     QTextOption,
 )
 from PySide6.QtWidgets import (
@@ -57,7 +58,11 @@ from atboffice.modules.presentation.models.text import (
     outline_from_dict,
 )
 from atboffice.modules.presentation.views.equation_paint import paint_equations
-from atboffice.modules.presentation.views.tab_stops import qt_tab_positions, settle_decimal_tabs
+from atboffice.modules.presentation.views.tab_stops import (
+    line_cursor_x,
+    qt_tab_positions,
+    settle_decimal_tabs,
+)
 from atboffice.modules.presentation.views.text_effects import (
     has_text_effects,
     paint_text_effects,
@@ -112,6 +117,8 @@ PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
 PROP_TEXT_GRAD = QTextFormat.Property.UserProperty + 18
 PROP_TEXT_OUTLINE = QTextFormat.Property.UserProperty + 40
 PROP_TEXT_EFFECTS = QTextFormat.Property.UserProperty + 44  # 41-43: text_underline
+PROP_BULLET_SOURCE = QTextFormat.Property.UserProperty + 46  # 45: text_effects
+PROP_TEXT_FONT_INHERITED = QTextFormat.Property.UserProperty + 47
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -341,7 +348,9 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
             styles[level] = (scheme, start_at)
             results.append((bu_type, format_bullet_number(counters[level], scheme)))
         else:
-            counters.clear()
+            # Plain text ends the lists at its level and below it; an outer one goes on (#1042).
+            for lv in [k for k in counters if k >= level]:
+                del counters[lv]
             results.append(("none", ""))
     return results
 
@@ -430,6 +439,38 @@ def calculate_shape_autofit_size(
     return round(w, 2), round(h, 2)
 
 
+def keep_bullets_inline(doc: QTextDocument, bullets: dict[int, int]) -> None:
+    """Keep a bullet on the line of its text when the first word is wider than that line (#1043).
+
+    ``bullets`` maps the number of each block that starts with a bullet or number to the length
+    of that prefix, its tab included. Qt breaks such a line after the tab, whatever follows it;
+    PowerPoint breaks the word. So the word gets a chance to break where the line is full.
+    """
+    if not bullets:
+        return
+    doc.size()  # lays the document out, so that its lines can be read
+    for number, length in bullets.items():
+        block = doc.findBlockByNumber(number)
+        layout = block.layout()
+        if layout.lineCount() < 2 or layout.lineAt(0).textLength() > length:
+            continue
+        if block.text()[length : length + 1] in ("", "\u2028"):
+            continue  # the line ends there by itself
+        first, second = layout.lineAt(0), layout.lineAt(1)
+        room = first.x() + first.width() - line_cursor_x(first, length)
+        limit = line_cursor_x(second, length) + room
+        at = second.textStart() + second.textLength()
+        if line_cursor_x(second, at) > limit:
+            at = second.xToCursor(limit, QTextLine.CursorPosition.CursorOnCharacter)
+        if at <= length:
+            continue  # not even one character fits beside the bullet
+        cursor = QTextCursor(block)
+        cursor.setPosition(block.position() + at)
+        cursor.joinPreviousEditBlock()  # part of filling the document, not an edit
+        cursor.insertText("\u200b")  # a zero-width space
+        cursor.endEditBlock()
+
+
 def fit_single_line_heights(doc: QTextDocument, paragraphs: list[Paragraph]) -> None:
     """Give a one-line paragraph the height of its largest run, as PowerPoint does (#954).
 
@@ -486,6 +527,7 @@ def measure_text_body_height(
 
     paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
     prefixes = compute_paragraph_prefixes(paragraphs)
+    bullets: dict[int, int] = {}
     for p_idx, para in enumerate(paragraphs):
         if p_idx > 0:
             cursor.insertBlock()
@@ -606,10 +648,12 @@ def measure_text_body_height(
             prefix = ""
             if r_idx == 0 and has_bullet:
                 prefix = f"{bu_prefix}\t"
+                bullets[cursor.blockNumber()] = len(prefix)
 
             cursor.insertText(prefix + run.text, char_fmt)
 
     cursor.endEditBlock()
+    keep_bullets_inline(doc, bullets)
     fit_single_line_heights(doc, paragraphs)
     settle_decimal_tabs(doc)
     return float(doc.size().height())
@@ -1114,6 +1158,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 layer_cursor.beginEditBlock()
                 shadow_layers[key] = (getattr(r, "shadow_fx", None), layer_doc, layer_cursor)
 
+        bullets: dict[int, int] = {}  # block number -> length of its bullet and tab
         prev_spc_aft = 0.0
         ink_pad = 0.0  # centres scaled stand-in characters in their cells
         for p_idx, para in enumerate(paragraphs):
@@ -1286,6 +1331,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 prefix = ""
                 if r_idx == 0 and has_bullet:
                     prefix = f"{bu_prefix}\t"
+                    bullets[cursor.blockNumber()] = len(prefix)
 
                 display_text = evaluate_field_text(run, slide_index, presentation)
                 tag_text_effects(char_fmt, run.effects)
@@ -1301,10 +1347,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     layer_cursor.insertText(prefix + display_text, shd_fmt)
 
         cursor.endEditBlock()
+        keep_bullets_inline(doc, bullets)
         fit_single_line_heights(doc, paragraphs)
         settle_decimal_tabs(doc)
         for _fx, layer_doc, layer_cursor in shadow_layers.values():
             layer_cursor.endEditBlock()
+            keep_bullets_inline(layer_doc, bullets)
             fit_single_line_heights(layer_doc, paragraphs)
             settle_decimal_tabs(layer_doc)
 
@@ -1507,6 +1555,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     block_fmt.setProperty(PROP_BULLET_START, int(bu_info["start"]))
                 if bu_info.get("c"):
                     block_fmt.setProperty(PROP_BULLET_COLOR, str(bu_info["c"]))
+                if bu_info.get("src"):
+                    block_fmt.setProperty(PROP_BULLET_SOURCE, json.dumps(bu_info["src"]))
 
             mar_l_raw = para.props.get("marL")
             if (
@@ -1638,6 +1688,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_EFFECTS, json.dumps(run.effects))
                 if run.font_ea:
                     char_fmt.setProperty(PROP_TEXT_FONT_EA, str(run.font_ea))
+                if run.font_inherited:
+                    char_fmt.setProperty(PROP_TEXT_FONT_INHERITED, str(run.font_inherited))
                 if run.field:
                     char_fmt.setProperty(PROP_TEXT_FIELD, str(run.field))
                 if run.link:
@@ -1766,6 +1818,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 bu_clr = block_fmt.property(PROP_BULLET_COLOR)
                 if bu_clr:
                     bu_dict["c"] = str(bu_clr)
+                bu_src = block_fmt.property(PROP_BULLET_SOURCE)
+                if bu_src:
+                    bu_dict["src"] = json.loads(str(bu_src))
                 props["bu"] = bu_dict
 
             runs: list[TextRun] = []
@@ -1882,6 +1937,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             grad=grad_val,
                             outline=_outline_from_prop(cf),
                             effects=_effects_from_prop(cf),
+                            font_inherited=cf.property(PROP_TEXT_FONT_INHERITED) or None,
                         )
                     )
                 it += 1
@@ -1908,6 +1964,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             col_gap=col_gap,
             rtl_col=rtl_col,
             prompt_run=prompt_run,
+            no_autofit=orig_tb.no_autofit if orig_tb else False,
         )
         if orig_tb is not None and getattr(orig_tb, "_is_placeholder", False):
             setattr(tb_out, "_is_placeholder", True)
@@ -2541,7 +2598,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 styles[level] = style
                 prefix = format_bullet_number(counters[level], style[0])
             else:
-                counters.clear()
+                for lv in [k for k in counters if k >= level]:
+                    del counters[lv]
 
             if prefix:
                 layout = block.layout()

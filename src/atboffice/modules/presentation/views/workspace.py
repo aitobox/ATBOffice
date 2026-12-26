@@ -851,7 +851,9 @@ class OutlineEditorWidget(QWidget):
             (
                 sh
                 for sh in slide.shapes
-                if sh.placeholder and sh.placeholder.type in ("body", "subTitle", "obj")
+                if sh.placeholder
+                and sh.type != "image"
+                and sh.placeholder.type in ("body", "subTitle", "obj")
             ),
             None,
         )

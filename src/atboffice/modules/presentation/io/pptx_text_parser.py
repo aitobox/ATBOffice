@@ -25,10 +25,13 @@ from atboffice.modules.presentation.io.pptx_common import (
     _get_children,
     _local_tag,
     _resolve_path,
+    _theme_typeface,
     emu_to_pt,
+    has_geometry,
     safe_float,
     safe_int,
 )
+from atboffice.modules.presentation.io.source_bullets import bullet_source
 from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient
 from atboffice.modules.presentation.models.shape import (
     Fill,
@@ -298,6 +301,10 @@ class PptxTextParserMixin:
             text_body = self._parse_text_body(tx_body) if tx_body is not None else None
             lst_el = _get_child(tx_body, "lstStyle") if tx_body is not None else None
 
+            geom, adj, custom_path = (
+                self._parse_geometry_with_adj(sp_pr) if has_geometry(sp_pr) else ("", None, None)
+            )
+
             placeholders.append(
                 PlaceholderTemplate(
                     type=ph_type,
@@ -309,6 +316,9 @@ class PptxTextParserMixin:
                     text_body=text_body,
                     custom_prompt=_get_attr(ph_elem, "hasCustomPrompt") in ("1", "true"),
                     lst_levels=self._parse_style_levels(lst_el) if lst_el is not None else {},
+                    geom=geom,
+                    adj=adj,
+                    custom_path=custom_path,
                 )
             )
         return placeholders
@@ -586,13 +596,13 @@ class PptxTextParserMixin:
             elif mp_tb and mp_tb.anchor_ctr:
                 text_body.anchor_ctr = True
 
-        if text_body.autofit == "none":
+        if text_body.autofit == "none" and not text_body.no_autofit:
             if lp_tb and lp_tb.autofit != "none":
                 text_body.autofit = lp_tb.autofit
             elif mp_tb and mp_tb.autofit != "none":
                 text_body.autofit = mp_tb.autofit
 
-        if not text_body.has_explicit_font_scale:
+        if not text_body.has_explicit_font_scale and not text_body.no_autofit:
             if lp_tb and lp_tb.has_explicit_font_scale:
                 text_body.font_scale = lp_tb.font_scale
                 text_body.ln_spc_reduction = lp_tb.ln_spc_reduction
@@ -753,6 +763,9 @@ class PptxTextParserMixin:
                         r.font = lvl_style["font"]
                     elif default_font:
                         r.font = default_font
+                    r.font_inherited = r.font
+                else:
+                    r.font_inherited = None  # from the shape's own style, which is not saved
 
                 # Bold
                 if not r.bold:
@@ -792,6 +805,9 @@ class PptxTextParserMixin:
                     shape_lst_styles = self._parse_style_levels(lst_style_elem)
 
         default_font = master_info.minor_font if master_info and master_info.minor_font else "Arial"
+        theme_fonts = (
+            (master_info.major_font, master_info.minor_font) if master_info else (None, None)
+        )
 
         for p in text_body.paragraphs:
             lvl = p.level
@@ -827,7 +843,13 @@ class PptxTextParserMixin:
                 if r.size is None:
                     r.size = sz
                 if r.font is None:
-                    r.font = font
+                    r.font = r.font_inherited = font
+                elif r.font_inherited is not None:
+                    # From the shape's style, which is not saved: left out only where the
+                    # text falls back to the same font without it.
+                    face = _theme_typeface(font, *theme_fonts)
+                    same = "font" not in own_lst_s and _theme_typeface(r.font, *theme_fonts) == face
+                    r.font_inherited = r.font if same else None
                 _inherit_text_fill(r, base_s)
                 if r.color is None and color:
                     r.color = color
@@ -856,6 +878,7 @@ class PptxTextParserMixin:
         anchor = "t"
         anchor_ctr = False
         autofit = "none"
+        no_autofit = False
 
         font_scale = 1.0
         ln_spc_red = 0.0
@@ -945,6 +968,7 @@ class PptxTextParserMixin:
                     ln_spc_red = max(0.0, min(1.0, ls_num / 100000.0))
             elif _get_child(body_pr, "spAutoFit") is not None:
                 autofit = "shape"
+            no_autofit = _get_child(body_pr, "noAutofit") is not None
 
         lst_style_elem = _get_child(tx_body, "lstStyle")
         lst_styles = self._parse_style_levels(lst_style_elem) if lst_style_elem is not None else {}
@@ -982,6 +1006,7 @@ class PptxTextParserMixin:
             anchor=anchor,
             anchor_ctr=anchor_ctr,
             autofit=autofit,
+            no_autofit=no_autofit,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_red,
             has_explicit_font_scale=has_explicit_font_scale,
@@ -1068,6 +1093,7 @@ class PptxTextParserMixin:
                 except (TypeError, ValueError):
                     start = 1
                 bullet = BulletInfo(type="auto", char="1.", scheme=scheme, start=start)
+            bullet.src = bullet_source(p_pr, bullet.type, bullet.char)
 
             p_def_r_pr = _get_child(p_pr, "defRPr")
             p_def_sz = None
@@ -1395,12 +1421,14 @@ class PptxTextParserMixin:
 
         if color is None and default_color:
             color = default_color
+        font_inherited = None
         if font is None and default_font:
-            font = default_font
+            font = font_inherited = default_font
 
         return Run(
             text=text,
             font=font,
+            font_inherited=font_inherited,
             font_ea=font_ea,
             size=size,
             color=color,

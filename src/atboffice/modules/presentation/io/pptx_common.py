@@ -142,6 +142,7 @@ def _resolve_theme_typefaces(shapes: list[Any], major: str | None, minor: str | 
             runs.append(prompt)
         for run in runs:
             run.font = _theme_typeface(run.font, major, minor)
+            run.font_inherited = _theme_typeface(run.font_inherited, major, minor)
             run.font_ea = _theme_typeface(run.font_ea, major, minor)
 
     for sh in shapes:
@@ -155,6 +156,11 @@ def _resolve_theme_typefaces(shapes: list[Any], major: str | None, minor: str | 
         kids = getattr(sh, "kids", None)
         if kids:
             _resolve_theme_typefaces(kids, major, minor)
+
+
+def has_geometry(sp_pr: ET.Element | None) -> bool:
+    """True when ``<p:spPr>`` sets a preset or custom geometry itself."""
+    return any(_get_child(sp_pr, tag) is not None for tag in ("prstGeom", "custGeom"))
 
 
 def safe_float(val: Any, default: float = 0.0) -> float:
@@ -350,6 +356,10 @@ class PlaceholderTemplate:
     # The placeholder's <a:lstStyle> levels: what slides inherit (its sample paragraphs'
     # own formatting stays on the layout)
     lst_levels: dict[int, dict[str, Any]] = field(default_factory=dict)
+    # The preset or custom geometry its spPr sets, which a picture in it takes; "" when none
+    geom: str = ""
+    adj: dict[str, Any] | None = None
+    custom_path: dict[str, Any] | None = None
 
 
 @dataclass

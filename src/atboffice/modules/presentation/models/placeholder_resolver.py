@@ -10,6 +10,7 @@ Slide (explicit shapes) -> Slide Layout -> Slide Master (design template).
 from __future__ import annotations
 
 import datetime
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,10 @@ if TYPE_CHECKING:
     from atboffice.modules.presentation.models.designs import DesignTemplate
     from atboffice.modules.presentation.models.presentation import Presentation
     from atboffice.modules.presentation.models.slide import Slide
+
+
+#: Date fields that show the current date: ST_TextFieldType and the names used in-app.
+_DATE_FIELD = re.compile(r"date|dt|datetime([1-9]|1[0-3])?|datetimefigureout")
 
 
 def evaluate_field_text(
@@ -38,8 +43,9 @@ def evaluate_field_text(
     if field_type in ("slnum", "slidenum", "sldnum") or t in ("‹#›", "<#>"):
         return str(slide_index + first_num)
 
-    # 2. Date / Time fields
-    if field_type.startswith("datetime") or field_type in ("date", "dt"):
+    # 2. Date / Time fields. A custom format such as datetime'''1''7''' shows the text the
+    # file has for it, as in PowerPoint (#1043).
+    if _DATE_FIELD.fullmatch(field_type) or (field_type.startswith("datetime") and not t):
         # Format current date
         now = datetime.date.today()
         if field_type in ("datetime1", "datetime", "date", "dt"):
