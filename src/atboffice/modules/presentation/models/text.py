@@ -190,6 +190,7 @@ class TextRun:
     u_cmpd: str = ""
     # a:rPr a:gradFill text fill: {"stops": [[pos 0..1, colour], ...], "ang": degrees}.
     # ``color`` then holds a representative stop for places that paint one colour.
+    # Picture-filled text (a:blipFill) has a "pic" there as well: {"media": key, "xml": markup}.
     grad: dict[str, Any] | None = None
     # a:rPr a:ln glyph outline: {"w": width in points, "color": colour token or hex}.
     outline: dict[str, Any] | None = None
@@ -254,6 +255,8 @@ class TextRun:
                 "stops": [list(st) for st in self.grad.get("stops", [])],
                 "ang": self.grad.get("ang", 0.0),
             }
+            if self.grad.get("pic"):
+                d["grad"]["pic"] = dict(self.grad["pic"])
         if self.outline:
             d["ln"] = dict(self.outline)
         if self.shadow:
@@ -341,7 +344,11 @@ def grad_from_dict(data: Any) -> dict[str, Any] | None:
         ang = float(data.get("ang", 0.0) or 0.0)
     except (TypeError, ValueError):
         ang = 0.0
-    return {"stops": stops, "ang": ang}
+    grad: dict[str, Any] = {"stops": stops, "ang": ang}
+    pic = data.get("pic")
+    if isinstance(pic, dict) and pic.get("media") and pic.get("xml"):
+        grad["pic"] = {"media": str(pic["media"]), "xml": str(pic["xml"])}
+    return grad
 
 
 def grad_mid_color(grad: dict[str, Any] | None) -> str | None:

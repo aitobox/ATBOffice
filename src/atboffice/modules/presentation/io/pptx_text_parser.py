@@ -32,7 +32,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.source_bullets import bullet_source
-from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient
+from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient, text_picture
 from atboffice.modules.presentation.models.shape import (
     Fill,
     PlaceholderInfo,
@@ -1295,7 +1295,7 @@ class PptxTextParserMixin:
     def _run_picture_fill(
         self, blip_fill: ET.Element | None, rel_map: dict[str, Any] | None
     ) -> dict[str, Any] | None:
-        """Approximate an a:rPr a:blipFill (picture-filled text) as a run gradient."""
+        """An a:rPr a:blipFill (picture-filled text): its colours and the kept picture."""
         if blip_fill is None or not rel_map:
             return None
         blip = _get_child(blip_fill, "blip")
@@ -1307,7 +1307,10 @@ class PptxTextParserMixin:
         media_path = _resolve_path("ppt/slides/_.xml", rel.target)
         read_media = getattr(self, "_read_media_part", None)
         data = read_media(media_path) if read_media is not None else None
-        return picture_text_gradient(data)
+        grad = picture_text_gradient(data)
+        if grad is not None:
+            grad["pic"] = text_picture(blip_fill, media_path)
+        return grad
 
     def _parse_run(
         self,

@@ -126,6 +126,40 @@ _EDGES: dict[str, tuple[float, Edge, Edge]] = {
 _FADES = {"textFadeUp": 0.333, "textFadeDown": 0.333}
 
 
+def _bow(end: float, middle: float) -> Callable[[float], float]:
+    """A quadratic curve from ``end`` through ``middle`` back to ``end``."""
+    return lambda u: end + (middle - end) * 4.0 * u * (1.0 - u)
+
+
+def _bands(preset: str, adj: float | None) -> list[Warp]:
+    """The bends of a preset that gives each line of the text edges of its own, else []."""
+    given = adj if adj is not None and math.isfinite(adj) else None
+    if preset == "textDeflateInflate":
+        a = max(0.05, min(0.95, 0.35 if given is None else given))
+        curves = [(_bow(0.45, a - 0.05), _bow(0.55, a + 0.05))]
+    elif preset == "textDeflateInflateDeflate":
+        a = max(0.03, min(0.47, 0.25 if given is None else given))
+        curves = [
+            (_bow(0.30, a - 0.03), _bow(0.36, a + 0.03)),
+            (_bow(0.63, 0.97 - a), _bow(0.70, 1.03 - a)),
+        ]
+    else:
+        return []
+    tops: list[Callable[[float], float]] = [lambda _u: 0.0, *(below for _above, below in curves)]
+    bottoms: list[Callable[[float], float]] = [*(above for above, _below in curves), lambda _u: 1.0]
+
+    def between(top: Callable[[float], float], bottom: Callable[[float], float]) -> Warp:
+        return lambda u, v: (u, top(u) + v * (bottom(u) - top(u)))
+
+    return [between(top, bottom) for top, bottom in zip(tops, bottoms)]
+
+
+#: Presets that stretch the text over the whole box; the others put it along a curve.
+BOX_PRESETS: frozenset[str] = frozenset(
+    {*_EDGES, *_FADES, "textPlain", "textDeflateInflate", "textDeflateInflateDeflate"}
+)
+
+
 def _warp(preset: str, adj: float | None) -> Warp | None:
     """The bend of ``preset``; None for one that only fills the box."""
 
@@ -174,8 +208,14 @@ def textpath_font(family: str, *, bold: bool = False, italic: bool = False) -> Q
     return font
 
 
-def _flat_text(lines: Sequence[str], font: QFont, *, trim: bool) -> QPainterPath:
-    """The outlines of ``lines``, each as wide as the others, in a box from 0 to 1."""
+def _flat_text(
+    lines: Sequence[str], font: QFont, *, trim: bool, align: str | None = None, widest: float = 0.0
+) -> QPainterPath:
+    """The outlines of ``lines`` in a box from 0 to 1.
+
+    Each is as wide as the box; with an ``align`` only one of the ``widest`` width is, and
+    the shorter ones keep their proportions and stand at that side.
+    """
     result = QPainterPath()
     metrics = QFontMetricsF(font)
     count = len(lines)
@@ -194,7 +234,10 @@ def _flat_text(lines: Sequence[str], font: QFont, *, trim: bool) -> QPainterPath
             continue
         place = QTransform()
         place.translate(0.0, index / count)
-        place.scale(1.0 / frame.width(), 1.0 / (frame.height() * count))
+        full = max(widest, frame.width()) if align else frame.width()
+        spare = 1.0 - frame.width() / full
+        place.translate({"ctr": spare / 2.0, "r": spare}.get(align or "", 0.0), 0.0)
+        place.scale(1.0 / full, 1.0 / (frame.height() * count))
         place.translate(-frame.left(), -frame.top())
         result.addPath(place.map(path))
     return result
@@ -282,26 +325,45 @@ def fitted_text_path(
     *,
     adj: float | None = None,
     trim: bool = False,
+    align: str | None = None,
 ) -> QPainterPath:
     """The letters of ``text`` filling ``rect`` in the shape of ``preset``.
 
     ``font`` comes from :func:`textpath_font`. ``adj`` is the first adjustment of the preset:
     its DrawingML angle for a curve, else a part of the box from 0 to 1. ``trim`` leaves out
-    the space the font keeps above and below its letters.
+    the space the font keeps around its letters. ``align`` ("l", "ctr", "r") keeps lines
+    shorter than the widest one in proportion, as DrawingML does.
     """
     lines = [line for line in re.split(r"\r\n|[\r\n]", text) if line.strip()]
     if not lines or rect.width() <= 0 or rect.height() <= 0:
         return QPainterPath()
     if preset in DEFAULT_ARC_ADJ:
         return _along_arc(lines, font, preset, rect, {} if adj is None else {"adj": adj})
-    path = _flat_text(lines, font, trim=trim)
-    warp = _warp(preset, adj)
-    if warp is not None:
-        path = _bent(path, warp)
+    widest = 0.0
+    if align:
+        for line in lines:
+            ink = QPainterPath()
+            ink.addText(QPointF(0.0, 0.0), font, line)
+            advance = QFontMetricsF(font).horizontalAdvance(line)
+            widest = max(widest, ink.boundingRect().width() if trim else advance)
+    bands = _bands(preset, adj)
+    if bands:
+        path = QPainterPath()
+        # A band holds one line; the last one takes all that are left.
+        for index, band in enumerate(bands):
+            held = lines[index:] if index == len(bands) - 1 else lines[index : index + 1]
+            if held:
+                flat = _flat_text(held, font, trim=trim, align=align, widest=widest)
+                path.addPath(_bent(flat, band))
+    else:
+        path = _flat_text(lines, font, trim=trim, align=align, widest=widest)
+        warp = _warp(preset, adj)
+        if warp is not None:
+            path = _bent(path, warp)
     place = QTransform()
     place.translate(rect.left(), rect.top())
     place.scale(rect.width(), rect.height())
     return place.map(path)
 
 
-__all__ = ["fitted_text_path", "textpath_font"]
+__all__ = ["BOX_PRESETS", "fitted_text_path", "textpath_font"]

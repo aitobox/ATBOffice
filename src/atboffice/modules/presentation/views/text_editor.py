@@ -11,10 +11,12 @@ import json
 import logging
 import math
 import uuid
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QMimeData, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QFocusEvent,
     QFont,
@@ -67,6 +69,10 @@ from atboffice.modules.presentation.views.text_effects import (
     has_text_effects,
     paint_text_effects,
     tag_text_effects,
+)
+from atboffice.modules.presentation.views.text_picture_brush import (
+    media_of,
+    text_picture_brush,
 )
 from atboffice.modules.presentation.views.text_spacing import (
     apply_letter_spacing,
@@ -729,7 +735,11 @@ def _text_gradient_brush(grad: dict[str, Any], color_resolver: Any) -> QLinearGr
 
 
 def _apply_run_cap_and_grad(
-    char_fmt: QTextCharFormat, run: TextRun, color_resolver: Any, font_scale: float = 1.0
+    char_fmt: QTextCharFormat,
+    run: TextRun,
+    color_resolver: Any,
+    font_scale: float = 1.0,
+    picture_brush: Callable[[TextRun], QBrush | None] = lambda _run: None,
 ) -> None:
     """Show a run's capitals setting, gradient text fill and glyph outline."""
     if run.cap == "all":
@@ -739,7 +749,7 @@ def _apply_run_cap_and_grad(
     if run.cap:
         char_fmt.setProperty(PROP_TEXT_CAP, str(run.cap))
     if run.grad and not run.link:
-        char_fmt.setForeground(_text_gradient_brush(run.grad, color_resolver))
+        char_fmt.setForeground(picture_brush(run) or _text_gradient_brush(run.grad, color_resolver))
         char_fmt.setProperty(PROP_TEXT_GRAD, json.dumps(run.grad))
     if run.outline:
         width = pt_to_scene_pt(float(run.outline.get("w", 0.75)) * font_scale)
@@ -1059,7 +1069,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 pass  # Another QApplication is starting; QTextDocument works without one.
 
         vert = getattr(text_body, "vert", None)
-        if paint_warped_text(painter, text_body, text_rect, color_resolver):
+        media = media_of(presentation)
+        if paint_warped_text(painter, text_body, text_rect, color_resolver, media):
             return
         if not vert and paint_equations(painter, text_body, text_rect, color_resolver):
             return
@@ -1077,6 +1088,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         layout_w = avail_h if rotated_vert else avail_w
         layout_h = avail_w if rotated_vert else avail_h
 
+        text_box = QRectF(0.0, 0.0, layout_w, layout_h)
         num_cols = getattr(text_body, "cols", 1)
         col_gap = getattr(text_body, "col_gap", 0.0)
         rtl_col = getattr(text_body, "rtl_col", False)
@@ -1318,7 +1330,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setForeground(color_resolver("hlink"))
                 else:
                     char_fmt.setForeground(color_resolver(run.color))
-                _apply_run_cap_and_grad(char_fmt, run, color_resolver, font_scale)
+                _apply_run_cap_and_grad(
+                    char_fmt,
+                    run,
+                    color_resolver,
+                    font_scale,
+                    lambda r: text_picture_brush(r.grad, media, text_box),
+                )
                 spc = run.spc
                 ink_scale = stand_in_scale(run.font_ea or run.font)
                 if ink_scale < 1.0:
@@ -1715,7 +1733,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(run.color))
                 c = resolve_color("hlink" if run.link and not run.color else run.color)
                 char_fmt.setForeground(c)
-                _apply_run_cap_and_grad(char_fmt, run, resolve_color, font_scale)
+                _apply_run_cap_and_grad(
+                    char_fmt, run, resolve_color, font_scale, self._run_picture_brush
+                )
                 apply_letter_spacing(char_fmt, run.spc, font_scale)
 
                 if run.text:
@@ -1731,6 +1751,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         # Set caret at end
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.setTextCursor(cursor)
+
+    def _run_picture_brush(self, run: TextRun) -> QBrush | None:
+        """The picture of a picture-filled run, laid over the shape."""
+        media = media_of(getattr(self.scene(), "presentation", None))
+        return text_picture_brush(run.grad, media, QRectF(0.0, 0.0, self.model.w, self.model.h))
 
     def _starting_run(self, text_body: TextBody) -> TextRun:
         """The format typing starts in: an empty placeholder has the style of its prompt."""

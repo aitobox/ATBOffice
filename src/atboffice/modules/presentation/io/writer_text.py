@@ -14,6 +14,7 @@ from typing import Any
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
 from atboffice.modules.presentation.io.source_bullets import kept_bullet
+from atboffice.modules.presentation.io.text_picture_fill import text_picture_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
     NS_R,
@@ -33,8 +34,8 @@ from atboffice.modules.presentation.models.text import (
 from atboffice.modules.writer.models.omml import NS_M, serialize_omml
 from atboffice.vfs import etree as ET
 
-# Set by ``slide_to_xml`` while a slide is serialized: resolves ``hlink:``/``sldjump:``
-# keys into relationship ids so run hyperlinks can be written.
+# Set by ``slide_to_xml`` while a slide is serialized: resolves ``hlink:``/``sldjump:`` and
+# media keys into relationship ids, so run hyperlinks and picture fills can be written.
 LINK_RESOLVER: ContextVar[Callable[[str], str] | None] = ContextVar(
     "pptx_link_resolver", default=None
 )
@@ -106,7 +107,12 @@ def run_props_to_xml(
     inner_xml = ""
     color = run.color if isinstance(run, TextRun) else run.get("color")
     grad = run.grad if isinstance(run, TextRun) else run.get("grad")
-    if grad and grad.get("stops"):
+    resolver = LINK_RESOLVER.get()
+    pic = (grad or {}).get("pic")
+    pic_rid = resolver(pic["media"]) if pic and resolver is not None else ""
+    if pic_rid:
+        inner_xml += text_picture_to_xml(pic, pic_rid)
+    elif grad and grad.get("stops"):
         gs = "".join(
             f'<a:gs pos="{int(round(max(0.0, min(1.0, float(p))) * 100000))}">'
             f"{color_to_xml(str(c), design=design)}</a:gs>"
@@ -156,7 +162,6 @@ def run_props_to_xml(
         inner_xml += f'<a:cs typeface="{escape_xml(font)}"/>'
 
     link = run.link if isinstance(run, TextRun) else run.get("link")
-    resolver = LINK_RESOLVER.get()
     if link and resolver is not None and tag == "a:rPr":
         inner_xml += hlinks_xml(_run_link(str(link)), resolver)
 
