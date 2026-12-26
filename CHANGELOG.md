@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
 ### Added
 - **Quire (word processor)**: Formulas show accents, bars, braces, limits and equation arrays, which used to stay invisible (Epic #1016, #1019).
 - **Lectern (presentations)**: Reflections and glows of shapes, pictures and text are shown; they used to be kept in the file only (Epic #1029, #1034).
@@ -52,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Data bars with automatic ends start at zero, so the smallest value has a bar too. Workbooks whose conditional formatting was changed can be saved again (#1058).
 - **Ledger (spreadsheets)**: Comments that stay open stand where Excel put them instead of covering the cells beside theirs (#1059).
 - **Quire, Ledger and Lectern**: Scatter and bubble charts show upright gridlines (#1059).
+- **Updater & Packaging**:
+  - Gave the update dialog's thread one owner (#1045; `8ac1dad8`).
+  - Ensured bundled fonts and package files are world-readable for macOS App Store validation (`ITMS-90255`; `686d5cf4`), and included hidden artifact files while guarding optional release uploads in CI (`8ae2e84b`).
 
 ## [1.5.0] - 2026-12-25
 
@@ -539,7 +544,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/aitobox/ATBOffice/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/aitobox/ATBOffice/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/aitobox/ATBOffice/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/aitobox/ATBOffice/compare/v1.2.0...v1.3.0
