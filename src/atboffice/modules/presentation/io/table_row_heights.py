@@ -145,4 +145,24 @@ def stored_row_height(row: dict[str, Any]) -> float:
     return float(stored) if abs(height - grown) < _TOLERANCE else height
 
 
-__all__ = ["grow_rows_to_fit_text", "stored_row_height"]
+def grow_frame_to_fit_rows(tbl: dict[str, Any], height: float) -> float:
+    """The height of the table's frame: ``height``, or that of its rows if they were raised.
+
+    The frame is what is selected, dragged and clicked, so it must hold every row.
+    """
+    rows = tbl.get("rows") or []
+    total = round(sum(float(row.get("h", 30.0)) for row in rows), 2)
+    if total <= height + 0.01 or not any("read_h" in row for row in rows):
+        return height
+    tbl["read_h"] = [height, total]
+    return total
+
+
+def stored_frame_height(tbl: dict[str, Any], height: float) -> float:
+    """The height to save a table's frame with: the loaded one, unless it was changed since."""
+    stored, grown = tbl.get("read_h") or (height, height)
+    return float(stored) if abs(height - grown) < _TOLERANCE else height
+
+
+__all__ = ["grow_frame_to_fit_rows", "grow_rows_to_fit_text"]
+__all__ += ["stored_frame_height", "stored_row_height"]

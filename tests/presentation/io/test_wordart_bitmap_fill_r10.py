@@ -17,6 +17,7 @@ from atboffice.modules.presentation.views.slide_canvas import SlideScene
 from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
 from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
 from atboffice.vfs import etree as ET
+from tests.presentation.lectern_command_helpers import Lectern
 from tests.presentation.pptx_r9_helpers import NS, SLIDE, edited, load, names, part, save
 
 DECK = "tdf139618_WordArtBitmapFill"
@@ -161,3 +162,15 @@ def test_a_short_line_keeps_its_proportion_and_side(qapp) -> None:
     centred = first_line("ctr")
     assert centred.left() == pytest.approx(400 - centred.width(), abs=0.5)
     assert 80 < centred.left() < 130
+
+
+def test_an_agents_colour_replaces_the_picture() -> None:
+    deck = Lectern(load(DECK))
+    shape = deck.pres.slides[0].shapes[0]
+    colour = {"color": "#112233"}
+    deck.ok("lectern.text.format_run", slide=0, shape_id=shape.id, format=colour)
+    runs = [r for p in deck.pres.slides[0].shapes[0].text.paragraphs for r in p.runs]
+    assert runs and all((r.color, r.grad) == ("#112233", None) for r in runs)
+    deck.undo()
+    runs = [r for p in deck.pres.slides[0].shapes[0].text.paragraphs for r in p.runs]
+    assert all("pic" in r.grad for r in runs)

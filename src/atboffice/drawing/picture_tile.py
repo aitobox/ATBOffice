@@ -18,6 +18,8 @@ DEFAULT_TILE: dict[str, str] = {
     "flip": "none",
     "algn": "tl",
 }
+#: The attributes are 32-bit numbers in the file.
+_LARGEST = 2**31 - 1
 _NUMBERS = ("tx", "ty", "sx", "sy")
 _CHOICES = {
     "flip": frozenset({"none", "x", "y", "xy"}),
@@ -25,12 +27,19 @@ _CHOICES = {
 }
 
 
-def _whole(value: Any) -> int | None:
+def percentage(value: Any, default: float) -> float:
+    """An ``ST_Percentage`` in thousandths of a percent: ``51000``, or ``51%`` (ISO 29500)."""
+    text = str(value).strip()
     try:
-        number = float(str(value).strip())
+        number = float(text[:-1]) * 1000.0 if text.endswith("%") else float(text)
     except ValueError:
-        return None
-    return round(number) if math.isfinite(number) else None
+        return default
+    return number if math.isfinite(number) else default
+
+
+def _whole(value: Any) -> int | None:
+    number = percentage(value, math.nan)
+    return round(number) if abs(number) <= _LARGEST else None
 
 
 def clean_tile(attrs: Mapping[str, Any] | None) -> dict[str, str]:
@@ -55,4 +64,4 @@ def tile_to_xml(attrs: Mapping[str, Any] | None) -> str:
     return "<a:tile" + "".join(f' {k}="{v}"' for k, v in clean.items()) + "/>"
 
 
-__all__ = ["DEFAULT_TILE", "clean_tile", "tile_to_xml"]
+__all__ = ["DEFAULT_TILE", "clean_tile", "percentage", "tile_to_xml"]

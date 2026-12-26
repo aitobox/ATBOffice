@@ -20,8 +20,7 @@ from typing import Any
 
 from PySide6.QtGui import QColor, QImage
 
-from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile
-from atboffice.modules.presentation.io.pptx_common import safe_float
+from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -85,7 +84,7 @@ def picture_layout(xml: str) -> PictureLayout | None:
         return None
 
     def part(value: str | None, default: float) -> float:
-        return safe_float(value, default * 100000.0) / 100000.0
+        return percentage(value, default * 100000.0) / 100000.0
 
     mod = fill.find(f"{{{_NS_A}}}blip/{{{_NS_A}}}alphaModFix")
     src = fill.find(f"{{{_NS_A}}}srcRect")

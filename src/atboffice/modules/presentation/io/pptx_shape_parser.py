@@ -15,7 +15,7 @@ from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.effect_list import read_effects
-from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile
+from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.group_space import Stretch, place_member
@@ -54,7 +54,10 @@ from atboffice.modules.presentation.io.source_objects import (
     object_elements,
     vml_picture_rid,
 )
-from atboffice.modules.presentation.io.table_row_heights import grow_rows_to_fit_text
+from atboffice.modules.presentation.io.table_row_heights import (
+    grow_frame_to_fit_rows,
+    grow_rows_to_fit_text,
+)
 from atboffice.modules.presentation.models.designs import (
     COLOR_SLOT_MAP,
     ColorScheme,
@@ -1247,6 +1250,7 @@ class PptxShapeParserMixin:
             if kept_ext:
                 tbl_dict["ext"] = kept_ext
             self._parse_table(tbl_elem, tbl_dict, layout_info, slide_clr_map_ovr, w)
+            h = grow_frame_to_fit_rows(tbl_dict, h)
 
         return Shape(
             id=frame_id or "tbl_1",
@@ -2285,7 +2289,7 @@ def _blip_opacity(blip: ET.Element | None) -> float:
     mod = _get_child(blip, "alphaModFix") if blip is not None else None
     if mod is None:
         return 1.0
-    amount = safe_float(_get_attr(mod, "amt", "100000"), 100000.0) / 100000.0
+    amount = percentage(_get_attr(mod, "amt", "100000"), 100000.0) / 100000.0
     return max(0.0, min(1.0, amount))
 
 

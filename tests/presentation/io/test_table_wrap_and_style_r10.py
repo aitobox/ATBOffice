@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from typing import Any
 
 import pytest
+from PySide6.QtCore import QPointF
 
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.pptx_reader import read_pptx
@@ -20,13 +22,23 @@ from atboffice.modules.presentation.io.table_row_heights import (
 from atboffice.modules.presentation.io.writer_text import run_props_to_xml
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
+from atboffice.modules.presentation.tools import table_ops
 from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
 from atboffice.modules.presentation.views.text_editor import (
     ShapeTextEditorItem,
     measure_text_body_height,
 )
 from atboffice.vfs import etree as ET
-from tests.presentation.pptx_r9_helpers import NS, add_textbox, edited, load, part, save
+from tests.presentation.pptx_r9_helpers import (
+    CRAFT,
+    NS,
+    SLIDE,
+    add_textbox,
+    edited,
+    load,
+    part,
+    save,
+)
 
 DECK = "tdf149785"
 LONG = "several words that need a few lines"
@@ -160,3 +172,34 @@ def test_a_row_without_a_loaded_height_is_saved_as_it_is() -> None:
     assert stored_row_height({}) == 30.0
     assert stored_row_height({"h": 44.0, "read_h": [20.0, 44.0]}) == 20.0
     assert stored_row_height({"h": 22.0, "read_h": [20.0, 44.0]}) == 22.0
+
+
+def _low_frame_deck() -> bytes:
+    """The deck with a frame, and a header row, too low for the wrapped text."""
+    (source,) = CRAFT.glob(f"*{DECK}.pptx")
+    out = io.BytesIO()
+    with zipfile.ZipFile(source) as src, zipfile.ZipFile(out, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == SLIDE:
+                assert b'cy="3368360"' in data
+                data = data.replace(b'cy="3368360"', b'cy="2990368"')
+            dst.writestr(name, data)
+    return out.getvalue()
+
+
+def test_the_frame_holds_the_raised_rows(qapp) -> None:
+    pres = read_pptx(io.BytesIO(_low_frame_deck()))
+    shape = next(s for s in pres.slides[0].shapes if s.tbl)
+    rows = table_ops.table_height(shape.tbl)
+    assert shape.h == pytest.approx(rows)
+    item = ShapeGraphicsItem(shape)
+    last = QPointF(20.0, rows - 5.0)  # in the last row
+    assert item.boundingRect().contains(last) and item.shape().contains(last)
+    assert table_ops.hit_test(shape.tbl, shape.w, last.x(), last.y())[0] == 6
+
+    frame = ".//p:graphicFrame/p:xfrm/a:ext"
+    add_textbox(pres)
+    assert int(part(save(pres)).find(frame, NS).get("cy")) == pytest.approx(2990368, abs=130)
+    shape.h += 20.0  # changed by the user
+    assert int(part(save(pres)).find(frame, NS).get("cy")) == pytest.approx(shape.h * 12700, abs=1)

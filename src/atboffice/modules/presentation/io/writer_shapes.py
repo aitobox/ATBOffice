@@ -16,7 +16,10 @@ from atboffice.modules.presentation.io.group_space import child_space, writing_m
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
 from atboffice.modules.presentation.io.source_cells import kept_cell_properties
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
-from atboffice.modules.presentation.io.table_row_heights import stored_row_height
+from atboffice.modules.presentation.io.table_row_heights import (
+    stored_frame_height,
+    stored_row_height,
+)
 from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
@@ -229,7 +232,8 @@ def table_to_xml(
     tbl_data = shape.tbl or {}
     nv_pr = f"<p:nvPr>{_placeholder_xml(shape)}{tbl_data.get('ext') or ''}</p:nvPr>"
     nv_graphic_frame = f"<p:nvGraphicFramePr>{c_nv_pr}{c_nv_gframe}{nv_pr}</p:nvGraphicFramePr>"
-    xfrm_xml = transform_to_xml(shape, "p:xfrm")
+    frame = replace(shape, h=stored_frame_height(tbl_data, shape.h))
+    xfrm_xml = transform_to_xml(frame, "p:xfrm")
 
     cols = tbl_data.get("cols", [shape.w / 2, shape.w / 2])
     grid_xml = "".join(f'<a:gridCol w="{pt_to_emu(w)}"/>' for w in cols)

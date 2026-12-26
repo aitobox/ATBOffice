@@ -9,13 +9,15 @@ import pytest
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF
 from PySide6.QtGui import QColor, QImage, QPixmap
 
-from atboffice.drawing.picture_tile import clean_tile, tile_to_xml
+from atboffice.drawing.picture_tile import clean_tile, percentage, tile_to_xml
 from atboffice.drawing.picture_tile_painter import natural_size_pt, tile_brush
+from atboffice.modules.presentation.io.pptx_shape_parser import _blip_opacity
 from atboffice.modules.presentation.io.xml_utils import fill_to_xml
 from atboffice.modules.presentation.models.presentation import Presentation
 from atboffice.modules.presentation.models.shape import Fill, Shape
 from atboffice.modules.presentation.models.text import TextBody
 from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+from atboffice.vfs import etree as ET
 from tests.presentation.pptx_r9_helpers import NS, add_textbox, edited, load, part, save
 
 DECK = "page_transparent_bitmap"
@@ -114,6 +116,14 @@ def test_tile_attributes_are_checked() -> None:
     }
     assert tile_to_xml({}) == "<a:tile/>"
     assert tile_to_xml(None).endswith('sx="100000" sy="100000" flip="none" algn="tl"/>')
+
+
+def test_percentages_may_be_written_with_a_percent_sign() -> None:
+    assert (percentage("51%", 0.0), percentage("51000", 0.0)) == (51000.0, 51000.0)
+    assert percentage("x%", 7.0) == percentage("inf", 7.0) == 7.0
+    assert clean_tile({"sx": "50%", "tx": "1e300"}) == {"sx": "50000"}
+    blip = ET.fromstring(f'<a:blip xmlns:a="{NS["a"]}"><a:alphaModFix amt="51%"/></a:blip>')
+    assert _blip_opacity(blip) == 0.51
 
 
 @pytest.mark.parametrize(
