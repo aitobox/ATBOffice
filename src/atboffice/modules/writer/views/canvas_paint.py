@@ -1142,10 +1142,11 @@ class CanvasPaintMixin:
                     rt_x_px = cur_px + max(0.0, (adv_px - rt_w_px) / 2.0)
                     # Where the line made room for it: other faces stand in for missing fonts
                     # with an ascent of their own.
-                    rt_ascent, _descent = compute_font_metrics(rt_sz, po.font_family)
-                    rt_base_px = po_base_px - self.pt_to_px(
-                        po.ascent - po.baseline_shift - rt_ascent
-                    )
+                    rise = po.ruby_raise_pt
+                    if rise is None:
+                        rt_ascent, _descent = compute_font_metrics(rt_sz, po.font_family)
+                        rise = po.ascent - po.baseline_shift - rt_ascent
+                    rt_base_px = po_base_px - self.pt_to_px(rise)
                     painter.setFont(rt_font)
                     painter.drawText(QPointF(rt_x_px, rt_base_px), ruby_txt)
                     painter.setFont(font)

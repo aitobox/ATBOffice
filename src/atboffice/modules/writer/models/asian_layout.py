@@ -4,8 +4,9 @@
 """East Asian layout: enclosed and combined characters, phonetic guides (#929).
 
 Word stores an enclosed character as the field ``EQ \\o\\ac(○,字)`` and combined
-characters as ``EQ \\o(\\s\\up 5(上),\\s\\do 2(下))``. Such a field is one character of the
-text here (:class:`EqItem`), so the caret, selection and Delete treat it as Word does.
+characters as ``EQ \\o(\\s\\up 5(上),\\s\\do 2(下))``. A phonetic guide may be a field as
+well: ``EQ \\* jc0 \\* hps16 \\o(\\s\\up 19(にがつ),二月)`` (#1049). Such a field is one character
+of the text here (:class:`EqItem`), so the caret, selection and Delete treat it as Word does.
 """
 
 from __future__ import annotations
@@ -34,9 +35,21 @@ _COMBINE = re.compile(
     r"\s*\\s\s*\\do\s*(\d+)\s*\(([^()]*)\)\s*\)\s*",
     re.I,
 )
+# Switches such as ``\* jc0 \* "Font:MS Mincho" \* hps16``, before or after the overstrike.
+_SWITCHES = r"(?:\s*\\\*\s*(?:\"[^\"]*\"|[^\s\"\\]+))*"
+_PHONETIC = re.compile(
+    rf"\s*EQ(?P<switches>{_SWITCHES})\s*\\o\s*(?:\\a[lcrd]\s*)?"
+    r"\(\s*\\s\s*\\up\s*(?P<up>\d+(?:\.\d+)?)\s*\((?P<reading>[^()\\]*)\)\s*[,;]"
+    rf"(?P<base>[^()\\,;]+)\)(?:{_SWITCHES})\s*",
+    re.I,
+)
+_READING_SIZE = re.compile(r"\\\*\s*hps\s*(\d+)", re.I)
+_READING_ALIGN = re.compile(r"\\\*\s*jc\s*(\d)", re.I)
+#: ``\* jcN`` -> w:rubyAlign.
+_ALIGNS = ("center", "distributeLetter", "distributeSpace", "left", "right")
 
-
-_OFFSET = re.compile(r"(\\(?:up|do)\s+)(\d+)")
+# The numbers in a field code that grow with the font size.
+_OFFSET = re.compile(r"(\\(?:up|do)\s*|\\\*\s*hps\s*)(\d+)", re.I)
 
 
 @dataclass(frozen=True)
@@ -50,11 +63,14 @@ class EqPart:
 
 @dataclass(frozen=True)
 class EqLayout:
-    """What an EQ field shows: ``kind`` "enclose" (symbol, text) or "combine" (top, bottom)."""
+    """What an EQ field shows: ``kind`` "enclose" (symbol, text), "combine" (top, bottom) or
+    "phonetic" (reading, text), whose reading has a size and an alignment of its own."""
 
     kind: str
     first: EqPart
     second: EqPart
+    size: float | None = None
+    align: str = "center"
 
 
 def parse_eq(code: str) -> EqLayout | None:
@@ -70,12 +86,24 @@ def parse_eq(code: str) -> EqLayout | None:
     if match := _COMBINE.fullmatch(code):
         top = EqPart(match[2], match.start(2), float(match[1]))
         return EqLayout("combine", top, EqPart(match[4], match.start(4), -float(match[3])))
+    if (match := _PHONETIC.fullmatch(code)) and match["base"].strip():
+        reading = EqPart(match["reading"], match.start("reading"), float(match["up"]))
+        size = _READING_SIZE.search(match["switches"])
+        jc = _READING_ALIGN.search(match["switches"])
+        index = int(jc[1]) if jc else 0
+        return EqLayout(
+            "phonetic",
+            reading,
+            EqPart(match["base"], match.start("base")),
+            float(size[1]) / 2.0 if size and int(size[1]) else None,
+            _ALIGNS[index] if index < len(_ALIGNS) else "center",
+        )
     return None
 
 
 @dataclass
 class EqItem(RunItem):
-    """An EQ field for an enclosed character or combined characters.
+    """An EQ field for an enclosed character, combined characters or a phonetic guide.
 
     ``parts`` is the field code in pieces, each with its own formatting: Word sizes and
     raises the enclosure and the character separately.
@@ -105,11 +133,42 @@ class EqItem(RunItem):
         return self.r_pr
 
     def shown(self) -> str:
-        """The characters without the enclosure."""
+        """The characters without the enclosure or the reading."""
         eq = self.layout()
         if eq is None:
             return ""
-        return eq.second.text if eq.kind == "enclose" else eq.first.text + eq.second.text
+        return eq.first.text + eq.second.text if eq.kind == "combine" else eq.second.text
+
+    def as_ruby(self, r_pr: RunProperties, size: float) -> RubyItem | None:
+        """The phonetic guide the field shows, to lay it out like a ``w:ruby``; else None.
+
+        ``r_pr`` and ``size`` are the resolved formatting of the field.
+        """
+        eq = self.layout()
+        if eq is None or eq.kind != "phonetic":
+            return None
+        parts = []
+        for part in (eq.second, eq.first):
+            own = copy.copy(self.props_at(part.at))
+            if not own.font_ea_explicit:
+                own.font_ea = r_pr.font_ea
+            if not (own.sz_explicit or own.sz != 12.0):
+                own.sz = size
+            own.sz_explicit = True
+            parts.append(own)
+        reading_size = eq.size or (parts[1].sz if parts[1].sz != parts[0].sz else size / 2.0)
+        return RubyItem(
+            base=eq.second.text,
+            rt=eq.first.text,
+            base_r_pr=parts[0],
+            rt_r_pr=parts[1],
+            pr={
+                "rubyAlign": eq.align,
+                "hps": str(reading_size * 2.0),
+                "hpsRaise": str(eq.first.rise * 2.0),
+            },
+            r_pr=self.r_pr,
+        )
 
 
 def _sized(r_pr: RunProperties, size: float, position: float = 0.0) -> RunProperties:
