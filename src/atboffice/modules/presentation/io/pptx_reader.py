@@ -688,7 +688,7 @@ class PptxReader(
                 m_info.design = DesignTemplate(
                     id=f"dsn_{d_stem}",
                     key=d_stem,
-                    name=f"Master {d_stem}",
+                    name=self._theme_name(m_info.theme_path) or "默认设计模板",
                     colors=d_colors,
                     fonts=d_fonts,
                     bg=d_bg,

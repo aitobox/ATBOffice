@@ -299,7 +299,7 @@ class SlideMasterView(QWidget):
             lbl = (
                 safe_tr("1. 幻灯片母版")
                 if len(designs) == 1
-                else f"{d_idx}. {safe_tr('幻灯片母版')} ({design.name})"
+                else f"{d_idx}. {safe_tr('幻灯片母版')} ({safe_tr(design.name)})"
             )
             item_sm = QListWidgetItem(thumbnail_icon(sm_pix), lbl)
             item_sm.setData(Qt.ItemDataRole.UserRole, (design.id, "slide"))
@@ -316,7 +316,7 @@ class SlideMasterView(QWidget):
                 t_lbl = (
                     safe_tr("2. 标题母版")
                     if len(designs) == 1
-                    else f"  └ {safe_tr('标题母版')} ({design.name})"
+                    else f"  └ {safe_tr('标题母版')} ({safe_tr(design.name)})"
                 )
                 item_tm = QListWidgetItem(thumbnail_icon(tm_pix), t_lbl)
                 item_tm.setData(Qt.ItemDataRole.UserRole, (design.id, "title"))
