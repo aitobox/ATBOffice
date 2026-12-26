@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AI assistants (MCP)**: A setting restricts assistants to the documents that are open. An assistant never replaces another file without saying so (#1067).
 
 ### Fixed
+- **Lectern (presentations)**: Pictures that fill a slide background or a shape keep their transparency and their tiles, on the slide and in the saved file; they used to become opaque and stretched (Epic #1073, #1074).
+- **Lectern (presentations)**: Text filled with a picture shows and keeps the picture instead of a gradient, and WordArt with a "Transform" effect fills its shape as in PowerPoint (#1075).
+- **Lectern (presentations)**: Turned shapes in a group that was stretched unevenly have their right size and place (#1076).
+- **Lectern (presentations)**: Table rows are tall enough for text that wraps, the table's own fill is saved, and header text set to not bold stays that way (#1077).
+- **Lectern (presentations)**: Right-to-left paragraphs have their bullet at the right and stay right-to-left when saved (#1078).
+- **Lectern (presentations)**: Curved connectors with three or four bends are drawn as curves instead of boxes (#1079).
+- **Lectern (presentations)**: The SmartArt Multidirectional Cycle shows rounded boxes and arrows that point both ways (#1080).
 - **Lectern (presentations)**: Undo takes back a command such as New Slide in one step; an extra "Edit" step used to come first (#1068).
 - **AI assistants (MCP)**: Saving a password-protected document from an assistant keeps it protected, and a document is found in its window even before the first command has run in it (#1067).
 
