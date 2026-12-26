@@ -43,6 +43,10 @@ from atboffice.modules.presentation.chart.renderers.bar_column import (
     draw_bars_perspective,
 )
 from atboffice.modules.presentation.chart.renderers.common import LINE_KEY, PX_PER_PT, chart_font
+from atboffice.modules.presentation.chart.renderers.deep_columns import (
+    draw_deep_columns,
+    draws_deep_columns,
+)
 from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_combo_lines,
     draw_stock,
@@ -309,7 +313,10 @@ class ChartPainter:
             plot_area = QRectF(
                 plot_area.left(), plot_area.top(), plot_area.width(), plot_area.height() - table_h
             )
-        if perspective_bars:
+        deep_columns = draws_deep_columns(chart)
+        if deep_columns:
+            plot_rect = cls._draw_deep_column_chart(painter, chart, plot_area)
+        elif perspective_bars:
             plot_rect = cls._draw_perspective_bar_chart(painter, chart, plot_area)
         elif kind in cartesian_col_line:
             plot_rect, dep = cls._draw_cartesian_axes_and_grid(
@@ -334,7 +341,7 @@ class ChartPainter:
             plot_rect = plot_area
 
         # 6. Dispatch Plot Rendering
-        if kind in ("col", "colStacked", "colPct"):
+        if kind in ("col", "colStacked", "colPct") and not deep_columns:
             draw_columns(painter, chart, plot_rect, dep)
         elif kind in ("bar", "barStacked", "barPct") and not perspective_bars:
             draw_bars(painter, chart, plot_rect, dep)
@@ -796,6 +803,23 @@ class ChartPainter:
                 )
         draw_bars_perspective(painter, chart, proj, min_v, max_v)
         return inner
+
+    @classmethod
+    def _draw_deep_column_chart(cls, painter: QPainter, chart: ChartData, area: QRectF) -> QRectF:
+        """A 3-D column chart with a depth axis, in the colours of the chart (#1044)."""
+        dark = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
+        plain, faint = ("#D9D9D9", "#6E6E6E") if dark else ("#000000", "#868686")
+        ax = [chart.ax.get(key) or {} for key in ("v", "c", "s")]
+        return draw_deep_columns(
+            painter,
+            chart,
+            area,
+            base_font=chart_font(),
+            text=tuple(resolve_color(a.get("color"), plain) for a in ax),
+            line=resolve_color(ax[1].get("line") or ax[0].get("line"), faint),
+            grid=resolve_color(ax[0].get("grid"), faint),
+            walls=(_wall_color(chart.wall), _wall_color(chart.floor)),
+        )
 
     @classmethod
     def _fit_depth(

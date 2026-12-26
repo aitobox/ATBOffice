@@ -272,7 +272,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     shaped = c.bar_shape in ("cone", "cylinder", "pyramid")
     bar_tag = "bar3DChart" if v3 or shaped else "barChart"
     deep = bool(v3 and v3.get("deep") and kind in ("col", "bar"))
-    spacing = _bar_spacing_xml(c) if bar_tag == "barChart" else ""
+    spacing = _bar_spacing_xml(c) if bar_tag == "barChart" else _deep_spacing_xml(v3)
     view3d_xml = ""
     if v3:
         view3d_xml = (
@@ -288,11 +288,12 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             view3d_xml += f'<c:rAngAx val="0"/><c:perspective val="{persp}"/></c:view3D>'
 
     ax3 = 50010003
+    ser_del = 0 if "s" in c.ax and not (c.ax["s"] or {}).get("delete") else 1
     if deep:
         ax_ids += f'<c:axId val="{ax3}"/>'
     ser_ax = (
         f'<c:serAx><c:axId val="{ax3}"/><c:scaling><c:orientation val="minMax"/>'
-        f'</c:scaling><c:delete val="1"/><c:axPos val="b"/>'
+        f'</c:scaling><c:delete val="{ser_del}"/><c:axPos val="b"/>'
         f'<c:tickLblPos val="nextTo"/><c:crossAx val="{ax2}"/>'
         f'<c:crosses val="autoZero"/></c:serAx>'
         if deep
@@ -684,10 +685,10 @@ def chart_style_palette(
     return out
 
 
-def _parse_gap_width(el: ET.Element | None) -> dict[str, float]:
-    """``{"gap": percent}`` from ``c:gapWidth``; empty when it is not stated."""
+def _parse_gap(el: ET.Element | None, key: str) -> dict[str, float]:
+    """``{key: percent}`` from ``c:gapWidth`` or ``c:gapDepth``; empty when it is not stated."""
     try:
-        return {"gap": max(0.0, min(500.0, float(el.get("val", ""))))} if el is not None else {}
+        return {key: max(0.0, min(500.0, float(el.get("val", ""))))} if el is not None else {}
     except ValueError:
         return {}
 
@@ -710,6 +711,15 @@ def _bar_spacing_xml(c: ChartData) -> str:
     if overlap is not None:
         xml += f'<c:overlap val="{round(overlap)}"/>'
     return xml
+
+
+def _deep_spacing_xml(v3: dict[str, Any] | None) -> str:
+    """``c:gapWidth`` and ``c:gapDepth`` of 3-D bars, where the chart states them."""
+    return "".join(
+        f'<c:{tag} val="{round(v3[key])}"/>'
+        for key, tag in (("gap", "gapWidth"), ("gapDepth", "gapDepth"))
+        if v3 and v3.get(key) is not None
+    )
 
 
 def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
@@ -890,7 +900,8 @@ def parse_chart_xml(
                 if tag_name == "bar3DChart":
                     view3d = _parse_view3d(chart_elem.find("c:view3D", ns), ns)
                     view3d["deep"] = grp_val == "standard"
-                    view3d.update(_parse_gap_width(child.find("c:gapWidth", ns)))
+                    view3d.update(_parse_gap(child.find("c:gapWidth", ns), "gap"))
+                    view3d.update(_parse_gap(child.find("c:gapDepth", ns), "gapDepth"))
                 is_h_bar = bar_dir is not None and bar_dir.get("val") == "bar"
                 if is_h_bar:
                     kind = (
@@ -1165,7 +1176,7 @@ def parse_chart_xml(
             wall_el = chart_elem.find(f"{tag}/c:spPr", ns)
             setattr(chart, name, _wall_fill(wall_el, ns, dml_theme))
     if chart_type_elem is not None and chart_type_elem.tag == f"{{{NS_C}}}barChart":
-        chart.gap_width = _parse_gap_width(chart_type_elem.find("c:gapWidth", ns)).get("gap")
+        chart.gap_width = _parse_gap(chart_type_elem.find("c:gapWidth", ns), "gap").get("gap")
         # Stacked bars always overlap fully; kept, it would pile the bars up on one spot
         # once the chart is made a clustered one.
         if kind in ("col", "bar", "combo"):
@@ -1286,6 +1297,11 @@ def _read_tick_marks(
     seen: set[str] = set()
     for ax_el in plot_elem:
         tag = ax_el.tag.rsplit("}", 1)[-1]
+        if tag == "serAx":  # the depth axis of a 3-D chart: "s" is there when the file has one
+            gone = ax_el.find("c:delete", ns)
+            gone_now = gone is not None and gone.get("val", "1") in ("1", "true")
+            ax_styles["s"] = {"delete": True} if gone_now else {}
+            continue
         if tag not in ("catAx", "valAx", "dateAx"):
             continue
         pos_el = ax_el.find("c:axPos", ns)

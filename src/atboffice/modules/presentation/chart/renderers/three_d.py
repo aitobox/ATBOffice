@@ -388,8 +388,19 @@ def bar_share(view3d: dict[str, Any] | None, n_bars: int) -> float:
     return n_bars / (n_bars + float(gap) / 100.0)
 
 
-def draw_box_3d(painter: QPainter, proj: Projection, lo: Point3, hi: Point3, color: QColor) -> None:
-    """A bar as a solid box: the faces turned toward the eye, shaded as Office does."""
+def draw_box_3d(
+    painter: QPainter,
+    proj: Projection,
+    lo: Point3,
+    hi: Point3,
+    color: QColor,
+    tones: tuple[float, float] | None = None,
+) -> None:
+    """A bar as a solid box: the faces turned toward the eye, shaded as Office does.
+
+    ``tones`` shades the top and bottom, and the sides, against the front; None is the pale
+    look of Excel's horizontal bars.
+    """
     corners = proj.box_corners(lo, hi)
     screen = [proj.at(p) for p in corners]
     edge = QPen(shade(color.darker(130), 0.5), 0.5)
@@ -398,6 +409,7 @@ def draw_box_3d(painter: QPainter, proj: Projection, lo: Point3, hi: Point3, col
         if not proj.faces_toward_eye(normal, centre):  # type: ignore[arg-type]
             continue
         # The front has no outline, which would make thin bars look thicker.
-        painter.setPen(edge if amount else QPen(Qt.PenStyle.NoPen))
-        painter.setBrush(QBrush(shade(color, _PALE_FACE) if amount else color))
+        painter.setPen(edge if amount and tones is None else QPen(Qt.PenStyle.NoPen))
+        tone = _PALE_FACE if tones is None else tones[0 if normal[1] else 1]
+        painter.setBrush(QBrush(shade(color, tone) if amount else color))
         painter.drawPolygon(QPolygonF([screen[i] for i in idx]))
