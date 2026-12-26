@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtCore import QRectF
+from PySide6.QtGui import QImage, QPainter
 
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
@@ -25,6 +27,7 @@ from atboffice.modules.writer.models.document import (
     plen,
     reindex,
 )
+from atboffice.modules.writer.models.mailmerge import MailMergeDataSource, MailMergeEngine
 from atboffice.modules.writer.models.properties import RunProperties, SectionProperties
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
 from atboffice.modules.writer.views.caret_controller import DocPos
@@ -191,3 +194,59 @@ def test_the_caret_of_a_note_starts_after_its_mark(qtbot: Any) -> None:
     page = view.pagination.pages[0]
     _page, point, _height = view.controller.pos_to_canvas(DocPos(note.id, 0))
     assert point.x() > page.body_left + 1.0
+
+
+def test_marks_follow_the_paragraphs_when_they_are_reordered() -> None:
+    doc = _doc("en", "1")
+    doc.en["1"].blocks.append(Paragraph(runs=[TextItem(" second")]))
+    reindex(doc)
+    assert _body(doc)[-2:] == ["i note", " second"]
+    doc.en["1"].blocks.reverse()
+    reindex(doc)
+    assert _body(doc)[-2:] == ["i second", " note"]
+
+
+def test_a_reference_takes_the_format_of_the_section_it_moves_to() -> None:
+    doc = _doc("fn", "1")
+    para = doc.main.blocks[0]
+    para.sect = SectionProperties(kept_xml={"footnotePr": _note_pr("footnote", "lowerLetter")})
+    doc.main.blocks.append(Paragraph(runs=[TextItem("end")]))
+    reindex(doc)
+    assert _body(doc) == ["Texta", "end"]
+    para.sect = None
+    reindex(doc)
+    assert _body(doc) == ["Text1", "end"]
+    assert _footnotes(doc) == ["1 note"]
+
+
+def test_unchanged_marks_keep_the_laid_out_paragraphs() -> None:
+    doc = _doc("en", "1")
+    paginate_document(doc)
+    cache = doc._layout_cache
+    paginate_document(doc)
+    assert doc._layout_cache is cache
+
+
+@pytest.mark.parametrize("kind", ["fn", "en"])
+def test_each_merged_letter_has_its_own_mark(kind: str) -> None:
+    source = MailMergeDataSource(fields=["Name"], rows=[["a"], ["b"], ["c"]])
+    merged = MailMergeEngine(data_source=source).build_merged_document(_doc(kind, "1"))
+    assert merged is not None
+    shown = _footnotes(merged) if kind == "fn" else _body(merged)[-3:]
+    want = "123" if kind == "fn" else ("i", "ii", "iii")
+    assert shown == [f"{mark} note" for mark in want]
+
+
+def test_marks_are_not_spell_checked(qtbot: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    view = WriterCanvasView(_doc("en", "44"))  # xliv
+    qtbot.addWidget(view)
+    checked: list[str] = []
+    monkeypatch.setattr(
+        view, "_draw_spellcheck_for_text", lambda _p, _f, text, *_a, **_k: checked.append(text)
+    )
+    page = view.pagination.pages[0]
+    image = QImage(900, 1200, QImage.Format.Format_RGB32)
+    painter = QPainter(image)
+    view._paint_page_content(painter, QRectF(0, 0, 816, 1056), page)
+    painter.end()
+    assert "Text" in checked and "xliv" not in checked

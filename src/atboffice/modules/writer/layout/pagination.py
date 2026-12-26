@@ -30,7 +30,7 @@ from atboffice.modules.writer.layout.float_anchor import (
     keep_apart,
 )
 from atboffice.modules.writer.layout.float_reflow_passes import EarlyFloats, settle_floats
-from atboffice.modules.writer.layout.note_marks import refresh_note_marks
+from atboffice.modules.writer.layout.note_marks import note_marks, refresh_note_marks
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
@@ -1426,6 +1426,7 @@ def _doc_style_sig(doc: Document) -> Any:
             settings.get("showInsDel"),
             settings.get("showFormatting"),
         ),
+        note_marks(doc).signature(),
     )
 
 

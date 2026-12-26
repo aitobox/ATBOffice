@@ -45,6 +45,7 @@ from atboffice.modules.writer.layout.portions import (
     compute_font_metrics,
 )
 from atboffice.modules.writer.models.document import (
+    NoteRefItem,
     info,
     plen,
 )
@@ -1184,7 +1185,7 @@ class CanvasPaintMixin:
                     painter.restore()
                 else:
                     painter.drawText(QPointF(cur_px, po_base_px), po.text)
-                if should_spell and not po.pieces:
+                if should_spell and not po.pieces and not isinstance(po.data, NoteRefItem):
                     self._draw_spellcheck_for_text(
                         painter, font, po.text, cur_px, po_base_px, fm=fm
                     )

@@ -36,6 +36,15 @@ class NoteMarks:
     # The mark shown before the text of a note, by the id of the note's first paragraph
     in_notes: dict[int, NoteRefItem] = field(default_factory=dict)
 
+    def signature(self) -> tuple[Any, ...]:
+        """Equal for marks that look the same, so that laid-out paragraphs can be kept."""
+        shown = ((pid, ref.kind, ref.note_id) for pid, ref in self.in_notes.items())
+        return (
+            tuple(sorted(self.formats.items())),
+            tuple(sorted(self.by_ref.items())),
+            tuple(sorted(shown)),
+        )
+
     def text(self, kind: str, number: Any) -> str:
         """``number`` of a note, or its id, as its mark shows it."""
         from atboffice.modules.writer.layout.pagination import format_number
