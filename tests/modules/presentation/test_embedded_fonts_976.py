@@ -8,6 +8,7 @@ from __future__ import annotations
 import gc
 import io
 import struct
+import sys
 import threading
 import zipfile
 from pathlib import Path
@@ -207,6 +208,54 @@ def test_large_fonts_of_a_deck_closed_meanwhile_are_not_registered(monkeypatch, 
     fonts.release()
     qtbot.waitUntil(lambda: not fonts.pending, timeout=10000)
     assert not _known("Boldonse")
+
+
+def test_large_fonts_wait_until_the_deck_is_open(monkeypatch, qtbot) -> None:  # noqa: ANN001
+    """#1032: unpacking competes with the window for the interpreter."""
+    monkeypatch.setattr(embedded_fonts, "_AT_ONCE", 0)
+    usual = sys.getswitchinterval()
+    turns: list[float] = []
+    decode = FontSource.decode
+
+    def noted(self: FontSource) -> bytes | None:
+        turns.append(sys.getswitchinterval())
+        return decode(self)
+
+    monkeypatch.setattr(FontSource, "decode", noted)
+    fonts = read_pptx(DECK.read_bytes()).props["_embedded_fonts"]
+    threads = [t for t in threading.enumerate() if t.name == "embedded-fonts"]
+    assert fonts.pending and not threads and not turns
+    qtbot.waitUntil(lambda: not fonts.pending, timeout=10000)
+    assert _known("Boldonse")
+    assert turns and turns[0] <= embedded_fonts._TURN_SECONDS * 1.01
+    assert sys.getswitchinterval() == pytest.approx(usual)
+    fonts.release()
+
+
+def test_switch_interval_is_restored_after_overlapping_documents() -> None:
+    usual = sys.getswitchinterval()
+    first, second = embedded_fonts._short_turns(), embedded_fonts._short_turns()
+    first.__enter__()
+    second.__enter__()
+    first.__exit__(None, None, None)
+    assert sys.getswitchinterval() < usual
+    second.__exit__(None, None, None)
+    assert sys.getswitchinterval() == pytest.approx(usual)
+
+
+def test_capture_waits_for_large_fonts(monkeypatch, qtbot) -> None:  # noqa: ANN001
+    from types import SimpleNamespace
+
+    from scripts.office_diff.capture import wait_for_embedded_fonts
+
+    monkeypatch.setattr(embedded_fonts, "_AT_ONCE", 0)
+    pres = read_pptx(DECK.read_bytes())
+    window = SimpleNamespace(presentation_view=SimpleNamespace(presentation=pres))
+    assert not wait_for_embedded_fonts(window, limit=0.0)
+    assert wait_for_embedded_fonts(window, limit=10.0)
+    assert _known("Boldonse")
+    pres.props["_embedded_fonts"].release()
+    assert wait_for_embedded_fonts(SimpleNamespace(), limit=0.0)
 
 
 def test_window_redraws_when_large_fonts_are_ready(monkeypatch, qtbot) -> None:  # noqa: ANN001
