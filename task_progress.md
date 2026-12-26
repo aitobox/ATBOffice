@@ -9,8 +9,8 @@ repository, so the issue bodies are the specification.
 | Step | Issue | Subject | Status |
 |---|---|---|---|
 | 1 | #1065 | `--mcp` entry, discovery file, server lifecycle | done |
-| 2 | #1066 | stdio-to-loopback bridge | in progress |
-| 3 | #1067 | FormatAdapter loaders, permission and overwrite policy | todo |
+| 2 | #1066 | stdio-to-loopback bridge | done |
+| 3 | #1067 | FormatAdapter loaders, permission and overwrite policy | in progress |
 | 4 | #1068 | four new tools, two resources, PDF/PNG export | todo |
 | 5 | #1069 | redacted call telemetry and history log | todo |
 | 6 | #1070 | status widget, MCP Console, Options sync | todo |

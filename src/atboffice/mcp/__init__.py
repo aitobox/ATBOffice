@@ -17,6 +17,8 @@ hundreds of schemas into an agent's context window; instead an agent calls
   the opt-in in-app one, which binds ``127.0.0.1`` with a per-run bearer token
   and is off until the person turns it on.
 * :mod:`atboffice.mcp.cli` — ``atboffice --mcp``, the command an MCP client runs.
+* :mod:`atboffice.mcp.bridge` — carrying that client's conversation to the
+  ATBOffice that is on screen.
 * :mod:`atboffice.mcp.discovery` — the file that tells it where a running
   desktop application listens.
 * :mod:`atboffice.mcp.lifecycle` — starting the in-app server with the
