@@ -42,7 +42,11 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
-from atboffice.modules.presentation.io.source_cells import frame_extensions, note_cell
+from atboffice.modules.presentation.io.source_cells import (
+    frame_extensions,
+    note_cell,
+    table_property_extras,
+)
 from atboffice.modules.presentation.io.source_controls import REL_VML
 from atboffice.modules.presentation.io.source_frames import source_frame
 from atboffice.modules.presentation.io.source_objects import (
@@ -50,6 +54,7 @@ from atboffice.modules.presentation.io.source_objects import (
     object_elements,
     vml_picture_rid,
 )
+from atboffice.modules.presentation.io.table_row_heights import grow_rows_to_fit_text
 from atboffice.modules.presentation.models.designs import (
     COLOR_SLOT_MAP,
     ColorScheme,
@@ -1240,7 +1245,7 @@ class PptxShapeParserMixin:
             kept_ext = frame_extensions(_get_child(nv_frame_pr, "nvPr"))
             if kept_ext:
                 tbl_dict["ext"] = kept_ext
-            self._parse_table(tbl_elem, tbl_dict, layout_info, slide_clr_map_ovr)
+            self._parse_table(tbl_elem, tbl_dict, layout_info, slide_clr_map_ovr, w)
 
         return Shape(
             id=frame_id or "tbl_1",
@@ -1426,6 +1431,7 @@ class PptxShapeParserMixin:
         tbl_dict: dict[str, Any],
         layout_info: LayoutInfo | None,
         slide_clr_map_ovr: dict[str, str] | None,
+        width: float = 0.0,
     ) -> None:
         """Parse <a:tbl> grid, cells, cell properties and the referenced table style."""
         master_info = layout_info.master if layout_info else None
@@ -1476,6 +1482,9 @@ class PptxShapeParserMixin:
         if style_id:
             tbl_dict["style_id"] = style_id
         tbl_dict.update(flags)
+        kept = table_property_extras(tbl_pr)
+        if kept:
+            tbl_dict["pr"] = kept
 
         tbl_grid = _get_child(tbl_elem, "tblGrid")
         if tbl_grid is not None:
@@ -1566,7 +1575,7 @@ class PptxShapeParserMixin:
                             r.font = r.font_inherited = font
                         if r.color is None and clr:
                             r.color = clr
-        _grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style)
+        grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style, tbl_dict["cols"], width)
 
     def _parse_group_element(
         self,
@@ -2413,36 +2422,3 @@ def _apply_text_fill(sp: ET.Element, color: ET.Element | None) -> None:
     for old in list(font_ref):
         font_ref.remove(old)
     font_ref.append(copy.deepcopy(color))
-
-
-def _grow_rows_to_fit_text(
-    rows: list[dict[str, Any]],
-    default_style: dict[int, dict[str, Any]],
-    other_style: dict[int, dict[str, Any]],
-) -> None:
-    """Raise each table row to the height its text needs, as PowerPoint does on open.
-
-    A row's ``h`` is a minimum: an empty cell still holds one line of its end-of-paragraph
-    font size, so a row stored shorter than that is drawn taller. Wrapping is not
-    measured here, so this only ever under-estimates.
-    """
-    for row in rows:
-        needed = 0.0
-        for cell in row.get("cells", []):
-            if cell.get("hm") or cell.get("vm") or int(cell.get("rs") or 1) > 1:
-                continue
-            tx = cell.get("tx")
-            if not isinstance(tx, TextBody):
-                continue
-            mar = cell.get("mar") or tstyles.DEFAULT_CELL_MARGINS
-            text_h = 0.0
-            for p in tx.paragraphs or []:
-                style = other_style.get(p.level) or default_style.get(p.level) or {}
-                sizes = [float(r.size) for r in p.runs if r.size and r.text]
-                size = (
-                    max(sizes) if sizes else float(p.end_props.get("sz") or style.get("sz", 18.0))
-                )
-                text_h += size * 1.2
-            needed = max(needed, text_h + mar[1] + mar[3])
-        if needed > float(row.get("h", 0.0)) + 0.01:
-            row["h"] = round(needed, 2)

@@ -126,6 +126,7 @@ PROP_TEXT_EFFECTS = QTextFormat.Property.UserProperty + 44  # 41-43: text_underl
 PROP_BULLET_SOURCE = QTextFormat.Property.UserProperty + 46  # 45: text_effects
 PROP_TEXT_FONT_INHERITED = QTextFormat.Property.UserProperty + 47
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
+PROP_TEXT_BOLD_OFF = QTextFormat.Property.UserProperty + 48
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
 
@@ -1693,6 +1694,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 if run.bold:
                     char_fmt.setFontWeight(QFont.Weight.Bold)
+                if run.bold_off:
+                    char_fmt.setProperty(PROP_TEXT_BOLD_OFF, True)
                 if run.italic:
                     char_fmt.setFontItalic(True)
                 if run.underline or bool(run.link):
@@ -1946,6 +1949,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             size=norm_sz,
                             color=color_val,
                             bold=cf.fontWeight() >= QFont.Weight.Bold,
+                            bold_off=cf.fontWeight() < QFont.Weight.Bold
+                            and bool(cf.property(PROP_TEXT_BOLD_OFF)),
                             italic=cf.fontItalic(),
                             underline=cf.fontUnderline(),
                             u_style=u_style,

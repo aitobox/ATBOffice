@@ -170,6 +170,8 @@ class TextRun:
     size: float | None = None
     color: str | None = None
     bold: bool = False
+    # a:rPr b="0": the run itself says it is not bold, whatever its style or table says.
+    bold_off: bool = False
     italic: bool = False
     underline: bool = False
     strike: bool = False
@@ -228,6 +230,8 @@ class TextRun:
             d["color"] = self.color
         if self.bold:
             d["b"] = True
+        elif self.bold_off:
+            d["bOff"] = True
         if self.italic:
             d["i"] = True
         if self.underline:
@@ -280,6 +284,7 @@ class TextRun:
             size=float(data["sz"]) if "sz" in data and data["sz"] is not None else None,
             color=data.get("color"),
             bold=bool(data.get("b", False)),
+            bold_off=bool(data.get("bOff", False)),
             italic=bool(data.get("i", False)),
             underline=bool(data.get("u", False)),
             strike=bool(data.get("strike", False)),

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -15,6 +16,7 @@ from atboffice.modules.presentation.io.group_space import child_space, writing_m
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
 from atboffice.modules.presentation.io.source_cells import kept_cell_properties
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
+from atboffice.modules.presentation.io.table_row_heights import stored_row_height
 from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
@@ -204,11 +206,15 @@ def _table_properties_xml(tbl_data: dict) -> str:
     else:
         flags = {flag: bool(tbl_data.get(flag)) for flag in _TBL_FLAGS}
     attrs = "".join(f' {flag}="1"' for flag in _TBL_FLAGS if flags.get(flag))
+    # CT_TableProperties: fill and effects, then the style, then extensions.
+    kept = [str(xml) for xml in tbl_data.get("pr") or ()]
+    after = [xml for xml in kept if re.match(r"<(\w+:)?extLst\b", xml)]
+    inner = "".join(xml for xml in kept if xml not in after)
     style_id = tbl_data.get("style_id")
     if style_id:
-        sid = escape_xml(str(style_id))
-        return f"<a:tblPr{attrs}><a:tableStyleId>{sid}</a:tableStyleId></a:tblPr>"
-    return f"<a:tblPr{attrs}/>"
+        inner += f"<a:tableStyleId>{escape_xml(str(style_id))}</a:tableStyleId>"
+    inner += "".join(after)
+    return f"<a:tblPr{attrs}>{inner}</a:tblPr>" if inner else f"<a:tblPr{attrs}/>"
 
 
 def table_to_xml(
@@ -230,7 +236,7 @@ def table_to_xml(
 
     rows_xml: list[str] = []
     for r in tbl_data.get("rows", []):
-        h_emu = pt_to_emu(r.get("h", 30.0))
+        h_emu = pt_to_emu(stored_row_height(r))
         cells_xml: list[str] = []
         for c in r.get("cells", []):
             tx_xml = text_body_to_xml(c.get("tx"), design=design, tag="a:txBody", lang=lang)

@@ -768,7 +768,7 @@ class PptxTextParserMixin:
                     r.font_inherited = None  # from the shape's own style, which is not saved
 
                 # Bold
-                if not r.bold:
+                if not r.bold and not r.bold_off:
                     if lp_r and lp_r.bold:
                         r.bold = True
                     elif mp_r and mp_r.bold:
@@ -855,7 +855,7 @@ class PptxTextParserMixin:
                     r.color = color
                 _inherit_cap(r, base_s)
                 _inherit_spacing(r, base_s)
-                if not r.bold and base_s.get("b"):
+                if not r.bold and not r.bold_off and base_s.get("b"):
                     r.bold = True
                 if not r.italic and base_s.get("i"):
                     r.italic = True
@@ -994,7 +994,7 @@ class PptxTextParserMixin:
                     _inherit_text_fill(r, lvl_style)
                     _inherit_cap(r, lvl_style)
                     _inherit_spacing(r, lvl_style)
-                    if not r.bold and lvl_style.get("b"):
+                    if not r.bold and not r.bold_off and lvl_style.get("b"):
                         r.bold = True
             paragraphs.append(p)
 
@@ -1194,7 +1194,7 @@ class PptxTextParserMixin:
                 _inherit_text_fill(r, p_def_style)
                 _inherit_cap(r, p_def_style)
                 _inherit_spacing(r, p_def_style)
-                if not r.bold and p_def_b:
+                if not r.bold and not r.bold_off and p_def_b:
                     r.bold = True
                 if not r.italic and p_def_i:
                     r.italic = True
@@ -1224,6 +1224,8 @@ class PptxTextParserMixin:
         if end_sz:
             try:
                 end_props["sz"] = round(float(end_sz) / 100.0, 1)
+                if _get_attr(_get_child(p_elem, "endParaRPr"), "b") in ("0", "false", "off"):
+                    end_props["bOff"] = True
             except ValueError:
                 logger.debug("Ignoring malformed end-of-paragraph font size", exc_info=True)
         end_effects = read_effects(_get_child(p_elem, "endParaRPr"), RUN_EFFECTS)
@@ -1328,7 +1330,7 @@ class PptxTextParserMixin:
         font_ea: str | None = None
         size: float | None = None
         color: str | None = None
-        bold = False
+        bold = bold_off = False
         italic = False
         underline = False
         u_style = ""
@@ -1359,6 +1361,7 @@ class PptxTextParserMixin:
 
             b_val = _get_attr(r_pr, "b")
             bold = b_val in ("1", "true", "on")
+            bold_off = b_val in ("0", "false", "off")
 
             i_val = _get_attr(r_pr, "i")
             italic = i_val in ("1", "true", "on")
@@ -1436,6 +1439,7 @@ class PptxTextParserMixin:
             size=size,
             color=color,
             bold=bold,
+            bold_off=bold_off,
             italic=italic,
             underline=underline,
             u_style=u_style if underline else "",

@@ -77,6 +77,8 @@ def run_props_to_xml(
     bold = run.bold if isinstance(run, TextRun) else run.get("b", False)
     if bold:
         attrs.append('b="1"')
+    elif run.bold_off if isinstance(run, TextRun) else run.get("bOff"):
+        attrs.append('b="0"')
 
     italic = run.italic if isinstance(run, TextRun) else run.get("i", False)
     if italic:
