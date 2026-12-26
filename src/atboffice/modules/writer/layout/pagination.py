@@ -30,6 +30,7 @@ from atboffice.modules.writer.layout.float_anchor import (
     keep_apart,
 )
 from atboffice.modules.writer.layout.float_reflow_passes import EarlyFloats, settle_floats
+from atboffice.modules.writer.layout.note_marks import refresh_note_marks
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
@@ -2249,6 +2250,7 @@ def _split_paragraph_by_hard_breaks(p: Paragraph) -> list[tuple[Paragraph, str |
             )
             if is_tail or checked:
                 sub_p._lists_checked = True
+            sub_p._is_tail = is_tail
             sub_paras.append((sub_p, it.break_type))
             cur_runs = []
         else:
@@ -2267,6 +2269,7 @@ def _split_paragraph_by_hard_breaks(p: Paragraph) -> list[tuple[Paragraph, str |
         )
         if is_tail or checked:
             sub_p._lists_checked = True
+        sub_p._is_tail = is_tail
         sub_paras.append((sub_p, None))
     return sub_paras
 
@@ -4140,6 +4143,7 @@ def paginate_document(
     if not doc.main.paras and doc.main.blocks:
         reindex(doc)
 
+    refresh_note_marks(doc)
     block_cache, style_matched = _get_block_layout_cache(doc)
 
     # Fast incremental path when prev_result + dirty_para_ids are provided and styles match

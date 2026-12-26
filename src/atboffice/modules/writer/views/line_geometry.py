@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from atboffice.modules.writer.layout.portions import PortionType, is_cjk_char
+from atboffice.modules.writer.models.document import NoteRefItem
 
 # Advance of ``text`` drawn with ``portion``'s font, in device units.
 MeasureFn = Callable[[Any, str], float]
@@ -285,7 +286,10 @@ class LineVisualGeometry:
         idx = 0
         for po in self.rtl_portions:
             n = len(po.text)
-            if offset <= po.char_offset + n:
+            if isinstance(po.data, NoteRefItem):  # one character, or none before a note
+                if offset <= po.char_offset + po.length and po.length:
+                    return idx + (n if offset > po.char_offset else 0)
+            elif offset <= po.char_offset + n:
                 return idx + max(0, offset - po.char_offset)
             idx += n
         return idx
@@ -314,9 +318,13 @@ class LineVisualGeometry:
             for po in self.rtl_portions:
                 n = len(po.text)
                 if idx <= n:
+                    if isinstance(po.data, NoteRefItem):
+                        return po.char_offset + (po.length if 2 * idx > n else 0)
                     return po.char_offset + idx
                 idx -= n
             last = self.rtl_portions[-1]
+            if isinstance(last.data, NoteRefItem):
+                return last.char_offset + last.length
             return last.char_offset + len(last.text)
         first = self.slots[0]
         if x <= first.x:

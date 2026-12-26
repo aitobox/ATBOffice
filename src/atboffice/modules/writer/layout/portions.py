@@ -34,6 +34,7 @@ from atboffice.modules.writer.layout.composed_text import (
     compose_two_lines,
     fit_text,
 )
+from atboffice.modules.writer.layout.note_marks import NoteMarks, note_marks
 from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments, rotated_size
 from atboffice.modules.writer.models.asian_layout import EqItem, in_two_lines
 from atboffice.modules.writer.models.document import (
@@ -1717,16 +1718,18 @@ def decompose_paragraph_to_portions(
     item_starts: list[tuple[int, Any]] = []
     # (first portion, end, w:fitText attributes) per fitted run
     fit_spans: list[tuple[int, int, dict[str, str]]] = []
-    for item in p.runs:
+    marks = note_marks(d) if d.fn or d.en else NoteMarks()
+    own_mark = None if getattr(p, "_is_tail", False) else marks.in_notes.get(p.id)
+    for item in p.runs if own_mark is None else (own_mark, *p.runs):
         base_r_pr = resolve_r_props_readonly(d, p, item, context=table_context)
         r_pr = revisions.apply(d, item, base_r_pr)
         if r_pr is revisions.HIDE:
             # Hidden by the Display for Review mode: keep character offsets aligned
-            char_offset += ilen(item)
+            char_offset += ilen(item) if item is not own_mark else 0
             continue
         if getattr(r_pr, "vanish", False):
             # Hidden text (w:rPr/w:vanish): omit from visible portions, keep offsets aligned
-            char_offset += ilen(item)
+            char_offset += ilen(item) if item is not own_mark else 0
             continue
         font_sz = r_pr.sz
         font_family = r_pr.font
@@ -2236,38 +2239,44 @@ def decompose_paragraph_to_portions(
             if item.custom_mark:
                 ref_str = item.custom_mark
             elif item.note_id and str(item.note_id) not in ("0", ""):
-                ref_str = str(item.note_id)
+                ref_str = marks.text(item.kind, item.note_id)
             else:
                 # Fallback: use a sequential counter tracked across this paragraph
                 _fn_seq[0] += 1
-                ref_str = str(_fn_seq[0])
-            fn_font_sz = max(6.0, round(base_font_sz * VERT_SIZE_RATIO, 2))
+                ref_str = marks.text(item.kind, _fn_seq[0])
+            # The mark before the text of a note is as its run says: w:vertAlign may be unset.
+            raised = item is not own_mark or vert == "superscript"
+            fn_font_sz = (
+                max(6.0, round(base_font_sz * VERT_SIZE_RATIO, 2)) if raised else base_font_sz
+            )
             w = measure_text_width(
                 ref_str, fn_font_sz, font_family, bold=bool(r_pr.b), italic=bool(r_pr.i)
             )
             ascent, descent = compute_font_metrics(
                 fn_font_sz, font_family, bold=bool(r_pr.b), italic=bool(r_pr.i)
             )
-            shift = round(font_sz * 0.35, 2)
+            shift = round(font_sz * 0.35, 2) if raised else 0.0
+            # One character of the paragraph however long the mark is, and none before a note.
+            length = 0 if item is own_mark else 1
             portions.append(
                 Portion(
                     type=PortionType.TEXT,
                     text=ref_str,
                     width=w,
                     ascent=ascent + shift,
-                    descent=0.0,
+                    descent=0.0 if raised else descent,
                     font_size=fn_font_sz,
                     font_family=font_family,
                     bold=bool(r_pr.b),
                     italic=bool(r_pr.i),
                     counts_for_height=True,
                     char_offset=char_offset,
-                    length=len(ref_str),
+                    length=length,
                     data=item,
                     baseline_shift=shift,
                 )
             )
-            char_offset += len(ref_str)
+            char_offset += length
 
         else:
             # Inline graphic, shape, or custom object

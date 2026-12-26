@@ -38,6 +38,7 @@ from atboffice.modules.writer.io.vml_style import (
     vml_float_properties,
     vml_rotation_deg,
 )
+from atboffice.modules.writer.layout.note_marks import note_num_fmt
 from atboffice.modules.writer.models.asian_layout import EqItem, parse_eq
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
@@ -1923,6 +1924,12 @@ class DocxReader:
                                             "Ignoring malformed compatibility mode", exc_info=True
                                         )
                     settings["compat"] = compat_ver if compat_ver is not None else True
+                elif tag in ("footnotePr", "endnotePr"):
+                    settings[tag] = True
+                    note_fmt = note_num_fmt(child)
+                    if note_fmt:
+                        kind = "fn" if tag == "footnotePr" else "en"
+                        self.doc.keep.setdefault("note_formats", {})[kind] = note_fmt
                 elif tag == PROTECTION:
                     settings[tag] = dict(_local_attrs(child))
                     self.doc.keep["protection_src"] = dict(settings[tag])
