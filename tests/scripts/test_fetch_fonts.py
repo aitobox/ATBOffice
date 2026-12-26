@@ -262,3 +262,40 @@ def test_verify_detects_corruption(tmp_path: Path) -> None:
     issues = fetch_fonts.verify_fonts(manifest, dest)
     assert len(issues) == 1
     assert "SHA256_MISMATCH" in issues[0]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file permission bits")
+def test_fetch_fonts_sets_world_readable_mode_and_repairs_stale_cache(tmp_path: Path) -> None:
+    import os
+    import stat
+
+    data = b"WORLD-READABLE-FONT" * 4
+    with _FixtureServer({"font.ttf": data}) as srv:
+        manifest = _write_manifest(
+            tmp_path / "manifest.json",
+            [
+                {
+                    "id": "perm",
+                    "filename": "Perm-Regular.ttf",
+                    "family": "Perm",
+                    "style": "Regular",
+                    "version": "1.0",
+                    "license": "SIL OFL 1.1",
+                    "homepage": "https://example.invalid",
+                    "urls": [f"{srv.base_url}/font.ttf"],
+                    "archive_member": None,
+                    "size_bytes": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                }
+            ],
+        )
+        dest = tmp_path / "out"
+        fetch_fonts.fetch_fonts(manifest, dest)
+        target = dest / "Perm-Regular.ttf"
+        assert stat.S_IMODE(target.stat().st_mode) == 0o644
+
+        # Simulate a stale CI cache hit containing a 0600 file.
+        os.chmod(target, 0o600)
+        fetch_fonts.fetch_fonts(manifest, dest)
+        assert stat.S_IMODE(target.stat().st_mode) == 0o644
+        assert len(srv.requests) == 1

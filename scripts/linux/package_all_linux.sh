@@ -111,6 +111,7 @@ stage_bundle() {
     local dest="$1" source="$2"
     mkdir -p "$dest"
     cp -a "$DIST_DIR/." "$dest/"
+    chmod -R a+rX "$dest"
     [ -f "$PROJECT_ROOT/LICENSE" ] && install -m 0644 "$PROJECT_ROOT/LICENSE" "$dest/LICENSE"
     [ -f "$PROJECT_ROOT/docs/LICENSE-COMMERCIAL.md" ] && install -m 0644 "$PROJECT_ROOT/docs/LICENSE-COMMERCIAL.md" "$dest/LICENSE-COMMERCIAL.md"
     printf '%s\n' "$source" > "$dest/install_source"

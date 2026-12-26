@@ -181,6 +181,9 @@ def fetch_fonts(
             and target.stat().st_size == expected_size
             and sha256_file(target) == expected_sha
         ):
+            # Repair stale 0600 files from earlier mkstemp-based CI caches.
+            if os.name == "posix" and (target.stat().st_mode & 0o444) != 0o444:
+                os.chmod(target, 0o644)
             print(f"[ok] {filename} (already verified)")
             continue
 
@@ -218,6 +221,8 @@ def fetch_fonts(
             tmp_font_path = Path(out_name)
             with os.fdopen(fd_out, "wb") as fh:
                 fh.write(font_bytes)
+            if os.name == "posix":
+                os.chmod(tmp_font_path, 0o644)
             os.replace(tmp_font_path, target)
             tmp_font_path = None
             print(f"[ok] {filename} ({actual_size} bytes, sha256 verified)")

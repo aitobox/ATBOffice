@@ -716,6 +716,32 @@ def patch_mas_info_plist(
     return data
 
 
+def _normalize_bundle_permissions(app_path: Path) -> None:
+    """Ensure every directory and file in ``app_path`` is readable by non-root users.
+
+    Mac App Store rejects installer packages containing root-only files (ITMS-90255)
+    because ``productbuild`` installs files owned by ``root:wheel``.
+    """
+    if os.name != "posix":
+        return
+
+    for path in (app_path, *app_path.rglob("*")):
+        if path.is_symlink():
+            continue
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except OSError:
+            continue
+        if path.is_dir():
+            desired = mode | 0o755
+        else:
+            desired = mode | 0o444
+            if mode & stat.S_IXUSR:
+                desired |= 0o111
+        if desired != mode:
+            path.chmod(desired)
+
+
 def sign_app_bundle(
     app_path: Path,
     identity: str = "-",
@@ -728,6 +754,8 @@ def sign_app_bundle(
     """Codesign the macOS app bundle inside-out for Developer ID or Mac App Store."""
     if mode not in ("developer-id", "mas"):
         raise ValueError(f"Unsupported signing mode '{mode}'; expected 'developer-id' or 'mas'.")
+
+    _normalize_bundle_permissions(app_path)
 
     if mode == "mas":
         resolved_entitlements = (

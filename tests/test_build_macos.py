@@ -1035,3 +1035,40 @@ def test_create_mas_pkg_real_macos_productbuild(tmp_path):
     result = create_mas_pkg(app_path, pkg_path)
     assert result == pkg_path
     assert pkg_path.is_file() and pkg_path.stat().st_size > 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file permission bits")
+def test_normalize_bundle_permissions_fixes_root_only_files_and_dirs(tmp_path):
+    import stat
+
+    from scripts.build.build_macos import _normalize_bundle_permissions, sign_app_bundle
+
+    app_path = tmp_path / "ATBOffice.app"
+    private_dir = app_path / "Contents" / "MacOS" / "fonts"
+    private_dir.mkdir(parents=True)
+    font_file = private_dir / "NotoSansSC-Regular.otf"
+    font_file.write_bytes(b"font")
+    font_file.chmod(0o600)
+    private_dir.chmod(0o700)
+
+    exec_file = _write_file(app_path / "Contents" / "MacOS" / "ATBOffice", b"#!/bin/sh\n")
+    exec_file.chmod(0o700)
+
+    link_path = app_path / "Contents" / "MacOS" / "link.otf"
+    link_path.symlink_to("fonts/NotoSansSC-Regular.otf")
+
+    _normalize_bundle_permissions(app_path)
+
+    assert stat.S_IMODE(private_dir.stat().st_mode) == 0o755
+    assert stat.S_IMODE(font_file.stat().st_mode) == 0o644
+    assert stat.S_IMODE(exec_file.stat().st_mode) == 0o755
+    assert link_path.is_symlink()
+
+    with (
+        patch("scripts.build.build_macos._normalize_bundle_permissions") as mock_norm,
+        patch("scripts.build.build_macos._discover_signing_targets", return_value=([], [])),
+        patch("scripts.build.build_macos._get_bundle_main_executable", return_value=None),
+        patch("subprocess.run", return_value=MagicMock(returncode=0)),
+    ):
+        sign_app_bundle(app_path, identity="-")
+    mock_norm.assert_called_once_with(app_path)
