@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Right-to-left paragraphs have their bullet at the right and stay right-to-left when saved (#1078).
 - **Lectern (presentations)**: Curved connectors with three or four bends are drawn as curves instead of boxes (#1079).
 - **Lectern (presentations)**: The SmartArt Multidirectional Cycle shows rounded boxes and arrows that point both ways (#1080).
+- **Quire, Ledger and Lectern**: Charts that mix areas, columns and lines show all their series, each on the axis the file gives it. In Ledger, editing a cell no longer replaces such a chart with an area chart when the workbook is saved (Epic #1081, #1082).
+- **Quire, Ledger and Lectern**: Lines in a mixed chart have the markers and width of the file, or none, and the axis at the right labels every step (#1083).
+- **Ledger (spreadsheets)**: A sheet saved with a cell far to the right selected opens at column A, as in Excel (#1083).
+- **Ledger (spreadsheets)**: The outline shows no buttons for groups inside a collapsed group (#1084).
+- **Ledger (spreadsheets)**: Captions of check boxes, buttons and other form controls have the font, size, colour and style of the file (#1085).
+- **Ledger (spreadsheets)**: While an AutoFilter is on, the row numbers it leaves are blue, as in Excel (#1086).
 - **Lectern (presentations)**: Undo takes back a command such as New Slide in one step; an extra "Edit" step used to come first (#1068).
 - **AI assistants (MCP)**: Saving a password-protected document from an assistant keeps it protected, and a document is found in its window even before the first command has run in it (#1067).
 
