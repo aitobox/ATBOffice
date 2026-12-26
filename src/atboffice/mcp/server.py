@@ -20,14 +20,22 @@ Two transports:
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import secrets
+import socket
+import sys
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from atboffice.mcp.tools import ToolSurface
+from atboffice.mcp import discovery
+
+if TYPE_CHECKING:
+    from atboffice.mcp.tools import ToolSurface
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +47,11 @@ LOCALHOST = "127.0.0.1"
 
 #: Default port for the in-app server; 0 asks the OS for a free one.
 DEFAULT_PORT = 7345
+
+#: How long :meth:`LocalMcpServer.start` waits for the server to accept requests.
+START_TIMEOUT_S = 15.0
+#: How long a stopping server gives an agent's open stream to end by itself.
+GRACEFUL_STOP_S = 2
 
 
 class McpUnavailableError(RuntimeError):
@@ -158,6 +171,7 @@ def build_server(surface: ToolSurface | None = None, *, name: str = SERVER_NAME)
         McpUnavailableError: The optional ``mcp`` SDK is not installed.
     """
     from atboffice import __version__ as atboffice_version
+    from atboffice.mcp.tools import ToolSurface
 
     server_class = _load_server_class()
     tools = ToolSurface() if surface is None else surface
@@ -224,46 +238,9 @@ def _public_signature(call: Callable[..., Any]) -> Any:
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the ``atboffice-mcp`` console script."""
-    import argparse
+    from atboffice.mcp.cli import run_mcp_cli
 
-    parser = argparse.ArgumentParser(
-        prog="atboffice-mcp",
-        description="Serve ATBOffice documents to an MCP client over stdio.",
-    )
-    parser.add_argument(
-        "--log-level",
-        default="WARNING",
-        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
-        help="How much to log to stderr (stdout carries the protocol).",
-    )
-    parser.add_argument(
-        "paths",
-        nargs="*",
-        help="Documents to open before the client connects.",
-    )
-    args = parser.parse_args(argv)
-
-    # stdout is the protocol stream: logging must never go there.
-    logging.basicConfig(level=getattr(logging, args.log_level), stream=__import__("sys").stderr)
-
-    try:
-        server = build_server()
-    except McpUnavailableError as err:
-        print(str(err), file=__import__("sys").stderr)
-        return 2
-
-    from atboffice.control.runtime import ensure_headless_application
-
-    ensure_headless_application([])
-
-    surface = ToolSurface()
-    for path in args.paths:
-        opened = surface.open_document(path)
-        if not opened.get("ok"):
-            logger.warning("Could not open %s: %s", path, opened.get("error"))
-
-    server.run("stdio")
-    return 0
+    return run_mcp_cli(argv, prog="atboffice-mcp")
 
 
 # -- in-app localhost transport -------------------------------------------------
@@ -278,8 +255,13 @@ class LocalServerStatus:
         host: Always ``127.0.0.1`` when running.
         port: The port it listens on.
         token: The bearer token generated for this run. The person copies it
-            into their agent; it is never written to disk.
+            into their agent; on disk it exists only in the discovery file,
+            which their account alone can read, while the server runs.
         agents_connected: How many agents are connected right now.
+        last_error: Why the server is not listening although it was asked to,
+            empty otherwise.
+        restrict_to_open_documents: Whether agents may only touch documents the
+            person has open.
     """
 
     running: bool = False
@@ -287,6 +269,8 @@ class LocalServerStatus:
     port: int = 0
     token: str = ""
     agents_connected: int = 0
+    last_error: str = ""
+    restrict_to_open_documents: bool = False
 
     @property
     def url(self) -> str:
@@ -321,6 +305,10 @@ class LocalMcpServer:
         self._lock = threading.RLock()
         self._agents = 0
         self._listeners: list[Callable[[LocalServerStatus], None]] = []
+        #: The port really bound, which differs from ``port`` when that is 0.
+        self._bound_port = 0
+        self._last_error = ""
+        self._restrict_to_open_documents = False
 
     # -- status ---------------------------------------------------------------
 
@@ -328,7 +316,7 @@ class LocalMcpServer:
     def running(self) -> bool:
         """Whether the server is listening."""
         thread = self._thread
-        return thread is not None and thread.is_alive()
+        return thread is not None and thread.is_alive() and self._bound_port != 0
 
     @property
     def token(self) -> str:
@@ -340,10 +328,27 @@ class LocalMcpServer:
         return LocalServerStatus(
             running=self.running,
             host=self.host if self.running else "",
-            port=self.port if self.running else 0,
+            port=self._bound_port if self.running else 0,
             token=self._token,
             agents_connected=self._agents,
+            last_error=self._last_error,
+            restrict_to_open_documents=self._restrict_to_open_documents,
         )
+
+    @property
+    def restrict_to_open_documents(self) -> bool:
+        """Whether agents may only touch documents the person has open."""
+        return self._restrict_to_open_documents
+
+    def set_restrict_to_open_documents(self, restrict: bool) -> None:
+        """Change the restriction, also while the server is running."""
+        with self._lock:
+            if restrict == self._restrict_to_open_documents:
+                return
+            self._restrict_to_open_documents = restrict
+            if self.running:
+                self._publish()
+        self._notify()
 
     def add_status_listener(
         self, listener: Callable[[LocalServerStatus], None]
@@ -384,35 +389,123 @@ class LocalMcpServer:
     def start(self) -> LocalServerStatus:
         """Start listening and return the status, token included.
 
+        Returns once the server accepts requests. When it cannot listen, a port
+        another program holds for one, the status says so in ``last_error`` and
+        ``running`` is False.
+
         Raises:
             McpUnavailableError: The optional ``mcp`` SDK is not installed.
         """
         with self._lock:
             if self.running:
                 return self.status()
+            self._last_error = ""
             app = self._build_app()
-            self._token = secrets.token_urlsafe(32)
-            self._thread = threading.Thread(
-                target=self._serve, args=(app,), name="atboffice-mcp", daemon=True
-            )
-            self._thread.start()
+            try:
+                listener = self._bind()
+            except OSError as err:
+                logger.warning("The in-app MCP server cannot use port %s: %s", self.port, err)
+                self._last_error = err.strerror or str(err)
+            else:
+                self._launch(app, listener)
         self._notify()
         return self.status()
+
+    def _launch(self, app: Any, listener: socket.socket) -> None:
+        """Serve ``app`` on ``listener`` from a thread, and wait until it answers."""
+        try:
+            instance = self._make_uvicorn(app)
+        except ImportError as err:
+            logger.exception("The in-app MCP server needs uvicorn")
+            listener.close()
+            self._last_error = str(err)
+            return
+        self._uvicorn = instance
+        self._token = secrets.token_urlsafe(32)
+        port = int(listener.getsockname()[1])
+        thread = threading.Thread(
+            target=self._serve, args=(instance, listener), name="atboffice-mcp", daemon=True
+        )
+        self._thread = thread
+        thread.start()
+
+        deadline = time.monotonic() + START_TIMEOUT_S
+        while (
+            not (instance.started or instance.should_exit)
+            and thread.is_alive()
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+        if not instance.started or instance.should_exit or not thread.is_alive():
+            instance.should_exit = True
+            self._forget_run()
+            self._last_error = self._last_error or "The server did not start"
+            return
+        self._bound_port = port
+        self._publish()
 
     def stop(self) -> None:
         """Stop listening and forget the token."""
         with self._lock:
             server = self._uvicorn
             thread = self._thread
-            self._uvicorn = None
-            self._thread = None
-            self._token = ""
-            self._agents = 0
+            was_running = self.running
+            self._forget_run()
+            self._last_error = ""
+            if was_running:
+                discovery.remove_runtime_file()
         if server is not None:
             server.should_exit = True
-        if thread is not None:
-            thread.join(timeout=5)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=GRACEFUL_STOP_S + 3)
+            if thread.is_alive() and server is not None:
+                server.force_exit = True
         self._notify()
+
+    def _forget_run(self) -> None:
+        """Clear everything that belonged to one run of the server."""
+        self._uvicorn = None
+        self._thread = None
+        self._token = ""
+        self._agents = 0
+        self._bound_port = 0
+
+    def _publish(self) -> None:
+        """Tell ``atboffice --mcp`` where this server is.
+
+        Without the file the server still works for a client given the URL and
+        token by hand, so a full disk is logged rather than fatal.
+        """
+        try:
+            discovery.write_runtime_file(
+                host=self.host,
+                port=self._bound_port,
+                token=self._token,
+                restrict_to_open_documents=self._restrict_to_open_documents,
+            )
+        except OSError:
+            logger.exception("Could not write the MCP discovery file")
+
+    def _bind(self) -> socket.socket:
+        """The listening socket, taken here so a used port is known at once."""
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if sys.platform == "win32":
+                # SO_REUSEADDR on Windows would let another program share the port.
+                listener.setsockopt(
+                    socket.SOL_SOCKET,
+                    socket.SO_EXCLUSIVEADDRUSE,  # type: ignore[attr-defined]
+                    1,
+                )
+            else:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((self.host, self.port))
+            listener.listen(128)
+            listener.setblocking(False)
+        except BaseException:
+            listener.close()
+            raise
+        return listener
 
     def _build_app(self) -> Any:
         """The ASGI app, wrapped so every request must carry the token."""
@@ -420,22 +513,47 @@ class LocalMcpServer:
         app = server.streamable_http_app()
         return TokenGuard(app, self)
 
-    def _serve(self, app: Any) -> None:
-        """Run uvicorn until :meth:`stop` asks it to exit."""
-        try:
-            import uvicorn
-        except ImportError:
-            logger.exception("The in-app MCP server needs uvicorn")
-            return
-        config = uvicorn.Config(
-            app, host=self.host, port=self.port, log_level="warning", lifespan="on"
+    def _make_uvicorn(self, app: Any) -> Any:
+        """A uvicorn server for ``app``; the socket is already bound."""
+        import uvicorn
+
+        return uvicorn.Server(
+            uvicorn.Config(
+                app,
+                host=self.host,
+                port=self.port,
+                # No log_config: uvicorn's default writes to stdout and stderr,
+                # which a windowed application may not have.
+                log_config=None,
+                log_level="warning",
+                lifespan="on",
+                timeout_graceful_shutdown=GRACEFUL_STOP_S,
+            )
         )
-        instance = uvicorn.Server(config)
-        self._uvicorn = instance
+
+    def _serve(self, instance: Any, listener: socket.socket) -> None:
+        """Run uvicorn until :meth:`stop` asks it to exit."""
+        problem = ""
         try:
-            instance.run()
-        except Exception:
+            instance.run(sockets=[listener])
+        except (Exception, SystemExit) as err:  # uvicorn exits when startup fails
             logger.exception("The in-app MCP server stopped unexpectedly")
+            problem = str(err) or type(err).__name__
+            # Read by a start() that is still waiting, which holds the lock.
+            self._last_error = problem
+            instance.should_exit = True
+        finally:
+            listener.close()
+        if instance.should_exit and not problem:
+            return
+        # Nobody asked it to stop, so nobody else will clean up after it.
+        with self._lock:
+            if self._uvicorn is not instance:
+                return
+            self._forget_run()
+            self._last_error = problem or "The server stopped unexpectedly"
+            discovery.remove_runtime_file()
+        self._notify()
 
 
 class TokenGuard:
@@ -469,6 +587,9 @@ class TokenGuard:
             else:
                 await self._refuse(send)
             return
+        if kind == "http" and scope.get("path") == discovery.HEALTH_PATH:
+            await self._answer_health(send)
+            return
         self.server.agent_connected()
         try:
             await self.app(scope, receive, send)
@@ -489,6 +610,28 @@ class TokenGuard:
                 continue
             return secrets.compare_digest(raw.strip(), expected)
         return False
+
+    @staticmethod
+    async def _answer_health(send: Any) -> None:
+        """Say which process this is; a probe is not an agent, so nothing lights up."""
+        from atboffice import __version__
+
+        body = json.dumps(
+            {
+                "name": discovery.HEALTH_NAME,
+                "status": "ok",
+                "pid": os.getpid(),
+                "version": __version__,
+            }
+        ).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
 
     @staticmethod
     async def _refuse(send: Any) -> None:
@@ -521,6 +664,11 @@ def get_local_server(*, port: int | None = None) -> LocalMcpServer:
         _local_server = LocalMcpServer(port=port if port is not None else DEFAULT_PORT)
     elif port is not None and port != _local_server.port and not _local_server.running:
         _local_server.port = port
+    return _local_server
+
+
+def current_local_server() -> LocalMcpServer | None:
+    """The in-app server if anything has asked for it yet, without creating it."""
     return _local_server
 
 

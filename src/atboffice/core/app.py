@@ -67,6 +67,10 @@ class ATBApplication(QApplication):
 
         self.aboutToQuit.connect(drain_event_loop)
 
+        from atboffice.mcp.lifecycle import shut_down
+
+        self.aboutToQuit.connect(shut_down)
+
         from atboffice.utils.font_registry import register_bundled_fonts
 
         register_bundled_fonts()

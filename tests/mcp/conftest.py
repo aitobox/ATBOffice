@@ -120,3 +120,9 @@ def workbook(tmp_path: Path) -> Path:
     target = tmp_path / "book.xlsx"
     write_xlsx(WorkbookModel(sheets=[sheet]), target)
     return target
+
+
+@pytest.fixture
+def on_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Act as a desktop process: the suite itself runs on the offscreen platform."""
+    monkeypatch.setattr("atboffice.mcp.windows.is_offscreen", lambda: False)

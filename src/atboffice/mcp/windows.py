@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from atboffice.control.runtime import is_offscreen
 from atboffice.control.session import DocumentSession
 
 logger = logging.getLogger(__name__)
@@ -34,13 +35,14 @@ def gui_is_available() -> bool:
     """Whether this process can create windows at all.
 
     A ``QGuiApplication`` (which the headless runtime makes) cannot hold
-    widgets; only a ``QApplication`` can.
+    widgets; only a ``QApplication`` can. One on the ``offscreen`` platform can,
+    but nobody would see the window, so that counts as headless too.
     """
     try:
         from PySide6.QtWidgets import QApplication
     except ImportError:  # pragma: no cover - PySide6 is a hard dependency
         return False
-    return QApplication.instance() is not None
+    return QApplication.instance() is not None and not is_offscreen()
 
 
 def attach_window_to_session(session: DocumentSession) -> bool:
