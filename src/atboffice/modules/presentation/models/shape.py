@@ -254,15 +254,22 @@ class PlaceholderInfo:
     # "title", "ctrTitle", "subTitle", "body", "obj", "tbl", "chart", "dt", "ftr", "sldNum"
     type: str
     idx: int = 0
+    # p:ph sz: "half" or "quarter"; "" for the full size, which files leave out.
+    sz: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {"type": self.type, "idx": self.idx}
+        d: dict[str, Any] = {"type": self.type, "idx": self.idx}
+        if self.sz:
+            d["sz"] = self.sz
+        return d
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> PlaceholderInfo | None:
         if not data or "type" not in data:
             return None
-        return cls(type=str(data["type"]), idx=int(data.get("idx", 0)))
+        return cls(
+            type=str(data["type"]), idx=int(data.get("idx", 0)), sz=str(data.get("sz") or "")
+        )
 
 
 @dataclass

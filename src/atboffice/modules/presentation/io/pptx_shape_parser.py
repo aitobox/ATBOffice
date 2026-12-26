@@ -76,6 +76,19 @@ from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
 
+
+def _p14_media_rid(owner: ET.Element | None) -> str:
+    """The relationship id ``p14:media`` names in the extensions of ``owner``, or ""."""
+    # cNvPr may have two lists: DrawingML's own and the one files before #1039 have.
+    for ext_lst in _get_children(owner, "extLst"):
+        for el in ext_lst.iter():
+            if isinstance(el.tag, str) and _local_tag(el.tag) == "media":
+                rid = _get_attr(el, "embed")
+                if rid:
+                    return rid
+    return ""
+
+
 #: The effects of shapes with a model of their own; the others are kept as they were read.
 SHAPE_EFFECTS = frozenset({"glow", "outerShdw"})
 
@@ -702,18 +715,11 @@ class PptxShapeParserMixin:
                     if media_rel_id:
                         break
 
-        # Check cNvPr extension list for p14:media
-        if not media_rel_id and c_nv_pr is not None:
-            ext_lst = _get_child(c_nv_pr, "extLst")
-            if ext_lst is not None:
-                for ext in ext_lst:
-                    for child in ext:
-                        if _local_tag(child.tag) == "media":
-                            for k, v in child.attrib.items():
-                                if _local_tag(k) == "embed":
-                                    media_rel_id = v
-                                    media_tag_name = "p14:media"
-                                    break
+        # Then p14:media: an extension of nvPr, or of cNvPr in files saved before #1039
+        if not media_rel_id:
+            media_rel_id = _p14_media_rid(nv_pr) or _p14_media_rid(c_nv_pr)
+            if media_rel_id:
+                media_tag_name = "p14:media"
 
         # Fallback: What if embed_id itself targets a video/audio file?
         if not media_rel_id and p_rel:

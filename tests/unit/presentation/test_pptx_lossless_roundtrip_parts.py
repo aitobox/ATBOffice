@@ -86,7 +86,7 @@ def test_charts_and_media_survive_edit_and_lossless_save() -> None:
         assert any(n.endswith(".mp4") and zf.read(n) == MP4 for n in names)
         slide_xml = zf.read("ppt/slides/slide1.xml").decode()
         assert "c:chart" in slide_xml
-        assert "p:videoFile" in slide_xml
+        assert "a:videoFile" in slide_xml
 
     again = read_pptx(out)
     shapes = {s.id: s for s in again.slides[0].shapes}

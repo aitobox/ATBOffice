@@ -10,6 +10,7 @@ the previous effects waits in its ``delay`` for as long as those take.
 
 from __future__ import annotations
 
+import json
 import logging
 from itertools import count
 
@@ -113,6 +114,35 @@ _EMPTY_TIMING = (
     '<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"/>'
     "</p:par></p:tnLst></p:timing>"
 )
+
+
+def _media_shapes(slide: Slide) -> list[Shape]:
+    """The slide's sounds and videos; a plain picture has a media item (type "image") too."""
+    return [
+        sh
+        for sh in slide.shapes
+        if sh.media_item and (sh.media_item.is_audio or sh.media_item.is_video)
+    ]
+
+
+def timing_key(slide: Slide) -> str:
+    """The animations and media playback of ``slide`` as text, to tell whether they changed."""
+    media = [(sh.id, sh.media_item.playback.to_dict()) for sh in _media_shapes(slide)]
+    return json.dumps([[a.to_dict() for a in slide.animations], media], sort_keys=True)
+
+
+def _kept_media_timing(slide: Slide, resolved_ids: dict[str, str]) -> str | None:
+    """The loaded timing of a slide with media, while nobody changed what plays on it (#1039).
+
+    The model has no media calls (play, pause, stop), so writing the timing anew loses them.
+    None when it changed or acts on a shape that is gone.
+    """
+    if not slide.raw_timing_xml or slide.raw_timing_key != timing_key(slide):
+        return None
+    root = ET.fromstring(slide.raw_timing_xml)
+    if any(el.get("spid", "") not in resolved_ids for el in root.iter() if "spid" in el.attrib):
+        return None
+    return _retarget_timing(slide.raw_timing_xml, resolved_ids)
 
 
 def _retarget_timing(raw_xml: str, resolved_ids: dict[str, str]) -> str:
@@ -300,12 +330,7 @@ def timing_to_xml(
     ``resolved_ids`` maps model shape ids to the saved ones; ``sp_ids`` are the saved ids
     of the slide's ``<p:sp>`` shapes, the only ones the build list names.
     """
-    # A plain picture also carries a media item (media_type "image"); only sound and video play.
-    media_shapes = [
-        sh
-        for sh in slide.shapes
-        if sh.media_item and (sh.media_item.is_audio or sh.media_item.is_video)
-    ]
+    media_shapes = _media_shapes(slide)
     # An effect whose shape is gone has nothing to play on, and PowerPoint rejects its id.
     animations = [a for a in slide.animations or [] if a.sid in resolved_ids]
 
@@ -315,6 +340,10 @@ def timing_to_xml(
         if getattr(slide, "has_timing", False):
             return _EMPTY_TIMING
         return ""
+
+    kept = _kept_media_timing(slide, resolved_ids) if media_shapes else None
+    if kept is not None:
+        return kept
 
     ids = count(_MAIN_SEQ_ID + 1)
     # CT_TimeNodeList takes <p:audio>/<p:video>, never a bare <p:cMediaNode>. They sit beside

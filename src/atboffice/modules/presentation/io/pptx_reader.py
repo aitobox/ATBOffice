@@ -66,6 +66,7 @@ from atboffice.modules.presentation.io.pptx_slide_extras import PptxSlideExtrasM
 from atboffice.modules.presentation.io.pptx_text_parser import PptxTextParserMixin
 from atboffice.modules.presentation.io.pptx_theme_parser import PptxThemeParserMixin
 from atboffice.modules.presentation.io.source_controls import SourceControl, SourceControls
+from atboffice.modules.presentation.io.writer_timing import timing_key
 from atboffice.modules.presentation.models.custom_layouts import CustomLayout
 from atboffice.modules.presentation.models.designs import (
     ColorScheme,
@@ -801,6 +802,8 @@ class PptxReader(
             self._warnings.append(
                 LoadWarning(scope="animation", location=slide_path, message=str(exc))
             )
+        else:
+            slide.raw_timing_key = timing_key(slide)
 
         # 2. Slide Transition
         try:
