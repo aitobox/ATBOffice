@@ -930,6 +930,8 @@ def _parse_border_set(bds_elem: ET.Element, sides: tuple[str, ...]) -> dict[str,
                 sz=_eighths_to_pt(attrs.get("sz", "4")),
                 color=attrs.get("color") or "auto",
                 space=space,
+                shadow=attrs.get("shadow") in _BOOL_TRUE_FAST,
+                frame=attrs.get("frame") in _BOOL_TRUE_FAST,
             )
     return out
 
@@ -2822,6 +2824,8 @@ class DocxReader:
             sz=_eighths_to_pt(attrs.get("sz", "4")),
             color=attrs.get("color") or "auto",
             space=space,
+            shadow=attrs.get("shadow") in _BOOL_TRUE_FAST,
+            frame=attrs.get("frame") in _BOOL_TRUE_FAST,
         )
 
     def _keep_instr_part(self, text: str, r_pr: RunProperties, deleted: bool = False) -> None:
@@ -3468,7 +3472,10 @@ class DocxReader:
         if known is None:
             known = _parse_border_set(bds_elem, _CELL_BORDER_SIDES)
             self._known_tc_borders[key] = known
-        return {side: BorderProperties(b.val, b.sz, b.color, b.space) for side, b in known.items()}
+        return {
+            side: BorderProperties(b.val, b.sz, b.color, b.space, b.shadow, b.frame)
+            for side, b in known.items()
+        }
 
     def _parse_sect_pr(self, sect_elem: ET.Element) -> SectionProperties:
         """Parse <w:sectPr> element into SectionProperties."""
@@ -3510,9 +3517,12 @@ class DocxReader:
                 pg_num_elem = child
             elif local == "pgBorders":
                 sect.pg_borders = _parse_border_set(child, ("top", "left", "bottom", "right"))
-                offset_from = _local_attrs(child).get("offsetFrom")
+                pb_attrs = _local_attrs(child)
+                offset_from = pb_attrs.get("offsetFrom")
                 if offset_from in ("page", "text"):
                     sect.pg_borders_offset_from = offset_from
+                sect.pg_borders_display = pb_attrs.get("display") or None
+                sect.pg_borders_z_order = pb_attrs.get("zOrder") or None
             elif local == "lnNumType":
                 ln_attrs = {
                     k: v

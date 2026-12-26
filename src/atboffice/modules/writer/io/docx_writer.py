@@ -291,6 +291,16 @@ def _pt_to_emu(pt: float) -> str:
     return str(int(round(float(pt) * 12700)))
 
 
+def _border_effects(border: Any) -> tuple[str, ...]:
+    """The effect attributes that are on for a border: ``shadow`` and ``frame`` (#1047)."""
+    return tuple(name for name in ("shadow", "frame") if getattr(border, name, False))
+
+
+def _set_border_effects(elem: ET.Element, border: Any) -> None:
+    for name in _border_effects(border):
+        elem.set(_w(name), "1")
+
+
 def _clean_hex(color_val: str | None) -> str | None:
     """Convert '#RRGGBB' to 'RRGGBB' or preserve 'auto'."""
     if not color_val or color_val.lower() == "auto":
@@ -916,6 +926,7 @@ class DocxWriter:
                     b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                     b_el.set(_w("space"), str(int(round(bp.space))))
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+                    _set_border_effects(b_el, bp)
 
         if p_pr.shd is not None:
             _write_shd(p_pr_elem, p_pr.shd)
@@ -1647,6 +1658,7 @@ class DocxWriter:
             bdr_elem.set(_w("sz"), str(int(round(r_pr.bdr.sz * 8.0))))
             bdr_elem.set(_w("space"), str(int(round(r_pr.bdr.space or 0.0))))
             bdr_elem.set(_w("color"), _clean_hex(r_pr.bdr.color) or "auto")
+            _set_border_effects(bdr_elem, r_pr.bdr)
 
         if r_pr.u and (r_pr.u != "none" or r_pr.u_explicit):
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
@@ -1700,20 +1712,22 @@ class DocxWriter:
         """``<w:tcBorders>``; cells share few sets of borders, so each is built once (#960)."""
         sides = tuple(
             [
-                (side, borders[side].val, borders[side].sz, borders[side].color)
+                (side, bp.val, bp.sz, bp.color, _border_effects(bp))
                 for side in _CELL_BORDER_SIDES
-                if side in borders
+                if (bp := borders.get(side)) is not None
             ]
         )
         built = self._built_tc_borders.get(sides)
         if built is None:
             built = ET.Element(_w("tcBorders"))
-            for side, val, sz, color in sides:
+            for side, val, sz, color, effects in sides:
                 b_el = ET.SubElement(built, _w(side))
                 b_el.set(_w("val"), val)
                 b_el.set(_w("sz"), str(int(round(sz * 8.0))))
                 b_el.set(_w("space"), "0")
                 b_el.set(_w("color"), _clean_hex(color) or "auto")
+                for name in effects:
+                    b_el.set(_w(name), "1")
             self._built_tc_borders[sides] = built
         return copy.copy(built)
 
@@ -1782,6 +1796,7 @@ class DocxWriter:
                     b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                     b_el.set(_w("space"), "0")
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+                    _set_border_effects(b_el, bp)
 
         # Table Shading (w:shd)
         tbl_shd = getattr(tbl.tbl_pr, "shd", None)
@@ -2030,6 +2045,10 @@ class DocxWriter:
         if sect.pg_borders:
             pb_elem = ET.SubElement(sect_elem, _w("pgBorders"))
             pb_elem.set(_w("offsetFrom"), sect.pg_borders_offset_from or "text")
+            if sect.pg_borders_display:
+                pb_elem.set(_w("display"), sect.pg_borders_display)
+            if sect.pg_borders_z_order:
+                pb_elem.set(_w("zOrder"), sect.pg_borders_z_order)
             for side in ("top", "left", "bottom", "right"):
                 bp = sect.pg_borders.get(side)
                 if bp is not None:
@@ -2038,6 +2057,7 @@ class DocxWriter:
                     b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                     b_el.set(_w("space"), str(int(round(bp.space))))
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+                    _set_border_effects(b_el, bp)
 
         # Line numbers (w:lnNumType, after pgBorders)
         ln_num = getattr(sect, "ln_num", None)
@@ -2265,6 +2285,7 @@ class DocxWriter:
                     b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                     b_el.set(_w("space"), "0")
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+                    _set_border_effects(b_el, bp)
         shd = tbl_pr.get("shd")
         if shd and (shd.fill != "auto" or shd.val != "clear" or shd.theme_attrs):
             shd_el = ET.SubElement(el, _w("shd"))
@@ -2308,6 +2329,7 @@ class DocxWriter:
                     b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                     b_el.set(_w("space"), "0")
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+                    _set_border_effects(b_el, bp)
         shd = tc_pr.get("shd")
         if shd and (shd.fill != "auto" or shd.val != "clear" or shd.theme_attrs):
             shd_el = ET.SubElement(el, _w("shd"))

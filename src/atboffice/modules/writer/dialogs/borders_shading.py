@@ -437,12 +437,16 @@ class BordersShadingDialog(QDialog):
         """The page border chosen on the Page Border tab (empty: none)."""
         if self.combo_page_setting.currentData() != "box":
             return {}
+        # The tab has no setting for the shadow and frame effects: keep those of the file.
+        old = self._page_borders
         return {
             side: BorderProperties(
                 val=str(self.combo_page_style.currentData()),
                 sz=float(self.combo_page_width.currentData()),
                 color=str(self.combo_page_color.currentData()),
                 space=24.0,
+                shadow=side in old and old[side].shadow,
+                frame=side in old and old[side].frame,
             )
             for side in ("top", "left", "bottom", "right")
         }
