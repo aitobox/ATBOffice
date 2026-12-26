@@ -6,10 +6,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
-from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -484,54 +480,10 @@ def test_the_server_offers_both_resources(surface: ToolSurface, book: str) -> No
 # -- a real headless process -----------------------------------------------------------------------
 
 
-@pytest.fixture
-def client() -> Iterator[Any]:
-    """``atboffice --mcp --headless`` as a client runs it: one request, one answer."""
-    env = dict(os.environ)
-    env.pop("QT_QPA_PLATFORM", None)
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
-    process = subprocess.Popen(
-        [sys.executable, "-m", "atboffice", "--mcp", "--headless"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env=env,
-    )
-    assert process.stdin is not None and process.stdout is not None
-    stdin, stdout = process.stdin, process.stdout
-    ids = iter(range(1, 1000))
-
-    def send(message: dict[str, Any]) -> None:
-        stdin.write(json.dumps(message).encode() + b"\n")
-        stdin.flush()
-
-    def ask(method: str, **params: Any) -> dict[str, Any]:
-        number = next(ids)
-        send({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
-        while True:
-            answer = json.loads(stdout.readline())
-            if answer.get("id") == number:
-                return dict(answer["result"])
-
-    def tool(name: str, /, **arguments: Any) -> dict[str, Any]:
-        answer = ask("tools/call", name=name, arguments=arguments)
-        return dict(json.loads(answer["content"][0]["text"]))
-
-    ask(
-        "initialize",
-        protocolVersion="2025-06-18",
-        capabilities={},
-        clientInfo={"name": "tests", "version": "1"},
-    )
-    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-    yield tool
-    stdin.close()
-    assert process.wait(timeout=30) == 0
-
-
 @requires_mcp
-def test_a_headless_process_draws_all_three_kinds(client: Any, tmp_path: Path) -> None:
+def test_a_headless_process_draws_all_three_kinds(mcp_process: Any, tmp_path: Path) -> None:
     """Tools arrive on worker threads there, and widgets must not notice."""
+    client = mcp_process("--headless").tool
     for kind in ("writer", "spreadsheet", "presentation"):
         created = client("create_document", kind=kind)
         session_id = created["session"]["session_id"]

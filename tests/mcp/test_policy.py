@@ -293,26 +293,15 @@ def test_an_agent_save_keeps_a_window_document_protected(live: Any, tmp_path: Pa
 # -- threads --------------------------------------------------------------------------------
 
 
-def _off_thread(qapp: Any, call: Any) -> Any:
-    """Run ``call`` on another thread while this one keeps Qt going, as it does in the app."""
-    outcome: list[Any] = []
-    worker = threading.Thread(target=lambda: outcome.append(call()))
-    worker.start()
-    while worker.is_alive():
-        qapp.processEvents()
-    worker.join()
-    return outcome[0]
-
-
-def test_a_live_tool_runs_on_the_gui_thread(live: Any, qapp: Any) -> None:
-    seen = _off_thread(qapp, lambda: live.surface.host.run(threading.get_ident))
+def test_a_live_tool_runs_on_the_gui_thread(live: Any, off_thread: Any) -> None:
+    seen = off_thread(lambda: live.surface.host.run(threading.get_ident))
     assert seen == threading.get_ident()
 
 
 def test_a_shown_document_follows_the_agent_and_keeps_its_password(
     live: Any,
     server: Any,
-    qapp: Any,
+    off_thread: Any,
     qtbot: Any,
     on_screen: None,
     workbook: Path,
@@ -334,7 +323,7 @@ def test_a_shown_document_follows_the_agent_and_keeps_its_password(
         assert shown["ok"] is True, shown
         return session_id
 
-    session = surface.sessions.require(_off_thread(qapp, agent))
+    session = surface.sessions.require(off_thread(agent))
     window = session.window
     qtbot.addWidget(window)
     assert window._package_password == "hunter2"
@@ -344,8 +333,7 @@ def test_a_shown_document_follows_the_agent_and_keeps_its_password(
         type(window), "refresh_after_external_change", lambda self: repaints.append(1)
     )
     params = {"row": 1, "column": 1, "value": "x"}
-    edited = _off_thread(
-        qapp,
+    edited = off_thread(
         lambda: _tool(
             surface,
             "execute_command",

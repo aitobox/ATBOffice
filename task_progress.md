@@ -14,8 +14,8 @@ repository, so the issue bodies are the specification.
 | 4 | #1068 | four new tools, two resources, PDF/PNG export | done |
 | 5 | #1069 | redacted call telemetry and history log | done |
 | 6 | #1070 | status widget, MCP Console, Options sync | done |
-| 7 | #1071 | end-to-end co-editing and bridge tests | in progress |
-| 8 | #1072 | packaging, smoke checks, bilingual guide | todo |
+| 7 | #1071 | end-to-end co-editing and bridge tests | done |
+| 8 | #1072 | packaging, smoke checks, bilingual guide | in progress |
 
 Known before this work: `tests/gui/test_phase14_lectern_polish.py::test_ruler_check_matches_the_canvas`
 fails on untouched `main` in this environment.
