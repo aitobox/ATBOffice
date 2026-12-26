@@ -30,6 +30,7 @@ from PySide6.QtGui import (
     QTextDocument,
     QTextDocumentFragment,
     QTextFormat,
+    QTextLine,
     QTextOption,
 )
 from PySide6.QtWidgets import (
@@ -57,7 +58,11 @@ from atboffice.modules.presentation.models.text import (
     outline_from_dict,
 )
 from atboffice.modules.presentation.views.equation_paint import paint_equations
-from atboffice.modules.presentation.views.tab_stops import qt_tab_positions, settle_decimal_tabs
+from atboffice.modules.presentation.views.tab_stops import (
+    line_cursor_x,
+    qt_tab_positions,
+    settle_decimal_tabs,
+)
 from atboffice.modules.presentation.views.text_effects import (
     has_text_effects,
     paint_text_effects,
@@ -434,6 +439,38 @@ def calculate_shape_autofit_size(
     return round(w, 2), round(h, 2)
 
 
+def keep_bullets_inline(doc: QTextDocument, bullets: dict[int, int]) -> None:
+    """Keep a bullet on the line of its text when the first word is wider than that line (#1043).
+
+    ``bullets`` maps the number of each block that starts with a bullet or number to the length
+    of that prefix, its tab included. Qt breaks such a line after the tab, whatever follows it;
+    PowerPoint breaks the word. So the word gets a chance to break where the line is full.
+    """
+    if not bullets:
+        return
+    doc.size()  # lays the document out, so that its lines can be read
+    for number, length in bullets.items():
+        block = doc.findBlockByNumber(number)
+        layout = block.layout()
+        if layout.lineCount() < 2 or layout.lineAt(0).textLength() > length:
+            continue
+        if block.text()[length : length + 1] in ("", "\u2028"):
+            continue  # the line ends there by itself
+        first, second = layout.lineAt(0), layout.lineAt(1)
+        room = first.x() + first.width() - line_cursor_x(first, length)
+        limit = line_cursor_x(second, length) + room
+        at = second.textStart() + second.textLength()
+        if line_cursor_x(second, at) > limit:
+            at = second.xToCursor(limit, QTextLine.CursorPosition.CursorOnCharacter)
+        if at <= length:
+            continue  # not even one character fits beside the bullet
+        cursor = QTextCursor(block)
+        cursor.setPosition(block.position() + at)
+        cursor.joinPreviousEditBlock()  # part of filling the document, not an edit
+        cursor.insertText("\u200b")  # a zero-width space
+        cursor.endEditBlock()
+
+
 def fit_single_line_heights(doc: QTextDocument, paragraphs: list[Paragraph]) -> None:
     """Give a one-line paragraph the height of its largest run, as PowerPoint does (#954).
 
@@ -490,6 +527,7 @@ def measure_text_body_height(
 
     paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
     prefixes = compute_paragraph_prefixes(paragraphs)
+    bullets: dict[int, int] = {}
     for p_idx, para in enumerate(paragraphs):
         if p_idx > 0:
             cursor.insertBlock()
@@ -610,10 +648,12 @@ def measure_text_body_height(
             prefix = ""
             if r_idx == 0 and has_bullet:
                 prefix = f"{bu_prefix}\t"
+                bullets[cursor.blockNumber()] = len(prefix)
 
             cursor.insertText(prefix + run.text, char_fmt)
 
     cursor.endEditBlock()
+    keep_bullets_inline(doc, bullets)
     fit_single_line_heights(doc, paragraphs)
     settle_decimal_tabs(doc)
     return float(doc.size().height())
@@ -1118,6 +1158,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 layer_cursor.beginEditBlock()
                 shadow_layers[key] = (getattr(r, "shadow_fx", None), layer_doc, layer_cursor)
 
+        bullets: dict[int, int] = {}  # block number -> length of its bullet and tab
         prev_spc_aft = 0.0
         ink_pad = 0.0  # centres scaled stand-in characters in their cells
         for p_idx, para in enumerate(paragraphs):
@@ -1290,6 +1331,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 prefix = ""
                 if r_idx == 0 and has_bullet:
                     prefix = f"{bu_prefix}\t"
+                    bullets[cursor.blockNumber()] = len(prefix)
 
                 display_text = evaluate_field_text(run, slide_index, presentation)
                 tag_text_effects(char_fmt, run.effects)
@@ -1305,10 +1347,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     layer_cursor.insertText(prefix + display_text, shd_fmt)
 
         cursor.endEditBlock()
+        keep_bullets_inline(doc, bullets)
         fit_single_line_heights(doc, paragraphs)
         settle_decimal_tabs(doc)
         for _fx, layer_doc, layer_cursor in shadow_layers.values():
             layer_cursor.endEditBlock()
+            keep_bullets_inline(layer_doc, bullets)
             fit_single_line_heights(layer_doc, paragraphs)
             settle_decimal_tabs(layer_doc)
 
