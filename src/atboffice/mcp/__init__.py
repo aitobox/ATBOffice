@@ -16,6 +16,18 @@ hundreds of schemas into an agent's context window; instead an agent calls
 * :mod:`atboffice.mcp.server` — the stdio server behind ``atboffice-mcp`` and
   the opt-in in-app one, which binds ``127.0.0.1`` with a per-run bearer token
   and is off until the person turns it on.
+* :mod:`atboffice.mcp.cli` — ``atboffice --mcp``, the command an MCP client runs.
+* :mod:`atboffice.mcp.bridge` — carrying that client's conversation to the
+  ATBOffice that is on screen.
+* :mod:`atboffice.mcp.discovery` — the file that tells it where a running
+  desktop application listens.
+* :mod:`atboffice.mcp.lifecycle` — starting the in-app server with the
+  application, and stopping it on quit.
+* :mod:`atboffice.mcp.client_config` and :mod:`atboffice.mcp.self_test` — what a
+  person pastes into their client, and a check that it works.
+* :mod:`atboffice.mcp.host` and :mod:`atboffice.mcp.policy` — the thread a tool
+  runs on, and what it may do to files.
+* :mod:`atboffice.mcp.telemetry` — the record of every call, credentials removed.
 * :mod:`atboffice.mcp.windows` — ``show_document``, the one tool that needs the
   shell; importing it is what pulls the GUI in.
 
@@ -25,6 +37,18 @@ this package imports nothing from it at module level.
 
 from __future__ import annotations
 
-from atboffice.mcp.tools import TOOL_NAMES, ToolSurface, describe_session
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from atboffice.mcp.tools import TOOL_NAMES, ToolSurface, describe_session
 
 __all__ = ["TOOL_NAMES", "ToolSurface", "describe_session"]
+
+
+def __getattr__(name: str) -> Any:
+    """Load the tools on first use: they need Qt, and the stdio bridge must not."""
+    if name in __all__:
+        from atboffice.mcp import tools
+
+        return getattr(tools, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

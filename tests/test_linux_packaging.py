@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -211,3 +213,34 @@ def test_linux_shell_scripts_syntax() -> None:
     for script in scripts:
         res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
         assert res.returncode == 0, f"bash -n failed for {script}: {res.stderr}"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None or os.name != "posix", reason="needs bash")
+@pytest.mark.parametrize(
+    ("arguments", "code"),
+    [
+        ([sys.executable, "-m", "atboffice"], 0),
+        # Ends at once, without a word.
+        (["true"], 1),
+        # Complains and fails.
+        (["false"], 1),
+    ],
+)
+def test_the_package_smoke_test_talks_to_the_mcp_server(arguments: list[str], code: int) -> None:
+    """The check the containers run, against this checkout and against duds."""
+    if code == 0:
+        pytest.importorskip("mcp")
+    text = Path("scripts/linux/smoke_test_packages.sh").read_text(encoding="utf-8")
+    start = text.index("check_mcp() {")
+    function = text[start : text.index("\n}\n", start) + 3]
+    script = f'set -euo pipefail\nMCP_SMOKE=1\n{function}check_mcp "$@"\n'
+    done = subprocess.run(
+        ["bash", "-c", script, "smoke", *arguments],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+        env={**os.environ, "PYTHONPATH": "src"},
+    )
+    assert done.returncode == code, done.stderr
+    assert ("the MCP server answers" in done.stdout) is (code == 0)

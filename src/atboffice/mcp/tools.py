@@ -35,7 +35,24 @@ from atboffice.control.commands import (
     CommandError,
     get_command_bus,
 )
-from atboffice.control.session import ORIGIN_AGENT, DocumentSession, SessionManager
+from atboffice.control.session import (
+    ORIGIN_AGENT,
+    DocumentSession,
+    SessionManager,
+    session_path_key,
+)
+from atboffice.core.i18n import safe_tr
+from atboffice.mcp.host import ToolHost
+from atboffice.mcp.policy import (
+    ERROR_FILE_EXISTS,
+    ERROR_PERMISSION_DENIED,
+    Refusal,
+    check_command,
+    check_open,
+    check_restricted,
+    check_session,
+    check_write,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +60,9 @@ logger = logging.getLogger(__name__)
 ERROR_PASSWORD_REQUIRED = "password_required"
 #: A path that does not exist, or a format nothing opens.
 ERROR_UNSUPPORTED = "unsupported_document"
+#: The editors' own names for the kinds of document they create.
+KIND_ALIASES = {"quire": "writer", "ledger": "spreadsheet", "lectern": "presentation"}
+
 #: The suite is running with no GUI, so no window can be shown.
 ERROR_NO_GUI = "no_gui"
 
@@ -53,6 +73,11 @@ def _error(code: str, message: str, **detail: Any) -> dict[str, Any]:
     if detail:
         payload["error"]["detail"] = detail
     return payload
+
+
+def _refused(refusal: Refusal) -> dict[str, Any]:
+    """A tool call the policy does not allow."""
+    return _error(refusal.code, refusal.message, **refusal.detail)
 
 
 def _ok(**data: Any) -> dict[str, Any]:
@@ -84,9 +109,16 @@ class ToolSurface:
         self,
         bus: CommandBus | None = None,
         sessions: SessionManager | None = None,
+        host: ToolHost | None = None,
     ) -> None:
         self._bus = bus
         self._sessions = sessions
+        #: The process these tools work in; headless unless the in-app server says so.
+        self.host = host if host is not None else ToolHost()
+
+    def with_host(self, host: ToolHost) -> ToolSurface:
+        """The same documents and commands, served from ``host``."""
+        return ToolSurface(self._bus, self._sessions, host)
 
     @property
     def bus(self) -> CommandBus:
@@ -99,6 +131,14 @@ class ToolSurface:
         if self._sessions is not None:
             return self._sessions
         return self.bus.sessions
+
+    def _session(self, session_id: str) -> DocumentSession | dict[str, Any]:
+        """The open session with ``session_id``, or the error to answer with."""
+        session = self.sessions.get(session_id)
+        if session is None or session.closed:
+            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        refusal = check_session(session, restricted=self.host.restricted)
+        return _refused(refusal) if refusal is not None else session
 
     # -- sessions -------------------------------------------------------------
 
@@ -118,6 +158,9 @@ class ToolSurface:
         A file already open in a window is *not* opened a second time: the agent
         gets that window's session, which is what makes live co-editing work.
         """
+        refusal = check_open(resolve_path(path), self.sessions, restricted=self.host.restricted)
+        if refusal is not None:
+            return _refused(refusal)
         from atboffice.control.runtime import (
             UnsupportedDocumentError,
             open_headless_session,
@@ -147,37 +190,101 @@ class ToolSurface:
         except Exception as err:
             logger.exception("Could not open %s for an agent", path)
             return _error(ERROR_FAILED, str(err) or type(err).__name__, path=str(path))
-        return _ok(session=describe_session(session))
+        opened = _ok(session=describe_session(session))
+        if session.load_warnings:
+            name = session.path.name if session.path is not None else str(path)
+            opened["warnings"] = [safe_tr(text, name) for text in session.load_warnings]
+        return opened
+
+    def create_document(
+        self,
+        kind: str,
+        path: str | None = None,
+        *,
+        show: bool = False,
+    ) -> dict[str, Any]:
+        """Start an empty document, on screen as well when ``show`` asks for it.
+
+        ``path`` is where ``save_document`` will write it. Nothing is written
+        now, and a file already there is never taken over.
+        """
+        from atboffice.control.runtime import UnsupportedDocumentError, new_blank_session
+
+        refusal = check_restricted(restricted=self.host.restricted)
+        if refusal is None and path is not None:
+            refusal = check_write(
+                resolve_path(path), self.sessions, own=None, overwrite=False, restricted=False
+            )
+        if refusal is not None:
+            return _refused(refusal)
+        try:
+            session = new_blank_session(
+                KIND_ALIASES.get(kind.lower(), kind.lower()),
+                resolve_path(path) if path is not None else None,
+                sessions=self.sessions,
+            )
+        except UnsupportedDocumentError as err:
+            return _error(ERROR_UNSUPPORTED, str(err), kind=kind)
+        except Exception as err:
+            logger.exception("Could not create a %s document for an agent", kind)
+            return _error(ERROR_FAILED, str(err) or type(err).__name__, kind=kind)
+        created = _ok(session=describe_session(session))
+        if show:
+            shown = self.show_document(session.session_id)
+            if shown["ok"]:
+                created["session"] = shown["session"]
+            else:
+                # The document exists all the same; say why nobody can see it.
+                created["warnings"] = [shown["error"]["message"]]
+        return created
 
     def save_document(
         self,
         session_id: str,
         *,
         path: str | None = None,
+        overwrite: bool = False,
     ) -> dict[str, Any]:
-        """Write a document to disk, optionally somewhere else."""
+        """Write a document to disk, optionally somewhere else.
+
+        A file already at ``path`` is only replaced with ``overwrite=True``; the
+        document's own file needs no such permission.
+        """
         from atboffice.control.runtime import (
             HeadlessError,
             UnsupportedDocumentError,
             save_session,
         )
 
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
-        if session.read_only and path is None:
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
+        target = resolve_path(path) if path is not None else None
+        if session.read_only and (target is None or session_path_key(target) == session.path_key):
             return _error(
                 ERROR_INVALID_PARAMS,
                 "This document was opened read-only; pass `path` to save a copy",
                 session_id=session_id,
             )
 
+        written = target if target is not None else session.path
+        if written is not None:
+            refusal = check_write(
+                written,
+                self.sessions,
+                own=session,
+                overwrite=overwrite,
+                restricted=self.host.restricted,
+            )
+            if refusal is not None:
+                return _refused(refusal)
+
         # A window showing this document may hold unflushed editor state.
         session.flush_before_command()
 
         def _save() -> Any:
             with session.lock:
-                return save_session(session, path)
+                return save_session(session, target)
 
         try:
             # Reading a windowed document off the GUI thread is not safe.
@@ -216,6 +323,111 @@ class ToolSurface:
             )
         closed = close_session(session, sessions=self.sessions)
         return _ok(closed=closed, session_id=session_id)
+
+    def export_document(
+        self,
+        session_id: str,
+        target_path: str,
+        *,
+        format: str | None = None,
+        options: dict[str, Any] | None = None,
+        overwrite: bool = False,
+    ) -> dict[str, Any]:
+        """Write a document to another file or format; the open document stays as it is.
+
+        ``format`` defaults to the target's extension: any format the editor
+        saves, ``pdf``, or ``png`` (one file per page, numbered when there are
+        several). ``options`` for PDF and PNG: ``page``, ``dpi`` and, for a
+        workbook, ``sheet`` or ``all_sheets``.
+        """
+        from atboffice.control.export import ExportOptions, export_session, writable_formats
+        from atboffice.control.runtime import HeadlessError
+        from atboffice.control.schema import InvalidParamsError, coerce_params
+
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
+        refusal = check_restricted(restricted=self.host.restricted)
+        if refusal is not None:
+            return _refused(refusal)
+
+        def may_write(file: Path) -> None:
+            problem = check_write(
+                file, self.sessions, own=None, overwrite=overwrite, restricted=False
+            )
+            if problem is not None:
+                raise CommandError(problem.code, problem.message, detail=problem.detail)
+
+        def export() -> list[Path]:
+            session.flush_before_command()
+            with session.lock:
+                return export_session(
+                    session,
+                    resolve_path(target_path),
+                    format=format,
+                    options=coerce_params(ExportOptions, options),
+                    may_write=may_write,
+                )
+
+        try:
+            files = self.bus.run_for_session(session, export)
+        except CommandError as err:
+            return _error(err.code, str(err), **err.detail)
+        except (InvalidParamsError, ValueError) as err:
+            return _error(ERROR_INVALID_PARAMS, str(err), session_id=session_id)
+        except HeadlessError as err:
+            return _error(
+                ERROR_UNSUPPORTED,
+                str(err),
+                session_id=session_id,
+                formats=writable_formats(session.kind),
+            )
+        except OSError as err:
+            return _error(ERROR_FAILED, str(err), session_id=session_id)
+        except Exception as err:
+            logger.exception("Could not export session %s for an agent", session_id)
+            return _error(ERROR_FAILED, str(err) or type(err).__name__, session_id=session_id)
+        return _ok(files=[str(file) for file in files], session=describe_session(session))
+
+    # -- reading ---------------------------------------------------------------
+
+    def read_document_overview(self, session_id: str) -> dict[str, Any]:
+        """What a document holds and what is selected, in one call.
+
+        A Quire document gives its headings, counts and caret; a workbook its
+        sheets with their used ranges; a deck its slides with titles and layouts.
+        """
+        from atboffice.control.overview import document_overview
+
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
+
+        def read() -> dict[str, Any]:
+            session.flush_before_command()
+            with session.lock:
+                return document_overview(session)
+
+        try:
+            overview = self.bus.run_for_session(session, read)
+        except Exception as err:
+            logger.exception("Could not describe session %s for an agent", session_id)
+            return _error(ERROR_FAILED, str(err) or type(err).__name__, session_id=session_id)
+        return _ok(session=describe_session(session), overview=overview)
+
+    def get_runtime_status(self) -> dict[str, Any]:
+        """Which ATBOffice this is, and what it allows."""
+        from atboffice import __version__
+
+        open_sessions = self.sessions.sessions
+        return _ok(
+            mode=self.host.mode,
+            version=__version__,
+            server=self.host.status(),
+            restrict_to_open_documents=self.host.restricted,
+            session_count=len(open_sessions),
+            window_count=sum(1 for session in open_sessions if session.has_window),
+        )
 
     # -- commands --------------------------------------------------------------
 
@@ -259,6 +471,12 @@ class ToolSurface:
         document has moved on the call is refused with ``stale_revision`` and
         the current revision, instead of overwriting what it did not see.
         """
+        refused = self._session(session_id)
+        if isinstance(refused, dict) and refused["error"]["code"] == ERROR_PERMISSION_DENIED:
+            return refused
+        refusal = check_command(params or {}, restricted=self.host.restricted)
+        if refusal is not None:
+            return _refused(refusal)
         result = self.bus.execute(
             session_id,
             name,
@@ -285,6 +503,9 @@ class ToolSurface:
     def _history(self, session_id: str, kind: str, steps: int) -> dict[str, Any]:
         if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
             return _error(ERROR_INVALID_PARAMS, "steps must be a positive whole number")
+        refused = self._session(session_id)
+        if isinstance(refused, dict) and refused["error"]["code"] == ERROR_PERMISSION_DENIED:
+            return refused
         mover = self.bus.undo if kind == "undo" else self.bus.redo
         payload = mover(session_id, steps).as_dict()
         session = self.sessions.get(session_id)
@@ -299,9 +520,9 @@ class ToolSurface:
         agent, ``"script"`` for a script — so an agent can see what it changed
         and what the person did.
         """
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
         service = session.history
         return _ok(undo=service.steps("undo"), redo=service.steps("redo"))
 
@@ -315,9 +536,9 @@ class ToolSurface:
         """
         from atboffice.mcp.windows import attach_window_to_session
 
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
         if session.has_window:
             return _ok(session=describe_session(session), created=False)
         try:
@@ -333,16 +554,20 @@ class ToolSurface:
 #: Names of every generic tool, in the order an agent meets them.
 TOOL_NAMES: tuple[str, ...] = (
     "list_sessions",
+    "create_document",
     "open_document",
     "show_document",
     "save_document",
+    "export_document",
     "close_document",
+    "read_document_overview",
     "list_commands",
     "describe_command",
     "execute_command",
     "undo",
     "redo",
     "history",
+    "get_runtime_status",
 )
 
 
@@ -353,10 +578,12 @@ def resolve_path(path: str | Path) -> Path:
 
 __all__ = [
     "ERROR_FAILED",
+    "ERROR_FILE_EXISTS",
     "ERROR_INVALID_PARAMS",
     "ERROR_NO_GUI",
     "ERROR_NO_SESSION",
     "ERROR_PASSWORD_REQUIRED",
+    "ERROR_PERMISSION_DENIED",
     "ERROR_UNKNOWN_COMMAND",
     "ERROR_UNSUPPORTED",
     "TOOL_NAMES",

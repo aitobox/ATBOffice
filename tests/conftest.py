@@ -3,6 +3,7 @@
 
 """Global pytest configuration and shared fixtures for ATBOffice."""
 
+import os
 import shutil
 import sys
 import tempfile
@@ -44,6 +45,10 @@ def pytest_configure(config: pytest.Config) -> None:
     """Create the suite's application before any test module can make a plain one."""
     global _PYTEST_QSETTINGS_DIR
     _PYTEST_QSETTINGS_DIR = tempfile.mkdtemp(prefix="atboffice-pytest-settings-")
+    # Keep the MCP discovery file of the person's own ATBOffice, and of other
+    # workers, out of this run (and this run's out of theirs).
+    os.environ["ATBOFFICE_MCP_RUNTIME_FILE"] = str(Path(_PYTEST_QSETTINGS_DIR) / "mcp-runtime.json")
+    os.environ["ATBOFFICE_MCP_LOG_FILE"] = str(Path(_PYTEST_QSETTINGS_DIR) / "mcp-history.jsonl")
     _qtcore.QSettings = _IsolatedQSettings  # type: ignore[misc]
     settings_mod = sys.modules.get("atboffice.core.settings")
     if settings_mod is not None:

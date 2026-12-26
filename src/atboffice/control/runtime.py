@@ -12,10 +12,9 @@ script or a test can then open a file, run commands through the
 a recovery draft behind.
 
 Loading and saving a document is per-editor work, so it goes through a loader
-table rather than being written out here. The built-in loaders call the OOXML
-readers and writers the suite already has; an editor epic replaces its entry
-with a :class:`~atboffice.model.formats.FormatAdapter` without this module
-changing.
+table rather than being written out here. The built-in loaders hand the file to
+the editor's own :class:`~atboffice.model.formats.FormatAdapter` list, which is
+what its windows use.
 
 ``QGuiApplication`` lives in ``QtGui``: this is the one Control module that
 needs more than ``QtCore``, and the architecture gate exempts it by name.
@@ -25,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
+import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,8 +34,15 @@ from typing import Any
 from PySide6.QtGui import QGuiApplication
 
 from atboffice.control.session import DocumentSession, SessionManager, get_session_manager
-from atboffice.model.crypto import DecryptedSource, open_source
-from atboffice.model.formats import PRESENTATION, SPREADSHEET, WRITER, get_format_registry
+from atboffice.model.crypto import ENCRYPTABLE_SUFFIXES, DecryptedSource, open_source
+from atboffice.model.formats import (
+    PRESENTATION,
+    SPREADSHEET,
+    WRITER,
+    FormatAdapter,
+    ReadResult,
+    get_format_registry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,42 +65,69 @@ class DocumentLoader:
     Attributes:
         kind: ``"writer"``, ``"spreadsheet"`` or ``"presentation"``.
         extensions: Extensions this loader handles.
-        load: ``load(source, path) -> model``, where ``source`` is a path or
-            already-decrypted bytes.
+        load: ``load(source, path)``, where ``source`` is a path or
+            already-decrypted bytes. Returns the model, or a
+            :class:`~atboffice.model.formats.ReadResult` when there are
+            warnings to pass on with it.
         save: ``save(model, target, original) -> None``. ``original`` is the
             package the model was read from — a path, or the decrypted bytes of
             a protected file — so a writer that patches package XML in place can
             carry over the parts the suite does not model.
+        write_extensions: The extensions ``save`` can write.
+        blank: Builds the empty document File > New starts with.
     """
 
     kind: str
     extensions: tuple[str, ...]
     load: Callable[[Path | bytes, Path | None], Any]
     save: Callable[[Any, Path, Path | bytes | None], None]
+    write_extensions: tuple[str, ...] = ()
+    blank: Callable[[], Any] | None = None
 
 
-def _load_docx(source: Path | bytes, path: Path | None) -> Any:
-    from atboffice.modules.writer.io.docx_reader import read_docx
+def _load_document(source: Path | bytes, path: Path | None) -> Any:
+    """Read any Quire format through its format adapter, as a window does."""
+    from atboffice.model.formats import ReadOptions, UnsupportedFormatError
+    from atboffice.modules.writer.io.adapters import read_document
 
-    return read_docx(source)
+    target = _named_source(source, path)
+    payload = source if isinstance(source, bytes) else None
+    try:
+        return read_document(target, ReadOptions(path=target), source=payload)
+    except UnsupportedFormatError as err:
+        raise UnsupportedDocumentError(str(err)) from err
 
 
-def _save_docx(model: Any, target: Path, original: Path | bytes | None) -> None:
-    from atboffice.modules.writer.io.docx_writer import write_docx
+def _save_document(model: Any, target: Path, original: Path | bytes | None) -> None:
+    """Write a document through the Quire adapter for ``target``'s extension."""
+    from atboffice.model.formats import UnsupportedFormatError
+    from atboffice.modules.writer.io.adapters import write_document
 
-    write_docx(model, target)
+    try:
+        write_document(model, target)
+    except UnsupportedFormatError as err:
+        raise UnsupportedDocumentError(str(err)) from err
+
+
+def _named_source(source: Path | bytes, path: Path | None) -> Path:
+    """The file a source came from; its name is part of deciding the format."""
+    target = path if path is not None else (source if isinstance(source, Path) else None)
+    if target is None:
+        raise UnsupportedDocumentError("A document read from bytes needs its file name")
+    return target
 
 
 def _load_workbook(source: Path | bytes, path: Path | None) -> Any:
     """Read any Ledger format through its format adapter, as a window does."""
-    from atboffice.model.formats import ReadOptions
+    from atboffice.model.formats import ReadOptions, UnsupportedFormatError
     from atboffice.modules.spreadsheet.io.adapters import read_workbook
 
-    target = path if path is not None else (source if isinstance(source, Path) else None)
-    if target is None:
-        raise UnsupportedDocumentError("A workbook read from bytes needs its file name")
+    target = _named_source(source, path)
     payload = source if isinstance(source, bytes) else None
-    return read_workbook(target, ReadOptions(path=target), source=payload).model
+    try:
+        return read_workbook(target, ReadOptions(path=target), source=payload)
+    except UnsupportedFormatError as err:
+        raise UnsupportedDocumentError(str(err)) from err
 
 
 def _save_workbook(model: Any, target: Path, original: Path | bytes | None) -> None:
@@ -116,55 +150,99 @@ def _save_workbook(model: Any, target: Path, original: Path | bytes | None) -> N
         raise UnsupportedDocumentError(str(err)) from err
 
 
-def _load_pptx(source: Path | bytes, path: Path | None) -> Any:
-    from atboffice.modules.presentation.io.pptx_reader import read_pptx
+def _load_presentation(source: Path | bytes, path: Path | None) -> Any:
+    """Read any Lectern format through its format adapter, as a window does."""
+    from atboffice.model.formats import ReadOptions, UnsupportedFormatError
+    from atboffice.modules.presentation.io.adapters import read_presentation
 
-    return read_pptx(source)
+    target = _named_source(source, path)
+    payload = source if isinstance(source, bytes) else None
+    try:
+        return read_presentation(target, ReadOptions(path=target), source=payload)
+    except UnsupportedFormatError as err:
+        raise UnsupportedDocumentError(str(err)) from err
 
 
-def _save_pptx(model: Any, target: Path, original: Path | bytes | None) -> None:
-    from atboffice.modules.presentation.io.pptx_writer import write_pptx
+def _save_presentation(model: Any, target: Path, original: Path | bytes | None) -> None:
+    """Write a deck through the Lectern adapter for ``target``'s extension."""
+    from atboffice.model.formats import UnsupportedFormatError
+    from atboffice.modules.presentation.io.adapters import write_presentation
 
-    suffix = target.suffix.lower().lstrip(".") or "pptx"
-    write_pptx(
-        model,
-        target,
-        format=suffix if suffix in {"pptx", "pptm", "ppsx", "ppsm", "potx", "potm"} else "pptx",
+    try:
+        write_presentation(model, target)
+    except UnsupportedFormatError as err:
+        raise UnsupportedDocumentError(str(err)) from err
+
+
+def _adapter_extensions(adapters: list[FormatAdapter]) -> tuple[str, ...]:
+    """Every extension ``adapters`` declare, each once, in their order."""
+    return tuple(dict.fromkeys(ext for adapter in adapters for ext in adapter.extensions))
+
+
+def _writable_extensions(adapters: list[FormatAdapter]) -> tuple[str, ...]:
+    """The extensions ``adapters`` can save to, which may be fewer than they read."""
+    return tuple(
+        dict.fromkeys(
+            ext
+            for adapter in adapters
+            if adapter.capabilities.can_write
+            for ext in getattr(adapter, "write_extensions", adapter.extensions)
+        )
     )
 
 
-def _spreadsheet_extensions() -> tuple[str, ...]:
-    """Every extension a Ledger format adapter reads."""
-    from atboffice.modules.spreadsheet.io.adapters import spreadsheet_adapters
+def _blank_document() -> Any:
+    from atboffice.modules.writer.io.adapters import empty_document
 
-    found: list[str] = []
-    for adapter in spreadsheet_adapters():
-        for ext in adapter.extensions:
-            if ext not in found:
-                found.append(ext)
-    return tuple(found)
+    return empty_document()
+
+
+def _blank_workbook() -> Any:
+    from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+
+    return WorkbookModel()
+
+
+def _blank_presentation() -> Any:
+    from atboffice.modules.presentation.models.presentation import Presentation
+
+    return Presentation.create_new()
 
 
 def builtin_loaders() -> list[DocumentLoader]:
-    """Loaders for the OOXML families, which every editor already round-trips."""
+    """Loaders over each editor's own format adapters.
+
+    A window reads and writes through the same adapters, so a file that opens on
+    screen opens headlessly too, and saves to the same formats.
+    """
+    from atboffice.modules.presentation.io.adapters import presentation_adapters
+    from atboffice.modules.spreadsheet.io.adapters import spreadsheet_adapters
+    from atboffice.modules.writer.io.adapters import writer_adapters
+
     return [
         DocumentLoader(
             kind=WRITER,
-            extensions=(".docx", ".docm", ".dotx", ".dotm"),
-            load=_load_docx,
-            save=_save_docx,
+            extensions=_adapter_extensions(writer_adapters()),
+            load=_load_document,
+            save=_save_document,
+            write_extensions=_writable_extensions(writer_adapters()),
+            blank=_blank_document,
         ),
         DocumentLoader(
             kind=SPREADSHEET,
-            extensions=_spreadsheet_extensions(),
+            extensions=_adapter_extensions(spreadsheet_adapters()),
             load=_load_workbook,
             save=_save_workbook,
+            write_extensions=_writable_extensions(spreadsheet_adapters()),
+            blank=_blank_workbook,
         ),
         DocumentLoader(
             kind=PRESENTATION,
-            extensions=(".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"),
-            load=_load_pptx,
-            save=_save_pptx,
+            extensions=_adapter_extensions(presentation_adapters()),
+            load=_load_presentation,
+            save=_save_presentation,
+            write_extensions=_writable_extensions(presentation_adapters()),
+            blank=_blank_presentation,
         ),
     ]
 
@@ -232,6 +310,34 @@ def ensure_headless_application(argv: list[str] | None = None) -> QGuiApplicatio
     return ensure_gui_application(argv, platform=OFFSCREEN_PLATFORM)
 
 
+def ensure_widget_application() -> None:
+    """Make sure this process can paint with the editors' own views.
+
+    Those are widgets, which a bare ``QGuiApplication`` cannot hold. A desktop
+    session's application is used as it is. Without one an application is made on
+    the ``offscreen`` platform: fonts and look are the suite's own, and there is
+    no Start Center, no recovery prompt and no autosave.
+
+    Raises:
+        HeadlessError: The process already has an application without widgets.
+    """
+    global _application
+    app = QGuiApplication.instance()
+    if app is None:
+        from atboffice.core.app import create_application
+
+        # Not a default: a desktop session's own platform would put a process
+        # nobody is looking at on the person's screen.
+        os.environ["QT_QPA_PLATFORM"] = OFFSCREEN_PLATFORM
+        _application = create_application([])
+    elif not app.inherits("QApplication"):
+        raise HeadlessError("This process has no widget application, so nothing can be drawn")
+
+
+#: Keeps an application made here alive; Qt goes away with the last reference.
+_application: Any = None
+
+
 @contextmanager
 def headless_application(argv: list[str] | None = None) -> Iterator[QGuiApplication]:
     """Run a block with an offscreen application available."""
@@ -290,7 +396,8 @@ def open_headless_session(
 
     from atboffice.core.undo import UndoService
 
-    model = loader.load(decrypted.source, target)
+    loaded = loader.load(decrypted.source, target)
+    model = loaded.model if isinstance(loaded, ReadResult) else loaded
     if model is None:
         raise HeadlessError(f"Could not read {target.name}")
 
@@ -303,6 +410,36 @@ def open_headless_session(
     # A session may open read-only by itself (a workbook's password to modify).
     session.read_only = read_only or session.read_only
     session.package_password = decrypted.password
+    if isinstance(loaded, ReadResult):
+        session.load_warnings = list(loaded.warnings)
+    return session
+
+
+def new_blank_session(
+    kind: str,
+    path: Path | None = None,
+    *,
+    sessions: SessionManager | None = None,
+) -> DocumentSession:
+    """Open a session over an empty document, as File > New does.
+
+    ``path`` is where a later save goes; nothing is written now.
+
+    Raises:
+        UnsupportedDocumentError: No editor makes this kind, or saves to ``path``.
+    """
+    loader = get_loader(kind)
+    if loader is None or loader.blank is None:
+        raise UnsupportedDocumentError(f"No editor creates {kind!r} documents")
+    if path is not None and path.suffix.lower() not in loader.write_extensions:
+        raise UnsupportedDocumentError(
+            f"A {kind} document cannot be saved as {path.suffix or path.name}; "
+            f"use one of {', '.join(loader.write_extensions)}"
+        )
+    ensure_headless_application()
+    session = new_headless_session(kind, loader.blank(), sessions=sessions)
+    session.set_path(path)
+    session.never_saved = True
     return session
 
 
@@ -347,21 +484,41 @@ def save_session(
         raise HeadlessError("This document has never been saved; pass a target path")
     destination = destination.absolute()
 
+    write_copy(session, destination, password=password)
+    session.set_path(destination)
+    session.mark_saved()
+    return destination
+
+
+def write_copy(session: DocumentSession, destination: Path, *, password: str | None = None) -> Path:
+    """Write ``session``'s document to ``destination``, leaving the session as it is.
+
+    Raises:
+        UnsupportedDocumentError: No loader writes this document there.
+    """
     loader = _require_loader(session.kind, destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     passcode = password if password is not None else session.package_password
+    with scratch_file(destination) as scratch:
+        loader.save(session.model, scratch, _original_source(session, passcode))
+        if passcode and destination.suffix.lower() in ENCRYPTABLE_SUFFIXES:
+            _encrypt_in_place(scratch, passcode)
+    return destination
 
-    # Write beside the target and move it into place, so a failed write — a full
-    # disk, a writer that raises, encryption that fails — leaves the file that
-    # was already there untouched, and a protected document is never left in
-    # plain text on disk.
-    # The scratch name keeps the real extension last, because a format adapter
-    # chooses how to write by the extension it is handed.
+
+@contextmanager
+def scratch_file(destination: Path) -> Iterator[Path]:
+    """A file to write instead of ``destination``, moved into place afterwards.
+
+    A failed write (a full disk, a writer that raises, encryption that fails)
+    leaves the file that was already there untouched, and a protected document
+    is never left in plain text on disk. The scratch name keeps the real
+    extension last, because a format adapter chooses how to write by the
+    extension it is handed.
+    """
     scratch = destination.with_name(f".{destination.stem}.atbsave{destination.suffix}")
     try:
-        loader.save(session.model, scratch, _original_source(session, passcode))
-        if passcode:
-            _encrypt_in_place(scratch, passcode)
+        yield scratch
         os.replace(scratch, destination)
     finally:
         if scratch.exists():
@@ -369,10 +526,6 @@ def save_session(
                 scratch.unlink()
             except OSError:
                 logger.warning("Could not remove the temporary file %s", scratch, exc_info=True)
-
-    session.set_path(destination)
-    session.mark_saved()
-    return destination
 
 
 def _original_source(session: DocumentSession, password: str | None) -> Path | bytes | None:
@@ -384,10 +537,12 @@ def _original_source(session: DocumentSession, password: str | None) -> Path | b
     would drop them.
     """
     path = session.path
-    if path is None or not path.exists():
+    if path is None or session.never_saved or not path.exists():
         return None
     if password is None:
-        return path
+        # Only a package can be carried over: a CSV, an old .xls, or a file that is
+        # still encrypted although its password was just removed is not one.
+        return path if zipfile.is_zipfile(path) else None
     from atboffice.model.crypto import open_source
 
     try:

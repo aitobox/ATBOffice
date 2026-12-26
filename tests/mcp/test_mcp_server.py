@@ -530,7 +530,9 @@ def test_a_tool_whose_body_raises_is_reported_not_propagated(
 
     server = _Server()
     _register_tool(server, ToolDefinition("list_sessions", "summary", boom))
-    result = server.tools["list_sessions"]()
+    import anyio
+
+    result = anyio.run(server.tools["list_sessions"])
     assert result == {
         "ok": False,
         "error": {"code": "failed", "message": "division by zero"},

@@ -92,14 +92,15 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
 
 
 def test_options_dialog_init_and_tabs(qapp):
-    """Verify OptionsDialog initializes with all 5 tabs and expected control states."""
+    """Verify OptionsDialog initializes with all 6 tabs and expected control states."""
     dialog = OptionsDialog()
-    assert dialog.tab_widget.count() == 5
+    assert dialog.tab_widget.count() == 6
     assert dialog.tab_widget.tabText(0) in ("常规", "General")
     assert dialog.tab_widget.tabText(1) in ("视图", "View")
     assert dialog.tab_widget.tabText(2) in ("编辑", "Edit")
     assert dialog.tab_widget.tabText(3) in ("保存", "Save")
     assert dialog.tab_widget.tabText(4) in ("语言", "Language")
+    assert dialog.tab_widget.tabText(5) == "MCP"
 
     assert dialog.spin_recent_limit.value() == 20
     assert dialog.spin_auto_save.value() == 10
@@ -552,6 +553,18 @@ def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
 # -- Issue #683: the AI agent (MCP) opt-in -------------------------------------
 
 
+class _ServerStub:
+    """What the dialog's fakes share with the in-app server."""
+
+    restricted: bool | None = None
+
+    def add_status_listener(self, listener):
+        return lambda: None
+
+    def set_restrict_to_open_documents(self, restrict: bool) -> None:
+        self.restricted = restrict
+
+
 def test_the_agent_server_is_off_by_default(qtbot) -> None:
     """Nothing listens until the person says so."""
     assert DEFAULT_SETTINGS["mcp/enable_local_server"] is False
@@ -581,7 +594,7 @@ def test_turning_the_server_on_starts_it(qtbot, monkeypatch) -> None:
 
     calls: list[str] = []
 
-    class FakeServer:
+    class FakeServer(_ServerStub):
         def __init__(self) -> None:
             self.port = 7345
             self.running = False
@@ -622,7 +635,7 @@ def test_turning_the_server_off_stops_it(qtbot, monkeypatch) -> None:
 
     calls: list[str] = []
 
-    class RunningServer:
+    class RunningServer(_ServerStub):
         port = 7345
         running = True
 
@@ -640,8 +653,12 @@ def test_turning_the_server_off_stops_it(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(mcp_server, "get_local_server", lambda **kwargs: RunningServer())
     monkeypatch.setattr(mcp_server, "mcp_available", lambda: True)
 
+    get_app_settings().set_value("mcp/enable_local_server", True)
     dlg = OptionsDialog()
     qtbot.addWidget(dlg)
+    dlg.save_to_settings()
+    assert calls == [], "OK on some other option must leave a running server alone"
+
     dlg.chk_mcp_server.setChecked(False)
     dlg.save_to_settings()
 

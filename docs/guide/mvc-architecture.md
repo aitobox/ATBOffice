@@ -246,20 +246,27 @@ migration is per-action, not per-window.
 
 The agent surface is **generic on purpose**. Exposing one MCP tool per command
 would put hundreds of schemas into every agent's context window. Instead
-`atboffice/mcp/tools.py` exposes eleven tools:
+`atboffice/mcp/tools.py` exposes fifteen tools:
 
 | Tool | Purpose |
 |---|---|
 | `list_sessions` | what is open, with revision, path, dirty and window state |
+| `create_document` | start an empty document, optionally on screen |
 | `open_document` | open a file headlessly (optionally with a password) |
 | `show_document` | attach a GUI window to an existing headless session |
-| `save_document` | save, or save-as to a new path |
+| `save_document` | save, or save-as to a new path; replaces another file only with `overwrite=True` |
+| `export_document` | write PDF, PNG or another format without changing the open document |
+| `read_document_overview` | headings, sheets or slides, and the current selection |
 | `close_document` | close; refuses a dirty document without `discard=True` |
 | `list_commands` | names, labels and summaries, optionally filtered by `kind` |
 | `describe_command` | one command's JSON Schema and description |
 | `execute_command` | run it, with optional `expected_revision` |
 | `undo` / `redo` | move the session history by `steps` |
 | `history` | the session's undo stack with the `origin` of each step |
+| `get_runtime_status` | live desktop or headless, version, and what the person allows |
+
+Two read-only resources answer the same JSON: `atboffice://sessions` and
+`atboffice://session/{session_id}/overview`.
 
 An agent therefore discovers capability at runtime: `list_commands` →
 `describe_command` → `execute_command`. Adding a command to an editor makes it
@@ -267,13 +274,24 @@ available to agents with no change to the MCP layer.
 
 ### Transports
 
-- **stdio** — `atboffice-mcp`, installed by the optional `mcp` extra
-  (`pip install -e ".[mcp]"`). This is the headless path for CLI agents.
-- **localhost** — opt-in from the Options dialog, **off by default**. It binds
-  `127.0.0.1` only (any other host is refused outright), mints a fresh bearer
-  token per run, compares it with `secrets.compare_digest`, and answers anything
-  else with `401`. While it is running, the window shows a status-bar indicator
-  whenever an agent is connected or editing.
+- **stdio** — `atboffice --mcp`, also installed as `atboffice-mcp`
+  (`pip install -e ".[mcp]"`; packaged builds contain it). When the desktop
+  application is running with its server on, `mcp/bridge.py` passes the client's
+  messages on to it and the agent edits the open windows. Otherwise, or with
+  `--headless`, the process works on files itself. The bridge imports no
+  `PySide6`, so it starts at once.
+- **localhost** — opt-in from the MCP Console or the Options dialog, **off by
+  default**, and back with the application once enabled. It binds `127.0.0.1`
+  only (any other host is refused outright), mints a fresh bearer token per run,
+  compares it with `secrets.compare_digest`, and answers anything else with `401`.
+  While it runs, `~/.atboffice/mcp-runtime.json` (readable by its owner alone)
+  tells the bridge where it is.
+
+A `ToolHost` (`mcp/host.py`) decides which thread a tool runs on: the GUI thread
+in the desktop application, the main thread of a headless process. `mcp/policy.py`
+decides what it may do to files. `mcp/telemetry.py` keeps the record of every call
+that the status bar and the MCP Console show, with credentials removed before the
+record exists. See the [user guide](mcp.md).
 
 The `mcp` SDK is imported lazily inside functions, never at module import, so the
 whole package — and its tests — work with the extra uninstalled.
