@@ -44,6 +44,8 @@ class FloatBox:
     behind: bool = False
     item: Any = None
     lines: list[Any] = field(default_factory=list)
+    # The box cuts off what of ``lines`` reaches out above and below it (#1048).
+    clip_lines: bool = False
     # Tight / through wrap outline in page points (None: the bounding rectangle).
     polygon: list[tuple[float, float]] | None = None
     # How far the wrap area reaches beyond the box (left, top, right, bottom): the
@@ -104,6 +106,11 @@ def wrap_pad(item: Any) -> tuple[float, float, float, float]:
     return rx, ry, rx, ry
 
 
+def is_drop_cap(fp: dict[str, str]) -> bool:
+    """Whether a paragraph frame (framePr) is a drop cap, in the text or in the margin."""
+    return fp.get("dropCap") in ("drop", "margin")
+
+
 def resolve_frame_box(
     p: Any,
     fp: dict[str, str],
@@ -111,15 +118,27 @@ def resolve_frame_box(
     margin_dims: tuple[float, float, float, float],
     col_dims: tuple[float, float],
     para_top: float,
+    *,
+    content_w: float | None = None,
+    rtl: bool = False,
 ) -> FloatBox:
-    """Calculate absolute page coordinates for a paragraph frame (framePr)."""
+    """Calculate absolute page coordinates for a paragraph frame (framePr).
+
+    ``content_w`` is the width of the text of a drop cap. Word gives a drop cap no width of
+    its own: the frame is as wide as its letters (#1048).
+    """
     pw, ph = page_dims
     ml, mr, mt, mb = margin_dims
     cl, cw = col_dims
 
     # Width: twips to pt
     w_val = fp.get("w") or fp.get("w:w")
-    w = float(w_val) / 20.0 if w_val else (cw if cw > 0 else pw - ml - mr)
+    if w_val:
+        w = float(w_val) / 20.0
+    elif content_w is not None:
+        w = content_w
+    else:
+        w = cw if cw > 0 else pw - ml - mr
 
     # Height: twips to pt
     h_val = fp.get("h") or fp.get("w:h")
@@ -151,6 +170,14 @@ def resolve_frame_box(
         x = ref_x + max(0.0, (ref_w - w) / 2.0)
     elif x_align == "right":
         x = ref_x + max(0.0, ref_w - w)
+    elif is_drop_cap(fp) and (w_val or content_w is not None):
+        # At the start of the column's lines, or beside them in the margin. The file names
+        # the page as the anchor of a letter in the margin, but gives it no position there.
+        start, end = cl + ml, cl + ml + cw
+        if fp.get("dropCap") == "margin":
+            x = end + h_sp if rtl else start - h_sp - w
+        else:
+            x = end - w if rtl else start
     else:
         x = ref_x
 

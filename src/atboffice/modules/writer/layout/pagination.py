@@ -48,6 +48,7 @@ from atboffice.modules.writer.layout.table_layout import (
 )
 from atboffice.modules.writer.layout.wrap import (
     FloatBox,
+    is_drop_cap,
     resolve_float_box,
     resolve_frame_box,
     resolve_table_float_box,
@@ -274,6 +275,36 @@ def _body_margins(page: Page, sect: SectionProperties) -> tuple[float, float, fl
     """(left, right, top, bottom) margins of ``page``: its sides include the gutter and
     are swapped on mirrored pages."""
     return page.body_left, page.body_right, sect.mt, sect.mb
+
+
+def _text_width(
+    p: Paragraph, p_pr: Any, width: float, sect: SectionProperties, doc: Document
+) -> float:
+    """Width of the text of ``p`` with its indents, laid out within ``width`` points."""
+    probe_pr = copy.copy(p_pr)
+    probe_pr.jc = "left"  # centred or justified lines are as wide as ``width``
+    probe = layout_paragraph(
+        p=p, container_width=width, section_props=sect, doc=doc, is_page_top=True, _p_pr=probe_pr
+    )
+    lines = (ln.indent_left + ln.width + ln.indent_right for ln in probe.lines)
+    # A hair more, so that the text does not wrap in a box of just this width.
+    return max(1.0, min(width, max(lines, default=0.0) + 0.01))
+
+
+def _fit_drop_cap_lines(lines: list[LayoutLine]) -> None:
+    """Put the letters of a drop cap where Word does in lines too low for them (#1048).
+
+    The exact line height is shared out like the ascent and descent of the font. Raising or
+    lowering the letters moves them from there.
+    """
+    for line in lines:
+        text = [po for po in line.portions if po.type is PortionType.TEXT]
+        if not text:
+            continue
+        ascent = max(po.ascent - po.baseline_shift for po in text)
+        descent = max(po.descent + po.baseline_shift for po in text)
+        if ascent + descent > line.height:
+            line.baseline = round(line.height * ascent / (ascent + descent), 4)
 
 
 def _place_floating_table(
@@ -2849,6 +2880,10 @@ def _flow_section_blocks(
                 cl = col.left if col else 0.0
                 cw = col.width if col else ctx.current_page.body_width
                 para_top_y = (col.used_height if col else 0.0) + sect.mt
+                own_w = p_pr.frame_pr.get("w") or p_pr.frame_pr.get("w:w")
+                content_w = None
+                if is_drop_cap(p_pr.frame_pr) and not own_w:
+                    content_w = _text_width(p_seg, p_pr, cw, sect, doc)
                 fb = resolve_frame_box(
                     p=p_seg,
                     fp=p_pr.frame_pr,
@@ -2856,6 +2891,8 @@ def _flow_section_blocks(
                     margin_dims=_body_margins(ctx.current_page, sect),
                     col_dims=(cl, cw),
                     para_top=para_top_y,
+                    content_w=content_w,
+                    rtl=bool(p_pr.bidi),
                 )
                 p_layout = layout_paragraph(
                     p=p_seg,
@@ -2867,6 +2904,9 @@ def _flow_section_blocks(
                 )
                 fb.lines = p_layout.lines
                 fb.h = max(fb.h, p_layout.height)
+                if is_drop_cap(p_pr.frame_pr) and p_pr.sp.line_rule == "exact":
+                    _fit_drop_cap_lines(fb.lines)
+                    fb.clip_lines = True
                 ctx.current_page.float_boxes.append(fb)
                 ctx.invalidate_current_page_boundary()
                 if (

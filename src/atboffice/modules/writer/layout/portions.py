@@ -18,6 +18,7 @@ This module implements:
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Iterable
@@ -42,6 +43,7 @@ from atboffice.modules.writer.models.document import (
     NoteRefItem,
     Paragraph,
     RubyItem,
+    RunItem,
     SymbolItem,
     TabItem,
     TextItem,
@@ -75,6 +77,8 @@ from atboffice.utils.font_metrics import (
 from atboffice.utils.font_metrics import (
     get_space_em as calibrated_space_em,
 )
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Font Line Factors (Single-space line height as multiple of font size)
@@ -218,6 +222,75 @@ def _legacy_checkbox(item: Any) -> tuple[bool, float | None] | None:
         return None
     size = ff.get("size")
     return bool(ff.get("checked")), float(size) if size else None
+
+
+def _ruby_portion(
+    ruby: RubyItem,
+    item: RunItem,
+    r_pr: RunProperties,
+    font_sz: float,
+    font_family: str,
+    char_offset: int,
+) -> Portion:
+    """Text with a phonetic guide above it: ``ruby``, shown for ``item`` of the paragraph."""
+    base_txt = ruby.base or ""
+    rt_txt = ruby.rt or ""
+    base_sz = (
+        ruby.base_r_pr.sz
+        if getattr(ruby.base_r_pr, "sz_explicit", False) or ruby.base_r_pr.sz != 12.0
+        else font_sz
+    )
+    base_fam = ruby.base_r_pr.font_ea or ruby.base_r_pr.font or font_family
+    rt_sz_hps = (ruby.pr or {}).get("hps")
+    if rt_sz_hps:
+        try:
+            rt_sz = max(4.0, float(rt_sz_hps) / 2.0)
+        except ValueError:
+            rt_sz = max(5.0, round(base_sz * 0.5, 2))
+    elif getattr(ruby.rt_r_pr, "sz_explicit", False) or ruby.rt_r_pr.sz != 12.0:
+        rt_sz = ruby.rt_r_pr.sz
+    else:
+        rt_sz = max(5.0, round(base_sz * 0.5, 2))
+    base_w = measure_text_width(base_txt, base_sz, base_fam, bold=bool(r_pr.b))
+    rt_w = measure_text_width(rt_txt, rt_sz, base_fam) if rt_txt else 0.0
+    base_asc, base_desc = compute_font_metrics(base_sz, base_fam, bold=bool(r_pr.b))
+    rt_asc, rt_desc = compute_font_metrics(rt_sz, base_fam) if rt_txt else (0.0, 0.0)
+    raise_pt = _ruby_raise(ruby) if rt_txt else None
+    if raise_pt is None:
+        ascent = base_asc + (rt_asc + rt_desc if rt_txt else 0.0)
+    else:
+        ascent = max(base_asc, raise_pt + rt_asc)
+    return Portion(
+        type=PortionType.TEXT,
+        text=base_txt,
+        width=max(base_w, rt_w),
+        ascent=ascent,
+        descent=base_desc,
+        font_size=base_sz,
+        font_family=base_fam,
+        bold=bool(r_pr.b),
+        italic=bool(r_pr.i),
+        color=r_pr.color,
+        underline=_norm_underline(r_pr),
+        counts_for_height=True,
+        char_offset=char_offset,
+        length=1,
+        data=item,
+        ruby_text=rt_txt,
+        ruby_font_size=rt_sz,
+        ruby_align=(ruby.pr or {}).get("rubyAlign", "distributeSpace"),
+        ruby_raise_pt=raise_pt,
+    )
+
+
+def _ruby_raise(ruby: RubyItem) -> float | None:
+    """Points from the baseline of the text up to that of the guide, None when not given."""
+    try:
+        raise_pt = float((ruby.pr or {}).get("hpsRaise") or 0.0) / 2.0
+    except ValueError:
+        logger.debug("Ignoring malformed w:hpsRaise", exc_info=True)
+        return None
+    return raise_pt if raise_pt > 0.0 else None
 
 
 def _composed_portion(
@@ -1005,6 +1078,9 @@ class Portion:
     ruby_text: str = ""
     ruby_font_size: float = 0.0
     ruby_align: str = "distributeSpace"
+    # Baseline of the guide above that of the text (w:hpsRaise, or \up in a field); None:
+    # right above the text (#1049).
+    ruby_raise_pt: float | None = None
     # Texts drawn in place of ``text``, which keeps the characters (layout/composed_text.py).
     pieces: tuple[TextPiece, ...] = ()
     # Outline, shadow, glow... of the letters, from the w14 markup (models/text_effects.py).
@@ -1817,6 +1893,7 @@ def decompose_paragraph_to_portions(
                                     "ruby_text": "",
                                     "ruby_font_size": 0.0,
                                     "ruby_align": "distributeSpace",
+                                    "ruby_raise_pt": None,
                                     "pieces": (),
                                     "text_fx": None,
                                 }
@@ -1932,51 +2009,11 @@ def decompose_paragraph_to_portions(
                             po.color = "#FFFFFF"
 
         elif isinstance(item, RubyItem):
-            base_txt = item.base or ""
-            rt_txt = item.rt or ""
-            base_sz = (
-                item.base_r_pr.sz
-                if getattr(item.base_r_pr, "sz_explicit", False) or item.base_r_pr.sz != 12.0
-                else font_sz
-            )
-            base_fam = item.base_r_pr.font_ea or item.base_r_pr.font or font_family
-            rt_sz_hps = (item.pr or {}).get("hps")
-            if rt_sz_hps:
-                try:
-                    rt_sz = max(4.0, float(rt_sz_hps) / 2.0)
-                except ValueError:
-                    rt_sz = max(5.0, round(base_sz * 0.5, 2))
-            elif getattr(item.rt_r_pr, "sz_explicit", False) or item.rt_r_pr.sz != 12.0:
-                rt_sz = item.rt_r_pr.sz
-            else:
-                rt_sz = max(5.0, round(base_sz * 0.5, 2))
-            base_w = measure_text_width(base_txt, base_sz, base_fam, bold=bool(r_pr.b))
-            rt_w = measure_text_width(rt_txt, rt_sz, base_fam) if rt_txt else 0.0
-            base_asc, base_desc = compute_font_metrics(base_sz, base_fam, bold=bool(r_pr.b))
-            rt_asc, rt_desc = compute_font_metrics(rt_sz, base_fam) if rt_txt else (0.0, 0.0)
-            ruby_align = (item.pr or {}).get("rubyAlign", "distributeSpace")
-            portions.append(
-                Portion(
-                    type=PortionType.TEXT,
-                    text=base_txt,
-                    width=max(base_w, rt_w),
-                    ascent=base_asc + (rt_asc + rt_desc if rt_txt else 0.0),
-                    descent=base_desc,
-                    font_size=base_sz,
-                    font_family=base_fam,
-                    bold=bool(r_pr.b),
-                    italic=bool(r_pr.i),
-                    color=r_pr.color,
-                    underline=_norm_underline(r_pr),
-                    counts_for_height=True,
-                    char_offset=char_offset,
-                    length=1,
-                    data=item,
-                    ruby_text=rt_txt,
-                    ruby_font_size=rt_sz,
-                    ruby_align=ruby_align,
-                )
-            )
+            portions.append(_ruby_portion(item, item, r_pr, font_sz, font_family, char_offset))
+            char_offset += 1
+
+        elif isinstance(item, EqItem) and (guide := item.as_ruby(r_pr, font_sz)) is not None:
+            portions.append(_ruby_portion(guide, item, r_pr, font_sz, font_family, char_offset))
             char_offset += 1
 
         elif isinstance(item, EqItem):

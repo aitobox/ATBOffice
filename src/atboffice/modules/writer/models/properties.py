@@ -141,6 +141,9 @@ class SectionProperties:
     # w:pgBorders/@w:offsetFrom: "text" measures ``space`` from the text area, "page"
     # from the page edge (#763).
     pg_borders_offset_from: str = "text"
+    # w:display and w:zOrder of w:pgBorders as read, kept for the round trip (#1047)
+    pg_borders_display: str | None = None
+    pg_borders_z_order: str | None = None
     # w:lnNumType (Page Layout > Line Numbers): countBy, start, distance (twips) and
     # restart (newPage / newSection / continuous) as written; None for no numbers.
     ln_num: dict[str, str] | None = None
@@ -501,6 +504,9 @@ class BorderProperties:
     sz: float = 0.5  # pt
     color: str = "auto"
     space: float = 0.0
+    # w:shadow and w:frame; page borders are painted with their shadow (#1047)
+    shadow: bool = False
+    frame: bool = False
 
 
 @dataclass

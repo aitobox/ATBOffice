@@ -79,7 +79,12 @@ def phonetic_guide(window: QuireWindow) -> Any:
             alignment = item.pr.get("rubyAlign", alignment)
             size = size or float(item.pr.get("hps") or 0) / 2.0
         elif isinstance(item, EqItem):
-            guides.append((item.shown(), ""))
+            eq = item.layout()
+            if eq is not None and eq.kind == "phonetic":
+                guides.append((eq.second.text, eq.first.text))
+                alignment, size = eq.align, size or eq.size
+            else:
+                guides.append((item.shown(), ""))
         elif isinstance(item, TextItem) and item.r_pr.del_rev is None:
             guides += [(c, "") for c in item.text]
     if size is None:

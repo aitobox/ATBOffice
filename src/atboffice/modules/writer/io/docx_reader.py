@@ -930,6 +930,8 @@ def _parse_border_set(bds_elem: ET.Element, sides: tuple[str, ...]) -> dict[str,
                 sz=_eighths_to_pt(attrs.get("sz", "4")),
                 color=attrs.get("color") or "auto",
                 space=space,
+                shadow=attrs.get("shadow") in _BOOL_TRUE_FAST,
+                frame=attrs.get("frame") in _BOOL_TRUE_FAST,
             )
     return out
 
@@ -1217,6 +1219,7 @@ class DocxReader:
         self._update_fields: bool | None = None
         self._known_r_pr: dict[tuple[Any, ...], dict[str, Any]] = {}
         self._known_tc_borders: dict[tuple[Any, ...], dict[str, BorderProperties]] = {}
+        self._vml_shapetypes: dict[str, ET.Element] = {}  # v:shapetype by id
         self.theme_colors: dict[str, str] = load_theme_colors(None)
         self.theme_fmt: dict[str, list[ET.Element]] = load_theme_fmt(None)
         self.theme_fonts = ThemeFonts()
@@ -2822,6 +2825,8 @@ class DocxReader:
             sz=_eighths_to_pt(attrs.get("sz", "4")),
             color=attrs.get("color") or "auto",
             space=space,
+            shadow=attrs.get("shadow") in _BOOL_TRUE_FAST,
+            frame=attrs.get("frame") in _BOOL_TRUE_FAST,
         )
 
     def _keep_instr_part(self, text: str, r_pr: RunProperties, deleted: bool = False) -> None:
@@ -3468,7 +3473,10 @@ class DocxReader:
         if known is None:
             known = _parse_border_set(bds_elem, _CELL_BORDER_SIDES)
             self._known_tc_borders[key] = known
-        return {side: BorderProperties(b.val, b.sz, b.color, b.space) for side, b in known.items()}
+        return {
+            side: BorderProperties(b.val, b.sz, b.color, b.space, b.shadow, b.frame)
+            for side, b in known.items()
+        }
 
     def _parse_sect_pr(self, sect_elem: ET.Element) -> SectionProperties:
         """Parse <w:sectPr> element into SectionProperties."""
@@ -3510,9 +3518,12 @@ class DocxReader:
                 pg_num_elem = child
             elif local == "pgBorders":
                 sect.pg_borders = _parse_border_set(child, ("top", "left", "bottom", "right"))
-                offset_from = _local_attrs(child).get("offsetFrom")
+                pb_attrs = _local_attrs(child)
+                offset_from = pb_attrs.get("offsetFrom")
                 if offset_from in ("page", "text"):
                     sect.pg_borders_offset_from = offset_from
+                sect.pg_borders_display = pb_attrs.get("display") or None
+                sect.pg_borders_z_order = pb_attrs.get("zOrder") or None
             elif local == "lnNumType":
                 ln_attrs = {
                     k: v
@@ -4401,6 +4412,9 @@ class DocxReader:
             tag = l_cache.get(stag)
             if tag is None:
                 tag = _local_tag_str(stag)
+            if tag == "shapetype":
+                self._vml_shapetypes[_get_attr(shape, "id") or ""] = shape
+                continue
             if tag in _VML_SHAPE_TAGS:
                 style_str = _get_attr(shape, "style", "")
                 props = self._parse_vml_style(style_str)
@@ -4447,6 +4461,7 @@ class DocxReader:
                         props.get("height", fallback_h),
                         self._collect_story_blocks,
                         _get_attr,
+                        self._vml_shapetypes,
                     )
                     vml_shape.float_pr = float_pr
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()

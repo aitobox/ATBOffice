@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import (
@@ -1141,10 +1142,11 @@ class CanvasPaintMixin:
                     rt_x_px = cur_px + max(0.0, (adv_px - rt_w_px) / 2.0)
                     # Where the line made room for it: other faces stand in for missing fonts
                     # with an ascent of their own.
-                    rt_ascent, _descent = compute_font_metrics(rt_sz, po.font_family)
-                    rt_base_px = po_base_px - self.pt_to_px(
-                        po.ascent - po.baseline_shift - rt_ascent
-                    )
+                    rise = po.ruby_raise_pt
+                    if rise is None:
+                        rt_ascent, _descent = compute_font_metrics(rt_sz, po.font_family)
+                        rise = po.ascent - po.baseline_shift - rt_ascent
+                    rt_base_px = po_base_px - self.pt_to_px(rise)
                     painter.setFont(rt_font)
                     painter.drawText(QPointF(rt_x_px, rt_base_px), ruby_txt)
                     painter.setFont(font)
@@ -1320,8 +1322,17 @@ class CanvasPaintMixin:
         left, top = page.body_left, page.body_top
         right, bottom = left + body_w, top + body_h
         from_page = getattr(page.section, "pg_borders_offset_from", "text") == "page"
+
+        def box(space: float) -> tuple[float, float, float, float]:
+            """Left, top, right and bottom of the border lines on the page, in points."""
+            if from_page:
+                # offsetFrom="page": ``space`` points in from each page edge (#763)
+                return space, space, page.width - space, page.height - space
+            return left - space, top - space, right + space, bottom + space
+
         painter.save()
         try:
+            self._paint_page_border_shadow(painter, page_rect, borders, box)
             for side, bp in borders.items():
                 if bp is None or bp.val in ("none", "nil"):
                     continue
@@ -1330,13 +1341,7 @@ class CanvasPaintMixin:
                 pen = QPen(color, max(1.0, self.pt_to_px(float(bp.sz or 0.5))))
                 pen.setStyle(styles.get(bp.val, Qt.PenStyle.SolidLine))
                 painter.setPen(pen)
-                if from_page:
-                    # offsetFrom="page": ``space`` points in from each page edge (#763)
-                    x0, y0 = space, space
-                    x1, y1 = page.width - space, page.height - space
-                else:
-                    x0, y0 = left - space, top - space
-                    x1, y1 = right + space, bottom + space
+                x0, y0, x1, y1 = box(space)
                 ends = {
                     "top": ((x0, y0), (x1, y0)),
                     "bottom": ((x0, y1), (x1, y1)),
@@ -1362,6 +1367,49 @@ class CanvasPaintMixin:
                     )
         finally:
             painter.restore()
+
+    def _paint_page_border_shadow(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        borders: dict[str, Any],
+        box: Callable[[float], tuple[float, float, float, float]],
+    ) -> None:
+        """The black strips outside the right and bottom page borders with ``w:shadow`` (#1047).
+
+        A strip is as wide as its border and starts that far below or right of the corner.
+        """
+        scale = self.pt_to_px(1.0)
+
+        def shadow_width(side: str) -> float:
+            bp = borders.get(side)
+            if bp is None or not bp.shadow or bp.val in ("none", "nil"):
+                return 0.0
+            lines = max(1.0 / scale, float(bp.sz or 0.5))
+            return lines + 2.0 if bp.val == "double" else lines
+
+        right_w, bottom_w = shadow_width("right"), shadow_width("bottom")
+        if not (right_w or bottom_w):
+            return
+        x0, y0, x1, y1 = box(float((borders.get("right") or borders["bottom"]).space or 0.0))
+        if borders.get("bottom") is not None:
+            y1 = box(float(borders["bottom"].space or 0.0))[3]
+        half_r, half_b = right_w / 2.0, bottom_w / 2.0
+        strips = []
+        if right_w:
+            strips.append((x1 + half_r, y0 + half_r, right_w, y1 + half_b - (y0 + half_r)))
+        if bottom_w:
+            # Under the right strip too, so that the corner is filled.
+            strips.append(
+                (x0 + half_b, y1 + half_b, x1 + half_r + right_w - (x0 + half_b), bottom_w)
+            )
+        for x, y, w, h in strips:
+            painter.fillRect(
+                QRectF(
+                    page_rect.left() + x * scale, page_rect.top() + y * scale, w * scale, h * scale
+                ),
+                Qt.GlobalColor.black,
+            )
 
     def _paint_page_content(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Render lines, formatted portions, and table structures on a single page."""

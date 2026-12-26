@@ -519,12 +519,17 @@ class CanvasObjectPaintMixin:
         dest_rect = QRectF(x_px, y_px, w_px, h_px)
 
         if fb.lines:
+            painter.save()
+            if fb.clip_lines:  # exact lines cut off what reaches out above and below
+                band = QRectF(page_rect.left(), y_px, page_rect.width(), h_px)
+                painter.setClipRect(band, Qt.ClipOperation.IntersectClip)
             for line in fb.lines:
                 line_y = fb.y + line.top
                 cur_x = fb.x + line.indent_left
                 self._paint_line_portions(
                     painter, page_rect, line, cur_x, line_y, check_spell=False
                 )
+            painter.restore()
             return
 
         if isinstance(item, PictureItem) or getattr(item, "t", "") in ("picture", "img"):
