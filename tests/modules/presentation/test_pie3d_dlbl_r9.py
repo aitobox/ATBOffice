@@ -188,3 +188,13 @@ def test_labels_told_to_stay_inside_do(monkeypatch) -> None:
 
 def test_no_labels_unless_asked_for(monkeypatch) -> None:
     assert _render(_pie([97.0, 3.0]), monkeypatch)[1] == []
+
+
+def test_label_placed_from_the_edge_of_the_chart(monkeypatch) -> None:
+    point = {"show": True, "kind": "percent", "dx": 0.1, "dy": 0.2, "edge": True}
+    lbl = {"show": True, "kind": "percent", "pts": {"0": point}}
+    chart = _pie([1.0, 1.0], lbl=lbl)
+    _image, labels = _render(chart, monkeypatch)
+    assert (labels[0].rect.x(), labels[0].rect.y()) == pytest.approx((48, 80))
+    again = parse_chart_xml(chart_to_xml(chart).encode())
+    assert again.series[0].lbl["pts"]["0"].items() >= point.items()

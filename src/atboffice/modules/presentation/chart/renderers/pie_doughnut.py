@@ -24,7 +24,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     wrap_text,
 )
 
-# The share of the chart's width a label typed in by a person may take, as in Office.
+# The share of the chart's width a label may take before it wraps, as in Office.
 _LABEL_WIDTH = 0.2
 # Slices narrower than this many degrees have no room for a label.
 _NARROW = 15.0
@@ -57,7 +57,11 @@ class _Label:
 
     @property
     def placed_by_hand(self) -> bool:
-        return bool(self.fmt.get("dx") or self.fmt.get("dy"))
+        return _moved(self.fmt)
+
+
+def _moved(fmt: dict[str, Any]) -> bool:
+    return bool(fmt.get("dx") or fmt.get("dy") or fmt.get("edge"))
 
 
 def draw_pie_doughnut(
@@ -200,7 +204,7 @@ def _label(
     if is_doughnut and narrow and own is None:
         return None  # the ring has no room, and Office puts no label outside it
     pos = fmt.get("pos")
-    moved = bool(bounds is not None and (fmt.get("dx") or fmt.get("dy")))
+    moved = bounds is not None and _moved(fmt)
     outside = not is_doughnut and (
         pos == "outEnd" or (pos not in ("ctr", "inEnd") and (narrow or moved))
     )
@@ -209,8 +213,8 @@ def _label(
     text = label_text(chart, series, piece.index, piece.value, pct, fmt.get("kind") or "percent")
     font = label_font(painter, fmt)
     lines = [text]
-    if fmt.get("text"):
-        lines = wrap_text(text, font, (bounds.width() if bounds else radius * 4) * _LABEL_WIDTH)
+    if bounds is not None and not is_doughnut:
+        lines = wrap_text(text, font, bounds.width() * _LABEL_WIDTH) or lines
     w, h = label_size(font, lines)
 
     cos, sin = math.cos(piece.middle), math.sin(piece.middle)
@@ -224,6 +228,8 @@ def _label(
     y = piece.center.y() - reach * sin * tilt
     rect = QRectF(x - w / 2.0, y - h / 2.0, w, h)
     if moved and bounds is not None:
+        if fmt.get("edge"):
+            rect.moveTopLeft(bounds.topLeft())
         rect.translate(
             float(fmt.get("dx") or 0.0) * bounds.width(),
             float(fmt.get("dy") or 0.0) * bounds.height(),

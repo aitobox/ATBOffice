@@ -8,7 +8,8 @@ A label format is a plain dict: ``show`` (bool), ``kind`` ("value", "percent",
 points, ``b``, ``color`` and ``face``. ``leader`` (bool) says whether a line joins a moved
 label to its slice. A series format may hold ``pts``: the formats of single points, keyed
 by the point index as text. Those may also hold ``text``, written in place of the values,
-and ``dx`` and ``dy``: how far the label was moved, as a share of the chart's size.
+and ``dx`` and ``dy``: how far the label was moved, as a share of the chart's size, or
+with ``edge`` (bool) how far its corner is from the chart's.
 """
 
 from __future__ import annotations
@@ -119,6 +120,9 @@ def _own_text(d_lbl: Any, ns: dict[str, str]) -> dict[str, Any]:
             continue
         if share and -1.0 <= share <= 1.0:
             out[key] = share
+    mode = place.find("c:xMode", ns) if place is not None else None
+    if mode is not None and mode.get("val") == "edge":
+        out["edge"] = True
     return out
 
 
@@ -208,9 +212,10 @@ def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
     if fmt.get("face"):
         body += f'<a:latin typeface="{html.escape(str(fmt["face"]))}"/>'
     text = ""
-    if fmt.get("dx") or fmt.get("dy"):
+    if fmt.get("dx") or fmt.get("dy") or fmt.get("edge"):
+        modes = '<c:xMode val="edge"/><c:yMode val="edge"/>' if fmt.get("edge") else ""
         text = (
-            f'<c:layout><c:manualLayout><c:x val="{float(fmt.get("dx") or 0)}"/>'
+            f'<c:layout><c:manualLayout>{modes}<c:x val="{float(fmt.get("dx") or 0)}"/>'
             f'<c:y val="{float(fmt.get("dy") or 0)}"/></c:manualLayout></c:layout>'
         )
     if fmt.get("text"):
