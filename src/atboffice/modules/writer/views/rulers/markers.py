@@ -35,9 +35,14 @@ def table_column_markers(canvas: Any, page_idx: int) -> list[float]:
                 for frag in col.fragments:
                     tl = frag.table_layout
                     if tl is not None and tl.table is tbl:
-                        return _cumulative(col.left + tl.x, tl.grid or tbl.grid)
+                        return _cumulative(col.left + tl.x, _shown_order(tbl, tl.grid or tbl.grid))
     ind = tbl.tbl_pr.ind or 0.0
-    return _cumulative(ind, tbl.grid)
+    return _cumulative(ind, _shown_order(tbl, tbl.grid))
+
+
+def _shown_order(tbl: Any, widths: list[float]) -> list[float]:
+    """``widths`` from left to right, as a w:bidiVisual table shows its last column first."""
+    return widths[::-1] if tbl.tbl_pr.bidi_visual else widths
 
 
 def _cumulative(start: float, widths: list[float]) -> list[float]:

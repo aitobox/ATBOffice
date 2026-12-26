@@ -332,6 +332,8 @@ class _Walker:
         def gap(entry: Any) -> float:
             x0 = left + sum(tl.grid[: entry.col_idx])
             x1 = x0 + sum(tl.grid[entry.col_idx : entry.col_idx + entry.span])
+            if table.tbl_pr.bidi_visual:
+                x0, x1 = 2 * left + tl.width - x1, 2 * left + tl.width - x0
             return max(x0 - self.x, self.x - x1, 0.0)
 
         here = [

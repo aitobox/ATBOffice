@@ -607,7 +607,8 @@ class TableProperties:
     )
     cell_mar_explicit: bool = field(default=False, repr=False, compare=False)
     cell_spacing: float = 0.0  # w:tblCellSpacing (pt); 0 = none
-    # w:bidiVisual and other elements without a model, as XML (#998)
+    bidi_visual: bool | None = None  # w:bidiVisual: columns run right to left; None = unset
+    # w:tblCaption and other elements without a model, as XML (#998)
     kept_xml: tuple[str, ...] = field(default=(), repr=False)
     layout: str = "autofit"  # w:tblLayout: "autofit" or "fixed"
     # w:tblpPr attributes by local name (tblpX, vertAnchor, leftFromText, ...); None when

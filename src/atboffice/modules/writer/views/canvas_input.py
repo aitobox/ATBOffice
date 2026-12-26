@@ -176,7 +176,10 @@ class CanvasInputMixin:
 
                         # Test vertical column dividers
                         cur_x = frag_x
-                        for c_idx, col_w in enumerate(tl.grid):
+                        columns = list(enumerate(tl.grid))
+                        if tl.table.tbl_pr.bidi_visual:
+                            columns.reverse()
+                        for c_idx, col_w in columns:
                             cur_x += col_w
                             div_vp_x = page_vp_left + self.pt_to_px(cur_x)
                             if (

@@ -35,6 +35,7 @@ from atboffice.modules.writer.models.document import (
     Story,
     Table,
     TextItem,
+    _next_nid,
     next_note_id,
     reindex,
 )
@@ -814,6 +815,18 @@ def _has_next_rule(blocks: list[Any]) -> bool:
     )
 
 
+def _fresh_ids(blocks: list[Any]) -> None:
+    """New ids for copied blocks: a paragraph is found by its id, so no two share one (#1089)."""
+    for block in blocks:
+        block.id = _next_nid()
+        if isinstance(block, Table):
+            for row in block.rows:
+                row.id = _next_nid()
+                for cell in row.cells:
+                    cell.id = _next_nid()
+                    _fresh_ids(cell.blocks)
+
+
 def _own_notes(src: Document, merged: Document, blocks: list[Any]) -> None:
     """Give each letter its own footnotes and endnotes, and leave out the comments."""
     for block in blocks:
@@ -831,3 +844,4 @@ def _own_notes(src: Document, merged: Document, blocks: list[Any]) -> None:
             if story is not None:
                 item.note_id = next_note_id(merged, item.kind)
                 new[item.note_id] = copy.deepcopy(story)
+                _fresh_ids(new[item.note_id].blocks)

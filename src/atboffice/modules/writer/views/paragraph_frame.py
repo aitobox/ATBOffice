@@ -12,6 +12,7 @@ and the shading run unbroken through the spacing between them.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -47,6 +48,48 @@ class FrameLine:
     x2: float
     y2: float
     border: Any
+    side: str = ""
+
+
+def shadow_strips(
+    box: tuple[float, float, float, float], right_w: float, bottom_w: float
+) -> list[tuple[float, float, float, float]]:
+    """``(x, y, w, h)`` of the strips of a ``w:shadow`` right of and below ``box`` (#1047).
+
+    ``box`` is the left, top, right and bottom of the border lines. A strip is as wide as its
+    border and starts that far below or right of the corner; 0 leaves the side without one.
+    """
+    x0, y0, x1, y1 = box
+    half_r, half_b = right_w / 2.0, bottom_w / 2.0
+    strips = []
+    if right_w:
+        strips.append((x1 + half_r, y0 + half_r, right_w, y1 + half_b - (y0 + half_r)))
+    if bottom_w:
+        # Under the right strip too, so that the corner is filled.
+        strips.append((x0 + half_b, y1 + half_b, x1 + half_r + right_w - (x0 + half_b), bottom_w))
+    return strips
+
+
+def frame_shadows(
+    lines: list[FrameLine], width_of: Callable[[Any], float]
+) -> list[tuple[float, float, float, float]]:
+    """``(x, y, w, h)`` of the shadows of the boxes that ``lines`` draw (#1091).
+
+    ``width_of`` is how wide a border is painted.
+    """
+    corners: dict[tuple[float, float], dict[str, FrameLine]] = {}
+    for ln in lines:
+        if ln.side in ("right", "bottom") and getattr(ln.border, "shadow", False):
+            corners.setdefault((ln.x2, ln.y2), {})[ln.side] = ln
+    out = []
+    for (x2, y2), sides in corners.items():
+        right, bottom = sides.get("right"), sides.get("bottom")
+        out += shadow_strips(
+            (bottom.x1 if bottom else x2, right.y1 if right else y2, x2, y2),
+            width_of(right.border) if right else 0.0,
+            width_of(bottom.border) if bottom else 0.0,
+        )
+    return out
 
 
 def _visible(bp: Any) -> bool:
@@ -56,7 +99,7 @@ def _visible(bp: Any) -> bool:
 def _border_key(p_pr: Any) -> tuple:
     borders = getattr(p_pr, "borders", None) or {}
     return tuple(
-        (side, bp.val, round(bp.sz, 3), bp.color, round(bp.space, 3))
+        (side, bp.val, round(bp.sz, 3), bp.color, round(bp.space, 3), bool(bp.shadow))
         for side, bp in sorted(borders.items())
         if _visible(bp)
     )
@@ -114,16 +157,16 @@ def paragraph_frame_ops(entries: list[FrameEntry]) -> tuple[list[FrameFill], lis
             fills.append(FrameFill(x1, e_top, x2 - x1, e_bottom - e_top, color))
 
         if _visible(top_b):
-            lines.append(FrameLine(x1, y1, x2, y1, top_b))
+            lines.append(FrameLine(x1, y1, x2, y1, top_b, "top"))
         if _visible(bot_b):
-            lines.append(FrameLine(x1, y2, x2, y2, bot_b))
+            lines.append(FrameLine(x1, y2, x2, y2, bot_b, "bottom"))
         if _visible(left_b):
-            lines.append(FrameLine(x1, y1, x1, y2, left_b))
+            lines.append(FrameLine(x1, y1, x1, y2, left_b, "left"))
         if _visible(right_b):
-            lines.append(FrameLine(x2, y1, x2, y2, right_b))
+            lines.append(FrameLine(x2, y1, x2, y2, right_b, "right"))
         if _visible(between_b):
             for prev, nxt in zip(group, group[1:]):
                 y = nxt.top - between_b.space - between_b.sz / 2.0
                 y = max(y, prev.bottom)
-                lines.append(FrameLine(x1, y, x2, y, between_b))
+                lines.append(FrameLine(x1, y, x2, y, between_b, "between"))
     return fills, lines

@@ -30,6 +30,7 @@ from atboffice.modules.writer.layout.float_anchor import (
     keep_apart,
 )
 from atboffice.modules.writer.layout.float_reflow_passes import EarlyFloats, settle_floats
+from atboffice.modules.writer.layout.note_marks import note_marks, refresh_note_marks
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
@@ -189,6 +190,7 @@ class PageRegion:
     top: float
     height: float
     columns: list[ColumnFrame] = field(default_factory=list)
+    col_sep: bool = False  # w:cols w:sep: a line in the middle of each gap between columns
 
 
 @dataclass
@@ -1327,6 +1329,7 @@ def _table_fp(table: Table, _depth: int = 0) -> Any:
         tpr.w,
         tpr.w_type,
         tpr.ind,
+        tpr.bidi_visual,
         _borders_fp(tpr.borders),
         tuple(sorted(tpr.cell_mar.items())) if tpr.cell_mar else (),
         getattr(tpr, "cell_mar_explicit", False),
@@ -1423,6 +1426,7 @@ def _doc_style_sig(doc: Document) -> Any:
             settings.get("showInsDel"),
             settings.get("showFormatting"),
         ),
+        note_marks(doc).signature(),
     )
 
 
@@ -2202,6 +2206,7 @@ class _PaginationContext:
             top=top,
             height=height,
             columns=columns,
+            col_sep=bool(sect.cols.sep) and len(columns) > 1,
         )
         if self.current_page:
             self.current_page.regions.append(region)
@@ -2248,6 +2253,7 @@ def _split_paragraph_by_hard_breaks(p: Paragraph) -> list[tuple[Paragraph, str |
             )
             if is_tail or checked:
                 sub_p._lists_checked = True
+            sub_p._is_tail = is_tail
             sub_paras.append((sub_p, it.break_type))
             cur_runs = []
         else:
@@ -2266,6 +2272,7 @@ def _split_paragraph_by_hard_breaks(p: Paragraph) -> list[tuple[Paragraph, str |
         )
         if is_tail or checked:
             sub_p._lists_checked = True
+        sub_p._is_tail = is_tail
         sub_paras.append((sub_p, None))
     return sub_paras
 
@@ -4139,6 +4146,7 @@ def paginate_document(
     if not doc.main.paras and doc.main.blocks:
         reindex(doc)
 
+    refresh_note_marks(doc)
     block_cache, style_matched = _get_block_layout_cache(doc)
 
     # Fast incremental path when prev_result + dirty_para_ids are provided and styles match

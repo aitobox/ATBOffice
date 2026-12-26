@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: The outline shows no buttons for groups inside a collapsed group (#1084).
 - **Ledger (spreadsheets)**: Captions of check boxes, buttons and other form controls have the font, size, colour and style of the file (#1085).
 - **Ledger (spreadsheets)**: While an AutoFilter is on, the row numbers it leaves are blue, as in Excel (#1086).
+- **Quire (word processor)**: Right-to-left tables show their first column at the right, and the ruler, column dragging and Insert Column follow what is shown (Epic #1087, #1088).
+- **Quire (word processor)**: Endnotes are numbered i, ii, iii unless the file says otherwise, and the text of a footnote or endnote starts with its number (#1089).
+- **Quire (word processor)**: Columns with "Line between" have the line on the page, not only in the dialog's preview (#1090).
+- **Quire (word processor)**: Paragraph borders with a shadow show it (#1091).
+- **Quire and Lectern**: The Wingdings frowning face, neutral face and raised hand show as such; the frowning face was a bullet (#1092).
+- **Quire (word processor)**: Page backgrounds with a "from center" gradient repeat across the page as in Word (#1093).
 - **Lectern (presentations)**: Undo takes back a command such as New Slide in one step; an extra "Edit" step used to come first (#1068).
 - **AI assistants (MCP)**: Saving a password-protected document from an assistant keeps it protected, and a document is found in its window even before the first command has run in it (#1067).
 

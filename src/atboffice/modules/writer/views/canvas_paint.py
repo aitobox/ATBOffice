@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
+    QPolygonF,
     QTextLayout,
     QTextOption,
     QTransform,
@@ -37,12 +38,14 @@ from atboffice.drawing.text_painter import paint_text_path
 from atboffice.modules.writer.layout.math_layout import paint_math
 from atboffice.modules.writer.layout.pagination import (
     Page,
+    PageRegion,
 )
 from atboffice.modules.writer.layout.portions import (
     PortionType,
     compute_font_metrics,
 )
 from atboffice.modules.writer.models.document import (
+    NoteRefItem,
     info,
     plen,
 )
@@ -71,7 +74,12 @@ from atboffice.modules.writer.views.line_geometry import (
     LineVisualGeometry,
     trim_trailing_blanks,
 )
-from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
+from atboffice.modules.writer.views.paragraph_frame import (
+    FrameEntry,
+    frame_shadows,
+    paragraph_frame_ops,
+    shadow_strips,
+)
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import (
     document_font_design,
@@ -87,6 +95,11 @@ _EFFECT_LENGTHS = ("width", "blur", "dist", "rad")
 
 #: How far a paragraph border can be from its text: the largest w:space, and its width (pt).
 _FRAME_REACH = 40.0
+
+#: Points of the page per pixel of o:targetscreensize, as Word 2010 tiles a background.
+_SCREEN_TILE_PT = 0.48
+#: More tiles than this across a page are not drawn.
+_MAX_SCREEN_TILES = 40
 
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
@@ -916,6 +929,12 @@ class CanvasPaintMixin:
     ) -> None:
         """Paint paragraph shading and borders (w:pBdr) behind a run of fragments."""
         left, top = page_rect.left(), page_rect.top()
+        px = self.pt_to_px(1.0)
+
+        def painted_width(border: Any) -> float:
+            pen = self._get_border_pen(border, self._zoom)
+            return pen.widthF() / px if pen is not None else 0.0
+
         for run in self._paragraph_frame_runs(fragments, x_pt, width_pt, y_pt):
             fills, lines = paragraph_frame_ops(run)
             for f in fills:
@@ -927,6 +946,10 @@ class CanvasPaintMixin:
                         self.pt_to_px(f.h),
                     ),
                     self._resolve_color(f.color),
+                )
+            for x, y, w, h in frame_shadows(lines, painted_width):
+                painter.fillRect(
+                    QRectF(left + x * px, top + y * px, w * px, h * px), Qt.GlobalColor.black
                 )
             for ln in lines:
                 pen = self._get_border_pen(ln.border, self._zoom)
@@ -1162,7 +1185,7 @@ class CanvasPaintMixin:
                     painter.restore()
                 else:
                     painter.drawText(QPointF(cur_px, po_base_px), po.text)
-                if should_spell and not po.pieces:
+                if should_spell and not po.pieces and not isinstance(po.data, NoteRefItem):
                     self._draw_spellcheck_for_text(
                         painter, font, po.text, cur_px, po_base_px, fm=fm
                     )
@@ -1279,6 +1302,8 @@ class CanvasPaintMixin:
         """
         screen = getattr(self.doc, "background_screen_size", None)
         stops = list(getattr(bg, "stops", None) or ())
+        if screen and getattr(bg, "grad_type", "lin") in ("circle", "rect"):
+            return self._paint_screen_tiles_background(painter, rect, bg, screen)
         if (
             not screen
             or getattr(bg, "kind", "") != "gradient"
@@ -1306,6 +1331,60 @@ class CanvasPaintMixin:
         grad.setColorAt(0.0, second)
         grad.setColorAt(1.0, first)
         painter.fillRect(rect, QBrush(grad))
+        return True
+
+    def _paint_screen_tiles_background(
+        self, painter: QPainter, rect: QRectF, bg: Any, screen: tuple[float, float]
+    ) -> bool:
+        """A gradient background "from center" with o:targetscreensize (#1093).
+
+        Word repeats the screen from the top left corner of the page. In each tile the colours
+        run straight from the focus to the four edges, which meet in the tile's diagonals.
+        """
+        stops = list(getattr(bg, "stops", None) or ())
+        w = self.pt_to_px(screen[0] * _SCREEN_TILE_PT)
+        h = self.pt_to_px(screen[1] * _SCREEN_TILE_PT)
+        if getattr(bg, "kind", "") != "gradient" or len(stops) < 2:
+            return False
+        if w * _MAX_SCREEN_TILES < rect.width() or h * _MAX_SCREEN_TILES < rect.height():
+            return False  # no real screen is this small
+        left, top, _right, _bottom = getattr(bg, "fill_to_rect", None) or (0.5, 0.5, 0.5, 0.5)
+        fx, fy = max(0.0, min(1.0, left)) * w, max(0.0, min(1.0, top)) * h
+        colours = []
+        for pos, name, alpha in stops:
+            colour, paper, a = QColor(name), QColor(COLOR_PAGE_PAPER), float(alpha)
+            mixed = [
+                round(c * a + p * (1.0 - a))
+                for c, p in zip(colour.getRgb()[:3], paper.getRgb()[:3])
+            ]
+            colours.append((max(0.0, min(1.0, float(pos))), QColor(*mixed)))
+
+        def brush(focus: QPointF, edge: QPointF) -> QBrush:
+            grad = QLinearGradient(focus, edge)
+            for pos, colour in colours:
+                grad.setColorAt(pos, colour)
+            return QBrush(grad)
+
+        painter.save()
+        painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        painter.setPen(Qt.PenStyle.NoPen)
+        # Without soft edges the four triangles of a tile meet without a seam.
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        for row in range(math.ceil(rect.height() / h)):
+            for column in range(math.ceil(rect.width() / w)):
+                tile = QRectF(rect.left() + column * w, rect.top() + row * h, w, h)
+                focus = QPointF(tile.left() + fx, tile.top() + fy)
+                for a, b, edge in (
+                    (tile.topLeft(), tile.topRight(), QPointF(focus.x(), tile.top())),
+                    (tile.topRight(), tile.bottomRight(), QPointF(tile.right(), focus.y())),
+                    (tile.bottomRight(), tile.bottomLeft(), QPointF(focus.x(), tile.bottom())),
+                    (tile.bottomLeft(), tile.topLeft(), QPointF(tile.left(), focus.y())),
+                ):
+                    if focus == edge:
+                        continue  # the focus is on this edge
+                    painter.setBrush(brush(focus, edge))
+                    painter.drawPolygon(QPolygonF([focus, a, b]))
+        painter.restore()
         return True
 
     def _paint_page_borders(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
@@ -1375,10 +1454,7 @@ class CanvasPaintMixin:
         borders: dict[str, Any],
         box: Callable[[float], tuple[float, float, float, float]],
     ) -> None:
-        """The black strips outside the right and bottom page borders with ``w:shadow`` (#1047).
-
-        A strip is as wide as its border and starts that far below or right of the corner.
-        """
+        """The black strips outside the right and bottom page borders with ``w:shadow`` (#1047)."""
         scale = self.pt_to_px(1.0)
 
         def shadow_width(side: str) -> float:
@@ -1394,16 +1470,7 @@ class CanvasPaintMixin:
         x0, y0, x1, y1 = box(float((borders.get("right") or borders["bottom"]).space or 0.0))
         if borders.get("bottom") is not None:
             y1 = box(float(borders["bottom"].space or 0.0))[3]
-        half_r, half_b = right_w / 2.0, bottom_w / 2.0
-        strips = []
-        if right_w:
-            strips.append((x1 + half_r, y0 + half_r, right_w, y1 + half_b - (y0 + half_r)))
-        if bottom_w:
-            # Under the right strip too, so that the corner is filled.
-            strips.append(
-                (x0 + half_b, y1 + half_b, x1 + half_r + right_w - (x0 + half_b), bottom_w)
-            )
-        for x, y, w, h in strips:
+        for x, y, w, h in shadow_strips((x0, y0, x1, y1), right_w, bottom_w):
             painter.fillRect(
                 QRectF(
                     page_rect.left() + x * scale, page_rect.top() + y * scale, w * scale, h * scale
@@ -1434,6 +1501,8 @@ class CanvasPaintMixin:
         # 2. Render Page Regions and Paragraphs/Tables
         line_no = self._first_line_number(page)
         for reg in page.regions:
+            if reg.col_sep:
+                self._paint_column_separators(painter, page_rect, page, reg)
             for col in reg.columns:
                 self._paint_paragraph_frames(
                     painter,
@@ -1486,6 +1555,27 @@ class CanvasPaintMixin:
         # 3. Render Footer if present
         if page.footer:
             self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
+
+    def _paint_column_separators(
+        self, painter: QPainter, page_rect: QRectF, page: Page, reg: PageRegion
+    ) -> None:
+        """Format > Columns > Line between: as tall as the longest column (#1090).
+
+        As in Word, a gap has its line once there is text in a column after it.
+        """
+        used = [i for i, col in enumerate(reg.columns) if col.fragments]
+        height = max((col.used_height for col in reg.columns), default=0.0)
+        if not used or height <= 0.0:
+            return
+        painter.save()
+        painter.setPen(QPen(QColor(0, 0, 0), max(1.0, self.pt_to_px(0.75))))
+        y1 = page_rect.top() + self.pt_to_px(page.body_top + reg.top)
+        y2 = y1 + self.pt_to_px(height)
+        for col, following in zip(reg.columns[: used[-1]], reg.columns[1:]):
+            middle = (col.left + col.width + following.left) / 2.0
+            x = page_rect.left() + self.pt_to_px(page.body_left + middle)
+            painter.drawLine(QPointF(x, y1), QPointF(x, y2))
+        painter.restore()
 
     def _first_line_number(self, page: Page) -> int | None:
         """Line number of ``page``'s first body line (Page Layout > Line Numbers), or None.
