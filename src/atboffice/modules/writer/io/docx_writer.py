@@ -1748,6 +1748,11 @@ class DocxWriter:
         if tbl.tbl_pr.overlap:
             ET.SubElement(tbl_pr_elem, _w("tblOverlap")).set(_w("val"), tbl.tbl_pr.overlap)
 
+        if tbl.tbl_pr.bidi_visual is not None:
+            bidi_elem = ET.SubElement(tbl_pr_elem, _w("bidiVisual"))
+            if not tbl.tbl_pr.bidi_visual:
+                bidi_elem.set(_w("val"), "0")
+
         if tbl.tbl_pr.jc and tbl.tbl_pr.jc != "left":
             jc_elem = ET.SubElement(tbl_pr_elem, _w("jc"))
             jc_elem.set(_w("val"), tbl.tbl_pr.jc)

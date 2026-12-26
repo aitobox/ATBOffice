@@ -564,7 +564,8 @@ class CanvasEditingMixin:
             return
         tbl = ctx["tbl"]
         c_idx = ctx["col_idx"]
-        insert_cols(tbl, c_idx, count=1, left=left)
+        # Left as shown: a w:bidiVisual table runs from right to left.
+        insert_cols(tbl, c_idx, count=1, left=left != bool(tbl.tbl_pr.bidi_visual))
         self._on_formatting_applied()
 
     @_undoable("删除行")

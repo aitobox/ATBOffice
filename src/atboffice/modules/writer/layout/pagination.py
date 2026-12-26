@@ -1327,6 +1327,7 @@ def _table_fp(table: Table, _depth: int = 0) -> Any:
         tpr.w,
         tpr.w_type,
         tpr.ind,
+        tpr.bidi_visual,
         _borders_fp(tpr.borders),
         tuple(sorted(tpr.cell_mar.items())) if tpr.cell_mar else (),
         getattr(tpr, "cell_mar_explicit", False),

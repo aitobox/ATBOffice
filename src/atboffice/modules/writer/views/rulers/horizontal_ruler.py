@@ -743,7 +743,8 @@ class HorizontalRuler(QWidget):
         tbl = _current_table(canvas) if canvas is not None else None
         if canvas is None or tbl is None or abs(delta_pt) < 0.5:
             return
-        grid = tbl.grid
+        rtl = bool(tbl.tbl_pr.bidi_visual)
+        grid = tbl.grid[::-1] if rtl else tbl.grid  # the boundaries count from the left
         n = len(grid)
         if not 0 <= idx <= n:
             return
@@ -760,6 +761,8 @@ class HorizontalRuler(QWidget):
                 d = max(min_w - grid[idx - 1], min(delta_pt, grid[idx] - min_w))
                 grid[idx - 1] = round(grid[idx - 1] + d, 2)
                 grid[idx] = round(grid[idx] - d, 2)
+            if rtl:
+                tbl.grid[:] = grid[::-1]
             return True
 
         canvas.run_undoable(move, safe_tr("调整表格大小"))

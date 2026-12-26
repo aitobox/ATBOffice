@@ -165,7 +165,8 @@ def hit_test_internal_border(
 
     other = None
     if side in ("left", "right"):
-        adj_col = c0 - 1 if side == "left" else c0 + span
+        before = "right" if table.tbl_pr.bidi_visual else "left"
+        adj_col = c0 - 1 if side == before else c0 + span
         if adj_col < 0 or adj_col >= len(table.grid):
             return None
         other = next((e for e in m[ri] if e.col_idx <= adj_col < e.col_idx + e.span), None)
@@ -303,7 +304,7 @@ def handle_table_tool_release(canvas: WriterCanvasView, event: QMouseEvent) -> b
         else:
             mid_x_vp = (min(start_vp.x(), end_vp.x()) + max(start_vp.x(), end_vp.x())) / 2.0
             rel = (mid_x_vp - rect_vp.left()) / max(1.0, rect_vp.width())
-            frac = max(0.1, min(0.9, rel))
+            frac = max(0.1, min(0.9, 1.0 - rel if tbl.tbl_pr.bidi_visual else rel))
             xs = [0.0]
             for w in tbl.grid:
                 xs.append(xs[-1] + w)

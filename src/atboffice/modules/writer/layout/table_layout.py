@@ -592,6 +592,7 @@ def _layout_table_impl(
         col_xs.append(col_xs[-1] + w)
 
     table_width = col_xs[-1]
+    rtl = table.tbl_pr.bidi_visual is True  # w:bidiVisual: the first column is rightmost
     cell_mar = style_props["cell_mar"]
     mar_l = float(cell_mar.get("l", 5.4))
     mar_r = float(cell_mar.get("r", 5.4))
@@ -758,6 +759,11 @@ def _layout_table_impl(
                 num_cols=num_cols,
                 cond_borders=cs["borders"],
             )
+            if rtl:  # "left" is the side a row starts from
+                resolved_bds["left"], resolved_bds["right"] = (
+                    resolved_bds["right"],
+                    resolved_bds["left"],
+                )
 
             own_va = entry.cell.tc_pr.v_align or "top"
             if getattr(entry.cell.tc_pr, "v_align_explicit", False) or own_va != "top":
@@ -769,7 +775,7 @@ def _layout_table_impl(
                 cell=entry.cell,
                 col_idx=c0,
                 row_idx=r_idx,
-                x=col_xs[c0],
+                x=table_width - col_xs[c1] if rtl else col_xs[c0],
                 y=0.0,
                 width=cell_w,
                 height=total_h,
