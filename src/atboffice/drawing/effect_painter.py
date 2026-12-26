@@ -1,0 +1,185 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Paints the glow and reflection that :mod:`effect_list` keeps as markup (#1034)."""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
+from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath
+
+from atboffice.drawing.dml import first_color
+from atboffice.drawing.dml_painter import blur_qimage, paint_blurred_path_effect
+from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
+
+_EMU_PER_PT = 12700.0
+_THEME_NAMES = ("tx1", "tx2", "bg1", "bg2", "dk1", "dk2", "lt1", "lt2", "hlink", "folHlink")
+_THEME_NAMES += tuple(f"accent{i}" for i in range(1, 7))
+#: The most pixels a side of a reflection is drawn with.
+_MAX_SIDE = 1600.0
+
+#: Turns a theme colour's name into the colour the document gives it.
+ColorOf = Callable[[str], QColor]
+
+
+@dataclass(frozen=True)
+class Reflection:
+    """An ``a:reflection`` straight below its object; lengths in points, shares from 0 to 1."""
+
+    start: float  # opacity where the reflection begins
+    end: float  # opacity where it ends
+    begin_at: float  # the shares of the object's height between which it fades
+    end_at: float
+    dist: float
+    blur: float
+    height: float  # of the mirrored object, as a share of its own
+    turns_with_shape: bool
+
+
+def _element(effects: Mapping[str, str] | None, name: str) -> Any | None:
+    xml = (effects or {}).get(name)
+    if not xml:
+        return None
+    try:
+        return ET.fromstring(xml)
+    except (ET.ParseError, TypeError, ValueError):
+        logger.warning("Unreadable effect %r is not painted", name)
+        return None
+
+
+def reflection_of(effects: Mapping[str, str] | None) -> Reflection | None:
+    """The reflection in ``effects``, or None without a visible one.
+
+    Only a mirror image below the object is painted, which is all the Office dialogs make.
+    """
+    el = _element(effects, "reflection")
+    if el is None:
+        return None
+
+    def share(name: str, default: float) -> float:
+        value = float(el.get(name, default * 100000.0)) / 100000.0
+        return max(0.0, min(1.0, value))
+
+    try:
+        height = -float(el.get("sy", "100000")) / 100000.0
+        angle = float(el.get("dir", "0")) / 60000.0
+        found = Reflection(
+            start=share("stA", 1.0),
+            end=share("endA", 0.0),
+            begin_at=share("stPos", 0.0),
+            end_at=share("endPos", 1.0),
+            dist=float(el.get("dist", "0")) / _EMU_PER_PT,
+            blur=float(el.get("blurRad", "0")) / _EMU_PER_PT,
+            height=height,
+            turns_with_shape=el.get("rotWithShape", "1") not in ("0", "false"),
+        )
+    except ValueError:
+        logger.warning("A reflection with unreadable values is not painted")
+        return None
+    below = abs(angle - 90.0) < 1.0 or found.dist == 0.0
+    visible = found.start > 0.0 and found.end_at > found.begin_at and 0.0 < height <= 4.0
+    return found if below and visible else None
+
+
+def glow_of(effects: Mapping[str, str] | None, color_of: ColorOf) -> tuple[QColor, float] | None:
+    """The colour and radius (points) of the glow in ``effects``."""
+    el = _element(effects, "glow")
+    if el is None:
+        return None
+    try:
+        radius = float(el.get("rad", "0")) / _EMU_PER_PT
+    except ValueError:
+        return None
+    theme = {name: color_of(name).name().upper() for name in _THEME_NAMES}
+    found = first_color(el, theme)
+    if radius <= 0.0 or found is None:
+        return None
+    color = QColor(found[0])
+    color.setAlphaF(max(0.0, min(1.0, float(found[1]))))
+    return color, radius
+
+
+def paint_glow(painter: QPainter, path: QPainterPath, color: QColor, radius: float) -> None:
+    """A soft halo of ``radius`` round ``path``."""
+    paint_blurred_path_effect(
+        painter, path, color, radius * 0.5, pen_width_px=0.0, expand_px=max(0.5, radius * 0.75)
+    )
+
+
+def _device_scale(painter: QPainter) -> float:
+    matrix = painter.deviceTransform()
+    return math.sqrt(abs(matrix.determinant())) or 1.0
+
+
+def paint_reflection(
+    painter: QPainter,
+    bounds: QRectF,
+    spec: Reflection,
+    draw: Callable[[QPainter], None],
+    base: float | None = None,
+) -> None:
+    """The mirror image of what ``draw`` paints inside ``bounds``, fading out below it.
+
+    ``base`` is the line it is mirrored on, the bottom of ``bounds`` when left out: the
+    baseline of a line of text.
+    """
+    base = bounds.bottom() if base is None else base
+    height = base - bounds.top()  # the fade runs over what stands above the base line
+    if bounds.width() <= 0.0 or height <= 0.0:
+        return
+    shown = min(bounds.height(), height * spec.end_at)
+    # Room for the blur, which would be cut off at the edge of the picture.
+    pad = math.ceil(spec.blur * 2.0) + 1.0
+    size = QSizeF(bounds.width() + 2 * pad, shown * spec.height + 2 * pad)
+    scale = min(
+        max(1.0, min(4.0, _device_scale(painter))),
+        _MAX_SIDE / max(size.width(), size.height()),
+    )
+    image = QImage(
+        max(1, math.ceil(size.width() * scale)),
+        max(1, math.ceil(size.height() * scale)),
+        QImage.Format.Format_ARGB32_Premultiplied,
+    )
+    if image.isNull():
+        return
+    image.fill(Qt.GlobalColor.transparent)
+    canvas = QPainter(image)
+    canvas.setRenderHints(painter.renderHints())
+    canvas.scale(scale, scale)
+    canvas.save()
+    # The base line lands ``pad`` below the top of the picture, the object upside down under it.
+    canvas.translate(pad - bounds.left(), pad)
+    canvas.scale(1.0, -spec.height)
+    canvas.translate(0.0, -base)
+    draw(canvas)
+    canvas.restore()
+    span = height * spec.height
+    fade = QLinearGradient(QPointF(0.0, pad), QPointF(0.0, pad + span))
+    fade.setColorAt(0.0, QColor.fromRgbF(0.0, 0.0, 0.0, spec.start))
+    fade.setColorAt(spec.begin_at, QColor.fromRgbF(0.0, 0.0, 0.0, spec.start))
+    fade.setColorAt(spec.end_at, QColor.fromRgbF(0.0, 0.0, 0.0, spec.end))
+    if spec.end_at < 1.0:
+        fade.setColorAt(min(1.0, spec.end_at + 1e-4), QColor(0, 0, 0, 0))
+    canvas.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    # Past the edges, or the last row of pixels would be faded only in part.
+    canvas.fillRect(QRectF(-1.0, -1.0, size.width() + 4.0, size.height() + 4.0), fade)
+    canvas.end()
+    if spec.blur > 0.0:
+        image = blur_qimage(image, spec.blur * scale * 0.5)
+    corner = QPointF(bounds.left() - pad, base + spec.dist - pad)
+    target = QRectF(corner, QSizeF(image.width() / scale, image.height() / scale))
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    painter.drawImage(target, image)
+    painter.restore()
+
+
+__all__ = ["Reflection", "glow_of", "paint_glow", "paint_reflection", "reflection_of"]

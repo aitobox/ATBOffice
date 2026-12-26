@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # Ensure QT offscreen platform is set before any PySide6 import
@@ -36,6 +37,8 @@ from atboffice.modules.spreadsheet.models.excel_units import set_screen_scale
 LAST_DIALOG_ERROR: str | None = None
 
 FIT_ATTEMPTS = 8
+# Well inside the 60 s a Tier-2 capture may take.
+FONT_WAIT_SECONDS = 20.0
 
 
 def resolve_capture_widget(window: object, app_name: str, region: str) -> object:
@@ -136,6 +139,24 @@ def drain_event_loop(iterations: int = 5) -> None:
         app.processEvents()
 
 
+def wait_for_embedded_fonts(window: object, limit: float = FONT_WAIT_SECONDS) -> bool:
+    """Let the large fonts of a deck arrive before its picture is taken.
+
+    False when they are not there after ``limit`` seconds; the picture is taken all the same.
+    """
+    view = getattr(window, "presentation_view", None)
+    props = getattr(getattr(view, "presentation", None), "props", None) or {}
+    fonts = props.get("_embedded_fonts")
+    deadline = time.monotonic() + limit
+    while fonts is not None and fonts.pending:
+        if time.monotonic() > deadline:
+            return False
+        drain_event_loop(1)
+        time.sleep(0.02)
+    drain_event_loop(3)
+    return True
+
+
 def capture_single_document(
     target: DocumentTarget,
     out_dir: Path,
@@ -206,6 +227,9 @@ def capture_single_document(
             # The Excel baseline is taken at 100 %, whatever zoom the file was saved at.
             window.spreadsheet_view.zoom_reset()
             drain_event_loop(3)
+
+        if target.app == "powerpoint" and not wait_for_embedded_fonts(window):
+            print("Embedded fonts are still being unpacked", file=sys.stderr)
 
         target_size = baseline_target_size(baseline_dir, target.app, target.file, region)
         if target_size is not None:

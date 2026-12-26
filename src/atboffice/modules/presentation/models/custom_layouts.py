@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.presentation.models.shape import Fill, Shape
+from atboffice.modules.presentation.models.text import TextBody
 
 #: Every custom layout's key starts with this; no built-in key does.
 CUSTOM_PREFIX = "custom:"
@@ -57,6 +58,9 @@ class CustomLayout:
     decorations: list[Shape] = field(default_factory=list)
     hides_master: bool = False
     bg: Fill | None = None
+    #: The empty text body a layout loaded from a file gives a placeholder, by type and idx:
+    #: paragraph formatting and ``prompt_run``. It comes from the file and is not saved (#1033).
+    prompts: dict[tuple[str, int], TextBody] = field(default_factory=dict, compare=False)
 
     def frame(self, ph_type: str, idx: int) -> dict[str, Any] | None:
         return next((f for f in self.frames if f["type"] == ph_type and f["idx"] == idx), None)

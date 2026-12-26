@@ -46,6 +46,10 @@ _STACKED_STEP = 1.2
 _STACKED_LATIN_STEP = 1.43
 _STACKED_COLUMN_STEP = 1.43
 _MIN_SCALE = 0.25
+# In ``eaVert`` PowerPoint 2010 lays curly quotes on their side like Latin text, about half a
+# character long (#1031); it does not turn them into corner brackets.
+_CURLY_QUOTES = frozenset("“”‘’")
+_QUOTE_STEP = 0.5
 
 
 @dataclass(frozen=True)
@@ -131,7 +135,11 @@ def _run_cells(
     cells = []
     for ch in text:
         latin_ch = lies_sideways(ch)
-        if sideways and latin_ch:
+        if sideways and ch in _CURLY_QUOTES:
+            # East Asian faces give a quote a full character with the mark in one half of it.
+            advance = min(latin_fm.horizontalAdvance(ch), size * _QUOTE_STEP)
+            cells.append(_Cell(ch, latin, color, max(0.5, advance + spc), size, True))
+        elif sideways and latin_ch:
             step = max(0.5, latin_fm.horizontalAdvance(ch) + spc)
             cells.append(_Cell(ch, latin, color, step, size, True, True))
         else:
@@ -288,6 +296,10 @@ def _paint_cell(painter: QPainter, cell: _Cell, box: QRectF) -> None:
     painter.translate(box.center())
     painter.rotate(90.0)
     lying = QRectF(-box.height() / 2.0, -box.width() / 2.0, box.height(), box.width())
+    if cell.sideways and cell.text in _CURLY_QUOTES:
+        fm = QFontMetricsF(cell.font)
+        ink = fm.tightBoundingRect(glyph)
+        lying.translate(fm.horizontalAdvance(glyph) / 2.0 - ink.center().x(), 0.0)
     flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip
     painter.drawText(lying, flags, glyph)
     painter.restore()

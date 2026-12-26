@@ -495,6 +495,17 @@ class PptxThemeParserMixin:
 
         return fill, line, font_color, font_type
 
+    def _theme_name(self, theme_path: str) -> str:
+        """The name a theme shows to people ("Office Theme"); "" when it has none (#1035)."""
+        if not theme_path or not self.package.has_part(theme_path):
+            return ""
+        try:
+            root = ET.fromstring(self.package.read_part(theme_path))
+        except ET.ParseError:
+            logger.warning("Theme %s has no readable name", theme_path)
+            return ""
+        return " ".join((_get_attr(root, "name") or "").split())
+
     def _load_theme_fonts(self, theme_path: str) -> tuple[str | None, str | None]:
         """Extract major (title) and minor (body) font typefaces from theme XML."""
         if theme_path in self._theme_fonts:

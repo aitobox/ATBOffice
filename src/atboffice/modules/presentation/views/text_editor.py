@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import logging
 import math
@@ -57,6 +58,11 @@ from atboffice.modules.presentation.models.text import (
 )
 from atboffice.modules.presentation.views.equation_paint import paint_equations
 from atboffice.modules.presentation.views.tab_stops import qt_tab_positions, settle_decimal_tabs
+from atboffice.modules.presentation.views.text_effects import (
+    has_text_effects,
+    paint_text_effects,
+    tag_text_effects,
+)
 from atboffice.modules.presentation.views.text_spacing import (
     apply_letter_spacing,
     distribute_lines,
@@ -1282,6 +1288,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     prefix = f"{bu_prefix}\t"
 
                 display_text = evaluate_field_text(run, slide_index, presentation)
+                tag_text_effects(char_fmt, run.effects)
                 cursor.insertText(prefix + display_text, char_fmt)
                 run_key = _run_shadow_key(run) if getattr(run, "shadow", False) else None
                 for key, (fx, _ldoc, layer_cursor) in shadow_layers.items():
@@ -1320,9 +1327,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         if ink_pad and all(stand_in_scale(r.font_ea or r.font) < 1.0 for r in inked):
             x_shift += ink_pad
 
+        glows = has_text_effects(doc)
+
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
         ) -> None:
+            effects = glows and target_doc is doc
             painter.save()
             if rotated_vert:
                 if text_body.wrap:
@@ -1339,6 +1349,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     dy = max(0.0, layout_h - doc_h)
                 painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
                 draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
+                if effects:
+                    paint_text_effects(painter, target_doc, color_resolver)
                 target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(layout_h, doc_h)))
                 paint_custom_underlines(painter, target_doc)
                 painter.restore()
@@ -1360,6 +1372,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     painter.translate(
                         text_rect.x() + col_x + dx, text_rect.y() - c * col_h + dy_off
                     )
+                    if effects:
+                        paint_text_effects(painter, target_doc, color_resolver)
                     target_doc.drawContents(painter, QRectF(0.0, c * col_h, col_w, col_h))
                     paint_custom_underlines(painter, target_doc)
                     painter.restore()
@@ -1380,6 +1394,17 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 draw_w = avail_w if text_body.wrap else max(avail_w, target_doc.size().width())
                 # A face taller than its line (#976) keeps the tops of its capitals.
                 rise = _first_line_rise(target_doc)
+                if effects:
+                    painter.save()
+                    # What hangs below the last line may leave the box; rows past it do not show.
+                    painter.setClipping(False)
+                    paint_text_effects(
+                        painter,
+                        target_doc,
+                        color_resolver,
+                        max(avail_h, 0.0) if text_body.wrap else math.inf,
+                    )
+                    painter.restore()
                 target_doc.drawContents(
                     painter,
                     QRectF(-spill, -rise, draw_w + 2 * spill, max(avail_h, doc_h) + rise),
@@ -1587,7 +1612,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             cursor.block().setUserState(level)
 
             # Runs
-            runs = para.runs if para.runs else [TextRun()]
+            runs = para.runs if para.runs else [self._starting_run(tb)]
             for run in runs:
                 char_fmt = QTextCharFormat()
                 family = run.font or "Tahoma"
@@ -1654,6 +1679,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         # Set caret at end
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.setTextCursor(cursor)
+
+    def _starting_run(self, text_body: TextBody) -> TextRun:
+        """The format typing starts in: an empty placeholder has the style of its prompt."""
+        prompt = text_body.prompt_run if text_body.is_empty() else None
+        if prompt is not None:
+            return dataclasses.replace(prompt, text="", field=None, link=None, math=None)
+        return TextRun(color=self.shape_item.light_placeholder_color())
 
     def to_text_body(self) -> TextBody:
         """Convert QTextDocument contents back to an ATBOffice TextBody model."""

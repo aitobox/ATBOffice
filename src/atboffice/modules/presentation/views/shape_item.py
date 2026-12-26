@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import math
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import shiboken6
@@ -38,6 +39,7 @@ from atboffice.drawing.dml_painter import (
     paint_dml_arrow_heads,
     stroke_dml_path,
 )
+from atboffice.drawing.effect_painter import Reflection, paint_reflection, reflection_of
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.drawing.preset_geometries.action_buttons import (
     ACTION_BUTTON_GEOMETRIES,
@@ -123,6 +125,9 @@ TABLE_GRIDLINE_COLOR = QColor(128, 128, 128)
 
 # Edit-view outline of an empty placeholder (original: 1px dashed rgba(90,90,90,.75)).
 PLACEHOLDER_OUTLINE_COLOR = QColor(90, 90, 90, 191)
+
+# The share of an empty placeholder's prompt an object has to cover to hide it.
+_HIDING_SHARE = 0.25
 
 # Placeholder types PROMPTS does not list fall back to the body prompt.
 _DEFAULT_PROMPT = "Click to add text"
@@ -605,6 +610,25 @@ class ShapeGraphicsItem(QGraphicsObject):
                 else:
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset))
+            reflection = reflection_of(self.model.effects)
+            if reflection is not None:
+                frame = QPainterPath()
+                frame.addRect(QRectF(0.0, 0.0, w, h))
+                outline = clip_path if clip_path is not None and not clip_path.isEmpty() else frame
+
+                def mirrored_picture(canvas: QPainter) -> None:
+                    canvas.setClipPath(outline)
+                    self._paint_media_or_image(canvas, w, h)
+
+                self._paint_reflection(
+                    painter,
+                    outline,
+                    QPen(Qt.PenStyle.NoPen),
+                    reflection,
+                    mirrored_picture,
+                    QPointF(w / 2.0, h / 2.0),
+                    self.model,
+                )
             if self.isSelected():
                 sel_pen = QPen(QColor(0, 120, 215, 180), 1.0, Qt.PenStyle.DashLine)
                 painter.setPen(sel_pen)
@@ -741,6 +765,21 @@ class ShapeGraphicsItem(QGraphicsObject):
         if not self.is_editing_text and self.model.text and self.model.text.plain_text.strip():
             self._paint_text(painter, w, h)
 
+        reflection = reflection_of(self.model.effects)
+        if reflection is not None and has_visible_body and not empty_ph:
+
+            def mirrored(canvas: QPainter) -> None:
+                self._paint_fill_and_line(canvas, path, w, h, fill_obj, line_pen)
+                if line_obj is not None and (line_obj.head or line_obj.tail):
+                    self._paint_line_ends(canvas, path, line_obj, line_pen)
+                text = self.model.text
+                if text and text.plain_text.strip() and not self.is_editing_text:
+                    self._paint_text(canvas, w, h)
+
+            self._paint_reflection(
+                painter, path, line_pen, reflection, mirrored, QPointF(w / 2.0, h / 2.0), self.model
+            )
+
         # 3b. Edit view: prompt text and dashed outline for an empty placeholder
         if empty_ph and show_prompts:
             if not self.is_editing_text:
@@ -780,6 +819,37 @@ class ShapeGraphicsItem(QGraphicsObject):
                     painter.setBrush(QBrush(QColor(255, 255, 255)))
                 painter.drawEllipse(dot_rect)
             painter.restore()
+
+    @staticmethod
+    def _paint_reflection(
+        painter: QPainter,
+        path: QPainterPath,
+        pen: QPen,
+        spec: Reflection,
+        draw: Callable[[QPainter], None],
+        center: QPointF,
+        shape: Shape,
+    ) -> None:
+        """The ``a:reflection`` of a shape whose outline is ``path`` (#1034)."""
+        half = pen.widthF() / 2.0 if pen.style() != Qt.PenStyle.NoPen else 0.0
+        bounds = path.boundingRect().adjusted(-half, -half, half, half)
+        turn = float(shape.rot or 0.0)
+        painter.save()
+        if turn and not spec.turns_with_shape:
+            # The reflection stays below a turned shape: mirror the turned picture.
+            turned = QTransform().translate(center.x(), center.y()).rotate(turn)
+            turned.translate(-center.x(), -center.y())
+            upright = draw
+
+            def draw_turned(canvas: QPainter) -> None:
+                canvas.setTransform(turned, True)
+                upright(canvas)
+
+            painter.setTransform(turned.inverted()[0], True)
+            bounds = turned.mapRect(bounds)
+            draw = draw_turned
+        paint_reflection(painter, bounds, spec, draw)
+        painter.restore()
 
     def _current_design(self) -> Any:
         """Return the active DesignTemplate for this item's slide, if any."""
@@ -988,8 +1058,9 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _is_covered_by_content(self) -> bool:
         """True when an object stacked above (a chart, picture, table, ...) hides this one.
 
-        It counts once the object covers most of the placeholder or touches its prompt:
+        It counts once the object covers most of the placeholder or a good part of its prompt:
         the prompt and dashed frame would only show around it, or through it, as clutter.
+        PowerPoint keeps a prompt that an object only touches (#1033).
         """
         scene = self.scene()
         if scene is None:
@@ -1013,7 +1084,10 @@ class ShapeGraphicsItem(QGraphicsObject):
             if over.width() * over.height() >= 0.5 * area:
                 return True
             body = item.mapRectToScene(QRectF(0.0, 0.0, item.model.w, item.model.h))
-            if prompt is not None and not item.model.is_connector and body.intersects(prompt):
+            if prompt is None or item.model.is_connector:
+                continue
+            hit = body.intersected(prompt)
+            if hit.width() * hit.height() >= _HIDING_SHARE * prompt.width() * prompt.height():
                 return True
         return False
 
@@ -1031,7 +1105,33 @@ class ShapeGraphicsItem(QGraphicsObject):
         ph = self.model.placeholder
         prompt = build_prompt_body(self.model.text, ph.type if ph else None)
         if prompt is not None:
+            for run in (r for p in prompt.paragraphs for r in p.runs):
+                if run.color is None and run.grad is None:
+                    run.color = self._placeholder_text_color()
             self._paint_text(painter, w, h, text_body=prompt, use_autofit_cache=False)
+
+    def _placeholder_text_color(self) -> str:
+        """The colour the master gives text in a placeholder of this kind (#1033)."""
+        kind = self.model.placeholder.type if self.model.placeholder else ""
+        bucket = "title" if kind in ("title", "ctrTitle") else "body"
+        styles = getattr(self._design(), "text_styles", None) or {}
+        levels = styles.get(kind) or styles.get(bucket)
+        first: Any = None
+        if isinstance(levels, dict):
+            first = levels.get(0) or levels.get("0")
+        elif isinstance(levels, list) and levels:
+            first = levels[0]
+        if not isinstance(first, dict):
+            first = {"rPr": getattr(first, "r_pr", None)}
+        color = first.get("color") or (first.get("rPr") or {}).get("color")
+        return color if isinstance(color, str) and color else "tx1"
+
+    def light_placeholder_color(self) -> str | None:
+        """:meth:`_placeholder_text_color` where it is light, for a dark slide; else None."""
+        if self.model.placeholder is None:
+            return None
+        color = self._placeholder_text_color()
+        return color if self._resolve_color(color).lightness() > 128 else None
 
     def _paint_text(
         self,
@@ -1887,6 +1987,26 @@ class ShapeGraphicsItem(QGraphicsObject):
                     and (line_obj.head or line_obj.tail)
                 ):
                     self._paint_line_ends(painter, path, line_obj, line_pen)
+
+                kid_reflection = reflection_of(kid.effects) if kid_has_body else None
+                if kid_reflection is not None:
+
+                    def mirrored_kid(
+                        canvas: QPainter,
+                        kid: Shape = kid,
+                        path: QPainterPath = path,
+                        kid_fill: Any = kid_fill,
+                        line_pen: QPen = line_pen,
+                        size: tuple[float, float] = (kw, kh),
+                    ) -> None:
+                        self._paint_fill_and_line(
+                            canvas, path, *size, kid_fill, line_pen, shape_model=kid
+                        )
+
+                    center = QPointF(kw / 2.0, kh / 2.0)
+                    self._paint_reflection(
+                        painter, path, line_pen, kid_reflection, mirrored_kid, center, kid
+                    )
 
                 if kid.text and not kid.text.is_empty():
                     from atboffice.modules.presentation.views.text_editor import (

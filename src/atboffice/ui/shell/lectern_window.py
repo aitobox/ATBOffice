@@ -3720,7 +3720,11 @@ class LecternWindow(BaseOfficeWindow):
             return
         design = pres.get_design_for_slide(getattr(ws, "current_slide", None))
         name = getattr(design, "name", "") or ""
-        label.setText(safe_tr(name) if name else safe_tr("默认设计模板"))
+        shown = safe_tr(name) if name else safe_tr("默认设计模板")
+        # A file may give its theme any name; a long one must not widen the window (#1035).
+        text = label.fontMetrics().elidedText(shown, Qt.TextElideMode.ElideRight, 240)
+        label.setText(text)
+        label.setToolTip(shown if text != shown else "")
 
     def _sync_ruler_check(self) -> None:
         """View > Ruler shows whether the slide rulers are actually visible."""

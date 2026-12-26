@@ -14,9 +14,11 @@ from __future__ import annotations
 import logging
 import re
 import struct
+import sys
 import threading
 import weakref
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,6 +38,10 @@ _GUID = re.compile(r"[0-9a-f]{8}-?(?:[0-9a-f]{4}-?){3}[0-9a-f]{12}", re.IGNORECA
 #: Compressed fonts up to this many bytes together are unpacked while the document opens;
 #: more would hold up the window (about a second for each megabyte).
 _AT_ONCE = 512 * 1024
+#: Larger ones wait this long, so that the document is read and on the screen first.
+_SETTLE_MS = 500
+#: How long the unpacking thread may hold up the window at a time (Python's default is 5 ms).
+_TURN_SECONDS = 0.0002
 
 
 def _is_eot(data: bytes) -> bool:
@@ -116,6 +122,34 @@ def _forget(keys: list[str]) -> None:
     _to_release.extend(keys)
     if keys and _in_gui_thread() and not QCoreApplication.closingDown():
         QTimer.singleShot(0, release_pending_fonts)
+
+
+_turns = threading.Lock()
+_turns_taken = 0
+_usual_turn = 0.0
+
+
+@contextmanager
+def _short_turns() -> Iterator[None]:
+    """Let the window interrupt this thread often.
+
+    Unpacking is plain Python. The window needs the interpreter back after nearly every call
+    into Qt and would wait a full turn each time, which made a deck open many times slower
+    (#1032).
+    """
+    global _turns_taken, _usual_turn
+    with _turns:
+        if _turns_taken == 0:
+            _usual_turn = sys.getswitchinterval()
+            sys.setswitchinterval(min(_TURN_SECONDS, _usual_turn))
+        _turns_taken += 1
+    try:
+        yield
+    finally:
+        with _turns:
+            _turns_taken -= 1
+            if _turns_taken == 0:
+                sys.setswitchinterval(_usual_turn)
 
 
 class _Relay(QObject):
@@ -203,13 +237,23 @@ class EmbeddedFonts:
         relay, owner = _relay, weakref.ref(self)
 
         def work() -> None:
-            fonts = [(s, s.decode()) for s in sources if owner() is not None]
+            with _short_turns():
+                fonts = [(s, s.decode()) for s in sources if owner() is not None]
             try:
                 relay.unpacked.emit(owner, fonts)
             except RuntimeError:
                 logger.debug("The application closed before its fonts were unpacked")
 
-        threading.Thread(target=work, name="embedded-fonts", daemon=True).start()
+        def start() -> None:
+            target = owner()
+            if target is None:
+                return
+            if target._released:
+                target._pending = False
+                return
+            threading.Thread(target=work, name="embedded-fonts", daemon=True).start()
+
+        QTimer.singleShot(_SETTLE_MS, relay, start)
 
     def _finish(self, fonts: list[tuple[FontSource, bytes | None]]) -> None:
         self._pending = False
