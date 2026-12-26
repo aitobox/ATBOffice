@@ -60,7 +60,7 @@ _LOOK = (
     "dataTable",
     "dataTableKeys",
 )
-_SERIES_LOOK = ("color", "line", "marker", "smooth", "fill")
+_SERIES_LOOK = ("color", "line", "marker", "smooth", "fill", "plot", "secondary")
 _AXIS_OWN = ("title", "titleTx", "min", "max")
 
 

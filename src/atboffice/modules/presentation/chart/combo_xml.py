@@ -99,6 +99,13 @@ def secondary_value_axis(plot: Any, groups: Sequence[Any], secondary: Sequence[b
     return next((ax for ax in plot.findall("c:valAx", _NS) if _val(ax, "c:axId") in ids), None)
 
 
+def plain_line_group(group: Any) -> bool:
+    """Whether the lines of a group have no markers unless a series names its own."""
+    marker = group.find("c:marker", _NS)
+    shown = marker is not None and marker.get("val", "1") in ("1", "true")
+    return group_kind(group) == "line" and not shown
+
+
 def line_props_xml(s: SeriesData) -> str:
     """``c:spPr`` of a line series: its colour and width belong to the outline."""
     spec = s.line or {}
@@ -111,14 +118,19 @@ def line_props_xml(s: SeriesData) -> str:
     return f"<c:spPr><a:ln{width}>{fill}</a:ln></c:spPr>"
 
 
-def _group_xml(kind: str, series: str, spacing: tuple[str, str], axes: tuple[int, int]) -> str:
+def _group_xml(
+    kind: str, series: str, spacing: tuple[str, str], axes: tuple[int, int], joins: str
+) -> str:
     ids = "".join(f'<c:axId val="{i}"/>' for i in axes)
     if kind == "line":
-        return f'<c:lineChart><c:grouping val="standard"/>{series}{ids}</c:lineChart>'
+        return (
+            f'<c:lineChart><c:grouping val="standard"/>{series}{joins}<c:marker val="1"/>{ids}'
+            "</c:lineChart>"
+        )
     grouping = next((g for g, end in _SUFFIX.items() if kind.endswith(end)), "")
     if kind.startswith("area"):
         grouping = grouping or "standard"
-        return f'<c:areaChart><c:grouping val="{grouping}"/>{series}{ids}</c:areaChart>'
+        return f'<c:areaChart><c:grouping val="{grouping}"/>{series}{joins}{ids}</c:areaChart>'
     gap = spacing[1] if grouping else spacing[0]
     grouping = grouping or "clustered"
     return (
@@ -133,20 +145,32 @@ def combo_plot_xml(
     spacing: tuple[str, str],
     *,
     secondary_deleted: bool = False,
+    joins: tuple[tuple[bool, str] | None, str] = (None, ""),
 ) -> tuple[str, str]:
     """The chart groups of a mixed chart and its secondary axes ("" without any).
 
-    ``spacing`` is the gap and overlap markup of side by side and of stacked columns.
+    ``spacing`` is the gap and overlap markup of side by side and of stacked columns, and
+    ``joins`` the group that has drop lines and the like with their markup.
     """
+    # Without a series on the primary axes, the only axes in use are the primary ones.
+    any_primary = any(not s.secondary for s in series)
     groups: dict[tuple[bool, str], str] = {}
     for s, xml in zip(series, ser_xmls, strict=True):
         key = (s.secondary, s.plot_kind())
         groups[key] = groups.get(key, "") + xml
+    if not groups:  # a plot area needs a chart type, even an empty one
+        groups[False, "col"] = ""
     plot = "".join(
-        _group_xml(kind, groups[second, kind], spacing, SECONDARY_AXES if second else PRIMARY_AXES)
+        _group_xml(
+            kind,
+            groups[second, kind],
+            spacing,
+            SECONDARY_AXES if second and any_primary else PRIMARY_AXES,
+            joins[1] if joins[0] == (second, kind) else "",
+        )
         for second, kind in sorted(groups, key=lambda key: key[0])
     )
-    if not any(second for second, _kind in groups):
+    if not any_primary or not any(second for second, _kind in groups):
         return plot, ""
     cat, val = SECONDARY_AXES
     return plot, (

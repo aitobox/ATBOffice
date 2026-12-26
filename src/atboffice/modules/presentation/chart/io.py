@@ -32,6 +32,7 @@ from atboffice.modules.presentation.chart.combo_xml import (
     group_kind,
     line_props_xml,
     modelled_groups,
+    plain_line_group,
     secondary_groups,
     secondary_value_axis,
     stored_plot,
@@ -224,7 +225,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         if kind in ("pie", "doughnut") and s.expl:
             sp_pr += f'<c:explosion val="{round(s.expl)}"/>'
         points = "" if kind == "surface" else point_colors_xml(s.point_colors) + labels_xml(c, s)
-        points += analysis_xml(c, s)
+        points += analysis_xml(replace(c, kind=s.plot_kind()) if kind == "combo" else c, s)
         if kind in ("scatter", "bubble"):
             xs = s.xs or [float(k + 1) for k in range(len(s.vals))]
             x_xml = val_xml(xs, tag="c:xVal")
@@ -386,11 +387,13 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_axis}</c:plotArea>"
     elif kind == "combo":
+        joined = c.joined_plot()
         plot_type, sec_axes = combo_plot_xml(
             series,
             ser_xmls,
             (spacing, _bar_spacing_xml(replace(c, kind="colStacked"))),
             secondary_deleted=bool((c.ax.get("v2") or {}).get("delete")),
+            joins=(joined, series_lines_xml(replace(c, kind=joined[1])) if joined else ""),
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{sec_axes}</c:plotArea>"
     elif kind == "bubble":
@@ -1047,6 +1050,9 @@ def parse_chart_xml(
                         except ValueError:
                             logger.debug("Ignoring malformed chart marker size", exc_info=True)
 
+            if marker_dict is None and kind == "combo" and plain_line_group(group):
+                marker_dict = {"sym": "none"}
+
             # Categories (from first series if available; for multi-level, take leaf level)
             if not cats:
                 levels = ser.findall(".//c:cat//c:multiLvlStrCache/c:lvl", ns)
@@ -1151,7 +1157,7 @@ def parse_chart_xml(
         if cat_ln_spec is not None:
             ax_styles.setdefault("c", {})["line"] = cat_ln_spec
     val_ax_el = plot_elem.find("c:valAx", ns)
-    if kind.startswith("line") and val_ax_el is not None:
+    if (kind == "combo" or kind.startswith("line")) and val_ax_el is not None:
         cross = val_ax_el.find("c:crossBetween", ns)
         if cross is not None and cross.get("val") == "midCat":
             ax_styles.setdefault("v", {})["midCat"] = True

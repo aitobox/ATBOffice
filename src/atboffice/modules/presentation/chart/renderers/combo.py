@@ -12,6 +12,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QPainter, QPen
 
+from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.renderers.bar_column import draw_columns
 from atboffice.modules.presentation.chart.renderers.common import get_series_color, resolve_color
@@ -63,10 +64,17 @@ def _on_axis(chart: ChartData, series: list[SeriesData], length: float) -> Chart
     """``chart`` with only ``series``, its value axis fixed to their common scale."""
     kinds = _by_kind(series)
     kind = "colPct" if kinds and all(k.endswith("Pct") for k in kinds) else "col"
+    # Points on the edges of the plot (``crossBetween="midCat"``), unless columns need the
+    # room: the category labels then go where a line chart has them.
+    on_edges = bool((chart.ax.get("v") or {}).get("midCat")) and not any(
+        s.plot_kind().startswith("col") for s in chart.series
+    )
+    if on_edges and kind == "col":
+        kind = "line"
     # The 3-D look of columns decides about the headroom of the scale.
     sub = dataclasses.replace(chart, kind=kind, series=series)
     sc = _value_axis(sub, series, length)
-    fixed = {**(chart.ax.get("v") or {}), "min": sc["min"], "max": sc["max"]}
+    fixed = {**(chart.ax.get("v") or {}), "min": sc["min"], "max": sc["max"], "midCat": on_edges}
     if sc["step"]:
         fixed["major"] = sc["step"]
     sub.ax = {**chart.ax, "v": fixed}
@@ -104,21 +112,34 @@ def draw_combo(
     dep: tuple[float, float] = (0.0, 0.0),
 ) -> None:
     """Draw both axis groups as Excel stacks them: areas, then columns, then lines."""
-    for part in (primary, secondary):
-        if part is None:
-            continue
+    parts = [part for part in (primary, secondary) if part is not None]
+    joined = dataclasses.replace(
+        primary, series=[s for part in parts for s in part.series]
+    ).joined_plot()
+    for part in parts:
         groups = _by_kind(part.series)
         for family in ("area", "col", "line"):
             for kind, series in groups.items():
                 if not kind.startswith(family):
                     continue
                 sub = dataclasses.replace(part, kind=kind, series=series)
+                if joined != (part is secondary, kind):
+                    sub.drop_lines = sub.high_low_lines = sub.up_down_bars = False
                 if family == "area":
-                    draw_areas(painter, sub, plot_rect, over_labels=True)
+                    draw_areas(
+                        painter, sub, plot_rect, solid=True, inset=not part.ax["v"]["midCat"]
+                    )
                 elif family == "col":
                     draw_columns(painter, sub, plot_rect, dep)
                 else:
                     draw_combo_lines(painter, sub, plot_rect)
+    for part in parts:
+        for kind, series in _by_kind(part.series).items():
+            # Areas have their points where lines have them.
+            as_kind = "line" if kind == "area" else kind
+            draw_analysis(
+                painter, dataclasses.replace(part, kind=as_kind, series=series), plot_rect
+            )
     if secondary is not None:
         _draw_secondary_labels(painter, secondary, plot_rect)
 

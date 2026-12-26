@@ -38,7 +38,7 @@ def test_captions_of_the_file() -> None:
     assert (every.font_family, every.font_size) == ("DejaVu Sans", 8)
     assert (underlined.text, underlined.text_color) == ("Underlined", "#000000")
     assert _style(underlined) == (False, False, True, False)
-    assert every.to_dict()["text_strike"] is True
+    assert _style(FloatingObject.from_dict(every.to_dict())) == (True,) * 4
 
 
 def _box(inner: str) -> str:

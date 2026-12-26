@@ -221,6 +221,16 @@ class ChartData:
             return own
         return self.fsz * 1.2 if self.fsz_own else DEFAULT_TITLE_SIZE
 
+    def joined_plot(self) -> tuple[bool, str] | None:
+        """``(secondary, plot kind)`` of the combo's series that drop lines, high-low lines
+        and up/down bars belong to: the first lines, else the first areas."""
+        keys = [(s.secondary, s.plot_kind()) for s in self.series]
+        for family in ("line", "area"):
+            for key in keys:
+                if key[1].startswith(family):
+                    return key
+        return None
+
     @classmethod
     def create_sample(cls, kind: str = "col") -> ChartData:
         """Create a standard default chart with 4 categories and 3 series."""

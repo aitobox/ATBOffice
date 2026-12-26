@@ -349,6 +349,8 @@ class FloatingObject:
             hyperlink=dict(data["hyperlink"]) if data.get("hyperlink") else None,
             text_bold=bool(data.get("text_bold", False)),
             text_italic=bool(data.get("text_italic", False)),
+            text_underline=bool(data.get("text_underline", False)),
+            text_strike=bool(data.get("text_strike", False)),
             text_align=str(data.get("text_align", "left")),
             text_valign=str(data.get("text_valign", "top")),
             text_upright=bool(data.get("text_upright", False)),

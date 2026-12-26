@@ -191,6 +191,78 @@ def test_stacked_groups_and_secondary_columns_round_trip() -> None:
     _render(back)
 
 
+def _two(first: str, second: str, extra: str = "", cross: str = "between") -> str:
+    """The file's chart as two other types, the second on axes of its own."""
+    xml = (
+        _chart_xml().replace("areaChart>", f"{first}>").replace("</c:val><c:extLst>", "</c:val>\0")
+    )
+    xml = "".join(p.split("</c:extLst>", 1)[-1] if i else p for i, p in enumerate(xml.split("\0")))
+    head, bar = xml.split("<c:barChart>")
+    bar, tail = bar.split("</c:barChart>")
+    bar = bar.replace('<c:barDir val="col"/>', "").replace('<c:invertIfNegative val="0"/>', "")
+    bar = bar.split("<c:gapWidth")[0] + '<c:axId val="3"/><c:axId val="4"/>'
+    tail = tail.replace('crossBetween val="between"', f'crossBetween val="{cross}"')
+    axes = '<c:valAx><c:axId val="4"/></c:valAx><c:catAx><c:axId val="3"/></c:catAx>'
+    head = head.replace("<c:dLbls>", f"{extra}<c:dLbls>", 1)
+    return f"{head}<c:{second}>{bar}</c:{second}>{tail}".replace(
+        "</c:valAx>", f"</c:valAx>{axes}", 1
+    )
+
+
+def test_trend_error_bars_and_drop_lines_of_two_lines_are_kept(monkeypatch) -> None:
+    trend = '<c:trendline><c:trendlineType val="linear"/></c:trendline>'
+    errors = '<c:errBars><c:errValType val="fixedVal"/><c:val val="3"/></c:errBars>'
+    xml = _two("lineChart", "lineChart").replace("<c:cat>", f"{trend}{errors}<c:cat>", 1)
+    xml = xml.replace('<c:axId val="466007304"/>', '<c:dropLines/><c:axId val="466007304"/>', 1)
+    chart = parse_chart_xml(xml)
+    for back in (chart, parse_chart_xml(chart_to_xml(chart))):
+        assert [(s.plot_kind(), s.secondary) for s in back.series] == [
+            ("line", False),
+            ("line", True),
+        ]
+        assert (back.series[0].trend, back.series[1].trend) == ("linear", "")
+        assert back.series[0].err == {"type": "fixedVal", "val": 3.0}
+        assert back.drop_lines
+    assert chart_to_xml(chart).count("<c:dropLines/>") == 1
+    with_them = _render(chart)
+    chart.series[0].trend, chart.series[0].err, chart.drop_lines = "", None, False
+    assert _render(chart) != with_them
+
+
+def test_lines_without_markers_get_none() -> None:
+    chart = parse_chart_xml(_two("lineChart", "lineChart"))
+    assert [s.marker for s in chart.series] == [{"sym": "none"}] * 2
+
+
+def test_points_on_the_edges_stay_there() -> None:
+    chart = parse_chart_xml(_two("areaChart", "lineChart", cross="midCat"))
+    assert 'crossBetween val="midCat"' in chart_to_xml(chart)
+    chart.series[0].color = ORANGE
+    inset = parse_chart_xml(_two("areaChart", "lineChart"))
+    inset.series[0].color = ORANGE
+    assert _count(_render(chart), ORANGE) > 1.5 * _count(_render(inset), ORANGE)
+
+
+def test_combination_without_series_or_primary_ones_is_valid() -> None:
+    assert "<c:barChart>" in chart_to_xml(ChartData(kind="combo", cats=["a"], series=[]))
+    xml = chart_to_xml(
+        ChartData(kind="combo", cats=["a"], series=[SeriesData(name="x", vals=[1], secondary=True)])
+    )
+    assert xml.count("<c:valAx>") == 1
+    assert '<c:axId val="50010003"/>' not in xml
+
+
+def test_new_data_and_templates_keep_the_types() -> None:
+    from atboffice.modules.presentation.commands.visuals import _apply_data
+    from atboffice.modules.spreadsheet.commands.chart_templates import _SERIES_LOOK
+
+    chart = parse_chart_xml(_two("areaChart", "lineChart"))
+    new = [{"name": "x", "values": [1, 2]}, {"name": "y", "values": [3, 4]}]
+    _apply_data(chart, None, new, None)
+    assert _summary(chart) == [("area", False, [1.0, 2.0]), ("line", True, [3.0, 4.0])]
+    assert {"plot", "secondary"} <= set(_SERIES_LOOK)
+
+
 def test_empty_combination_can_be_drawn() -> None:
     _render(ChartData(kind="combo", cats=["a"], series=[]))
     _render(ChartData(kind="combo", series=[SeriesData(name="x", vals=[], secondary=True)]))
