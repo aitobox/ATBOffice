@@ -8,7 +8,7 @@ the reopen and similarity figures the issues ask for still need a run on Windows
 | Issue | Subject | Status |
 |---|---|---|
 | #1047 | Page border shadow | done: `w:shadow`, `w:frame`, `w:display`, `w:zOrder` kept; shadow painted |
-| #1048 | Drop caps | in progress |
+| #1048 | Drop caps | done: as wide as the letters, in the margin or beside the text, on Word's baseline. Runs with different `w:position` were already kept apart; now tested |
 | #1049 | `EQ` phonetic guides, `hpsRaise` | open |
 | #1050 | CJK watermark | open |
 | #1051 | VML WordArt | open |
