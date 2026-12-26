@@ -2914,6 +2914,12 @@ def _apply_x14_data_bar(
             bar.min_len = 0.1
         else:
             bar.max_len = 0.9
+    # The main rule can only say min and max for the ends Excel 2010 chooses itself.
+    ends = [_attr(el, "type") for el in _find_children(db_el, "cfvo")]
+    if len(ends) == len(bar.cfvos) == 2:
+        for place, kind in enumerate(ends):
+            if kind in ("autoMin", "autoMax"):
+                bar.cfvos[place] = CFVO(type=kind)
     bar.border = _attr(db_el, "border") in ("1", "true")
     bar.gradient = _attr(db_el, "gradient") not in ("0", "false")
     border_val, _spec = _parse_color_and_spec(

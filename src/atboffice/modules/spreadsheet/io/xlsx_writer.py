@@ -1321,9 +1321,18 @@ def _new_x14_id() -> str:
     return "{" + str(uuid.uuid4()).upper() + "}"
 
 
+# Ends of a data bar only Excel 2010 knows, and what the main rule says instead.
+_X14_ENDS = {"autoMin": "min", "autoMax": "max"}
+
+
 def _x14_data_bar_needed(db: Any) -> bool:
-    """Whether a data bar has Excel 2010 options (border, solid fill) that need the x14 ext."""
-    return bool(getattr(db, "border", False)) or not getattr(db, "gradient", True)
+    """Whether a data bar has Excel 2010 options (border, solid fill, automatic ends) that
+    need the x14 ext."""
+    return (
+        bool(getattr(db, "border", False))
+        or not getattr(db, "gradient", True)
+        or any(cfvo.type in _X14_ENDS for cfvo in db.cfvos)
+    )
 
 
 def _x14_data_bar_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
@@ -1630,7 +1639,8 @@ def _serialize_conditional_formatting_blocks(
                 )
                 for cfvo in db.cfvos:
                     v_attr = f' val="{cfvo.val}"' if cfvo.val is not None else ""
-                    parts.append(f'<cfvo type="{cfvo.type}"{v_attr}/>')
+                    kind = _X14_ENDS.get(cfvo.type, cfvo.type)
+                    parts.append(f'<cfvo type="{kind}"{v_attr}/>')
                 col_xml = _color_element(
                     "color",
                     db.color,
@@ -3316,9 +3326,8 @@ def _splice_conditional_formatting(
     for old_cf in find_all_local(root, "conditionalFormatting"):
         root.remove(old_cf)
     cf_parts, x14_icon_formats = _serialize_conditional_formatting_blocks(sheet, style_manager)
-    for block in cf_parts:
-        for el in parse_fragment(block, ns):
-            insert_in_order(root, el, _WORKSHEET_ORDER)
+    for el in parse_fragment("".join(cf_parts), ns):  # the parts are pieces of one text
+        insert_in_order(root, el, _WORKSHEET_ORDER)
     if x14_icon_formats:
         ext_lst = find_local(root, "extLst")
         if ext_lst is not None:
