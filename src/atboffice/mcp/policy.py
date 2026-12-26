@@ -57,8 +57,9 @@ def check_command(params: dict[str, Any], *, restricted: bool) -> Refusal | None
     """Whether an editing command may run with ``params``.
 
     A few commands take a file: a picture to insert, a chart template to read or
-    write, an older version to compare with. Under the restriction those are other files like any other. Text such
-    as a hyperlink's target is not a file access.
+    write, an older version to compare with. Under the restriction those are
+    other files like any other. Text such as a hyperlink's target is not a file
+    access.
     """
     if not restricted:
         return None
