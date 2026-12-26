@@ -31,6 +31,7 @@ from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
+from atboffice.modules.spreadsheet.models.filter_model import filtering_ranges
 from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size, pivot_indent_px
 from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER, current_theme_tokens
 from atboffice.utils.font_registry import with_glyph_fallbacks
@@ -768,6 +769,7 @@ class GridOverlayPaintMixin:
             return
         painter.save()
         painter.setClipRect(clip)
+        filtering = filtering_ranges(self.model)
         for r in range(r_start, r_end + 1):
             ry = self.col_header_height + self.geometry_mapper.row_pos(r) - psy
             rh = self.geometry_mapper.row_size(r)
@@ -785,7 +787,8 @@ class GridOverlayPaintMixin:
                 self.row_header_width - 1,
                 ry + rh,
             )
-            painter.setPen(self.COLOR_HDR_TEXT)
+            passed = any(first <= r <= last for first, last in filtering)
+            painter.setPen(self.COLOR_HDR_FILTERED if passed else self.COLOR_HDR_TEXT)
             painter.drawText(
                 QRect(0, ry, self.row_header_width, rh),
                 Qt.AlignmentFlag.AlignCenter,

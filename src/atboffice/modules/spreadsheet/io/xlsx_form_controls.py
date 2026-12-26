@@ -62,6 +62,18 @@ _ASCII_RUN = re.compile(rb"[A-Za-z][\x20-\x7e]{1,}")
 _SHAPE_RE = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
 _LINE_RE = re.compile(r"<v:line\b([^>]*?)(?:/>|>([\s\S]*?)</v:line>)", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
+_TAG_SPLIT_RE = re.compile(r"(<[^>]+>)")
+_TEXTBOX_RE = re.compile(r"<v:textbox\b[^>]*>([\s\S]*?)</v:textbox>", re.IGNORECASE)
+_CAPTION_TAG_RE = re.compile(r"<(/?)(font|strike|b|i|u|s)\b(?![^>]*/>)", re.IGNORECASE)
+_FONT_ATTR_RE = re.compile(
+    r"""\b(face|size|color)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE
+)
+_CAPTION_MARKS = {
+    "text_bold": ("b",),
+    "text_italic": ("i",),
+    "text_underline": ("u",),
+    "text_strike": ("s", "strike"),
+}
 
 
 def _rels(zip_file: zipfile.ZipFile, part: str) -> dict[str, tuple[str, str]]:
@@ -152,8 +164,49 @@ def _style_rect(attrs: str) -> tuple[int, int, int, int] | None:
     return (round(x), round(y), max(4, round(w)), max(4, round(h)))
 
 
+def _caption_style(body: str) -> dict[str, Any]:
+    """How a control's caption is written, as :class:`FloatingObject` attributes (#1085).
+
+    The caption is ``<font face size color>`` with ``b``, ``i``, ``u`` and ``s`` or
+    ``strike`` inside, the size in twentieths of a point. A caption in several fonts takes
+    that of its first text; what the file leaves out is left out here too.
+    """
+    m = _TEXTBOX_RE.search(body)
+    if not m:
+        return {}
+    fonts: list[str] = []
+    marks: list[str] = []
+    for part in _TAG_SPLIT_RE.split(m.group(1)):
+        tag = _CAPTION_TAG_RE.match(part)
+        if tag is None:
+            if not part.startswith("<") and html.unescape(part).strip():
+                break  # the first text
+            continue
+        name = tag.group(2).lower()
+        stack = fonts if name == "font" else marks
+        if not tag.group(1):
+            stack.append(part if name == "font" else name)
+        elif name == "font" and fonts:
+            fonts.pop()
+        elif name in marks:
+            marks.remove(name)
+    else:
+        return {}  # no text at all
+    style: dict[str, Any] = {
+        attr: True for attr, names in _CAPTION_MARKS.items() if any(n in marks for n in names)
+    }
+    attrs = {k.lower(): a or b or c for f in fonts for k, a, b, c in _FONT_ATTR_RE.findall(f)}
+    if face := html.unescape(attrs.get("face", "")).strip():
+        style["font_family"] = face
+    if (size := attrs.get("size", "")).isdigit() and int(size) >= 20:
+        style["font_size"] = min(409, round(int(size) / 20))
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", color := attrs.get("color", "")):
+        style["text_color"] = color.upper()
+    return style
+
+
 def _textbox_text(body: str) -> str:
-    m = re.search(r"<v:textbox\b[^>]*>([\s\S]*?)</v:textbox>", body, re.IGNORECASE)
+    m = _TEXTBOX_RE.search(body)
     if not m:
         return ""
     raw = re.sub(r"<br\s*/?>|</div>|</p>", "\n", m.group(1), flags=re.IGNORECASE)
@@ -254,8 +307,10 @@ def parse_form_controls(
         object_type = type_m.group(1) if type_m else ""
         kind = _VML_KINDS.get(object_type)
         text = _textbox_text(body)
+        style: dict[str, Any] = {}
         value = 0
         if kind is not None:
+            style = _caption_style(body)
             checked = _tag(body, "Checked")
             value = int(checked) if checked and checked.isdigit() else 0
         elif object_type == "Pict":
@@ -286,6 +341,7 @@ def parse_form_controls(
                 z_index=len(controls),
                 checked=value,
                 text_align="center" if kind in ("formButton", "formToggle") else "left",
+                **style,
             )
         )
     controls += _vml_lines(vml, len(controls))

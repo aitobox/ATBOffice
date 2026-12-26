@@ -338,6 +338,22 @@ class AutoFilter:
     sort_cols: dict[int, bool] = field(default_factory=dict)
 
 
+def filtering_ranges(sheet: SheetDataModel) -> list[tuple[int, int]]:
+    """First and last data row of every AutoFilter of ``sheet`` that is filtering.
+
+    The sheet's own filter and those of its tables; one with only its arrows shown, or
+    with rows hidden by hand, does not count.
+    """
+    filters = [getattr(sheet, "auto_filter", None)]
+    filters += [getattr(tbl, "auto_filter", None) for tbl in getattr(sheet, "tables", None) or ()]
+    return [
+        (af.r1 + 1, af.r2)
+        for af in filters
+        if isinstance(af, AutoFilter)
+        and (af.filtered_rows or any(crit.has_criteria() for crit in af.cols.values()))
+    ]
+
+
 def test_custom_condition(op: str, val_pattern: str, cell_val: Any, cell_text: str) -> bool:
     """Evaluate an Excel custom condition against cell value and formatted text."""
     pattern = str(val_pattern)

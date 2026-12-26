@@ -53,7 +53,11 @@ class OutlineGutter(QWidget):
 
     def buttons(self) -> list[tuple[QRect, str, Any]]:
         """Clickable buttons: (rect, kind, payload) with kind "level-row", "level-col",
-        "toggle-row" or "toggle-col"."""
+        "toggle-row" or "toggle-col".
+
+        A group whose summary row or column is hidden, as inside a collapsed outer group,
+        has no button: there is no line to show it on (#1084).
+        """
         sheet = self.grid.model
         gw, gh = self.sizes()
         out: list[tuple[QRect, str, Any]] = []
@@ -65,6 +69,8 @@ class OutlineGutter(QWidget):
             out.append((QRect(gw + 2, (level - 1) * STEP + 2, BUTTON, BUTTON), "level-col", level))
         for grp in outline.groups(sheet, "row"):
             y0, y1 = self._row_y(grp.summary), self._row_y(grp.summary + 1)
+            if y1 <= y0:
+                continue
             yc = int((y0 + y1) / 2)
             out.append(
                 (
@@ -75,6 +81,8 @@ class OutlineGutter(QWidget):
             )
         for grp in outline.groups(sheet, "col"):
             x0, x1 = self._col_x(grp.summary), self._col_x(grp.summary + 1)
+            if x1 <= x0:
+                continue
             xc = int((x0 + x1) / 2)
             out.append(
                 (

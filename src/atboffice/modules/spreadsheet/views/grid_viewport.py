@@ -130,6 +130,8 @@ class GridViewport(
     COLOR_HDR_BORDER: Final[QColor] = QColor("#9EB6CE")
     COLOR_HDR_SEL_BORDER: Final[QColor] = QColor("#D7A43C")
     COLOR_HDR_TEXT: Final[QColor] = QColor(0, 0, 0)
+    # Numbers of the rows an active AutoFilter lets through (#1086)
+    COLOR_HDR_FILTERED: Final[QColor] = QColor(0, 0, 255)
     COLOR_ACTIVE_BORDER: Final[QColor] = QColor("#000000")
     # Header geometry minimums (logical px), as in render.js RD.frame.
     MIN_ROW_HEADER_WIDTH: Final[int] = 25
@@ -737,9 +739,9 @@ class GridViewport(
         pane_tl = vs.pane_top_left_rc() if (fz_r > 0 or fz_c > 0) else None
         if top_left is None and pane_tl is None:
             # Without a saved scroll origin Excel opens at A1 and does not scroll to
-            # the active cell. A cell Excel's own (often larger) window showed from A1
-            # is kept in view here, at the first paint, when the viewport has its real
-            # size; one outside that window is left where Excel leaves it. Page Layout
+            # the active cell. The row of a cell that Excel's own (often larger) window
+            # showed from A1 is kept in view here, at the first paint, when the viewport
+            # has its real size; one outside that window is left where Excel leaves it. Page Layout
             # view opens on the first page.
             active = vs.active_cell_rc()
             if (
@@ -1320,13 +1322,17 @@ class GridViewport(
         return (left_c, right_c)
 
     def consume_pending_reveal(self) -> None:
-        """Scroll the opened sheet's active cell into view once (first paint after load)."""
+        """Scroll down to the opened sheet's active cell once (first paint after load).
+
+        Excel 2010 scrolls such a sheet by rows (#968) but keeps column A in view, however
+        far to the right the active cell is (#1083).
+        """
         pending, self._reveal_on_paint = self._reveal_on_paint, None
         if pending is None:
             return
-        model_ref, (r, c) = pending
+        model_ref, (r, _c) = pending
         if model_ref() is self.model:
-            self.reveal(r, c)
+            self.reveal(r, self.freeze_cols)
             self._snap_scroll_to_cells()
 
     def _snap_scroll_to_cells(self) -> None:

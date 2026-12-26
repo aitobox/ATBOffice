@@ -156,9 +156,8 @@ def test_first_scroll_stops_at_a_whole_row(qtbot) -> None:
     qtbot.waitExposed(grid)
     grid.grab()
     top = grid.verticalScrollBar().value()
-    left = grid.horizontalScrollBar().value()
     geo = grid.geometry_mapper
     assert top > 0 and top == geo.row_pos(geo.find_row_at(top))
-    assert left > 0 and left == geo.col_pos(geo.find_col_at(left))
-    cell = grid.cell_rect(41, 18)
-    assert cell.bottom() <= grid.viewport().height() and cell.right() <= grid.viewport().width()
+    assert grid.cell_rect(41, 18).bottom() <= grid.viewport().height()
+    # Excel does not scroll sideways: column A stays in view (#1083).
+    assert grid.horizontalScrollBar().value() == 0

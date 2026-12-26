@@ -411,13 +411,19 @@ def source_from_chart_xml(chart_xml: bytes, kind: str) -> dict[str, Any] | None:
     """Rebuild a chart's ``source`` from the ``<c:f>`` ranges in a saved chart part."""
     from lxml import etree
 
+    from atboffice.modules.presentation.chart.combo_xml import modelled_groups
+
     ns = {"c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
     try:
         root = etree.fromstring(chart_xml)
     except etree.XMLSyntaxError:
         return None
     series = []
-    for ser in root.iterfind(".//c:plotArea/*/c:ser", ns):
+    # Only the series the model holds: another one would be added to the chart by the next
+    # refresh, and the save would then replace the chart of the file (#1082).
+    plot = root.find(".//c:plotArea", ns)
+    groups = modelled_groups(plot) if plot is not None else []
+    for ser in (el for group in groups for el in group.iterfind("c:ser", ns)):
         vals = ser.findtext("c:val/c:numRef/c:f", namespaces=ns) or ser.findtext(
             "c:yVal/c:numRef/c:f", namespaces=ns
         )

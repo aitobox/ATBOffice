@@ -128,6 +128,9 @@ class FloatingObject:
     # Text box / shape text formatting (bold, italic, "left" | "center" | "right")
     text_bold: bool = False
     text_italic: bool = False
+    # Lines through a form control's caption; shapes keep theirs in ``text_runs``
+    text_underline: bool = False
+    text_strike: bool = False
     text_align: str = "left"
     text_valign: str = "top"
     text_upright: bool = False
@@ -249,6 +252,10 @@ class FloatingObject:
             d["text_bold"] = True
         if self.text_italic:
             d["text_italic"] = True
+        if self.text_underline:
+            d["text_underline"] = True
+        if self.text_strike:
+            d["text_strike"] = True
         if self.text_align != "left":
             d["text_align"] = self.text_align
         if self.text_valign != "top":
@@ -342,6 +349,8 @@ class FloatingObject:
             hyperlink=dict(data["hyperlink"]) if data.get("hyperlink") else None,
             text_bold=bool(data.get("text_bold", False)),
             text_italic=bool(data.get("text_italic", False)),
+            text_underline=bool(data.get("text_underline", False)),
+            text_strike=bool(data.get("text_strike", False)),
             text_align=str(data.get("text_align", "left")),
             text_valign=str(data.get("text_valign", "top")),
             text_upright=bool(data.get("text_upright", False)),

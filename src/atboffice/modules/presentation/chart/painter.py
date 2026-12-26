@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import math
 from typing import Any
 
@@ -42,13 +41,17 @@ from atboffice.modules.presentation.chart.renderers.bar_column import (
     bar_slot,
     draw_bars_perspective,
 )
+from atboffice.modules.presentation.chart.renderers.combo import (
+    combo_axes,
+    draw_combo,
+    secondary_axis_width,
+)
 from atboffice.modules.presentation.chart.renderers.common import LINE_KEY, PX_PER_PT, chart_font
 from atboffice.modules.presentation.chart.renderers.deep_columns import (
     draw_deep_columns,
     draws_deep_columns,
 )
 from atboffice.modules.presentation.chart.renderers.extra_kinds import (
-    draw_combo_lines,
     draw_stock,
     draw_surface,
 )
@@ -266,7 +269,9 @@ class ChartPainter:
             for si, s in enumerate(chart.series):
                 s_name = str(s.name) if s.name is not None else f"Series {si + 1}"
                 col = get_series_color(s, si)
-                if chart.kind.startswith("line") or (chart.kind == "combo" and s.secondary):
+                if chart.kind.startswith("line") or (
+                    chart.kind == "combo" and s.plot_kind() == "line"
+                ):
                     legend_items.append((s_name, col, LINE_KEY + line_marker(chart, s)))
                 elif chart.kind == "scatter":
                     # A scatter legend shows the series' marker, as PowerPoint does.
@@ -328,14 +333,16 @@ class ChartPainter:
             )
         elif kind in ("scatter", "bubble"):
             plot_rect = cls._draw_xy_axes_and_grid(painter, chart, plot_area)
-        elif kind in ("stock", "combo"):
-            # Combo: the axes and columns use the primary series; lines get their own scale.
-            primary = dataclasses.replace(
-                chart, kind="col", series=[s for s in chart.series if not s.secondary]
-            )
-            plot_area = plot_area.adjusted(0, 0, -40 if kind == "combo" else 0, 0)
+        elif kind == "combo":
+            # The axes belong to the primary series; secondary ones have their own scale.
+            plot_area = plot_area.adjusted(0, 0, -secondary_axis_width(chart), 0)
+            primary, secondary = combo_axes(chart, plot_area.height())
             plot_rect, dep = cls._draw_cartesian_axes_and_grid(
-                painter, primary if kind == "combo" else chart, plot_area, is_bar=False
+                painter, primary, plot_area, is_bar=False
+            )
+        elif kind == "stock":
+            plot_rect, dep = cls._draw_cartesian_axes_and_grid(
+                painter, chart, plot_area, is_bar=False
             )
         else:
             plot_rect = plot_area
@@ -360,8 +367,7 @@ class ChartPainter:
         elif kind == "surface":
             draw_surface(painter, chart, plot_rect)
         elif kind == "combo":
-            draw_columns(painter, primary, plot_rect, dep)
-            draw_combo_lines(painter, chart, plot_rect)
+            draw_combo(painter, primary, secondary, plot_rect, dep)
         draw_analysis(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)

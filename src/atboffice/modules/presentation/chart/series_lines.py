@@ -40,8 +40,8 @@ def series_lines_xml(chart: Any) -> str:
 
 
 def parse_series_lines(chart: Any, plot: ET.Element, ns: dict[str, str]) -> None:
-    """Set the three switches of ``chart`` from its ``c:lineChart`` or ``c:areaChart``."""
-    if chart.kind not in LINE_KINDS | AREA_KINDS:
+    """Set the three switches of ``chart`` from its first ``c:lineChart`` or ``c:areaChart``."""
+    if chart.kind not in LINE_KINDS | AREA_KINDS | {"combo"}:
         return
     for tag in ("lineChart", "areaChart"):
         group = plot.find(f"c:{tag}", ns)

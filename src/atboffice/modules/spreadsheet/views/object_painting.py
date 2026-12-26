@@ -386,7 +386,12 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         font = QFont(obj.font_family or "Calibri")
         font.setPixelSize(max(8, round(obj.font_size * 4 / 3)))
+        font.setBold(obj.text_bold)
+        font.setItalic(obj.text_italic)
+        font.setUnderline(obj.text_underline)
+        font.setStrikeOut(obj.text_strike)
         painter.setFont(font)
+        caption_pen = QPen(QColor(obj.text_color or _CONTROL_TEXT))
         kind = obj.kind
         if _paint_activex_extra(painter, kind, rect, obj):
             return
@@ -404,7 +409,7 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
             inner = r.adjusted(1, 1, -1, -1)
             painter.drawLine(inner.bottomLeft(), inner.bottomRight())
             painter.drawLine(inner.topRight(), inner.bottomRight())
-            painter.setPen(QPen(_CONTROL_TEXT))
+            painter.setPen(caption_pen)
             painter.drawText(
                 rect.adjusted(3, 3, -3, -3),
                 int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap),
@@ -419,7 +424,7 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
                 w = painter.fontMetrics().horizontalAdvance(obj.text) + 4
                 title = QRect(rect.left() + 6, rect.top(), w, fm_h)
                 painter.fillRect(title, _CONTROL_LIGHT)
-                painter.setPen(QPen(_CONTROL_TEXT))
+                painter.setPen(caption_pen)
                 painter.drawText(title, int(Qt.AlignmentFlag.AlignCenter), obj.text)
             return
         text_rect = rect.adjusted(2, 0, 0, 0)
@@ -456,7 +461,7 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
                     painter.drawEllipse(box.center(), 2.5, 2.5)
             text_rect = rect.adjusted(_CONTROL_BOX + 6, 0, 0, 0)
         if obj.text:
-            painter.setPen(QPen(_CONTROL_TEXT))
+            painter.setPen(caption_pen)
             painter.drawText(
                 text_rect,
                 int(Qt.AlignmentFlag.AlignVCenter)

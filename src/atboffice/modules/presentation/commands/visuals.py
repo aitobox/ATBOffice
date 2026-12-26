@@ -63,6 +63,8 @@ def _apply_data(
         for k, s in enumerate(new):
             old = chart.series[k] if k < len(chart.series) else None
             s.color = old.color if old is not None else CH_PALETTE[k % len(CH_PALETTE)]
+            if old is not None:  # a combo's areas and lines stay what they are
+                s.plot, s.secondary = old.plot, old.secondary
         chart.series = new
     elif categories is not None and any(len(s.vals) != len(cats) for s in chart.series):
         raise invalid("give the series too when the number of categories changes")
