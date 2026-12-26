@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Quire (word processor)**: Formulas show accents, bars, braces, limits and equation arrays, which used to stay invisible (Epic #1016, #1019).
 - **Lectern (presentations)**: Reflections and glows of shapes, pictures and text are shown; they used to be kept in the file only (Epic #1029, #1034).
+- **Quire (word processor)**: WordArt of older Word documents is drawn in its shape, such as an arch, a wave or a triangle, instead of as plain text (Epic #1046, #1051).
 
 ### Changed
 - **Quire (word processor)**: Long documents with many sections open much faster; a 338-page book takes 4 seconds instead of 30 (#1017).
@@ -40,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Numbered lists go on after an indented paragraph without a number. Saving no longer writes the theme's font into text that follows the theme, and keeps the fonts of bullets (#1042).
 - **Lectern (presentations)**: A bullet stays on the line of its text when the first word is wider than the line, and date fields with a format of their own show the text of the file (#1043).
 - **Quire, Ledger and Lectern**: 3-D column charts with a depth axis are drawn in perspective as in PowerPoint: thinner columns that leave the rear series visible, series names along the depth axis, and fewer steps on the value axis (#1044).
+- **Quire (word processor)**: Page borders with a shadow show it, and keep it when the document is saved (#1047).
+- **Quire (word processor)**: Drop caps are as wide as their letters and stand beside the text or in the margin, instead of on top of the text (#1048).
+- **Quire (word processor)**: Phonetic guides that Word stored as a field are shown together with their text, which used to be missing. The offset of a guide above its text is kept to (#1049).
+- **Quire (word processor)**: Text watermarks from Word fill their shape in one line; of a Chinese watermark only the first character used to show (#1050).
 
 ## [1.5.0] - 2026-12-25
 
