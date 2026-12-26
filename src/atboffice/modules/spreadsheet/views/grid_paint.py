@@ -30,6 +30,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 
+from atboffice.drawing.dml_painter import build_gradient_brush
 from atboffice.drawing.numfmt import FormatSegment, FormattedResult, format_value
 from atboffice.modules.spreadsheet.models.conditional_format import (
     RangeStats,
@@ -877,9 +878,14 @@ class GridPaintMixin:
             painter.setClipRect(pane_clip)
             for (cr, cc), cm in comments.items():
                 is_hovered = self._hover_comment_cell == (cr, cc)
-                if not (cm.visible or show_all or is_hovered):
+                stays = cm.visible or show_all
+                if not (stays or is_hovered):
                     continue
-                if cr < pr_start or cr > pr_end or cc < pc_start or cc > pc_end:
+                # A note that stays open stands where the file has it; one shown while the
+                # mouse is over its cell stands beside the cell, as in Excel.
+                pinned = self._comment_anchor_rect(cr, cc, cm, psx, psy) if stays else None
+                in_pane = pr_start <= cr <= pr_end and pc_start <= cc <= pc_end
+                if not in_pane and (pinned is None or not pinned.intersects(pane_clip)):
                     continue
                 cx = self.row_header_width + self.geometry_mapper.col_pos(cc) - psx
                 cy = self.col_header_height + self.geometry_mapper.row_pos(cr) - psy
@@ -888,14 +894,14 @@ class GridPaintMixin:
                 if cw <= 0 or ch <= 0:
                     continue
 
-                box = self._comment_callout_rect(cr, cc, cm, QRect(cx, cy, cw, ch))
+                box = pinned or self._comment_callout_rect(cr, cc, cm, QRect(cx, cy, cw, ch))
                 bx, by, bw, bh = box.x(), box.y(), box.width(), box.height()
                 flipped = bx < cx
 
                 # Connecting leader arrow pointing from the near card edge
                 # to cell top-right corner (cx + cw, cy)
                 arrow_tip = QPoint(cx + cw, cy)
-                arrow_base = QPoint(bx + bw if flipped else bx, by + 8)
+                arrow_base = QPoint(bx + bw if flipped else bx, by if pinned else by + 8)
                 painter.setPen(QPen(QColor(60, 60, 60), 1))
                 painter.drawLine(arrow_base, arrow_tip)
 
@@ -1354,7 +1360,11 @@ class GridPaintMixin:
         )
         pattern = cell.pattern if cell is not None else None
 
-        if bg_col or pattern:
+        gradient = cell.active_gradient() if cell is not None and not bg_col else None
+
+        if gradient is not None:
+            painter.fillRect(item_rect, _gradient_brush(gradient, item_rect))
+        elif bg_col or pattern:
             painter.save()
             painter.setClipRect(item_rect, Qt.ClipOperation.IntersectClip)
             if bg_col:
@@ -1484,7 +1494,8 @@ class GridPaintMixin:
             b_left = b_left or table_borders.get("l")
             b_right = b_right or table_borders.get("r")
 
-        if not any([b_top, b_bottom, b_left, b_right]):
+        diagonals = cell is not None and (cell.border_diag_up or cell.border_diag_down)
+        if not any([b_top, b_bottom, b_left, b_right, diagonals]):
             return
 
         col_x = item_rect.x()
@@ -1498,7 +1509,8 @@ class GridPaintMixin:
         _draw_border_line(painter, b_bottom, x1, y2, x2, y2, True)
         _draw_border_line(painter, b_left, x1, y1, x1, y2, False)
         _draw_border_line(painter, b_right, x2, y1, x2, y2, False)
-        if cell is not None:
+        if cell is not None and diagonals:
+            painter.setClipRect(item_rect, Qt.ClipOperation.IntersectClip)
             _draw_border_line(painter, cell.border_diag_down, x1, y1, x2, y2, None)
             _draw_border_line(painter, cell.border_diag_up, x1, y2, x2, y1, None)
         painter.restore()
@@ -2118,6 +2130,26 @@ _BORDER_PENS: dict[str, tuple[float, Qt.PenStyle]] = {
     "slantDashDot": (2, Qt.PenStyle.DashDotLine),
     "thick": (3, Qt.PenStyle.SolidLine),
 }
+
+
+def _gradient_brush(gradient: dict[str, Any], rect: QRect) -> QBrush:
+    """The brush of a cell's gradient fill; its path stops run outward from a rectangle."""
+    stops = [(pos, color, 1.0) for pos, color, _spec in gradient["stops"]]
+    inner = None
+    if gradient.get("type") == "path":
+        inner = (
+            gradient["left"],
+            gradient["top"],
+            1.0 - gradient["right"],
+            1.0 - gradient["bottom"],
+        )
+    return build_gradient_brush(
+        stops,
+        QRectF(rect),
+        angle=gradient.get("degree", 0.0),
+        grad_type="rect" if inner else "lin",
+        fill_to_rect=inner,
+    )
 
 
 def _draw_border_line(

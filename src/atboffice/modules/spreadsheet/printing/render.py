@@ -195,8 +195,9 @@ def _paint_header_footer(
             ),
         ):
             if section:
+                more = (header_footer.line_count(section) - 1) * painter.fontMetrics().lineSpacing()
                 painter.drawText(
-                    rect,
+                    rect.adjusted(0, 0, 0, more) if top else rect.adjusted(0, -more, 0, 0),
                     int(align | Qt.AlignmentFlag.AlignVCenter),
                     header_footer.expand(section, page_no, pages, sheet_name, file_name, file_path),
                 )

@@ -58,7 +58,7 @@ def format_label(obj: FloatingObject) -> str:
         return safe_tr("设置图表区域格式(&F)…")
     if obj.kind == "textbox" or getattr(obj, "tx_box", False):
         return safe_tr("设置文本框格式(&O)…")
-    if obj.kind in ("group", "slicer"):
+    if obj.kind in ("group", "diagram", "slicer"):
         return safe_tr("设置对象格式(&O)…")
     return safe_tr("设置自选图形格式(&O)…")
 

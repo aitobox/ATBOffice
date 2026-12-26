@@ -800,11 +800,12 @@ def write_xmlss(
                 s_xml.append(f"   <Font {' '.join(font_attrs)}/>")
 
                 # Interior
-                if cell.bg_color or cell.pattern:
+                pattern = cell.pattern if cell.pattern != "gradient" else None  # not in XMLSS
+                if cell.bg_color or pattern:
                     int_attrs = []
                     if cell.bg_color:
                         int_attrs.append(f'ss:Color="{cell.bg_color}"')
-                    pat = cell.pattern or "Solid"
+                    pat = pattern or "Solid"
                     int_attrs.append(f'ss:Pattern="{pat}"')
                     if cell.pattern_color:
                         int_attrs.append(f'ss:PatternColor="{cell.pattern_color}"')

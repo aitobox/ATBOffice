@@ -64,6 +64,9 @@ class CFVOType(StrEnum):
     PERCENT = "percent"
     PERCENTILE = "percentile"
     FORMULA = "formula"
+    # Excel 2010 data bars: the lowest or highest value, but no further in than zero.
+    AUTO_MIN = "autoMin"
+    AUTO_MAX = "autoMax"
 
 
 @dataclass
@@ -294,6 +297,10 @@ def _cfvo_value(cfvo: CFVO, sorted_nums: list[float]) -> float:
         return min_v
     elif cfvo.type == "max":
         return max_v
+    elif cfvo.type == "autoMin":
+        return min(0.0, min_v)
+    elif cfvo.type == "autoMax":
+        return max(0.0, max_v)
     elif cfvo.type in ("num", "formula"):
         try:
             return float(cfvo.val) if cfvo.val is not None else 0.0

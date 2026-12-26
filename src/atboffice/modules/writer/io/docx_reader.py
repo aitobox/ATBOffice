@@ -13,13 +13,13 @@ import pickle
 from pathlib import Path
 from typing import Any
 
+from atboffice.drawing.diagram_data import drawing_rel_id, smartart_text_colors
 from atboffice.modules.writer.io.comment_marks import LIFT, tuck_comment_marks
 from atboffice.modules.writer.io.docx_fonts import ThemeFonts, parse_theme_fonts
 from atboffice.modules.writer.io.docx_graphics import (
     read_chart,
     smartart_from_data,
     smartart_from_drawing,
-    smartart_text_colors,
 )
 from atboffice.modules.writer.io.docx_shapes import (
     is_vml_shape,
@@ -4115,21 +4115,14 @@ class DocxReader:
         rels = self.cur_rels if self.cur_rels else self.rels
         data_text = self._read_xml_part(self._rel_part(_get_attr(content, "dm")))
         data_root = None
-        drawing_rid = None
         if data_text:
             try:
                 data_root = ET.fromstring(data_text)
             except ET.ParseError:
                 data_root = None
-        if data_root is not None:
-            for el in data_root.iter():
-                if _local_tag(el) == "dataModelExt" and _get_attr(el, "relId"):
-                    drawing_rid = _get_attr(el, "relId")
-                    break
-        if drawing_rid not in rels:
-            # Only trust a bare diagramDrawing relationship when it is unambiguous.
-            drawings = [r.id for r in rels.values() if r.type.endswith("/diagramDrawing")]
-            drawing_rid = drawings[0] if len(drawings) == 1 else None
+        drawing_rid = drawing_rel_id(
+            data_root, [r.id for r in rels.values() if r.type.endswith("/diagramDrawing")]
+        )
         drawing_text = self._read_xml_part(self._rel_part(drawing_rid))
         try:
             if drawing_text:

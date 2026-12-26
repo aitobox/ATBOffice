@@ -16,7 +16,14 @@ from typing import Any
 
 from atboffice.modules.spreadsheet.calc.context import Arr, Ref
 from atboffice.modules.spreadsheet.calc.errors import SPILL
-from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR
+from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, parse_range
+
+# Array formulas read from a file: {anchor: (ref, formula text)}.
+FILE_ARRAYS = "xlsx_array_formulas"
+# Those of them that Excel 365 spills freely (``cm`` on the cell), not a fixed range.
+DYNAMIC_ARRAYS = "xlsx_dynamic_arrays"
+# A larger range in a file is not filled cell by cell.
+_MAX_FILE_ARRAY = 1_000_000
 
 
 def spills(sheet: Any) -> dict[tuple[int, int], tuple[int, int]]:
@@ -24,6 +31,42 @@ def spills(sheet: Any) -> dict[tuple[int, int], tuple[int, int]]:
     if not isinstance(extra, dict):
         return {}
     return extra.setdefault("_spills", {})
+
+
+def file_array_rect(sheet: Any, r: int, c: int) -> tuple[int, int, int, int] | None:
+    """Range of the array formula a file holds at (r, c), while its formula is unedited."""
+    extra = getattr(sheet, "extra", None)
+    entry = (extra.get(FILE_ARRAYS) or {}).get((r, c)) if isinstance(extra, dict) else None
+    if entry is None:
+        return None
+    ref, text = entry
+    cell = sheet.get_cell(r, c)
+    formula = getattr(cell, "formula", None)
+    if not formula or formula.lstrip("=") != text.lstrip("="):
+        return None
+    rg = parse_range(ref)
+    if rg is None or (rg["r1"], rg["c1"]) != (r, c):
+        return None
+    if (rg["r2"] - r + 1) * (rg["c2"] - c + 1) > _MAX_FILE_ARRAY:
+        return None
+    return r, c, rg["r2"], rg["c2"]
+
+
+def adopt_file_arrays(sheet: Any) -> None:
+    """Mark the stored results of a loaded sheet's array formulas as theirs.
+
+    Without this the next calculation takes them for the user's data and shows #SPILL!.
+    """
+    for r, c in sheet.extra.get(FILE_ARRAYS) or {}:
+        rect = file_array_rect(sheet, r, c)
+        if rect is None or rect[2:] == (r, c):
+            continue
+        for rr in range(r, rect[2] + 1):
+            for cc in range(c, rect[3] + 1):
+                cell = sheet.get_cell(rr, cc) if (rr, cc) != (r, c) else None
+                if cell is not None and not cell.formula:
+                    cell.spill_origin = (r, c)
+        spills(sheet)[(r, c)] = rect[2:]
 
 
 def spill_rect_at(sheet: Any, r: int, c: int) -> tuple[int, int, int, int] | None:
@@ -98,18 +141,22 @@ def _fit_array_range(
 
     extra = getattr(sheet, "extra", None)
     rect = extra.get("_array_formulas", {}).get((r, c)) if isinstance(extra, dict) else None
+    if rect is None and isinstance(extra, dict) and (r, c) not in extra.get(DYNAMIC_ARRAYS, ()):
+        rect = file_array_rect(sheet, r, c)
     if rect is None:
         return matrix
     rows, cols = rect[2] - rect[0] + 1, rect[3] - rect[1] + 1
     src = matrix if matrix else [[value]]
+    if len(src) == 1:
+        src = src * rows  # one row fills every row of the range, one column every column
+    if all(len(line) == 1 for line in src):
+        src = [line * cols for line in src]
     out = []
     for i in range(rows):
         row = []
         for j in range(cols):
             if i < len(src) and j < len(src[i]):
                 row.append(src[i][j])
-            elif len(src) == 1 and len(src[0]) == 1:
-                row.append(src[0][0])  # a scalar fills the whole array range
             else:
                 row.append(NA)
         out.append(row)

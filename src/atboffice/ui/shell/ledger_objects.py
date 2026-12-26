@@ -82,6 +82,7 @@ class LedgerObjectsMixin:
         layer = getattr(self.spreadsheet_view, "object_layer", None)
         sel_obj = getattr(layer, "selected_object", None) if layer else None
         if sel_obj and getattr(sel_obj, "kind", None) == "chart":
+            from atboffice.modules.presentation.chart.model import view3d_after
             from atboffice.modules.spreadsheet.tools.chart_builder import chart_kind
 
             def _mutate_chart() -> None:
@@ -91,7 +92,10 @@ class LedgerObjectsMixin:
                     from atboffice.modules.presentation.chart.model import ChartData
 
                     data = ChartData.create_sample().to_dict()
-                data["kind"] = chart_kind(chart_type)
+                kind = chart_kind(chart_type)
+                if view3d_after(data.get("view3D"), str(data.get("kind")), kind) is None:
+                    data.pop("view3D", None)
+                data["kind"] = kind
                 sel_obj.chart_data = data
                 layer.update()
 

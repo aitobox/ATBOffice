@@ -62,6 +62,23 @@ class GridOverlayPaintMixin:
         painter.drawRect(QRect(x1, y1, x2 - x1 - 1, y2 - y1 - 1))
         painter.restore()
 
+    def _comment_anchor_rect(self, r: int, c: int, cm: Any, psx: int, psy: int) -> QRect | None:
+        """Where the file puts the note of cell (r, c), or None if it does not say."""
+        from atboffice.modules.spreadsheet.io.xlsx_comments import note_anchor
+
+        anchor = note_anchor((r, c), cm)
+        if anchor is None:
+            return None
+        c1, x1, r1, y1, c2, x2, r2, y2 = anchor
+        geo = self.geometry_mapper
+        left, top = geo.col_pos(c1) + x1, geo.row_pos(r1) + y1
+        width, height = geo.col_pos(c2) + x2 - left, geo.row_pos(r2) + y2 - top
+        if width <= 0 or height <= 0:
+            return None  # its columns or rows are hidden
+        return QRect(
+            self.row_header_width + left - psx, self.col_header_height + top - psy, width, height
+        )
+
     def _comment_callout_rect(self, r: int, c: int, cm: Any, cell: QRect | None = None) -> QRect:
         """Viewport rect of the note callout for cell (r, c).
 
@@ -359,8 +376,14 @@ class GridOverlayPaintMixin:
                 painter.setPen(QColor(0, 0, 0))
                 for section, align in zip(header_footer.split_sections(text), aligns):
                     if section:
+                        more = (header_footer.line_count(section) - 1) * line_h
+                        lines = (
+                            band.adjusted(0, 0, 0, more)
+                            if band.top() == top
+                            else band.adjusted(0, -more, 0, 0)
+                        )
                         painter.drawText(
-                            band,
+                            lines,
                             int(align | Qt.AlignmentFlag.AlignVCenter),
                             header_footer.expand(section, number, len(pages), sheet_name),
                         )

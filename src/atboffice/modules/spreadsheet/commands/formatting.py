@@ -332,7 +332,7 @@ _DELTA_BOOL = {
     "quote_prefix",
 }
 _DELTA_NUMBER = {"font_size", "indent", "text_rotation"}
-_DELTA_DICT = {"fg_color_spec", "bg_color_spec", "pattern_color_spec"}
+_DELTA_DICT = {"fg_color_spec", "bg_color_spec", "pattern_color_spec", "gradient"}
 DELTA_FIELDS = tuple(f.name for f in dataclasses.fields(FormatDelta) if f.name not in _DELTA_SKIP)
 
 

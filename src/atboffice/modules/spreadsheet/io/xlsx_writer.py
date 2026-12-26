@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +19,7 @@ from urllib.parse import quote
 from atboffice.drawing.text_effects_xml import effect_list_xml
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
+from atboffice.modules.spreadsheet.calc.grid_spill import DYNAMIC_ARRAYS, FILE_ARRAYS, spills
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name, parse_range
 from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
@@ -31,6 +32,7 @@ from atboffice.modules.spreadsheet.io.xlsx_comments import (
     vml_has_non_note_shapes,
     vml_without_notes,
 )
+from atboffice.modules.spreadsheet.io.xlsx_diagrams import frame_xml
 from atboffice.modules.spreadsheet.io.xlsx_drawing_patch import patched_drawing
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
@@ -155,7 +157,8 @@ RE_UNSAFE_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 BUILTIN_CODE_TO_ID: dict[str, int] = {v: k for k, v in BUILTIN_NUMFMTS.items()}
 
 
-# Error values Excel accepts in <c t="e">; anything else makes it repair the file.
+# Error values every Excel version accepts in <c t="e">; anything else makes it repair
+# or refuse the file. Excel 2010 refuses #SPILL! and #CALC! (issue #1054).
 XLSX_ERROR_CODES = frozenset(
     {
         "#NULL!",
@@ -166,13 +169,12 @@ XLSX_ERROR_CODES = frozenset(
         "#NUM!",
         "#N/A",
         "#GETTING_DATA",
-        "#SPILL!",
-        "#CALC!",
     }
 )
-# Ledger-only errors and the standard code saved in their place. Excel reports
-# a circular reference that cannot converge as #NUM!.
-_ERROR_ON_SAVE = {"#CYCLE!": "#NUM!"}
+# Other errors and the standard code saved in their place. Excel reports a circular
+# reference that cannot converge as #NUM!; Excel 365 itself stores #VALUE! for the
+# errors of dynamic arrays.
+_ERROR_ON_SAVE = {"#CYCLE!": "#NUM!", "#SPILL!": "#VALUE!", "#CALC!": "#VALUE!"}
 
 
 def _xlsx_error_code(value: Any, *, result: bool = True) -> str | None:
@@ -345,9 +347,8 @@ class SharedStringsManager:
                 _, runs = entry
                 si_parts = ["<si>"]
                 for r in runs:
+                    # In the order Excel writes them; it drops what follows the font name.
                     rpr_parts: list[str] = []
-                    if r.font_family:
-                        rpr_parts.append(f'<rFont val="{_xml_escape(r.font_family)}"/>')
                     if r.bold:
                         rpr_parts.append("<b/>")
                     if r.italic:
@@ -360,6 +361,8 @@ class SharedStringsManager:
                             rpr_parts.append("<u/>")
                         else:
                             rpr_parts.append(f'<u val="{_xml_escape(u_style)}"/>')
+                    if r.vert_align:
+                        rpr_parts.append(f'<vertAlign val="{_xml_escape(r.vert_align)}"/>')
                     if r.font_size:
                         rpr_parts.append(f'<sz val="{r.font_size}"/>')
                     if r.fg_color or getattr(r, "fg_color_spec", None):
@@ -372,8 +375,8 @@ class SharedStringsManager:
                         )
                         if col_xml:
                             rpr_parts.append(col_xml)
-                    if r.vert_align:
-                        rpr_parts.append(f'<vertAlign val="{_xml_escape(r.vert_align)}"/>')
+                    if r.font_family:
+                        rpr_parts.append(f'<rFont val="{_xml_escape(r.font_family)}"/>')
 
                     rpr_xml = f"<rPr>{''.join(rpr_parts)}</rPr>" if rpr_parts else ""
                     t_xml = _text_element(r.text)
@@ -444,6 +447,7 @@ _SIGNATURE_FIELDS = (
     "pattern",
     "pattern_color",
     "pattern_color_spec",
+    "gradient",
     "locked",
     "hidden",
 )
@@ -708,7 +712,16 @@ class StyleManager:
         bg_color_spec: dict[str, Any] | None = None,
         pattern_color: str | None = None,
         pattern_color_spec: dict[str, Any] | None = None,
+        gradient: dict[str, Any] | None = None,
     ) -> int:
+        if gradient is not None:
+            key = ("gradient", _freeze(gradient))
+            if key not in self.fill_map:
+                self.fill_map[key] = len(self.fills)
+                self.fills.append(self._gradient_xml(gradient))
+            return self.fill_map[key]
+        if pattern == "gradient":  # replaced by a colour, or gone
+            pattern = "solid" if bg_color or bg_color_spec else None
         if (
             not bg_color
             and not bg_color_spec
@@ -757,6 +770,22 @@ class StyleManager:
         self.fill_map[key] = idx
         return idx
 
+    def _gradient_xml(self, gradient: dict[str, Any]) -> str:
+        names = ["degree"]
+        attrs = ""
+        if gradient.get("type") == "path":
+            attrs = ' type="path"'
+            names = ["left", "right", "top", "bottom"]
+        for name in names:
+            if gradient.get(name):
+                attrs += f' {name}="{float(gradient[name]):.15g}"'
+        stops = "".join(
+            f'<stop position="{float(pos):.15g}">'
+            f"{_color_element('color', color, spec, self.theme_colors, self.palette)}</stop>"
+            for pos, color, spec in gradient["stops"]
+        )
+        return f"<fill><gradientFill{attrs}>{stops}</gradientFill></fill>"
+
     def _border_side_xml(self, tag: str, side: BorderStyle | None) -> str:
         if not side or not side.style or side.style == "none":
             return f"<{tag}/>"
@@ -775,6 +804,8 @@ class StyleManager:
         bottom: BorderStyle | None,
         left: BorderStyle | None,
         right: BorderStyle | None,
+        diag_up: BorderStyle | None = None,
+        diag_down: BorderStyle | None = None,
     ) -> int:
         def _side_key(side: BorderStyle | None) -> tuple[Any, ...] | None:
             if not side:
@@ -789,7 +820,7 @@ class StyleManager:
         bot_k = _side_key(bottom)
         left_k = _side_key(left)
         right_k = _side_key(right)
-        key = (top_k, bot_k, left_k, right_k)
+        key = (top_k, bot_k, left_k, right_k, _side_key(diag_up), _side_key(diag_down))
         if not any(key):
             return 0
         if key in self.border_map:
@@ -799,9 +830,11 @@ class StyleManager:
         r_xml = self._border_side_xml("right", right)
         t_xml = self._border_side_xml("top", top)
         b_xml = self._border_side_xml("bottom", bottom)
-        d_xml = "<diagonal/>"
+        d_xml = self._border_side_xml("diagonal", diag_down or diag_up)
+        flags = ' diagonalUp="1"' if diag_up else ""
+        flags += ' diagonalDown="1"' if diag_down else ""
 
-        xml = f"<border>{l_xml}{r_xml}{t_xml}{b_xml}{d_xml}</border>"
+        xml = f"<border{flags}>{l_xml}{r_xml}{t_xml}{b_xml}{d_xml}</border>"
         idx = len(self.borders)
         self.borders.append(xml)
         self.border_map[key] = idx
@@ -856,7 +889,12 @@ class StyleManager:
             or (cell.pattern and cell.pattern != "none")
         )
         has_border = bool(
-            cell.border_top or cell.border_bottom or cell.border_left or cell.border_right
+            cell.border_top
+            or cell.border_bottom
+            or cell.border_left
+            or cell.border_right
+            or cell.border_diag_up
+            or cell.border_diag_down
         )
         has_num_fmt = bool(cell.format_code and cell.format_code != "General")
         has_align = bool(
@@ -894,6 +932,7 @@ class StyleManager:
                 bg_color_spec=getattr(cell, "bg_color_spec", None),
                 pattern_color=cell.pattern_color,
                 pattern_color_spec=getattr(cell, "pattern_color_spec", None),
+                gradient=cell.active_gradient(),
             )
             if has_fill
             else 0
@@ -904,6 +943,8 @@ class StyleManager:
                 cell.border_bottom,
                 cell.border_left,
                 cell.border_right,
+                cell.border_diag_up,
+                cell.border_diag_down,
             )
             if has_border
             else 0
@@ -1127,9 +1168,9 @@ def _serialize_sheet_data(
     outline_rows = sheet.extra.get("outline_rows") or {}
     cell_xfs: dict[tuple[int, int], int] = sheet.extra.get("xlsx_cell_xfs") or {}
     row_xfs: dict[int, int] = sheet.extra.get("xlsx_row_xfs") or {}
-    array_formulas: dict[tuple[int, int], tuple[str, str]] = (
-        sheet.extra.get("xlsx_array_formulas") or {}
-    )
+    array_formulas: dict[tuple[int, int], tuple[str, str]] = sheet.extra.get(FILE_ARRAYS) or {}
+    dynamic_arrays: set[tuple[int, int]] = sheet.extra.get(DYNAMIC_ARRAYS) or set()
+    spilled = spills(sheet)
     row_styles = getattr(sheet, "row_styles", None) or {}
     all_row_indices = (
         set(rows_dict.keys())
@@ -1197,7 +1238,10 @@ def _serialize_sheet_data(
                 array = array_formulas.get((r, c))
                 if array is not None and array[1].lstrip("=") == f_text:
                     # Array (CSE) formula from the file, still unedited.
-                    f_xml = f'<f t="array" ref="{array[0]}">{_xml_escape(f_text)}</f>'
+                    ref = array[0]
+                    if (r, c) in dynamic_arrays and (r, c) in spilled:
+                        ref = f"{c_ref}:{cell_name(*spilled[(r, c)])}"  # its size now
+                    f_xml = f'<f t="array" ref="{ref}">{_xml_escape(f_text)}</f>'
                 else:
                     f_xml = f"<f>{_xml_escape(f_text)}</f>"
                 v_xml = ""
@@ -1277,9 +1321,18 @@ def _new_x14_id() -> str:
     return "{" + str(uuid.uuid4()).upper() + "}"
 
 
+# Ends of a data bar only Excel 2010 knows, and what the main rule says instead.
+_X14_ENDS = {"autoMin": "min", "autoMax": "max"}
+
+
 def _x14_data_bar_needed(db: Any) -> bool:
-    """Whether a data bar has Excel 2010 options (border, solid fill) that need the x14 ext."""
-    return bool(getattr(db, "border", False)) or not getattr(db, "gradient", True)
+    """Whether a data bar has Excel 2010 options (border, solid fill, automatic ends) that
+    need the x14 ext."""
+    return (
+        bool(getattr(db, "border", False))
+        or not getattr(db, "gradient", True)
+        or any(cfvo.type in _X14_ENDS for cfvo in db.cfvos)
+    )
 
 
 def _x14_data_bar_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
@@ -1586,7 +1639,8 @@ def _serialize_conditional_formatting_blocks(
                 )
                 for cfvo in db.cfvos:
                     v_attr = f' val="{cfvo.val}"' if cfvo.val is not None else ""
-                    parts.append(f'<cfvo type="{cfvo.type}"{v_attr}/>')
+                    kind = _X14_ENDS.get(cfvo.type, cfvo.type)
+                    parts.append(f'<cfvo type="{kind}"{v_attr}/>')
                 col_xml = _color_element(
                     "color",
                     db.color,
@@ -2138,11 +2192,15 @@ def _patch_page_setup(xml: str, sheet: Any) -> str:
 _GROUP_CHILD_EXTENT = 1_000_000  # virtual child coordinate space for written groups
 
 
-def _iter_drawings(drawings: list[Any]) -> Iterator[Any]:
-    """Yield drawings depth-first, including the children of group shapes."""
+def _iter_drawings(drawings: list[Any], whole: Container[int] = ()) -> Iterator[Any]:
+    """Yield drawings depth-first, including the children of group shapes.
+
+    The children of an object whose ``id()`` is in ``whole`` are left out.
+    """
     for obj in drawings:
         yield obj
-        yield from _iter_drawings(getattr(obj, "children", None) or [])
+        if id(obj) not in whole:
+            yield from _iter_drawings(getattr(obj, "children", None) or [])
 
 
 def _hex6(color: str | None, default: str) -> str:
@@ -2395,7 +2453,7 @@ def _object_xml(
             "</xdr:graphicFrame>"
         )
 
-    if obj.kind == "group":
+    if obj.kind in ("group", "diagram"):
         ext = _GROUP_CHILD_EXTENT
         own = (
             _group_child_xfrm(obj)
@@ -2464,8 +2522,13 @@ def _serialize_drawings(
     image_rids: dict[int, str],
     chart_rids: dict[int, str] | None = None,
     link_rids: dict[int, str] | None = None,
+    frames: Container[int] = (),
 ) -> bytes:
-    """Serialize sheet drawings into SpreadsheetML DrawingML (xl/drawings/drawingN.xml)."""
+    """Serialize sheet drawings into SpreadsheetML DrawingML (xl/drawings/drawingN.xml).
+
+    ``frames`` holds the ``id()`` of each object written as the graphic frame it was read
+    from. SmartArt without its parts (a copy, say) is written as a group of its shapes.
+    """
     parts = [
         XML_HEADER,
         f'<xdr:wsDr xmlns:xdr="{NS_XDR}" xmlns:a="{NS_A}">',
@@ -2485,6 +2548,8 @@ def _serialize_drawings(
         if obj.kind == "slicer":
             # Slicers need their slicer and cache parts, which are not regenerated;
             # they survive a save only while the drawing part is kept as it was.
+            continue
+        if obj.kind == "diagram" and id(obj) not in frames and not obj.children:
             continue
         f_col = obj.from_point.col
         f_col_off = obj.from_point.col_off * 9525
@@ -2522,9 +2587,12 @@ def _serialize_drawings(
                 f"<xdr:row>{t_row}</xdr:row><xdr:rowOff>{t_row_off}</xdr:rowOff></xdr:to>"
             )
 
-        parts.append(
-            _object_xml(obj, image_rids, geom_map, chart_rids=chart_rids, link_rids=link_rids)
-        )
+        if id(obj) in frames:
+            parts.append(frame_xml(obj, (link_rids or {}).get(id(obj))))
+        else:
+            parts.append(
+                _object_xml(obj, image_rids, geom_map, chart_rids=chart_rids, link_rids=link_rids)
+            )
 
         parts.append(f"<xdr:clientData/></xdr:{tag}>")
 
@@ -3258,9 +3326,8 @@ def _splice_conditional_formatting(
     for old_cf in find_all_local(root, "conditionalFormatting"):
         root.remove(old_cf)
     cf_parts, x14_icon_formats = _serialize_conditional_formatting_blocks(sheet, style_manager)
-    for block in cf_parts:
-        for el in parse_fragment(block, ns):
-            insert_in_order(root, el, _WORKSHEET_ORDER)
+    for el in parse_fragment("".join(cf_parts), ns):  # the parts are pieces of one text
+        insert_in_order(root, el, _WORKSHEET_ORDER)
     if x14_icon_formats:
         ext_lst = find_local(root, "extLst")
         if ext_lst is not None:
@@ -3787,7 +3854,24 @@ def write_xlsx(
             link_rids: dict[int, str] = {}  # by id(): shapes in a group may share an id
             drawing_rels: list[tuple[str, str, str, str]] = []
             used_drawing_rids: set[str] = set()
-            for obj in _iter_drawings(sheet.drawings):
+            frames: set[int] = set()  # by id(): objects written as the frame they were
+            for obj in sheet.drawings:
+                frame = obj.frame or {}
+                rids = set(frame.get("rids") or ())
+                if (
+                    source_pkg is None
+                    or orig_drawing_rel is None
+                    or frame.get("part") != drawing_part
+                    or rids & used_drawing_rids
+                ):
+                    continue
+                frames.add(id(obj))
+                used_drawing_rids |= rids
+                for rel in source_pkg.get_relationships(drawing_part):
+                    if rel.id in rids:
+                        mode = "External" if rel.is_external else ""
+                        drawing_rels.append((rel.id, rel.type, rel.target, mode))
+            for obj in _iter_drawings(sheet.drawings, whole=frames):
                 link = getattr(obj, "hyperlink", None) or {}
                 if link.get("target") or link.get("location"):
                     link_rids[id(obj)] = rid = _unique_id(used_drawing_rids)
@@ -3824,7 +3908,7 @@ def write_xlsx(
 
             pkg_writer.add_part(
                 drawing_part,
-                _serialize_drawings(sheet.drawings, image_rids, chart_rids, link_rids),
+                _serialize_drawings(sheet.drawings, image_rids, chart_rids, link_rids, frames),
                 CT_DRAWING,
             )
             if drawing_rels:

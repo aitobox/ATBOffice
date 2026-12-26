@@ -206,6 +206,8 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             hex_c = s.color.lstrip("#")
             sp_pr = f'<c:spPr><a:solidFill><a:srgbClr val="{hex_c}"/></a:solidFill></c:spPr>'
 
+        if kind in ("pie", "doughnut") and s.expl:
+            sp_pr += f'<c:explosion val="{round(s.expl)}"/>'
         points = "" if kind == "surface" else point_colors_xml(s.point_colors) + labels_xml(c, s)
         points += analysis_xml(c, s)
         if kind in ("scatter", "bubble"):
@@ -250,7 +252,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     is_xy = kind in ("scatter", "bubble")
     v_bounds = v_major = ""
     if is_xy:
-        cat_ax = x_axis_xml(c.ax.get("c"), ax1, ax2)
+        cat_ax = x_axis_xml(c.ax.get("c"), ax1, ax2, grid=c.grid_x)
         v_ax = c.ax.get("v") or {}
         v_bounds = axis_bounds_xml(v_ax)
         v_major = f'<c:majorUnit val="{float(v_ax["major"]):.15g}"/>' if v_ax.get("major") else ""
@@ -268,7 +270,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     )
 
     bar_kinds = ("col", "colStacked", "colPct", "bar", "barStacked", "barPct")
-    v3 = c.view3d if kind in bar_kinds else None
+    v3 = c.view3d if kind in (*bar_kinds, "pie") else None
     shaped = c.bar_shape in ("cone", "cylinder", "pyramid")
     bar_tag = "bar3DChart" if v3 or shaped else "barChart"
     deep = bool(v3 and v3.get("deep") and kind in ("col", "bar"))
@@ -281,7 +283,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             f'<c:depthPercent val="{int(round(float(v3.get("depth", 100))))}"/>'
         )
         # Right-angle axes (oblique view) unless the chart was read in perspective.
-        if v3.get("rAngAx", True):
+        if v3.get("rAngAx", kind != "pie"):
             view3d_xml += '<c:rAngAx val="1"/></c:view3D>'
         else:
             persp = int(round(float(v3.get("perspective", 30))))
@@ -336,7 +338,8 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
     elif kind == "pie":
-        plot_type = f'<c:pieChart><c:varyColors val="1"/>{all_ser}</c:pieChart>'
+        pie_tag = "pie3DChart" if v3 else "pieChart"
+        plot_type = f'<c:{pie_tag}><c:varyColors val="1"/>{all_ser}</c:{pie_tag}>'
         plot_area = f"<c:plotArea><c:layout/>{plot_type}</c:plotArea>"
     elif kind == "doughnut":
         plot_type = (
@@ -618,7 +621,7 @@ def _resolve_auto_title(chart: ChartData, chart_elem: ET.Element, ns: dict[str, 
         return
     deleted = chart_elem.find("c:autoTitleDeleted", ns)
     is_deleted = deleted is not None and deleted.get("val", "1") in ("1", "true")
-    if not is_deleted and len(chart.series) == 1:
+    if not is_deleted and len(chart.series) == 1 and _single_series_named(chart_elem, ns):
         chart.title = chart.series[0].name
 
 
@@ -722,8 +725,10 @@ def _deep_spacing_xml(v3: dict[str, Any] | None) -> str:
     )
 
 
-def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
-    """Read c:view3D with Office's defaults for column/bar charts."""
+def _parse_view3d(
+    v3: ET.Element | None, ns: dict[str, str], rot_x: float = 15.0, rot_y: float = 20.0
+) -> dict[str, Any]:
+    """Read c:view3D; ``rot_x`` and ``rot_y`` are Office's defaults for the chart type."""
 
     def num(tag: str, default: float) -> float:
         node = v3.find(f"c:{tag}", ns) if v3 is not None else None
@@ -733,8 +738,8 @@ def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
             return default
 
     out: dict[str, Any] = {
-        "rotX": num("rotX", 15.0),
-        "rotY": num("rotY", 20.0),
+        "rotX": num("rotX", rot_x),
+        "rotY": num("rotY", rot_y),
         "depth": num("depthPercent", 100.0),
     }
     # Without right-angle axes (an absent rAngAx is off) Office draws the chart in
@@ -744,6 +749,16 @@ def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
         out["rAngAx"] = False
         out["perspective"] = num("perspective", 30.0)
     return out
+
+
+def _parse_explosion(ser: ET.Element, ns: dict[str, str]) -> float:
+    """How far the slices of a pie stand apart, in percent of its radius."""
+    el = ser.find("c:explosion", ns)
+    try:
+        return max(0.0, min(400.0, float(el.get("val", "0")))) if el is not None else 0.0
+    except ValueError:
+        logger.debug("Ignoring a malformed pie explosion", exc_info=True)
+        return 0.0
 
 
 def _extract_sp_pr_color(
@@ -934,6 +949,8 @@ def parse_chart_xml(
                 )
             elif tag_name in ("pieChart", "pie3DChart", "ofPieChart"):
                 kind = "pie"
+                if tag_name == "pie3DChart":
+                    view3d = _parse_view3d(chart_elem.find("c:view3D", ns), ns, 30.0, 0.0)
             elif tag_name == "doughnutChart":
                 kind = "doughnut"
             elif tag_name == "scatterChart":
@@ -974,9 +991,9 @@ def parse_chart_xml(
         series_theme = dml_theme if theme_accents else {}
         for s_idx, ser in enumerate(ser_elems):
             # Name
-            name_node = ser.find(".//c:tx//c:v", ns)
+            name_node = ser.find("c:tx//c:v", ns)  # its own: a data label may have a c:tx too
             if name_node is None:
-                name_node = ser.find(".//c:tx//a:t", ns)
+                name_node = ser.find("c:tx//a:t", ns)
             ser_name = (
                 name_node.text
                 if name_node is not None and name_node.text
@@ -1086,6 +1103,7 @@ def parse_chart_xml(
                     line=line_spec,
                     marker=marker_dict,
                     smooth=smooth,
+                    expl=_parse_explosion(ser, ns) if kind in ("pie", "doughnut") else 0.0,
                     trend=parse_trend(ser, ns),
                     err=parse_error_bars(ser, ns),
                     secondary=id(ser) in secondary_ids,
@@ -1100,6 +1118,7 @@ def parse_chart_xml(
 
     # Major gridlines & axis/legend styling
     grid_y = bool(plot_elem.find(".//c:valAx//c:majorGridlines", ns) is not None)
+    grid_x = False
     ax_styles: dict[str, Any] = {}
     cat_ax_el = plot_elem.find("c:catAx", ns)
     if cat_ax_el is not None:
@@ -1124,6 +1143,13 @@ def parse_chart_xml(
         along = [ax for ax in xy_axes if _ax_pos(ax, ns) in ("b", "t")]
         up = [ax for ax in xy_axes if ax not in along]
         titled = (("c", along[0] if along else None), ("v", up[0] if up else None))
+        grid_x, grid_y = (
+            any(ax.find("c:majorGridlines", ns) is not None for ax in axes) for axes in (along, up)
+        )
+        x_grid = along[0].find("c:majorGridlines/c:spPr/a:ln/a:solidFill", ns) if along else None
+        x_grid_spec = _color_of(x_grid, ns, dml_theme) if x_grid is not None else None
+        if x_grid_spec is not None:
+            ax_styles.setdefault("c", {})["grid"] = x_grid_spec
     else:
         titled = (("c", cat_ax_el), ("v", val_ax_el))
     for key, ax_el in titled:
@@ -1161,6 +1187,7 @@ def parse_chart_xml(
         title=title,
         legend=legend,
         grid_y=grid_y,
+        grid_x=grid_x,
         cats=cats,
         series=series_list,
         ax=ax_styles,

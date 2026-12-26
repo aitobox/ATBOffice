@@ -14,6 +14,7 @@ import struct
 from collections.abc import Iterable
 from typing import Any
 
+from atboffice.modules.spreadsheet.calc.grid_spill import FILE_ARRAYS, adopt_file_arrays
 from atboffice.modules.spreadsheet.calc.references import cell_name
 from atboffice.modules.spreadsheet.io.xls_formulas import Base, FormulaTokenError, decode_formula
 from atboffice.modules.spreadsheet.io.xls_records import BOF, EOF, Record, XlsRecords
@@ -95,7 +96,7 @@ def import_formulas(book: XlsRecords, records: list[Record], sheet: SheetDataMod
                         continue  # only the first cell of an array holds its formula
                     ref, tokens, extra = arrays[key]
                     text = decode_formula(book, tokens, extra, Base(row, col))
-                    sheet.extra.setdefault("xlsx_array_formulas", {})[(row, col)] = (ref, text)
+                    sheet.extra.setdefault(FILE_ARRAYS, {})[(row, col)] = (ref, text)
                 elif key in shared:
                     text = decode_formula(book, *shared[key], Base(row, col))
                 else:
@@ -112,6 +113,7 @@ def import_formulas(book: XlsRecords, records: list[Record], sheet: SheetDataMod
             sheet.set_cell(row, col, cell)
         cell.formula = text
         cell.cached_value = cell.value
+    adopt_file_arrays(sheet)
     return failed
 
 

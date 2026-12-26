@@ -128,6 +128,11 @@ class SeriesData:
         )
 
 
+def view3d_after(view3d: Any, old_kind: str, new_kind: str) -> Any:
+    """The 3-D view of a chart made another type: that of a pie suits no other chart."""
+    return None if old_kind == "pie" and new_kind != "pie" else view3d
+
+
 # What Office 2007-2010 gives a chart title no size is stated for, in points.
 DEFAULT_TITLE_SIZE = 18.0
 
@@ -156,6 +161,7 @@ class ChartData:
     title_tx: dict[str, Any] = field(default_factory=dict)
     legend: str = "r"  # "r", "b", "t", "l", "none"
     grid_y: bool = True
+    grid_x: bool = False  # upright gridlines of a scatter or bubble chart
     labels: bool = False
     cats: list[str] = field(default_factory=list)
     # Outer levels of a multi-level category axis, innermost first: each level lists
@@ -172,7 +178,7 @@ class ChartData:
     border: dict[str, Any] | None = None
     pie_colors: list[str] = field(default_factory=list)
     embedded_workbook: bytes | None = None
-    # 3-D view of a bar3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
+    # 3-D view of a bar3DChart or pie3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
     view3d: dict[str, Any] | None = None
     # Fills of a 3-D chart's walls and floor ({"c": colour} or {"t": "none"}); None: automatic
     wall: dict[str, Any] | None = None
@@ -252,6 +258,8 @@ class ChartData:
             d["plotBg"] = copy.deepcopy(self.plot_bg)
         if self.border:
             d["border"] = copy.deepcopy(self.border)
+        if self.grid_x:
+            d["gridX"] = True
         if self.pie_colors:
             d["pieColors"] = list(self.pie_colors)
         if self.embedded_workbook:
@@ -297,6 +305,7 @@ class ChartData:
             title_tx=dict(data.get("titleTx", {})),
             legend=str(data.get("legend", "r")),
             grid_y=bool(data.get("gridY", True)),
+            grid_x=bool(data.get("gridX", False)),
             labels=bool(data.get("labels", False)),
             cats=[str(c) for c in data.get("cats", [])],
             series=series,

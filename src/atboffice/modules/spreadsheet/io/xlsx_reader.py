@@ -17,6 +17,11 @@ from typing import Any, BinaryIO
 
 from atboffice.core.i18n import get_i18n_manager
 from atboffice.drawing.dml import theme_map as dml_theme_map
+from atboffice.modules.spreadsheet.calc.grid_spill import (
+    DYNAMIC_ARRAYS,
+    FILE_ARRAYS,
+    adopt_file_arrays,
+)
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
     parse_cell,
@@ -34,6 +39,7 @@ from atboffice.modules.spreadsheet.io.xlsx_comments import (
     strip_author_prefix,
     vml_text,
 )
+from atboffice.modules.spreadsheet.io.xlsx_diagrams import frame_content, parse_frame
 from atboffice.modules.spreadsheet.io.xlsx_drawing_patch import ANCHOR_TAGS, remember_drawings
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     DrawingContext,
@@ -752,6 +758,34 @@ def _parse_border_side(
     return BorderStyle(style=style, color=col, color_spec=col_spec)
 
 
+def _parse_cell_gradient(
+    el: ET.Element | None, theme_colors: Sequence[str], palette: Sequence[str]
+) -> dict[str, Any] | None:
+    """``<gradientFill>`` as ``CellData.gradient``; None without at least one colour."""
+    if el is None:
+        return None
+
+    def number(owner: ET.Element, name: str) -> float:
+        try:
+            value = float(_attr(owner, name, "0") or "0")
+        except ValueError:
+            return 0.0
+        return value if math.isfinite(value) else 0.0
+
+    stops = []
+    for stop in _find_children(el, "stop"):
+        color, spec = _parse_color_and_spec(_find_child(stop, "color"), theme_colors, palette)
+        if color:
+            stops.append((max(0.0, min(1.0, number(stop, "position"))), color, spec))
+    if not stops:
+        return None
+    return {
+        "type": "path" if _attr(el, "type") == "path" else "linear",
+        **{name: number(el, name) for name in ("degree", "left", "right", "top", "bottom")},
+        "stops": stops,
+    }
+
+
 class StyleBundle(list):
     """List of FormatDelta objects with attached dxfs."""
 
@@ -900,6 +934,12 @@ def _parse_styles(
                         fill_info["pattern_color_spec"] = fg_spec
                         fill_info["bg_color"] = bg_hex
                         fill_info["bg_color_spec"] = bg_spec
+            gradient = _parse_cell_gradient(
+                _find_child(fill_el, "gradientFill"), active_theme, active_palette
+            )
+            if gradient is not None:
+                fill_info["pattern"] = "gradient"
+                fill_info["gradient"] = gradient
             fills.append(fill_info)
 
     # 4. Borders
@@ -917,6 +957,12 @@ def _parse_styles(
                     _find_child(b_el, "right"), active_theme, active_palette
                 ),
             }
+            # One line style serves both diagonals; the flags say which are drawn.
+            diagonal = _parse_border_side(
+                _find_child(b_el, "diagonal"), active_theme, active_palette
+            )
+            for name, flag in (("diag_up", "diagonalUp"), ("diag_down", "diagonalDown")):
+                b_info[name] = diagonal if _attr(b_el, flag) in ("1", "true") else None
             borders.append(b_info)
 
     # 5. Cell formats (<cellXfs>)
@@ -970,6 +1016,8 @@ def _parse_styles(
                             delta.pattern_color_spec = fl["pattern_color_spec"]
                         if "pattern" in fl:
                             delta.pattern = fl["pattern"]
+                        if "gradient" in fl:
+                            delta.gradient = fl["gradient"]
                 except ValueError:
                     logger.debug("Ignoring malformed fill id", exc_info=True)
 
@@ -984,6 +1032,8 @@ def _parse_styles(
                         delta.border_bottom = bdata["bottom"]
                         delta.border_left = bdata["left"]
                         delta.border_right = bdata["right"]
+                        delta.border_diag_up = bdata["diag_up"]
+                        delta.border_diag_down = bdata["diag_down"]
                 except ValueError:
                     logger.debug("Ignoring malformed border id", exc_info=True)
 
@@ -1973,10 +2023,12 @@ def _parse_worksheet(
                 if formula_el is not None:
                     formula_str = _cell_formula(formula_el, r, c, shared_formulas)
                     if formula_str and formula_el.get("t") == "array":
-                        sheet.extra.setdefault("xlsx_array_formulas", {})[(r, c)] = (
+                        sheet.extra.setdefault(FILE_ARRAYS, {})[(r, c)] = (
                             formula_el.get("ref") or cell_name(r, c),
                             formula_str,
                         )
+                        if c_el.get("cm"):
+                            sheet.extra.setdefault(DYNAMIC_ARRAYS, set()).add((r, c))
 
                 val_str: str | None = None
                 cell_rich_runs: list[RichTextRun] | None = None
@@ -2043,6 +2095,8 @@ def _parse_worksheet(
                 sheet_cells[(r, c)] = cell
                 if s_idx in aliased_xfs:
                     sheet.extra.setdefault("xlsx_cell_xfs", {})[(r, c)] = s_idx
+
+    adopt_file_arrays(sheet)
 
     # 3. Merged cells
     merges_el = _find_child(root, "mergeCells")
@@ -2487,6 +2541,24 @@ def _parse_worksheet_drawings(
                     slicer=slicers.get(sl_name) or SlicerInfo(caption=sl_name),
                 )
             )
+        elif frame_content(gf_el, "chart") is None:
+            if tag == "twoCellAnchor":
+                geom = sheet.geometry
+                width = geom.col_pos(to_pt.col) + to_pt.col_off
+                width -= geom.col_pos(from_pt.col) + from_pt.col_off
+                height = geom.row_pos(to_pt.row) + to_pt.row_off
+                height -= geom.row_pos(from_pt.row) + from_pt.row_off
+            else:
+                width, height = abs_rect[2:]
+            frame_obj = parse_frame(gf_el, drawing_ctx, drawing_path, width, height)
+            frame_obj.anchor_type = anchor_type
+            frame_obj.from_point = from_pt
+            frame_obj.to_point = to_pt
+            frame_obj.abs_rect = abs_rect
+            frame_obj.anchor_resolved = anchor_resolved
+            frame_obj.file_anchor = file_anchor
+            frame_obj.z_index = len(sheet.drawings)
+            sheet.drawings.append(frame_obj)
         else:
             obj_id = 1
             obj_name = "Chart"
@@ -2842,6 +2914,12 @@ def _apply_x14_data_bar(
             bar.min_len = 0.1
         else:
             bar.max_len = 0.9
+    # The main rule can only say min and max for the ends Excel 2010 chooses itself.
+    ends = [_attr(el, "type") for el in _find_children(db_el, "cfvo")]
+    if len(ends) == len(bar.cfvos) == 2:
+        for place, kind in enumerate(ends):
+            if kind in ("autoMin", "autoMax"):
+                bar.cfvos[place] = CFVO(type=kind)
     bar.border = _attr(db_el, "border") in ("1", "true")
     bar.gradient = _attr(db_el, "gradient") not in ("0", "false")
     border_val, _spec = _parse_color_and_spec(

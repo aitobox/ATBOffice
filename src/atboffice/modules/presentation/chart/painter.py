@@ -350,7 +350,7 @@ class ChartPainter:
         elif kind in ("area", "areaStacked", "areaPct"):
             draw_areas(painter, chart, plot_rect)
         elif kind in ("pie", "doughnut"):
-            draw_pie_doughnut(painter, chart, plot_rect)
+            draw_pie_doughnut(painter, chart, plot_rect, bounds)
         elif kind in ("scatter", "bubble"):
             draw_scatter_bubble(painter, chart, plot_rect)
         elif kind in ("radar", "radarFilled", "radarMarkers"):
@@ -876,7 +876,7 @@ class ChartPainter:
         """Draw the gridlines, tick labels and axis lines of a scatter or bubble chart.
 
         Both axes are value axes: X labels run along the bottom and Y labels down the
-        left, with horizontal gridlines at the Y ticks when the chart shows them.
+        left, with gridlines at the ticks of each axis the chart shows them for.
         """
         font = chart_font()
         font.setPointSizeF(max(1.0, chart.fsz))
@@ -889,13 +889,12 @@ class ChartPainter:
         dark_bg = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
         x_lbl_col = resolve_color(c_ax.get("color"), "#D9D9D9" if dark_bg else "#333333")
         y_lbl_col = resolve_color(v_ax.get("color"), "#D9D9D9" if dark_bg else "#555555")
-        grid_spec = v_ax.get("grid")
-        if grid_spec:
-            grid_col = resolve_color(grid_spec, "#E5E5E5")
-        elif dark_bg:
-            grid_col = QColor(255, 255, 255, 38)
-        else:
-            grid_col = QColor("#E5E5E5")
+        auto_grid = QColor(255, 255, 255, 38) if dark_bg else QColor("#E5E5E5")
+
+        def grid_colour(axis: dict[str, Any]) -> QColor:
+            return resolve_color(axis["grid"], "#E5E5E5") if axis.get("grid") else auto_grid
+
+        grid_col = grid_colour(v_ax)
         axis_line_col = resolve_color(
             c_ax.get("line") or v_ax.get("line"),
             "#6E6E6E" if dark_bg else "#868686",
@@ -924,6 +923,11 @@ class ChartPainter:
             min_y, max_y = sc_y["min"], sc_y["max"]
             span_x = max_x - min_x if max_x != min_x else 1.0
             span_y = max_y - min_y if max_y != min_y else 1.0
+            if chart.grid_x:
+                painter.setPen(QPen(grid_colour(c_ax), 0.75))
+                for tick in sc_x["ticks"]:
+                    x = plot_rect.left() + (tick - min_x) / span_x * plot_rect.width()
+                    painter.drawLine(QPointF(x, plot_rect.top()), QPointF(x, plot_rect.bottom()))
             for tick in sc_y["ticks"]:
                 y = plot_rect.bottom() - (tick - min_y) / span_y * plot_rect.height()
                 if chart.grid_y:
