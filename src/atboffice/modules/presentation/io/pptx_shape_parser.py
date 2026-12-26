@@ -18,6 +18,7 @@ from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
+from atboffice.modules.presentation.io.group_space import Stretch, place_member
 from atboffice.modules.presentation.io.pptx_common import (
     EMUS_PER_PT,
     NS_R,
@@ -33,7 +34,6 @@ from atboffice.modules.presentation.io.pptx_common import (
     _get_children,
     _guide_env,
     _local_tag,
-    _map_into_group,
     _mirror_in_group,
     _resolve_path,
     emu_to_pt,
@@ -1608,12 +1608,23 @@ class PptxShapeParserMixin:
         xfrm = _get_child(grp_sp_pr, "xfrm") if grp_sp_pr is not None else None
         ch_off = _get_child(xfrm, "chOff") if xfrm is not None else None
         ch_ext = _get_child(xfrm, "chExt") if xfrm is not None else None
-        chx = emu_to_pt(_get_attr(ch_off, "x"), default=0.0) if ch_off is not None else 0.0
-        chy = emu_to_pt(_get_attr(ch_off, "y"), default=0.0) if ch_off is not None else 0.0
-        chw = emu_to_pt(_get_attr(ch_ext, "cx"), default=w) if ch_ext is not None else w
-        chh = emu_to_pt(_get_attr(ch_ext, "cy"), default=h) if ch_ext is not None else h
-        sx = (w / chw) if chw > 0.001 else 1.0
-        sy = (h / chh) if chh > 0.001 else 1.0
+        child_box = (
+            _exact_pt(_get_attr(ch_off, "x"), 0.0) if ch_off is not None else 0.0,
+            _exact_pt(_get_attr(ch_off, "y"), 0.0) if ch_off is not None else 0.0,
+            _exact_pt(_get_attr(ch_ext, "cx"), w) if ch_ext is not None else w,
+            _exact_pt(_get_attr(ch_ext, "cy"), h) if ch_ext is not None else h,
+        )
+        if min(child_box[2:]) < 1.0:
+            # Tiny spaces must be rounded as their members are, or the two no longer agree.
+            child_box = tuple(round(value, 2) for value in child_box)  # type: ignore[assignment]
+        stretch = Stretch.between(child_box, (x, y, w, h))
+        # Kept for saving when it is not simply the group's own box. A mirrored group is
+        # written with its members mirrored, so its child space would not fit them.
+        keeps_space = (
+            min(w, h, child_box[2], child_box[3]) > 0.001
+            and not (grp_flip_h or grp_flip_v)
+            and any(abs(a - b) > 0.006 for a, b in zip(child_box, (x, y, w, h), strict=True))
+        )
 
         kids: list[Shape] = []
         for child in elem:
@@ -1629,7 +1640,7 @@ class PptxShapeParserMixin:
                 )
                 if kid_shape:
                     if ch_off is not None or ch_ext is not None:
-                        _map_into_group(kid_shape, x, y, chx, chy, sx, sy)
+                        place_member(kid_shape, stretch)
                     if grp_flip_h or grp_flip_v:
                         _mirror_in_group(kid_shape, x, y, w, h, grp_flip_h, grp_flip_v)
                     kids.append(kid_shape)
@@ -1645,6 +1656,7 @@ class PptxShapeParserMixin:
             rot=rot,
             effects=read_effects(grp_sp_pr),
             kids=kids,
+            child_space=child_box if keeps_space else None,
         )
 
     def _parse_transform(
@@ -2250,6 +2262,12 @@ class PptxShapeParserMixin:
             if el is not None
         )
         return out
+
+
+def _exact_pt(emu: Any, default: float) -> float:
+    """EMUs in points, not rounded: small errors in a child space are stretched with it."""
+    value = safe_float(emu, math.nan)
+    return value / EMUS_PER_PT if math.isfinite(value) else default
 
 
 def _blip_opacity(blip: ET.Element | None) -> float:

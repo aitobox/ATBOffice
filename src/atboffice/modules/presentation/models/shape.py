@@ -312,6 +312,9 @@ class Shape:
     text: TextBody | None = None
     adj: dict[str, Any] | None = None
     kids: list[Shape] = field(default_factory=list)
+    # The a:chOff/a:chExt a group was loaded with (x, y, width, height), when it is not the
+    # group's own box; ``kids`` are always in slide coordinates. See io.group_space.
+    child_space: tuple[float, float, float, float] | None = None
     media: str | None = None
     media_item: MediaItem | None = None
     crop: dict[str, float] | None = None
@@ -459,6 +462,8 @@ class Shape:
             d["adj"] = dict(self.adj)
         if self.kids:
             d["kids"] = [k.to_dict() for k in self.kids]
+            if self.child_space is not None:
+                d["child_space"] = list(self.child_space)
         if self.media:
             d["media"] = self.media
         if self.media_item:
@@ -526,6 +531,11 @@ class Shape:
             text=TextBody.from_dict(data.get("tx")) if "tx" in data else None,
             adj=dict(data.get("adj")) if data.get("adj") else None,
             kids=[cls.from_dict(k) for k in data.get("kids", [])],
+            child_space=(
+                tuple(float(v) for v in data["child_space"])  # type: ignore[arg-type]
+                if data.get("child_space")
+                else None
+            ),
             media=data.get("media"),
             media_item=MediaItem.from_dict(data.get("media_item")),
             crop=dict(data.get("crop")) if data.get("crop") else None,

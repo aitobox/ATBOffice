@@ -10,7 +10,7 @@ repository, so the issue bodies and their attachments are the specification. The
 |---|---|---|---|
 | 1 | #1074 | picture fill opacity and tiling | done |
 | 2 | #1075 | picture-filled text and warped WordArt | done |
-| 3 | #1076 | group child space with rotated children | open |
+| 3 | #1076 | group child space with rotated children | done |
 | 4 | #1077 | table row heights, table fill, explicit `b="0"` | open |
 | 5 | #1078 | right-to-left paragraphs | open |
 | 6 | #1079 | `curvedConnector4` and `curvedConnector5` | open |

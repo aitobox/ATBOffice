@@ -10,6 +10,7 @@ from typing import Any
 
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.drawing.picture_tile import tile_to_xml
+from atboffice.modules.presentation.io.group_space import written_box
 from atboffice.modules.presentation.models.designs import (
     DesignTemplate,
     resolve_color,
@@ -476,10 +477,11 @@ def transform_to_xml(
             attrs.append('flipV="1"')
 
     attr_str = f" {' '.join(attrs)}" if attrs else ""
-    x_emu = pt_to_emu(shape.x)
-    y_emu = pt_to_emu(shape.y)
-    w_emu = max(0, pt_to_emu(shape.w))
-    h_emu = max(0, pt_to_emu(shape.h))
+    x, y, w, h = written_box(shape, turned=tag != "p:xfrm")
+    x_emu = pt_to_emu(x)
+    y_emu = pt_to_emu(y)
+    w_emu = max(0, pt_to_emu(w))
+    h_emu = max(0, pt_to_emu(h))
 
     return (
         f"<{tag}{attr_str}>"

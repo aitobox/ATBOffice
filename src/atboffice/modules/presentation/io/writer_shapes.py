@@ -11,6 +11,7 @@ from dataclasses import replace
 
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
+from atboffice.modules.presentation.io.group_space import child_space, writing_members
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
 from atboffice.modules.presentation.io.source_cells import kept_cell_properties
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
@@ -506,24 +507,26 @@ def _shape_body_to_xml(
     if shape.type == "group":
         c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
         nv_grp_sp_pr = f"<p:nvGrpSpPr>{c_nv_pr}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
+        ch_x, ch_y, ch_w, ch_h = child_space(shape)
         ext_xml = (
-            f'<a:chOff x="{pt_to_emu(shape.x)}" y="{pt_to_emu(shape.y)}"/>'
-            f'<a:chExt cx="{pt_to_emu(shape.w)}" cy="{pt_to_emu(shape.h)}"/>'
+            f'<a:chOff x="{pt_to_emu(ch_x)}" y="{pt_to_emu(ch_y)}"/>'
+            f'<a:chExt cx="{pt_to_emu(ch_w)}" cy="{pt_to_emu(ch_h)}"/>'
         )
         effects_xml = merged_effects_xml({}, shape.effects)
         grp_sp_pr = (
             f"<p:grpSpPr>{transform_to_xml(shape, 'a:xfrm', ext_xml)}{effects_xml}</p:grpSpPr>"
         )
-        kids_xml = "".join(
-            shape_to_xml(
-                k,
-                id_resolver=id_resolver,
-                design=design,
-                media_resolver=media_resolver,
-                lang=lang,
+        with writing_members(shape):
+            kids_xml = "".join(
+                shape_to_xml(
+                    k,
+                    id_resolver=id_resolver,
+                    design=design,
+                    media_resolver=media_resolver,
+                    lang=lang,
+                )
+                for k in shape.kids
             )
-            for k in shape.kids
-        )
         return f"<p:grpSp>{nv_grp_sp_pr}{grp_sp_pr}{kids_xml}</p:grpSp>"
 
     # 2. Table & Chart Frames
