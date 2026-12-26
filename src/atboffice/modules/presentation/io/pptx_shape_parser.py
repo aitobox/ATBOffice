@@ -136,7 +136,6 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "cycle4": "cycle",
     "cycle5": "cycle",
     "cycle6": "cycle",
-    "cycle7": "cycle",
     "cycle8": "cycle",
     "radial1": "radial",
     "radial2": "radial",

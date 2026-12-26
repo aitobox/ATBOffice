@@ -10,6 +10,7 @@ from typing import Any
 from atboffice.modules.presentation.smartart.layouts.cycle_layouts import (
     make_continuous_cycle,
     make_cycle,
+    make_multidirectional_cycle,
     make_radial,
 )
 from atboffice.modules.presentation.smartart.layouts.hierarchy_layouts import (
@@ -273,6 +274,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "desc": "A column per item with its sub-items as boxes inside.",
         "make": make_grouped_list,
     },
+    {
+        "id": "cycle7",
+        "name": "Multidirectional Cycle",
+        "cat": "cycle",
+        "desc": "Steps in a ring, each joined to the next by an arrow that points both ways.",
+        "make": make_multidirectional_cycle,
+    },
 ]
 
 
@@ -307,6 +315,7 @@ __all__ = [
     "make_timeline",
     # Cycle (3)
     "make_cycle",
+    "make_multidirectional_cycle",
     "make_radial",
     "make_continuous_cycle",
     # Hierarchy (3)
