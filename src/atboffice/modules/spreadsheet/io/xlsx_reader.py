@@ -758,6 +758,34 @@ def _parse_border_side(
     return BorderStyle(style=style, color=col, color_spec=col_spec)
 
 
+def _parse_cell_gradient(
+    el: ET.Element | None, theme_colors: Sequence[str], palette: Sequence[str]
+) -> dict[str, Any] | None:
+    """``<gradientFill>`` as ``CellData.gradient``; None without at least one colour."""
+    if el is None:
+        return None
+
+    def number(owner: ET.Element, name: str) -> float:
+        try:
+            value = float(_attr(owner, name, "0") or "0")
+        except ValueError:
+            return 0.0
+        return value if math.isfinite(value) else 0.0
+
+    stops = []
+    for stop in _find_children(el, "stop"):
+        color, spec = _parse_color_and_spec(_find_child(stop, "color"), theme_colors, palette)
+        if color:
+            stops.append((max(0.0, min(1.0, number(stop, "position"))), color, spec))
+    if not stops:
+        return None
+    return {
+        "type": "path" if _attr(el, "type") == "path" else "linear",
+        **{name: number(el, name) for name in ("degree", "left", "right", "top", "bottom")},
+        "stops": stops,
+    }
+
+
 class StyleBundle(list):
     """List of FormatDelta objects with attached dxfs."""
 
@@ -906,6 +934,12 @@ def _parse_styles(
                         fill_info["pattern_color_spec"] = fg_spec
                         fill_info["bg_color"] = bg_hex
                         fill_info["bg_color_spec"] = bg_spec
+            gradient = _parse_cell_gradient(
+                _find_child(fill_el, "gradientFill"), active_theme, active_palette
+            )
+            if gradient is not None:
+                fill_info["pattern"] = "gradient"
+                fill_info["gradient"] = gradient
             fills.append(fill_info)
 
     # 4. Borders
@@ -923,6 +957,12 @@ def _parse_styles(
                     _find_child(b_el, "right"), active_theme, active_palette
                 ),
             }
+            # One line style serves both diagonals; the flags say which are drawn.
+            diagonal = _parse_border_side(
+                _find_child(b_el, "diagonal"), active_theme, active_palette
+            )
+            for name, flag in (("diag_up", "diagonalUp"), ("diag_down", "diagonalDown")):
+                b_info[name] = diagonal if _attr(b_el, flag) in ("1", "true") else None
             borders.append(b_info)
 
     # 5. Cell formats (<cellXfs>)
@@ -976,6 +1016,8 @@ def _parse_styles(
                             delta.pattern_color_spec = fl["pattern_color_spec"]
                         if "pattern" in fl:
                             delta.pattern = fl["pattern"]
+                        if "gradient" in fl:
+                            delta.gradient = fl["gradient"]
                 except ValueError:
                     logger.debug("Ignoring malformed fill id", exc_info=True)
 
@@ -990,6 +1032,8 @@ def _parse_styles(
                         delta.border_bottom = bdata["bottom"]
                         delta.border_left = bdata["left"]
                         delta.border_right = bdata["right"]
+                        delta.border_diag_up = bdata["diag_up"]
+                        delta.border_diag_down = bdata["diag_down"]
                 except ValueError:
                     logger.debug("Ignoring malformed border id", exc_info=True)
 

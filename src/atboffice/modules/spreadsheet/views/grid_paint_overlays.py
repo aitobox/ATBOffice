@@ -359,8 +359,14 @@ class GridOverlayPaintMixin:
                 painter.setPen(QColor(0, 0, 0))
                 for section, align in zip(header_footer.split_sections(text), aligns):
                     if section:
+                        more = (header_footer.line_count(section) - 1) * line_h
+                        lines = (
+                            band.adjusted(0, 0, 0, more)
+                            if band.top() == top
+                            else band.adjusted(0, -more, 0, 0)
+                        )
                         painter.drawText(
-                            band,
+                            lines,
                             int(align | Qt.AlignmentFlag.AlignVCenter),
                             header_footer.expand(section, number, len(pages), sheet_name),
                         )

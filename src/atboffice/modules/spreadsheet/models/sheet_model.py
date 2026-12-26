@@ -130,6 +130,10 @@ class CellData:
     pattern: str | None = None
     pattern_color: str | None = None
     pattern_color_spec: dict[str, Any] | None = None
+    # Two-colour fill, shown while ``pattern`` is "gradient" and there is no ``bg_color``:
+    # {"type": "linear" | "path", "degree", "left", "right", "top", "bottom",
+    # "stops": [(position, "#RRGGBB", colour spec), ...]}
+    gradient: dict[str, Any] | None = None
 
     # Protection
     locked: bool = True
@@ -140,6 +144,10 @@ class CellData:
 
     # Rich text runs
     rich_runs: list[RichTextRun] | None = None
+
+    def active_gradient(self) -> dict[str, Any] | None:
+        """The gradient the cell is filled with; a colour or pattern set later replaces it."""
+        return self.gradient if self.pattern == "gradient" and not self.bg_color else None
 
     def clone(self) -> CellData:
         """Create a clone of this cell data, including deep-cloning rich runs."""
@@ -260,6 +268,7 @@ class FormatDelta:
     pattern: str | None = None
     pattern_color: str | None = None
     pattern_color_spec: dict[str, Any] | None = None
+    gradient: dict[str, Any] | None = None
     clear_fill: bool = False
 
     locked: bool | None = None
@@ -857,9 +866,12 @@ class SheetDataModel:
             cell.pattern = None
             cell.pattern_color = None
             cell.pattern_color_spec = None
+            cell.gradient = None
         else:
             if delta.pattern is not None:
                 cell.pattern = delta.pattern
+            if delta.gradient is not None:
+                cell.gradient = delta.gradient
             if delta.pattern_color is not None:
                 cell.pattern_color = delta.pattern_color
                 cell.pattern_color_spec = delta.pattern_color_spec

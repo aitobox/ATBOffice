@@ -67,6 +67,27 @@ PATTERNS: dict[str, list[int]] = {
     "zigZag": [0x81, 0x42, 0x24, 0x18, 0x81, 0x42, 0x24, 0x18],
 }
 
+# The ``patternType`` names of SpreadsheetML cell fills that mean one of the above.
+SHEET_PATTERNS: dict[str, str] = {
+    "darkGray": "pct70",
+    "mediumGray": "pct50",
+    "lightGray": "pct25",
+    "gray125": "pct20",
+    "gray0625": "pct10",
+    "darkHorizontal": "dkHorz",
+    "darkVertical": "dkVert",
+    "darkDown": "dkDnDiag",
+    "darkUp": "dkUpDiag",
+    "darkGrid": "smCheck",
+    "darkTrellis": "trellis",
+    "lightHorizontal": "ltHorz",
+    "lightVertical": "ltVert",
+    "lightDown": "ltDnDiag",
+    "lightUp": "ltUpDiag",
+    "lightGrid": "smGrid",
+}
+_LIGHT_TRELLIS = [0x88, 0x55, 0x22, 0x55, 0x88, 0x55, 0x22, 0x55]
+
 PATTERN_NAMES: dict[str, str] = {
     "pct5": "5%",
     "pct10": "10%",
@@ -132,7 +153,9 @@ def create_pattern_pixmap(
     size: tuple[int, int] = (16, 16),
 ) -> QPixmap:
     """Create a QPixmap rendering the specified 8x8 pattern tiled to size."""
-    rows = PATTERNS.get(name)
+    rows = PATTERNS.get(SHEET_PATTERNS.get(name, name))
+    if name == "lightTrellis":
+        rows = _LIGHT_TRELLIS
     if not rows:
         # Fallback to solid bg
         pixmap = QPixmap(size[0], size[1])

@@ -8,7 +8,10 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
-_FONT_CODE = re.compile(r'&"[^"]*"|&\d{1,3}|&[BIUSEXYKbiuseyxk](?:[0-9A-Fa-f]{6})?')
+# A colour is &K and RRGGBB, or a theme colour with its tint: &K05+000.
+_FONT_CODE = re.compile(
+    r'&"[^"]*"|&\d{1,3}|&[Kk](?:\d{2}[+-]\d{3}|[0-9A-Fa-f]{6})?|&[BIUSEXYbiuseyx]'
+)
 
 
 def split_sections(text: str) -> tuple[str, str, str]:
@@ -72,6 +75,11 @@ def expand(
             result.append(out[i])
             i += 1
     return "".join(result)
+
+
+def line_count(text: str) -> int:
+    """How many lines a section takes; a header grows down and a footer up with them."""
+    return text.count("\n") + 1
 
 
 # Bracketed field names (the Excel UI's "&[Page]" spelling, and the Chinese labels the

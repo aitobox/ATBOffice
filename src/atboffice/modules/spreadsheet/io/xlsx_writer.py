@@ -347,9 +347,8 @@ class SharedStringsManager:
                 _, runs = entry
                 si_parts = ["<si>"]
                 for r in runs:
+                    # In the order Excel writes them; it drops what follows the font name.
                     rpr_parts: list[str] = []
-                    if r.font_family:
-                        rpr_parts.append(f'<rFont val="{_xml_escape(r.font_family)}"/>')
                     if r.bold:
                         rpr_parts.append("<b/>")
                     if r.italic:
@@ -362,6 +361,8 @@ class SharedStringsManager:
                             rpr_parts.append("<u/>")
                         else:
                             rpr_parts.append(f'<u val="{_xml_escape(u_style)}"/>')
+                    if r.vert_align:
+                        rpr_parts.append(f'<vertAlign val="{_xml_escape(r.vert_align)}"/>')
                     if r.font_size:
                         rpr_parts.append(f'<sz val="{r.font_size}"/>')
                     if r.fg_color or getattr(r, "fg_color_spec", None):
@@ -374,8 +375,8 @@ class SharedStringsManager:
                         )
                         if col_xml:
                             rpr_parts.append(col_xml)
-                    if r.vert_align:
-                        rpr_parts.append(f'<vertAlign val="{_xml_escape(r.vert_align)}"/>')
+                    if r.font_family:
+                        rpr_parts.append(f'<rFont val="{_xml_escape(r.font_family)}"/>')
 
                     rpr_xml = f"<rPr>{''.join(rpr_parts)}</rPr>" if rpr_parts else ""
                     t_xml = _text_element(r.text)
@@ -446,6 +447,7 @@ _SIGNATURE_FIELDS = (
     "pattern",
     "pattern_color",
     "pattern_color_spec",
+    "gradient",
     "locked",
     "hidden",
 )
@@ -710,7 +712,16 @@ class StyleManager:
         bg_color_spec: dict[str, Any] | None = None,
         pattern_color: str | None = None,
         pattern_color_spec: dict[str, Any] | None = None,
+        gradient: dict[str, Any] | None = None,
     ) -> int:
+        if gradient is not None:
+            key = ("gradient", _freeze(gradient))
+            if key not in self.fill_map:
+                self.fill_map[key] = len(self.fills)
+                self.fills.append(self._gradient_xml(gradient))
+            return self.fill_map[key]
+        if pattern == "gradient":  # replaced by a colour, or gone
+            pattern = "solid" if bg_color or bg_color_spec else None
         if (
             not bg_color
             and not bg_color_spec
@@ -759,6 +770,22 @@ class StyleManager:
         self.fill_map[key] = idx
         return idx
 
+    def _gradient_xml(self, gradient: dict[str, Any]) -> str:
+        names = ["degree"]
+        attrs = ""
+        if gradient.get("type") == "path":
+            attrs = ' type="path"'
+            names = ["left", "right", "top", "bottom"]
+        for name in names:
+            if gradient.get(name):
+                attrs += f' {name}="{float(gradient[name]):.15g}"'
+        stops = "".join(
+            f'<stop position="{float(pos):.15g}">'
+            f"{_color_element('color', color, spec, self.theme_colors, self.palette)}</stop>"
+            for pos, color, spec in gradient["stops"]
+        )
+        return f"<fill><gradientFill{attrs}>{stops}</gradientFill></fill>"
+
     def _border_side_xml(self, tag: str, side: BorderStyle | None) -> str:
         if not side or not side.style or side.style == "none":
             return f"<{tag}/>"
@@ -777,6 +804,8 @@ class StyleManager:
         bottom: BorderStyle | None,
         left: BorderStyle | None,
         right: BorderStyle | None,
+        diag_up: BorderStyle | None = None,
+        diag_down: BorderStyle | None = None,
     ) -> int:
         def _side_key(side: BorderStyle | None) -> tuple[Any, ...] | None:
             if not side:
@@ -791,7 +820,7 @@ class StyleManager:
         bot_k = _side_key(bottom)
         left_k = _side_key(left)
         right_k = _side_key(right)
-        key = (top_k, bot_k, left_k, right_k)
+        key = (top_k, bot_k, left_k, right_k, _side_key(diag_up), _side_key(diag_down))
         if not any(key):
             return 0
         if key in self.border_map:
@@ -801,9 +830,11 @@ class StyleManager:
         r_xml = self._border_side_xml("right", right)
         t_xml = self._border_side_xml("top", top)
         b_xml = self._border_side_xml("bottom", bottom)
-        d_xml = "<diagonal/>"
+        d_xml = self._border_side_xml("diagonal", diag_down or diag_up)
+        flags = ' diagonalUp="1"' if diag_up else ""
+        flags += ' diagonalDown="1"' if diag_down else ""
 
-        xml = f"<border>{l_xml}{r_xml}{t_xml}{b_xml}{d_xml}</border>"
+        xml = f"<border{flags}>{l_xml}{r_xml}{t_xml}{b_xml}{d_xml}</border>"
         idx = len(self.borders)
         self.borders.append(xml)
         self.border_map[key] = idx
@@ -858,7 +889,12 @@ class StyleManager:
             or (cell.pattern and cell.pattern != "none")
         )
         has_border = bool(
-            cell.border_top or cell.border_bottom or cell.border_left or cell.border_right
+            cell.border_top
+            or cell.border_bottom
+            or cell.border_left
+            or cell.border_right
+            or cell.border_diag_up
+            or cell.border_diag_down
         )
         has_num_fmt = bool(cell.format_code and cell.format_code != "General")
         has_align = bool(
@@ -896,6 +932,7 @@ class StyleManager:
                 bg_color_spec=getattr(cell, "bg_color_spec", None),
                 pattern_color=cell.pattern_color,
                 pattern_color_spec=getattr(cell, "pattern_color_spec", None),
+                gradient=cell.active_gradient(),
             )
             if has_fill
             else 0
@@ -906,6 +943,8 @@ class StyleManager:
                 cell.border_bottom,
                 cell.border_left,
                 cell.border_right,
+                cell.border_diag_up,
+                cell.border_diag_down,
             )
             if has_border
             else 0
