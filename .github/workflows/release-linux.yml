@@ -157,6 +157,7 @@ jobs:
             build/linux/out/*.sig
             build/linux/out/PKGBUILD
             build/linux/out/.SRCINFO
+          include-hidden-files: true
           if-no-files-found: error
 
   build-packages-arm64:
@@ -521,7 +522,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-packages
-          path: release_assets/*
+          path: release_assets/
+          include-hidden-files: true
           if-no-files-found: error
 
       - name: Upload Linux RPM repository for GitHub Pages
@@ -530,6 +532,7 @@ jobs:
         with:
           name: linux-repo-pages
           path: repo_pages
+          include-hidden-files: true
           if-no-files-found: error
 
       - name: Attach Linux packages to the GitHub Release
@@ -553,7 +556,7 @@ jobs:
               exit 1
             fi
           fi
-          shopt -s nullglob
+          shopt -s nullglob dotglob
           ASSETS=(release_assets/*)
           if [ ${#ASSETS[@]} -eq 0 ]; then
             echo "No release assets found in release_assets/." >&2

@@ -405,7 +405,7 @@ jobs:
           fi
 
           shopt -s nullglob
-          ASSETS=(
+          CANDIDATES=(
             release_assets/*.dmg
             release_assets/*.pkg
             release_assets/*.AppImage
@@ -427,6 +427,12 @@ jobs:
             release_assets/checksums.txt
             release_assets/latest.json
           )
+          ASSETS=()
+          for f in "${CANDIDATES[@]}"; do
+            if [[ -f "$f" ]]; then
+              ASSETS+=("$f")
+            fi
+          done
           if [[ ${#ASSETS[@]} -eq 0 ]]; then
             echo "[-] No release assets found in release_assets/." >&2
             exit 1

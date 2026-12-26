@@ -126,6 +126,7 @@ def test_release_workflow_syntax():
     assert "release_assets/latest.json" in upload_step["run"]
     for pattern in ("*.tar.gz", "*.deb", "*.rpm", "PKGBUILD", ".SRCINFO", "InRelease"):
         assert pattern in upload_step["run"]
+    assert '[[ -f "$f" ]]' in upload_step["run"]
 
 
 def test_linux_release_and_channel_workflows_syntax():
@@ -151,6 +152,27 @@ def test_linux_release_and_channel_workflows_syntax():
     for build_job in ("build-packages", "build-packages-arm64"):
         step_runs = "\n".join(str(s.get("run", "")) for s in jobs[build_job]["steps"])
         assert "scripts/fetch_fonts.py" in step_runs
+
+    upload_x86 = next(
+        s
+        for s in jobs["build-packages"]["steps"]
+        if s.get("name") == "Upload x86_64 Linux packages"
+    )
+    assert upload_x86["with"].get("include-hidden-files") is True
+
+    publish_linux_steps = jobs["publish-linux-release"]["steps"]
+    upload_merged = next(
+        s for s in publish_linux_steps if s.get("name") == "Upload merged Linux packages"
+    )
+    assert upload_merged["with"]["path"] == "release_assets/"
+    assert upload_merged["with"].get("include-hidden-files") is True
+
+    upload_pages = next(
+        s
+        for s in publish_linux_steps
+        if s.get("name") == "Upload Linux RPM repository for GitHub Pages"
+    )
+    assert upload_pages["with"].get("include-hidden-files") is True
 
     x86_images = {item["image"] for item in jobs["smoke-test"]["strategy"]["matrix"]["include"]}
     assert {"debian:12", "ubuntu:22.04", "fedora:latest", "opensuse/leap:15.6"} <= x86_images
