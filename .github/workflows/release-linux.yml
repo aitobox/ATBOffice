@@ -118,7 +118,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           "$PYTHON_BIN" -m pip install --upgrade pip
-          "$PYTHON_BIN" -m pip install "PySide6>=6.6,<6.11" -e .
+          "$PYTHON_BIN" -m pip install "PySide6>=6.6,<6.11" -e ".[mcp]"
           "$PYTHON_BIN" -m pip install "nuitka==${NUITKA_VERSION}" zstandard
 
       - name: Build Nuitka bundle
@@ -237,10 +237,10 @@ jobs:
               "PySide6_Essentials==${ARM64_PYSIDE6_VERSION}" \
               "PySide6_Addons==${ARM64_PYSIDE6_VERSION}" \
               "shiboken6==${ARM64_PYSIDE6_VERSION}" > /tmp/arm64-constraints.txt
-            "$PYTHON_BIN" -m pip install -c /tmp/arm64-constraints.txt -e .
+            "$PYTHON_BIN" -m pip install -c /tmp/arm64-constraints.txt -e ".[mcp]"
             "$PYTHON_BIN" -m pip install -c /tmp/arm64-constraints.txt "nuitka==${NUITKA_VERSION}" zstandard
           else
-            "$PYTHON_BIN" -m pip install -e .
+            "$PYTHON_BIN" -m pip install -e ".[mcp]"
             "$PYTHON_BIN" -m pip install "nuitka==${NUITKA_VERSION}" zstandard
           fi
 

@@ -38,10 +38,6 @@ CLIENTS: tuple[tuple[str, str], ...] = (
     (GENERIC_HTTP, "Streamable HTTP"),
 )
 
-#: The small console program next to the Windows application, for clients that
-#: need a program with standard streams.
-WINDOWS_LAUNCHER = "atboffice-mcp.exe"
-
 
 @dataclass(frozen=True)
 class LaunchCommand:
@@ -81,11 +77,7 @@ def launch_command(*, headless: bool = False) -> LaunchCommand:
         image = os.environ.get("APPIMAGE", "").strip()
         if image:
             return LaunchCommand(image, ("--mcp", *mode))
-        program = Path(sys.executable)
-        launcher = program.with_name(WINDOWS_LAUNCHER)
-        if sys.platform == "win32" and launcher.is_file():
-            return LaunchCommand(str(launcher), ("--mcp", *mode))
-        return LaunchCommand(str(program), ("--mcp", *mode))
+        return LaunchCommand(sys.executable, ("--mcp", *mode))
 
     environment = {}
     try:

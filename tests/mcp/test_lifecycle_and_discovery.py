@@ -430,3 +430,19 @@ def test_atboffice_mcp_headless_answers_over_stdio(tmp_path: Path) -> None:
     assert answers[0]["id"] == 1
     assert answers[0]["result"]["serverInfo"]["name"] == "atboffice"
     assert "none.docx" in done.stderr
+
+
+def test_without_a_client_the_command_ends_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A windowed Windows program that was double-clicked has no standard streams."""
+    from atboffice.mcp import cli
+
+    monkeypatch.setattr(sys, "stdin", None)
+    assert cli.run_mcp_cli(["--headless"]) == 2
+
+
+def test_the_mac_app_store_sandbox_gains_no_network_server() -> None:
+    """MCP is off in that build instead of asking for more rights."""
+    import plistlib
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "build" / "entitlements_mas.plist"
+    assert "com.apple.security.network.server" not in plistlib.loads(path.read_bytes())

@@ -274,13 +274,24 @@ available to agents with no change to the MCP layer.
 
 ### Transports
 
-- **stdio** — `atboffice-mcp`, installed by the optional `mcp` extra
-  (`pip install -e ".[mcp]"`). This is the headless path for CLI agents.
-- **localhost** — opt-in from the Options dialog, **off by default**. It binds
-  `127.0.0.1` only (any other host is refused outright), mints a fresh bearer
-  token per run, compares it with `secrets.compare_digest`, and answers anything
-  else with `401`. While it is running, the window shows a status-bar indicator
-  whenever an agent is connected or editing.
+- **stdio** — `atboffice --mcp`, also installed as `atboffice-mcp`
+  (`pip install -e ".[mcp]"`; packaged builds contain it). When the desktop
+  application is running with its server on, `mcp/bridge.py` passes the client's
+  messages on to it and the agent edits the open windows. Otherwise, or with
+  `--headless`, the process works on files itself. The bridge imports no
+  `PySide6`, so it starts at once.
+- **localhost** — opt-in from the MCP Console or the Options dialog, **off by
+  default**, and back with the application once enabled. It binds `127.0.0.1`
+  only (any other host is refused outright), mints a fresh bearer token per run,
+  compares it with `secrets.compare_digest`, and answers anything else with `401`.
+  While it runs, `~/.atboffice/mcp-runtime.json` (readable by its owner alone)
+  tells the bridge where it is.
+
+A `ToolHost` (`mcp/host.py`) decides which thread a tool runs on: the GUI thread
+in the desktop application, the main thread of a headless process. `mcp/policy.py`
+decides what it may do to files. `mcp/telemetry.py` keeps the record of every call
+that the status bar and the MCP Console show, with credentials removed before the
+record exists. See the [user guide](mcp.md).
 
 The `mcp` SDK is imported lazily inside functions, never at module import, so the
 whole package — and its tests — work with the extra uninstalled.

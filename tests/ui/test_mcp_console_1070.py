@@ -557,7 +557,6 @@ def test_a_direct_connection_needs_the_running_server(
 @pytest.mark.parametrize(
     ("platform", "files", "environment", "expected"),
     [
-        ("win32", ["ATBOffice.exe", "atboffice-mcp.exe"], {}, "atboffice-mcp.exe"),
         ("win32", ["ATBOffice.exe"], {}, "ATBOffice.exe"),
         ("darwin", ["ATBOffice.exe"], {}, "ATBOffice.exe"),
         ("linux", ["ATBOffice.exe"], {"APPIMAGE": "/opt/ATBOffice.AppImage"}, "ATBOffice.AppImage"),

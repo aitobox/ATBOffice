@@ -49,9 +49,16 @@ def build_parser(prog: str) -> argparse.ArgumentParser:
 
 def run_mcp_cli(argv: list[str] | None = None, *, prog: str = "atboffice --mcp") -> int:
     """Serve MCP over stdio until the client disconnects; returns the exit code."""
+    if sys.stdin is None or sys.stdout is None:
+        # Double-clicked on Windows, say: there is no client at the other end.
+        logger.error("--mcp needs an MCP client on its standard input and output")
+        return 2
     args = build_parser(prog).parse_args(argv)
     # stdout is the protocol stream: logging must never go there.
-    logging.basicConfig(level=getattr(logging, args.log_level), stream=sys.stderr)
+    logging.basicConfig(
+        level=getattr(logging, args.log_level),
+        handlers=[logging.StreamHandler(sys.stderr) if sys.stderr else logging.NullHandler()],
+    )
     if not args.headless:
         code = serve_through_desktop(args.paths)
         if code is not None:
@@ -93,7 +100,8 @@ def serve_headless(paths: list[str]) -> int:
     try:
         server = build_server(surface)
     except McpUnavailableError as err:
-        print(str(err), file=sys.stderr)
+        if sys.stderr is not None:
+            print(str(err), file=sys.stderr)
         return 2
 
     from atboffice.control.runtime import ensure_widget_application

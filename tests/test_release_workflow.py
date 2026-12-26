@@ -248,3 +248,31 @@ def test_no_malformed_github_env_in_workflow():
                 assert "=" in echo_part or "<<" in echo_part, (
                     f"Malformed GITHUB_ENV write in {path_str}: {line}"
                 )
+
+
+def _run_steps(workflow: str, job: str) -> str:
+    """Every ``run`` script of a job, joined."""
+    data = yaml.safe_load(Path(f".github/workflows/{workflow}").read_text(encoding="utf-8"))
+    return "\n".join(step.get("run", "") for step in data["jobs"][job]["steps"])
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job"),
+    [
+        ("release.yml", "build-macos"),
+        ("release.yml", "build-windows"),
+        ("release-linux.yml", "build-packages"),
+        ("release-linux.yml", "build-packages-arm64"),
+    ],
+)
+def test_every_release_build_installs_the_mcp_extra(workflow: str, job: str) -> None:
+    installs = [line for line in _run_steps(workflow, job).splitlines() if "pip install" in line]
+    ours = [line for line in installs if line.rstrip().endswith((" .", " -e .")) or "[mcp]" in line]
+    assert ours and all("[mcp]" in line for line in ours)
+
+
+def test_desktop_releases_are_tried_as_an_mcp_server() -> None:
+    """Linux packages are tried by the package smoke tests."""
+    assert "--check-mcp" in _run_steps("release.yml", "build-windows")
+    macos = _run_steps("release.yml", "build-macos")
+    assert "atboffice.mcp.self_test" in macos and "--mcp --headless" in macos

@@ -67,6 +67,11 @@ NUITKA_ARGS=(
     --show-progress
 )
 
+# The MCP server's packages, listed once for every platform.
+while IFS= read -r mcp_arg; do
+    NUITKA_ARGS+=( "$mcp_arg" )
+done < <("$PY" -c "from scripts.build.common import get_mcp_include_args as get; print(*get(), sep='\n')")
+
 if [ -f "$ICON_PATH" ]; then
     NUITKA_ARGS+=( "--linux-icon=$ICON_PATH" )
 fi

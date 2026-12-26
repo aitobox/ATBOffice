@@ -2,15 +2,22 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
 # tests/test_build_common.py
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from scripts.build import common
 from scripts.build.common import (
+    EXPORT_MODULES,
+    check_mcp_server,
     ensure_clean_dir,
     get_app_version,
     get_artifact_name,
     get_base_nuitka_args,
+    get_mcp_include_args,
     get_nuitka_entry_script,
     get_nuitka_env,
     get_project_root,
@@ -90,3 +97,38 @@ def test_ensure_clean_dir(tmp_path):
     ensure_clean_dir(target)
     assert target.exists()
     assert list(target.iterdir()) == []
+
+
+def test_the_mcp_server_is_compiled_in(tmp_path):
+    """uvicorn and anyio pick modules by name, so Nuitka must be told about them."""
+    pytest.importorskip("mcp")
+    args = get_base_nuitka_args(tmp_path)
+    for package in ("mcp", "uvicorn", "starlette", "anyio", "pydantic"):
+        assert f"--include-package={package}" in args
+    # The SDK talks HTTP through one of the two, whichever it depends on.
+    assert {"--include-package=httpx", "--include-package=httpx2"} & set(args)
+    for arg in args:
+        if arg.startswith("--include-package="):
+            assert importlib.util.find_spec(arg.split("=", 1)[1]) is not None, arg
+
+
+def test_modules_looked_up_by_name_are_compiled_in():
+    """The list in the build script is the one the exporter uses."""
+    from atboffice.control.export import PAGE_SOURCES, PAGE_WRITERS
+
+    used = {dotted.partition(":")[0] for dotted in PAGE_SOURCES.values()} | {PAGE_WRITERS}
+    assert set(EXPORT_MODULES) == used
+    assert {f"--include-module={module}" for module in used} <= set(get_mcp_include_args())
+
+
+def test_a_build_without_the_extra_says_so(monkeypatch, capsys):
+    monkeypatch.setattr(common.importlib.util, "find_spec", lambda name: None)
+    args = get_mcp_include_args()
+    assert not any(arg.startswith("--include-package=") for arg in args)
+    assert ".[mcp]" in capsys.readouterr().err
+
+
+def test_a_build_whose_mcp_server_does_not_answer_is_refused(tmp_path):
+    broken = tmp_path / "broken.exe"
+    with pytest.raises(RuntimeError, match="does not work as an MCP server"):
+        check_mcp_server(broken)

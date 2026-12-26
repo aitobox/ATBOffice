@@ -84,18 +84,23 @@ atboffice-lectern
 
 ### 通过 AI 助手编辑文档（可选）
 
-ATBOffice 通过 [Model Context Protocol](https://modelcontextprotocol.io) 开放其编辑命令，
-助手可以打开、读取、编辑、撤销和保存文档：既可以在无界面模式下进行，也可以在你正在查看的
-窗口中实时协作编辑。该 SDK 是可选附加项：
+ATBOffice 内置 [Model Context Protocol](https://modelcontextprotocol.io) 服务器，Claude、
+Cursor、Antigravity 等助手可以新建、读取、编辑、撤销、导出和保存文档：既可以在你正在查看的
+窗口中实时协作，也可以在没有窗口的情况下直接处理文件。安装包已包含所需的全部组件；从源码
+运行时请安装可选附加项：
 
 ```bash
 python -m pip install -e ".[mcp]"
-atboffice-mcp            # stdio 传输，供命令行助手使用
+atboffice --mcp               # 编辑屏幕上的文档；ATBOffice 未运行时直接处理文件
+atboffice --mcp --headless    # 始终直接处理文件，不显示窗口
 ```
 
-应用内的服务器**默认关闭**。可在“选项”中开启；开启后仅监听 `127.0.0.1`，
-并为本次运行生成专用令牌，当助手连接或编辑时状态栏会显示提示。工具接口及
-命令编写方式参见 [docs/guide/mvc-architecture.md](guide/mvc-architecture.md)。
+`atboffice-mcp` 是 `atboffice --mcp` 的简短写法。
+
+应用内的服务器**默认关闭**。可在**工具 > AI 助手（MCP）控制台**中开启，控制台还会显示助手的
+操作记录，并提供可直接粘贴到客户端的设置。服务器仅监听 `127.0.0.1`，并为每次运行生成专用
+令牌。安装与安全说明参见 [MCP 使用指南](guide/mcp.zh-CN.md)，命令编写方式参见
+[docs/guide/mvc-architecture.md](guide/mvc-architecture.md)。
 
 ## 开发
 

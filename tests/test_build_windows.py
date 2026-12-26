@@ -5,6 +5,8 @@
 import zipfile
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from scripts.build.build_windows import (
     _resolve_windows_version,
     build_windows,
@@ -49,6 +51,9 @@ def test_run_nuitka_build_passes_windows_icon_and_metadata(tmp_path):
     assert len(icon_flags) == 1
     assert icon_flags[0].endswith("atboffice.ico")
     assert "--windows-product-name=ATBOffice" in cmd
+    # Uses the pipes an MCP client starts it with, and opens no console of its own.
+    assert "--windows-console-mode=attach" in cmd
+    assert "--windows-console-mode=disable" not in cmd
     assert "--windows-company-name=ATBOffice" in cmd
     assert "--windows-file-description=ATBOffice Suite" in cmd
     assert "--windows-product-version=0.4.0" in cmd
@@ -126,3 +131,21 @@ def test_build_windows_passes_version_to_nuitka_build(tmp_path):
     mock_nuitka.assert_called_once_with(tmp_path / "nuitka_windows", version="v0.5.0")
     assert zip_path.name == "ATBOffice-0.5.0-windows-x64.zip"
     assert zip_path.exists()
+
+
+def test_a_release_build_checks_the_mcp_server_before_packaging(tmp_path):
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+    (dist_dir / "atboffice.exe").write_text("dummy exe")
+    with (
+        patch("scripts.build.build_windows.run_nuitka_build", return_value=dist_dir),
+        patch("scripts.build.build_windows.check_mcp_server") as check,
+    ):
+        build_windows(output_dir=tmp_path / "plain")
+        check.assert_not_called()
+        build_windows(output_dir=tmp_path / "checked", check_mcp=True)
+        check.assert_called_once_with(dist_dir / "atboffice.exe")
+        check.side_effect = RuntimeError("no answer")
+        with pytest.raises(RuntimeError):
+            build_windows(output_dir=tmp_path / "broken", check_mcp=True)
+    assert not list((tmp_path / "broken").glob("*.zip"))

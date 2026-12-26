@@ -19,6 +19,7 @@ if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
 from scripts.build.common import (  # noqa: E402
+    check_mcp_server,
     ensure_bundled_cjk_fonts,
     ensure_clean_dir,
     get_app_version,
@@ -65,7 +66,9 @@ def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
     ico_path = get_icon_path("atboffice.ico")
     win_version = _resolve_windows_version(version)
     windows_args = [
-        "--windows-console-mode=disable",
+        # No console window of its own, but standard streams it is started with
+        # are used: an MCP client talks to `atboffice.exe --mcp` through pipes.
+        "--windows-console-mode=attach",
         f"--windows-icon-from-ico={ico_path}",
         "--windows-product-name=ATBOffice",
         "--windows-company-name=ATBOffice",
@@ -119,13 +122,20 @@ def package_portable_zip(dist_dir: Path, zip_path: Path) -> Path:
 def build_windows(
     output_dir: Path,
     version: str | None = None,
+    *,
+    check_mcp: bool = False,
 ) -> Path:
-    """Build standalone Windows distribution and package into portable .zip."""
+    """Build standalone Windows distribution and package into portable .zip.
+
+    ``check_mcp`` runs the result as an MCP server first, as release builds do.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     nuitka_dir = output_dir / "nuitka_windows"
     ensure_clean_dir(nuitka_dir)
 
     dist_dir = run_nuitka_build(nuitka_dir, version=version)
+    if check_mcp:
+        check_mcp_server(dist_dir / "atboffice.exe")
 
     zip_name = get_artifact_name("windows", "x64", "zip", version=version)
     target_zip = output_dir / zip_name
@@ -149,10 +159,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Explicit version string for the release artifact.",
     )
 
+    parser.add_argument(
+        "--check-mcp",
+        action="store_true",
+        help="Fail unless the built application answers as an MCP server over pipes.",
+    )
+
     args = parser.parse_args(argv)
     build_windows(
         output_dir=args.output_dir,
         version=args.version,
+        check_mcp=args.check_mcp,
     )
     return 0
 
