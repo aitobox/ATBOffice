@@ -760,6 +760,20 @@ class OutlineEditorWidget(QWidget):
         )
         return answer == QMessageBox.StandardButton.Yes
 
+    def flush_typed_text(self) -> None:
+        """Apply text still waiting for the typing pause, without asking anything.
+
+        For a command, an agent's included, that is about to change the deck and
+        redraw this pane. Text that would delete slides needs the person's answer,
+        so then nothing is applied and the slides stay.
+        """
+        if not self._commit_timer.isActive() or self._is_syncing or not self.presentation:
+            return
+        entries = self._parse_outline(self.editor.toPlainText())
+        kept = {entry[0] for entry in entries}
+        if all(index in kept for index in range(len(self.presentation.slides))):
+            self.flush_pending_edits()
+
     def flush_pending_edits(self) -> None:
         """Apply outline text edits to the slides now instead of after the pause."""
         self._commit_timer.stop()

@@ -56,6 +56,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # AI agents (MCP). Off by default: nothing listens until the person says so.
     "mcp/enable_local_server": False,
     "mcp/port": 7345,
+    # Agents may then only touch documents the person already has open.
+    "mcp/restrict_to_open_documents": False,
 }
 
 

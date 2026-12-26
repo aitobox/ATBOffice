@@ -303,7 +303,7 @@ def test_closing_a_document_with_a_window_is_refused(live: Any) -> None:
 
 
 def test_show_document_attaches_a_window_to_a_headless_session(
-    qtbot: Any, registry: CommandRegistry, workbook: Path
+    qtbot: Any, registry: CommandRegistry, workbook: Path, on_screen: None
 ) -> None:
     """An agent opens a file with no window, then asks for one."""
     from atboffice.control.session import get_session_manager
@@ -353,8 +353,13 @@ def test_only_windows_py_reaches_the_shell(qapp: Any) -> None:
     assert check_rule(rule) == []
 
 
-def test_gui_is_available_in_a_widget_process(qapp: Any) -> None:
+def test_gui_is_available_in_a_widget_process(qapp: Any, on_screen: None) -> None:
     assert gui_is_available() is True
+
+
+def test_an_offscreen_process_has_no_gui(qapp: Any) -> None:
+    """Nobody would see a window there, so show_document must say so."""
+    assert gui_is_available() is False
 
 
 def test_attaching_without_a_widget_application_is_refused(monkeypatch: Any) -> None:

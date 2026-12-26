@@ -3930,8 +3930,12 @@ class LecternWindow(BaseOfficeWindow):
         """Put text still being typed into the deck and record pending edits (#708).
 
         Runs before every command, so a command never overwrites or loses the
-        text of a shape or table cell that is open for editing.
+        text of a shape or table cell that is open for editing, or of the outline.
         """
+        workspace = getattr(getattr(self, "presentation_view", None), "workspace", None)
+        outline = getattr(workspace, "outline_editor", None)
+        if outline is not None:
+            outline.flush_typed_text()
         scene = getattr(
             getattr(getattr(self, "presentation_view", None), "workspace", None), "scene", None
         )
@@ -3973,6 +3977,16 @@ class LecternWindow(BaseOfficeWindow):
             self._sync_session_selection()
         return session
 
+    def adopt_document_model(self, model: Any) -> bool:
+        """Show a deck opened elsewhere, by an agent headlessly, in this window."""
+        view = getattr(self, "presentation_view", None)
+        from atboffice.modules.presentation.models.presentation import Presentation
+
+        if view is None or not isinstance(model, Presentation):
+            return False
+        view.load_presentation(model)
+        return True
+
     def _sync_session_selection(self) -> None:
         """Copy the current slide and selected shapes into the session's selection."""
         session = getattr(self, "_session", None)
@@ -4011,6 +4025,7 @@ class LecternWindow(BaseOfficeWindow):
         if result.ok:
             if refresh:
                 self.refresh_after_external_change()
+                self.history.settle()
             self.set_modified(True)
         elif result.error is not None:
             self.show_status_message(result.error.message)
@@ -4040,6 +4055,12 @@ class LecternWindow(BaseOfficeWindow):
         history = getattr(self, "history", None)
         if history is not None:
             history.refresh_others(self)
+
+    def _on_session_change(self, event: Any) -> None:
+        super()._on_session_change(event)
+        history = getattr(self, "history", None)
+        if history is not None and getattr(event, "origin", "ui") != "ui":
+            history.settle()
 
     def set_modified(self, modified: bool) -> None:
         super().set_modified(modified)

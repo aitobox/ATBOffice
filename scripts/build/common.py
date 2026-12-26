@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -145,6 +146,77 @@ def get_qt_translation_include_args() -> list[str]:
     return args
 
 
+#: What the MCP server runs on. uvicorn and anyio choose modules by name at run
+#: time, where Nuitka cannot see them, so whole packages are included. The SDK
+#: speaks HTTP through httpx2 from 2.x on and through httpx before, so only one
+#: of the two is there.
+MCP_RUNTIME_PACKAGES = (
+    "mcp",
+    "mcp_types",
+    "uvicorn",
+    "starlette",
+    "sse_starlette",
+    "httpx",
+    "httpx2",
+    "anyio",
+    "pydantic",
+    "pydantic_core",
+)
+
+#: Modules ATBOffice itself looks up by name when a document is exported.
+EXPORT_MODULES = (
+    "atboffice.modules.writer.views.export_pages",
+    "atboffice.modules.spreadsheet.views.export_pages",
+    "atboffice.modules.presentation.views.export_pages",
+    "atboffice.ui.printing.page_export",
+)
+
+
+def get_mcp_include_args() -> list[str]:
+    """Nuitka flags that put the MCP server into a build.
+
+    ``mcp`` stays an optional dependency of the package, so a build without it
+    is possible, and says so; release builds install ``.[mcp]`` and prove the
+    result with :func:`check_mcp_server`.
+    """
+    args = [f"--include-module={module}" for module in EXPORT_MODULES]
+    if importlib.util.find_spec("mcp") is None:
+        print(
+            "Warning: the 'mcp' extra is not installed; this build has no MCP server. "
+            "Install it with: python -m pip install '.[mcp]'",
+            file=sys.stderr,
+        )
+        return args
+    args += [
+        f"--include-package={package}"
+        for package in MCP_RUNTIME_PACKAGES
+        if importlib.util.find_spec(package) is not None
+    ]
+    # The SDK's own command line needs packages nothing here uses.
+    args += ["--nofollow-import-to=mcp.cli", "--nofollow-import-to=pydantic.mypy"]
+    return args
+
+
+def check_mcp_server(executable: Path) -> None:
+    """Run a built application as an MCP server over pipes and ask it for its tools.
+
+    Raises:
+        RuntimeError: It does not answer as an MCP client needs.
+    """
+    command = [
+        sys.executable,
+        "-m",
+        "atboffice.mcp.self_test",
+        str(executable),
+        "--mcp",
+        "--headless",
+    ]
+    print(f"Checking the MCP server of {executable}", flush=True)
+    result = subprocess.run(command, check=False, env=get_nuitka_env())
+    if result.returncode != 0:
+        raise RuntimeError(f"{executable} does not work as an MCP server")
+
+
 def get_base_nuitka_args(output_dir: Path) -> list[str]:
     """Return base Nuitka flags common to all platforms."""
     main_script = get_nuitka_entry_script()
@@ -158,6 +230,7 @@ def get_base_nuitka_args(output_dir: Path) -> list[str]:
         "--include-package-data=atboffice",
         "--include-package-data=certifi",
         *get_qt_translation_include_args(),
+        *get_mcp_include_args(),
         "--assume-yes-for-downloads",
         "--show-memory",
         "--show-progress",

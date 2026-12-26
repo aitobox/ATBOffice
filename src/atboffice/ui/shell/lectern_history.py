@@ -169,6 +169,20 @@ class PresentationHistory(QObject):
         if changed:
             self.refresh_others(origin)
 
+    def settle(self) -> None:
+        """Count what drawing the deck filled in as part of the step just recorded.
+
+        Showing a slide writes the styles its text inherits into the deck. After
+        a command, which records its step before the window is redrawn, that
+        would look like an edit of its own and take the person's next Ctrl+Z.
+        The person's own edits were recorded before the command ran. Only call
+        this after a command: an edit made directly on the deck is still waiting
+        to be recorded when the window is redrawn, and would be lost.
+        """
+        pres = self._presentation()
+        if not self._restoring and pres is self.recorder.source:
+            self.recorder.baseline = snapshot_presentation(pres)
+
     # -- replay ----------------------------------------------------------------
 
     def _restore(self, state: Any) -> Any:

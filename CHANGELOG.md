@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **AI assistants (MCP)**: The downloads now contain the MCP server, and `atboffice --mcp` is the one command a client needs: it works in the running ATBOffice when that allows it, and on files otherwise; `--headless` always works on files (Epic #1064).
+- **AI assistants (MCP)**: Tools > AI Assistant (MCP) Console starts and stops the server, shows every call an assistant makes and can undo its latest step, has ready-to-paste settings for Claude Desktop, Cursor, Antigravity and Claude Code with a connection test, and lists the open documents. A field in the status bar of every window shows the server's state and the call in progress (#1070).
+- **AI assistants (MCP)**: Assistants can create documents, export them as PDF, PNG or any format the editor saves, and read a document's outline and selection in one call (#1068). Word and PowerPoint documents an assistant opened can be shown in a window, as workbooks could.
+- **AI assistants (MCP)**: A setting restricts assistants to the documents that are open. An assistant never replaces another file without saying so (#1067).
+
+### Fixed
+- **Lectern (presentations)**: Undo takes back a command such as New Slide in one step; an extra "Edit" step used to come first (#1068).
+- **AI assistants (MCP)**: Saving a password-protected document from an assistant keeps it protected, and a document is found in its window even before the first command has run in it (#1067).
+
 ## [1.6.0] - 2026-12-26
 
 ### Added

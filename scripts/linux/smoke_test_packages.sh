@@ -9,6 +9,7 @@
 #   APP_SLUG        Lowercase slug / binary symlink (default: atboffice)
 #   TARGET_ARCH     x86_64 | arm64 (default: host uname -m)
 #   SMOKE_ARGS      Headless self-check flag (default: --smoke-test)
+#   MCP_SMOKE       1 to also talk to the built-in MCP server over pipes (default: 1)
 #   SMOKE_LINK_DIR  Where to test launcher symlink (default: /usr/local/bin)
 
 set -euo pipefail
@@ -17,6 +18,7 @@ APP_NAME="${APP_NAME:-ATBOffice}"
 APP_SLUG="${APP_SLUG:-atboffice}"
 GUI_TOOLKIT="${GUI_TOOLKIT:-pyside6}"
 SMOKE_ARGS="${SMOKE_ARGS:---smoke-test}"
+MCP_SMOKE="${MCP_SMOKE:-1}"
 
 ARTIFACT_DIR=$(cd "${1:?Usage: $0 <artifact_dir> <format>...}" && pwd)
 shift
@@ -54,6 +56,41 @@ expect_marker() {
     fi
 }
 
+# Start the given command as a headless MCP server, as an MCP client would, and
+# expect answers to `initialize` and `tools/list`. The input stays open until
+# they came: a server may drop work in progress once its client is gone.
+check_mcp() {
+    [ "$MCP_SMOKE" = "1" ] || return 0
+    local work pid waited status=0
+    work=$(mktemp -d)
+    mkfifo "$work/input"
+    "$@" --mcp --headless < "$work/input" > "$work/output" 2> "$work/errors" &
+    pid=$!
+    trap '' PIPE # A program that ends at once must be reported, not end this script.
+    exec 3> "$work/input"
+    printf '%s\n' \
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke-test","version":"1"}}}' \
+        '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+        '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' >&3 2>/dev/null || true
+    trap - PIPE
+    for ((waited = 0; waited < 60; waited++)); do
+        if grep -qE '"id": ?2' "$work/output" || ! kill -0 "$pid" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    exec 3>&-
+    wait "$pid" || status=$?
+    if [ "$status" -ne 0 ] || ! grep -q '"serverInfo"' "$work/output" ||
+        ! grep -q '"export_document"' "$work/output"; then
+        echo "Error: $* --mcp --headless did not answer as an MCP server (exit $status)." >&2
+        cat "$work/output" "$work/errors" >&2
+        exit 1
+    fi
+    rm -rf "$work"
+    echo "   -> the MCP server answers over stdio"
+}
+
 check_run() {
     local exe="$1"
     "$exe" --version | tee "/tmp/${APP_SLUG}-version.txt"
@@ -62,6 +99,7 @@ check_run() {
         # shellcheck disable=SC2086
         "$exe" $SMOKE_ARGS
     fi
+    check_mcp "$exe"
 }
 
 check_system_install() {
@@ -198,6 +236,7 @@ for format in "$@"; do
                 # shellcheck disable=SC2086
                 "$appimage" --appimage-extract-and-run $SMOKE_ARGS
             fi
+            check_mcp "$appimage" --appimage-extract-and-run
             work=$(mktemp -d)
             (cd "$work" && "$appimage" --appimage-extract >/dev/null)
             expect_marker "$work/squashfs-root/install_source" appimage

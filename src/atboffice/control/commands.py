@@ -32,7 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from PySide6.QtCore import QCoreApplication, QMetaObject, QObject, Qt, QThread, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, Qt, QThread, Slot
 
 from atboffice.control.schema import InvalidParamsError, coerce_params, schema_for
 from atboffice.control.session import (
@@ -402,6 +402,16 @@ class CommandBus:
             runner = self._runner
         return runner.call(fn)
 
+    def run_on_gui_thread(self, fn: Callable[[], Any]) -> Any:
+        """Run ``fn`` on the thread that owns Qt and return its result."""
+        return self._marshal(fn)
+
+    def run_waiting_calls(self) -> None:
+        """Run calls other threads are blocked on; for a GUI thread about to wait for one."""
+        runner = self._runner
+        if runner is not None and QThread.currentThread() is runner.thread():
+            QCoreApplication.sendPostedEvents(runner, QEvent.Type.MetaCall.value)
+
     # -- execution -------------------------------------------------------------
 
     def execute(
@@ -692,6 +702,11 @@ def get_command_bus() -> CommandBus:
     if _bus is None:
         _bus = CommandBus(get_command_registry())
     return _bus
+
+
+def run_on_gui_thread(fn: Callable[[], Any]) -> Any:
+    """Run ``fn`` on the thread that owns Qt, whichever thread asks."""
+    return get_command_bus().run_on_gui_thread(fn)
 
 
 def reset_command_bus() -> CommandBus:

@@ -237,3 +237,29 @@ def test_readme_documents_all_pyproject_scripts_and_ci_checks() -> None:
             assert script_name in text, f"Missing CLI script {script_name!r} in {doc}"
         for check in ci_checks:
             assert check in text, f"Missing CI check {check!r} in {doc}"
+
+
+def test_the_mcp_guide_exists_in_both_languages_and_says_the_same() -> None:
+    """Same structure, same commands, same tools; only the language differs."""
+    from atboffice.mcp.tools import TOOL_NAMES
+
+    guide = DOCS_DIR / "guide"
+    english = (guide / "mcp.md").read_text(encoding="utf-8")
+    chinese = (guide / "mcp.zh-CN.md").read_text(encoding="utf-8")
+    assert "**English** | [简体中文](mcp.zh-CN.md)" in english
+    assert "[English](mcp.md) | **简体中文**" in chinese
+    assert not _CJK_RE.search(english.replace("简体中文", ""))
+    for pattern in (r"^#+ ", r"^```", r"^\|"):
+        assert len(re.findall(pattern, english, re.M)) == len(re.findall(pattern, chinese, re.M))
+    for text in (english, chinese):
+        for token in (
+            *TOOL_NAMES,
+            "--headless",
+            "claude mcp add",
+            "127.0.0.1",
+            "mcp-history.jsonl",
+        ):
+            assert token in text, token
+    for page in (guide / "mcp.md", guide / "mcp.zh-CN.md"):
+        for raw, resolved in _resolve_relative_links(page):
+            assert resolved.exists(), f"Broken link {raw!r} in {page.name}"

@@ -1,15 +1,21 @@
-# Epic #1053: Excel vs. Ledger Round 9
+# Epic #1064: MCP Productization
 
-**Branch:** `agent/epic-1053-excel-craft-diff-r9` (base `main@95c07f9`)
+**Branch:** `agent/epic-1064-mcp-productization` (base `main@b34986e`)
 
-One branch, one PR; issue-scoped commits. Excel is not available where this was made:
-the reopen and similarity figures the issues ask for still need a run on Windows.
+One branch, one PR; issue-scoped commits. The design note the epic links to
+(`docs/superpowers/specs/2026-12-26-mcp-productization-design.md`) is not in the
+repository, so the issue bodies are the specification.
 
-| Issue | Subject | Status |
-|---|---|---|
-| #1054 | Array (CSE) formulas | done: a file's array owns its range from loading on, and moves with rows and columns; `#SPILL!`/`#CALC!` are saved as `#VALUE!` |
-| #1055 | SmartArt | done: drawn from the stored drawing, else laid out from the data by code shared with Quire; frames we cannot edit are written back as they were |
-| #1056 | Gradients, hatches, diagonals, `&K`, `rPr` order | done: read, painted and kept when the cell is edited; theme colour codes of headers are hidden, not yet applied |
-| #1057 | 3-D pie, custom labels | done: tilt, height and explosion; labels typed in or moved by hand; narrow slices labelled outside, clear of each other |
-| #1058 | Data bar `autoMin`/`autoMax` | done: read, evaluated and saved; saving edited rules of an opened file no longer fails |
-| #1059 | Comment anchor, scatter gridlines | done: open notes stand at their VML anchor; X gridlines read, painted and saved |
+| Step | Issue | Subject | Status |
+|---|---|---|---|
+| 1 | #1065 | `--mcp` entry, discovery file, server lifecycle | done |
+| 2 | #1066 | stdio-to-loopback bridge | done |
+| 3 | #1067 | FormatAdapter loaders, permission and overwrite policy | done |
+| 4 | #1068 | four new tools, two resources, PDF/PNG export | done |
+| 5 | #1069 | redacted call telemetry and history log | done |
+| 6 | #1070 | status widget, MCP Console, Options sync | done |
+| 7 | #1071 | end-to-end co-editing and bridge tests | done |
+| 8 | #1072 | packaging, smoke checks, bilingual guide | done |
+
+Known before this work: `tests/gui/test_phase14_lectern_polish.py::test_ruler_check_matches_the_canvas`
+fails on untouched `main` in this environment.

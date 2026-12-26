@@ -5,7 +5,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import json
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -120,3 +125,115 @@ def workbook(tmp_path: Path) -> Path:
     target = tmp_path / "book.xlsx"
     write_xlsx(WorkbookModel(sheets=[sheet]), target)
     return target
+
+
+@pytest.fixture
+def on_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Act as a desktop process: the suite itself runs on the offscreen platform."""
+    monkeypatch.setattr("atboffice.mcp.windows.is_offscreen", lambda: False)
+
+
+class McpProcess:
+    """``python -m atboffice --mcp`` as a client runs it: one request, one answer."""
+
+    def __init__(self, *arguments: str) -> None:
+        env = dict(os.environ)
+        env.pop("QT_QPA_PLATFORM", None)  # A client knows nothing about Qt.
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "atboffice", "--mcp", *arguments],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+        self._next = 0
+
+    def send(self, message: dict[str, Any]) -> None:
+        """Send one JSON-RPC message."""
+        assert self.process.stdin is not None
+        self.process.stdin.write(json.dumps(message).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def ask(self, method: str, **params: Any) -> dict[str, Any]:
+        """Send a request and return the whole answer, result or error."""
+        self._next += 1
+        self.send({"jsonrpc": "2.0", "id": self._next, "method": method, "params": params})
+        assert self.process.stdout is not None
+        while line := self.process.stdout.readline():
+            answer: dict[str, Any] = json.loads(line)
+            if answer.get("id") == self._next:
+                return answer
+        raise AssertionError("the server ended without an answer")
+
+    def hello(self) -> dict[str, Any]:
+        """Complete the handshake."""
+        answer = self.ask(
+            "initialize",
+            protocolVersion="2025-06-18",
+            capabilities={},
+            clientInfo={"name": "tests", "version": "1"},
+        )
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        return answer
+
+    def tool(self, name: str, /, **arguments: Any) -> dict[str, Any]:
+        """Call a tool and return its payload."""
+        answer = self.ask("tools/call", name=name, arguments=arguments)
+        return dict(json.loads(answer["result"]["content"][0]["text"]))
+
+    def command(self, session_id: str, name: str, /, **params: Any) -> Any:
+        """Run a document command that must succeed; returns its data."""
+        done = self.tool("execute_command", session_id=session_id, name=name, params=params)
+        assert done["ok"] is True, done
+        return done["data"]
+
+    def close(self) -> int:
+        """End the conversation as a client does, by closing the input."""
+        assert self.process.stdin is not None
+        self.process.stdin.close()
+        try:
+            return self.process.wait(timeout=30)
+        finally:
+            self.process.kill()
+
+
+@pytest.fixture
+def mcp_process() -> Iterator[Callable[..., McpProcess]]:
+    """Starts headless ``--mcp`` processes, greeted already, and sees them end cleanly."""
+    running: list[McpProcess] = []
+
+    def start(*arguments: str) -> McpProcess:
+        running.append(McpProcess(*arguments))
+        running[-1].hello()
+        return running[-1]
+
+    yield start
+    for process in running:
+        assert process.close() == 0
+
+
+@pytest.fixture
+def off_thread(qapp: Any) -> Callable[[Callable[[], Any]], Any]:
+    """Run a call on another thread while this one keeps Qt going, as the application does."""
+
+    def run(call: Callable[[], Any]) -> Any:
+        outcome: list[Any] = []
+        problem: list[BaseException] = []
+
+        def work() -> None:
+            try:
+                outcome.append(call())
+            except BaseException as err:
+                problem.append(err)
+
+        worker = threading.Thread(target=work, name="agent")
+        worker.start()
+        while worker.is_alive():
+            qapp.processEvents()
+        worker.join()
+        if problem:
+            raise problem[0]
+        return outcome[0]
+
+    return run

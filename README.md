@@ -84,20 +84,26 @@ atboffice-lectern
 
 ### Editing documents from an AI agent (optional)
 
-ATBOffice exposes its editing commands over the [Model Context Protocol](https://modelcontextprotocol.io),
-so an agent can open, read, edit, undo and save documents — either headlessly or
-live inside a window you are looking at. The SDK is an optional extra:
+ATBOffice has a built-in [Model Context Protocol](https://modelcontextprotocol.io)
+server, so an assistant such as Claude, Cursor or Antigravity can create, read,
+edit, undo, export and save documents: live in the windows you are looking at, or
+on files with no window at all. The packaged applications contain everything it
+needs. From source, install the optional extra:
 
 ```bash
 python -m pip install -e ".[mcp]"
-atboffice-mcp            # stdio transport, for a command-line agent
+atboffice --mcp               # edit what is on screen, or files when ATBOffice is closed
+atboffice --mcp --headless    # always work on files, with no window
 ```
 
-Inside the app the server is **off by default**. Turn it on in Options; it then
-listens on `127.0.0.1` only, with a bearer token minted for that run, and the
-status bar shows an indicator whenever an agent is connected or editing. See
-[docs/guide/mvc-architecture.md](docs/guide/mvc-architecture.md) for the tool
-surface and for how to add a command.
+`atboffice-mcp` is a shorter name for `atboffice --mcp`.
+
+Inside the app the server is **off by default**. Turn it on under **Tools > AI
+Assistant (MCP) Console**, which also shows what an assistant did and has the
+settings to paste into your client. The server listens on `127.0.0.1` only, with a
+bearer token minted for that run. See the [MCP guide](docs/guide/mcp.md) for setup
+and security, and [docs/guide/mvc-architecture.md](docs/guide/mvc-architecture.md)
+for how to add a command.
 
 ## Development
 

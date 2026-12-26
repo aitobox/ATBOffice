@@ -48627,5 +48627,313 @@
     "where": [
       "src/atboffice/modules/spreadsheet/commands/protection.py"
     ]
+  },
+  "MCP is starting…": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "MCP is off": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py"
+    ]
+  },
+  "The MCP server is off. Click to open the MCP Console.": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py"
+    ]
+  },
+  "Restrict to currently open documents only": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py",
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "Open MCP Console…": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "MCP unavailable": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py"
+    ]
+  },
+  "The Mac App Store version does not support MCP. Download ATBOffice directly from the website to use it.": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py",
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "The AI assistant is running: {0}": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py"
+    ]
+  },
+  "{0} failed: {1}": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py"
+    ]
+  },
+  "{0} finished": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py"
+    ]
+  },
+  "AI assistants connected: {0}": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "MCP did not start": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py"
+    ]
+  },
+  "The MCP server could not be started: {0}": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py",
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "Stop MCP Server": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "Start MCP Server": {
+    "where": [
+      "src/atboffice/ui/components/mcp_status_widget.py",
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "{0} records": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Export Records": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Filter by keyword": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "All transports": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Select a record to see its details (passwords and tokens are hidden)": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Load History": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Clear View": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Export…": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Copy JSON": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Undo This Step": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "MCP Console": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py",
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "All statuses": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Tool or command": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Time taken": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Transport": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "In progress": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Failed": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_log.py"
+    ]
+  },
+  "Start the MCP server first.": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Testing the connection…": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Connected. Tools available: {0}": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "The connection failed: {0}": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Client:": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Smart mode: edit the documents open on screen, or work on files directly when ATBOffice is not running": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Headless mode: always work on files directly, never on open windows": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Test Connection": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "The server makes a new token each time it starts; copy these settings again then.": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Copied to the clipboard": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Merge this into {0}": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Run this command in a terminal:": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_clients.py"
+    ]
+  },
+  "Go to Window": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "Open in Window": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "Application": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "Path": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/printing/header_footer.py",
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "Unsaved document": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "Modified": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "No window": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_sessions.py"
+    ]
+  },
+  "AI Assistant (MCP) Console": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "AI Assistant (MCP) Console…": {
+    "where": [
+      "src/atboffice/ui/shell/mac_menu.py"
+    ]
+  },
+  "Start automatically with ATBOffice": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "AI assistants can then read and edit only documents already open in a window. They cannot open, create or write any other file.": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "Communication Log": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "Client Setup": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "Open Documents": {
+    "where": [
+      "src/atboffice/ui/dialogs/mcp_console_dialog.py"
+    ]
+  },
+  "Start or stop the MCP server, see what AI assistants did, and set up clients": {
+    "where": [
+      "src/atboffice/ui/shell/mac_menu.py"
+    ]
   }
 }

@@ -192,9 +192,28 @@ class OfficeStatusBar(QStatusBar):
         self.view_buttons: dict[str, QToolButton] = {}
         self.view_group: QWidget | None = None
         self.zoom_control: StatusBarZoomControl | None = None
+        #: Widgets of the message side; Qt numbers the permanent ones after them.
+        self._message_side: list[QWidget] = []
         self.lbl_message = QLabel(self)
         self.lbl_message.setMinimumWidth(0)
         self.addWidget(self.lbl_message, 1)
+
+    def addWidget(self, widget: QWidget, stretch: int = 0) -> None:  # noqa: N802
+        self._message_side.append(widget)
+        super().addWidget(widget, stretch)
+
+    def insertWidget(self, index: int, widget: QWidget, stretch: int = 0) -> int:  # noqa: N802
+        self._message_side.append(widget)
+        return super().insertWidget(index, widget, stretch)
+
+    def removeWidget(self, widget: QWidget) -> None:  # noqa: N802
+        if widget in self._message_side:
+            self._message_side.remove(widget)
+        super().removeWidget(widget)
+
+    def add_leading_permanent(self, widget: QWidget) -> None:
+        """Add a permanent widget left of the others, which stay where they are."""
+        self.insertPermanentWidget(len(self._message_side), widget, 0)
 
     def add_field(
         self,

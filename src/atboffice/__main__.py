@@ -9,8 +9,6 @@ import sys
 from typing import Any
 
 from atboffice import __version__
-from atboffice.core.app import create_application
-from atboffice.core.window_manager import WindowManager
 
 __all__ = [
     "main",
@@ -143,6 +141,33 @@ def parse_cli_args(args: list[str]) -> tuple[str, str | None]:
     return "file", token
 
 
+#: Serve documents to an MCP client over stdio instead of opening the GUI.
+MCP_FLAG = "--mcp"
+
+
+def wants_mcp(args: list[str]) -> bool:
+    """Whether the command line asks for the MCP server rather than the GUI.
+
+    An editor subcommand comes first when there is one, and it opens a window.
+    """
+    editors = ("quire", "--quire", "ledger", "--ledger", "lectern", "--lectern")
+    return MCP_FLAG in args and args[0].strip() not in editors
+
+
+def _application_args(raw_argv: list[str], *, from_process: bool) -> list[str]:
+    """The arguments after the program name, if ``raw_argv`` starts with one."""
+    if from_process:
+        return raw_argv[1:]
+    # Check if caller provided full argv with script/binary name at index 0
+    if raw_argv:
+        first_lower = raw_argv[0].lower()
+        if first_lower in ("atboffice", "atboffice.py", "__main__.py") or first_lower.endswith(
+            ("/atboffice", "\\atboffice", ".py")
+        ):
+            return raw_argv[1:]
+    return raw_argv
+
+
 def main(argv: list[str] | None = None, exec_app: bool = True) -> int:
     """Start the ATBOffice desktop application.
 
@@ -154,27 +179,22 @@ def main(argv: list[str] | None = None, exec_app: bool = True) -> int:
         Exit code (0 for success).
     """
     raw_argv = argv if argv is not None else sys.argv
+    cli_args = _application_args(raw_argv, from_process=argv is None)
+    if wants_mcp(cli_args):
+        # Before any Qt import: an MCP client starts this as a subprocess and
+        # must never get a window, and the bridge runs without Qt altogether.
+        from atboffice.mcp.cli import run_mcp_cli
+
+        return run_mcp_cli([arg for arg in cli_args if arg != MCP_FLAG])
+
+    from atboffice.core.app import create_application
+    from atboffice.core.window_manager import WindowManager
+
     app = create_application(raw_argv)
     from atboffice.core.settings import get_app_settings
 
     get_app_settings().apply_startup_settings()
     win_mgr = WindowManager.get_instance()
-
-    # Determine arguments to pass to parse_cli_args
-    if argv is None:
-        cli_args = raw_argv[1:]
-    else:
-        # Check if caller provided full argv with script/binary name at index 0
-        if raw_argv:
-            first_lower = raw_argv[0].lower()
-            if first_lower in ("atboffice", "atboffice.py", "__main__.py") or first_lower.endswith(
-                ("/atboffice", "\\atboffice", ".py")
-            ):
-                cli_args = raw_argv[1:]
-            else:
-                cli_args = raw_argv
-        else:
-            cli_args = raw_argv
 
     diag_opts, filtered_args = parse_diagnostic_args(cli_args)
     if diag_opts["diagnostics"]:
@@ -210,6 +230,7 @@ def main(argv: list[str] | None = None, exec_app: bool = True) -> int:
 
     if action == "help":
         print("Usage: atboffice [quire|ledger|lectern] [file] [-s|--start-center]")
+        print("       atboffice --mcp [--headless] [--log-level LEVEL] [file ...]")
         return 0
 
     if action == "smoke_test":
@@ -396,6 +417,10 @@ def main(argv: list[str] | None = None, exec_app: bool = True) -> int:
 
     if not exec_app:
         return 0
+
+    from atboffice.mcp.lifecycle import auto_start
+
+    auto_start()
 
     try:
         return app.exec()

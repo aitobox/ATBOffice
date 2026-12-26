@@ -111,6 +111,14 @@ class OptionsDialog(QDialog):
         self._build_language_tab()
         self.tab_widget.addTab(self.tab_language, "")
 
+        # Tab 6: AI assistant
+        self.tab_agent = QWidget()
+        agent_layout = QVBoxLayout(self.tab_agent)
+        agent_layout.setContentsMargins(14, 14, 14, 14)
+        agent_layout.addWidget(self._build_agent_group(self.tab_agent))
+        agent_layout.addStretch(1)
+        self.tab_widget.addTab(self.tab_agent, "")
+
         # Bottom Button Bar
         bottom_bar = QHBoxLayout()
         bottom_bar.setSpacing(8)
@@ -183,7 +191,6 @@ class OptionsDialog(QDialog):
         grp_layout.addWidget(self.rb_start_new_doc)
         layout.addWidget(self.grp_startup)
 
-        layout.addWidget(self._build_agent_group(self.tab_general))
         layout.addStretch(1)
 
     def _build_agent_group(self, parent: QWidget) -> QGroupBox:
@@ -210,23 +217,41 @@ class OptionsDialog(QDialog):
         port_box.addStretch(1)
         agent_layout.addLayout(port_box)
 
+        self.chk_mcp_restrict = QCheckBox(safe_tr("仅限当前打开的文档"), self.grp_agent)
+        agent_layout.addWidget(self.chk_mcp_restrict)
+
         self.lbl_mcp_status = QLabel("", self.grp_agent)
         self.lbl_mcp_status.setWordWrap(True)
         agent_layout.addWidget(self.lbl_mcp_status)
+
+        console_box = QHBoxLayout()
+        self.btn_mcp_console = QPushButton(safe_tr("打开 MCP 控制台…"), self.grp_agent)
+        self.btn_mcp_console.clicked.connect(self._on_open_mcp_console)
+        console_box.addWidget(self.btn_mcp_console)
+        console_box.addStretch(1)
+        agent_layout.addLayout(console_box)
 
         self._refresh_mcp_status()
         return self.grp_agent
 
     def _on_mcp_toggled(self, enabled: bool) -> None:
         """Enable the port and copy controls only while the server is wanted."""
-        for widget in (self.lbl_mcp_port, self.spin_mcp_port, self.btn_mcp_copy):
-            widget.setEnabled(enabled)
+        self._set_mcp_controls_enabled(enabled)
         self._refresh_mcp_status()
 
     def _refresh_mcp_status(self) -> None:
         """Say whether anything is listening, and where."""
+        from atboffice.mcp.lifecycle import mcp_supported
         from atboffice.mcp.server import get_local_server, mcp_available
 
+        if not mcp_supported():
+            self.lbl_mcp_status.setText(
+                safe_tr("Mac App Store 版本不支持 MCP，请从官网下载直装版。")
+            )
+            self.chk_mcp_server.setEnabled(False)
+            self.chk_mcp_restrict.setEnabled(False)
+            self._set_mcp_controls_enabled(False)
+            return
         if not mcp_available():
             self.lbl_mcp_status.setText(
                 safe_tr('未安装 MCP 组件，请运行 pip install "atboffice[mcp]"')
@@ -237,6 +262,8 @@ class OptionsDialog(QDialog):
         status = get_local_server().status()
         if status.running:
             self.lbl_mcp_status.setText(safe_tr("正在监听 {0}", status.url))
+        elif status.last_error:
+            self.lbl_mcp_status.setText(safe_tr("无法启动 MCP 服务器：{0}", status.last_error))
         else:
             self.lbl_mcp_status.setText(safe_tr("服务器未运行"))
 
@@ -256,6 +283,17 @@ class OptionsDialog(QDialog):
         if clipboard is not None:
             clipboard.setText(f"{status.url} Authorization: Bearer {status.token}")
         self.lbl_mcp_status.setText(safe_tr("连接信息已复制到剪贴板"))
+
+    def _on_open_mcp_console(self) -> None:
+        """Go to the console with the choices made here.
+
+        This dialog is modal, so the console could not be used behind it: it
+        closes as OK does.
+        """
+        self._on_ok()
+        from atboffice.ui.components.mcp_controller import show_mcp_console
+
+        show_mcp_console()
 
     def _build_view_tab(self) -> None:
         layout = QVBoxLayout(self.tab_view)
@@ -439,6 +477,10 @@ class OptionsDialog(QDialog):
             bool(self.settings.get_value("mcp/enable_local_server", False))
         )
         self.spin_mcp_port.setValue(int(self.settings.get_value("mcp/port", 7345)))
+        self.chk_mcp_restrict.setChecked(
+            bool(self.settings.get_value("mcp/restrict_to_open_documents", False))
+        )
+        self._loaded_mcp = (self.chk_mcp_server.isChecked(), self.spin_mcp_port.value())
         self._on_mcp_toggled(self.chk_mcp_server.isChecked())
 
         # View
@@ -603,6 +645,7 @@ class OptionsDialog(QDialog):
 
         self.chk_mcp_server.setChecked(bool(DEFAULT_SETTINGS["mcp/enable_local_server"]))
         self.spin_mcp_port.setValue(int(DEFAULT_SETTINGS["mcp/port"]))
+        self.chk_mcp_restrict.setChecked(bool(DEFAULT_SETTINGS["mcp/restrict_to_open_documents"]))
 
         self.spin_auto_save.setValue(int(DEFAULT_SETTINGS["save/auto_save_interval"]))
         for app_type, combo in self.combo_save_formats.items():
@@ -618,13 +661,28 @@ class OptionsDialog(QDialog):
 
     def _apply_mcp_settings(self) -> None:
         """Start or stop the in-app server to match the switch."""
+        from atboffice.mcp.lifecycle import mcp_supported
+        from atboffice.ui.components.mcp_controller import mcp_controller
+
+        if not mcp_supported():
+            return
         wanted = self.chk_mcp_server.isChecked()
         port = self.spin_mcp_port.value()
-        self.settings.set_value("mcp/enable_local_server", wanted)
-        self.settings.set_value("mcp/port", port)
+        # Leave a server the person started or stopped elsewhere alone: OK on some
+        # other option must not cut off an agent at work.
+        unchanged = (wanted, port) == self._loaded_mcp
+        self._loaded_mcp = (wanted, port)
+        # Through the controller, so the console and the status bars hear of it.
+        controller = mcp_controller()
+        controller.set_auto_start(wanted)
+        controller.set_port(port)
+        controller.set_restricted(self.chk_mcp_restrict.isChecked())
 
         from atboffice.mcp.server import McpUnavailableError, get_local_server, mcp_available
 
+        if unchanged and not get_local_server().status().last_error:
+            self._refresh_mcp_status()
+            return
         if not wanted and not mcp_available():
             return
         try:
@@ -664,6 +722,7 @@ class OptionsDialog(QDialog):
         self.tab_widget.setTabText(2, safe_tr("Edit"))
         self.tab_widget.setTabText(3, safe_tr("Save"))
         self.tab_widget.setTabText(4, safe_tr("Language"))
+        self.tab_widget.setTabText(5, "MCP")
 
         # General
         self.lbl_default_path.setText(safe_tr("默认打开位置："))
@@ -677,6 +736,8 @@ class OptionsDialog(QDialog):
         self.chk_mcp_server.setText(safe_tr("允许 AI 助手在本机编辑打开的文档"))
         self.lbl_mcp_port.setText(safe_tr("端口："))
         self.btn_mcp_copy.setText(safe_tr("复制连接信息"))
+        self.btn_mcp_console.setText(safe_tr("打开 MCP 控制台…"))
+        self.chk_mcp_restrict.setText(safe_tr("仅限当前打开的文档"))
         self._refresh_mcp_status()
 
         # View

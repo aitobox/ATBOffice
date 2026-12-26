@@ -207,7 +207,8 @@ python -m venv .venv
 python -m pip install -e .
 ```
 
-To enable the optional AI-agent MCP server extra (`atboffice-mcp`):
+The packaged downloads above already contain the [MCP server for AI assistants](../mcp.md).
+From source it is an optional extra:
 
 ```bash
 python -m pip install -e ".[mcp]"
