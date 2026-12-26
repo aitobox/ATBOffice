@@ -824,6 +824,12 @@ class ChartWizardDialog(QDialog):
         if self.edit_chart is not None:
             # Keep the colours the person gave existing series.
             old = (self.edit_chart.chart_data or {}).get("series") or []
+            was = (self.edit_chart.chart_data or {}).get("kind")
+            if chart_data["kind"] == was == "combo" and len(old) == len(chart_data["series"]):
+                # A combination stays the one it is, not columns with one line.
+                for ser, before in zip(chart_data["series"], old, strict=True):
+                    ser.pop("secondary", None)
+                    ser.update({k: before[k] for k in ("secondary", "plot") if k in before})
             for i, ser in enumerate(chart_data["series"]):
                 if i < len(old) and old[i].get("color"):
                     ser["color"] = old[i]["color"]

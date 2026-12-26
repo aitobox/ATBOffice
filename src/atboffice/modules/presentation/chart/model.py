@@ -69,7 +69,15 @@ class SeriesData:
     trend: str = ""
     # Error bars: {"type": "stdErr" | "percentage" | "stdDev" | "fixedVal", "val": number}
     err: dict[str, Any] | None = None
-    secondary: bool = False  # drawn as a line on the secondary axis (combo charts)
+    secondary: bool = False  # on the secondary axis (combo charts)
+    # Type of the series in a combo chart, see ``plot_kind``; "" is the usual combination
+    # of columns on the primary and lines on the secondary axis
+    plot: str = ""
+
+    def plot_kind(self) -> str:
+        """How a combo chart draws the series: "col", "area", either one "Stacked" or
+        "Pct", or "line"."""
+        return self.plot or ("line" if self.secondary else "col")
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -98,6 +106,8 @@ class SeriesData:
             d["expl"] = self.expl
         if self.secondary:
             d["secondary"] = True
+        if self.plot:
+            d["plot"] = self.plot
         if self.trend:
             d["trend"] = self.trend
         if self.err:
@@ -122,6 +132,7 @@ class SeriesData:
             overlay=bool(data.get("overlay", False)),
             expl=float(data.get("expl", 0.0)),
             secondary=bool(data.get("secondary", False)),
+            plot=str(data.get("plot", "") or ""),
             trend=str(data.get("trend", "") or ""),
             err=dict(data["err"]) if data.get("err") else None,
             point_colors={int(i): str(c) for i, c in (data.get("pointColors") or {}).items()},

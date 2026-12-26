@@ -11,6 +11,7 @@ import logging
 import math
 import zipfile
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
@@ -26,7 +27,21 @@ from atboffice.modules.presentation.chart.axis_xml import (
     axis_title_xml,
     x_axis_xml,
 )
-from atboffice.modules.presentation.chart.model import ChartData, SeriesData, safe_size
+from atboffice.modules.presentation.chart.combo_xml import (
+    combo_plot_xml,
+    group_kind,
+    line_props_xml,
+    modelled_groups,
+    secondary_groups,
+    secondary_value_axis,
+    stored_plot,
+)
+from atboffice.modules.presentation.chart.model import (
+    CH_PALETTE,
+    ChartData,
+    SeriesData,
+    safe_size,
+)
 from atboffice.modules.presentation.chart.point_format import (
     labels_xml,
     lift_common_labels,
@@ -226,6 +241,8 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             else:
                 ser_body = f"{tx_xml}{sp_pr}{points}{x_xml}{y_xml}{bubble_sz}"
         else:
+            if kind == "combo" and s.plot_kind() == "line":
+                sp_pr = line_props_xml(s) + _marker_xml(s)
             vals_xml = (
                 val_ref_xml(s.vals, s_ref["values"]) if s_ref.get("values") else val_xml(s.vals)
             )
@@ -369,19 +386,11 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_axis}</c:plotArea>"
     elif kind == "combo":
-        prim = "".join(x for x, s in zip(ser_xmls, series, strict=False) if not s.secondary)
-        sec = "".join(x for x, s in zip(ser_xmls, series, strict=False) if s.secondary)
-        sec_axes = (
-            '<c:catAx><c:axId val="50010003"/><c:scaling><c:orientation val="minMax"/>'
-            '</c:scaling><c:delete val="1"/><c:axPos val="b"/><c:crossAx val="50010004"/>'
-            '</c:catAx><c:valAx><c:axId val="50010004"/><c:scaling>'
-            '<c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="r"/>'
-            '<c:crossAx val="50010003"/><c:crosses val="max"/></c:valAx>'
-        )
-        plot_type = (
-            f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{prim}{spacing}{ax_ids}'
-            f'</c:barChart><c:lineChart><c:grouping val="standard"/>{sec}'
-            f'<c:axId val="50010003"/><c:axId val="50010004"/></c:lineChart>'
+        plot_type, sec_axes = combo_plot_xml(
+            series,
+            ser_xmls,
+            (spacing, _bar_spacing_xml(replace(c, kind="colStacked"))),
+            secondary_deleted=bool((c.ax.get("v2") or {}).get("delete")),
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{sec_axes}</c:plotArea>"
     elif kind == "bubble":
@@ -968,28 +977,33 @@ def parse_chart_xml(
             break
 
     # Parse categories and series
-    secondary_ids: set[int] = set()
+    plot_groups: list[Any] = []
+    secondary: list[bool] = []
     shape_el = None
     cats: list[str] = []
     cat_groups: list[list[tuple[int, str]]] = []
     series_list: list[SeriesData] = []
 
     if chart_type_elem is not None:
-        ser_elems = chart_type_elem.findall("c:ser", ns)
-        # Column + line chart in one plot area: a combo, the line series secondary.
-        line_part = plot_elem.find("c:lineChart", ns) if kind.startswith("col") else None
-        secondary_ids: set[int] = set()
-        if line_part is not None and chart_type_elem is not line_part:
-            extra = line_part.findall("c:ser", ns)
-            secondary_ids = {id(e) for e in extra}
-            ser_elems = ser_elems + extra
+        # Columns, areas and lines in one plot area make a combo, its series in file order.
+        plot_groups = modelled_groups(plot_elem)
+        ser_groups = [(gi, el) for gi, g in enumerate(plot_groups) for el in g.findall("c:ser", ns)]
+        ser_elems = [el for _gi, el in ser_groups]
+        group_of = {id(el): gi for gi, el in ser_groups}
+        if len(plot_groups) > 1:
             kind = "combo"
+            secondary = secondary_groups(plot_elem, plot_groups)
         shape_el = chart_type_elem.find("c:shape", ns)
         style_palette = chart_style_palette(
             _chart_style_number(root, ns), len(ser_elems), theme_accents
         )
         series_theme = dml_theme if theme_accents else {}
         for s_idx, ser in enumerate(ser_elems):
+            group = plot_groups[group_of[id(ser)]]
+            plot = group_kind(group) if kind == "combo" else ""
+            is_secondary = kind == "combo" and secondary[group_of[id(ser)]]
+            # Office colours by the series' own number, which a combo's file order may not follow.
+            color_idx = _series_number(ser, ns, s_idx) if kind == "combo" else s_idx
             # Name
             name_node = ser.find("c:tx//c:v", ns)  # its own: a data label may have a c:tx too
             if name_node is None:
@@ -1011,10 +1025,12 @@ def parse_chart_xml(
             )
             if not col_hex:
                 if style_palette is not None and not has_explicit_fill:
-                    col_hex = style_palette[s_idx % len(style_palette)]
+                    col_hex = style_palette[color_idx % len(style_palette)]
                 elif theme_accents:
                     # Office's automatic series colours cycle through the theme accents
-                    col_hex = theme_accents[s_idx % len(theme_accents)]
+                    col_hex = theme_accents[color_idx % len(theme_accents)]
+                elif color_idx != s_idx:
+                    col_hex = CH_PALETTE[color_idx % len(CH_PALETTE)]
 
             # Marker
             marker_dict: dict[str, Any] | None = None
@@ -1075,7 +1091,7 @@ def parse_chart_xml(
                     smooth_el = ser.find("c:smooth", ns)
                     smooth = smooth_el is not None and smooth_el.get("val", "1") in ("1", "true")
 
-            if kind.startswith("line") and ser_sp is not None:
+            if (kind.startswith("line") or plot == "line") and ser_sp is not None:
                 ln_el = ser_sp.find("a:ln", ns)
                 if ln_el is not None and ln_el.find("a:noFill", ns) is not None:
                     line_spec = {"type": "none"}
@@ -1092,7 +1108,7 @@ def parse_chart_xml(
                 lbl_color = "#000000"
             d_lbls = ser.find("c:dLbls", ns)
             if d_lbls is None:
-                d_lbls = chart_type_elem.find("c:dLbls", ns)
+                d_lbls = group.find("c:dLbls", ns)
             series_list.append(
                 SeriesData(
                     name=ser_name,
@@ -1106,7 +1122,8 @@ def parse_chart_xml(
                     expl=_parse_explosion(ser, ns) if kind in ("pie", "doughnut") else 0.0,
                     trend=parse_trend(ser, ns),
                     err=parse_error_bars(ser, ns),
-                    secondary=id(ser) in secondary_ids,
+                    secondary=is_secondary,
+                    plot=stored_plot(plot, is_secondary) if plot else "",
                     point_colors=parse_point_colors(ser, ns, color_of),
                     lbl=parse_labels(d_lbls, ns, color_of, lbl_color),
                 )
@@ -1170,6 +1187,12 @@ def parse_chart_xml(
         if val_ln_spec is not None:
             ax_styles.setdefault("v", {})["line"] = val_ln_spec
     _read_tick_marks(plot_elem, ns, ax_styles, xy=kind in ("scatter", "bubble"))
+    if any(secondary):
+        look = _secondary_axis_look(
+            secondary_value_axis(plot_elem, plot_groups, secondary), ns, dml_theme
+        )
+        if look:
+            ax_styles["v2"] = look
     if legend_elem is not None:
         leg_tx = legend_elem.find(".//a:defRPr/a:solidFill", ns)
         leg_spec = _color_of(leg_tx, ns, dml_theme) if leg_tx is not None else None
@@ -1202,12 +1225,13 @@ def parse_chart_xml(
         if getattr(chart, name) is None and view3d is not None:
             wall_el = chart_elem.find(f"{tag}/c:spPr", ns)
             setattr(chart, name, _wall_fill(wall_el, ns, dml_theme))
-    if chart_type_elem is not None and chart_type_elem.tag == f"{{{NS_C}}}barChart":
-        chart.gap_width = _parse_gap(chart_type_elem.find("c:gapWidth", ns), "gap").get("gap")
+    bars = next((g for g in plot_groups if g.tag == f"{{{NS_C}}}barChart"), None)
+    if bars is not None:
+        chart.gap_width = _parse_gap(bars.find("c:gapWidth", ns), "gap").get("gap")
         # Stacked bars always overlap fully; kept, it would pile the bars up on one spot
         # once the chart is made a clustered one.
         if kind in ("col", "bar", "combo"):
-            chart.overlap = _parse_overlap(chart_type_elem.find("c:overlap", ns))
+            chart.overlap = _parse_overlap(bars.find("c:overlap", ns))
     parse_series_lines(chart, plot_elem, ns)
     lift_common_labels(chart)
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
@@ -1225,6 +1249,36 @@ def parse_chart_xml(
         if parsed_space_bg is not None:
             chart.bg = parsed_space_bg
     return chart
+
+
+def _series_number(ser: ET.Element, ns: dict[str, str], default: int) -> int:
+    """The number (``c:idx``) a series has in its chart, by which Office colours it."""
+    el = ser.find("c:idx", ns)
+    try:
+        return max(0, int(el.get("val", ""))) if el is not None else default
+    except ValueError:
+        logger.debug("Ignoring malformed chart series index %r", el.get("val"))
+        return default
+
+
+def _secondary_axis_look(
+    axis: ET.Element | None, ns: dict[str, str], theme: dict[str, str] | None
+) -> dict[str, Any]:
+    """What the secondary value axis states about its labels: "delete", "sz" and "color"."""
+    look: dict[str, Any] = {}
+    if axis is None:
+        return look
+    hidden = axis.find("c:delete", ns)
+    if hidden is not None and hidden.get("val", "1") in ("1", "true"):
+        look["delete"] = True
+    size = _text_size(axis, ns)
+    if size is not None:
+        look["sz"] = size
+    text = axis.find("c:txPr//a:defRPr/a:solidFill", ns)
+    spec = _color_of(text, ns, theme) if text is not None else None
+    if spec is not None:
+        look["color"] = spec["c"]
+    return look
 
 
 def _wall_fill(

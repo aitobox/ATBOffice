@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Stock, surface (contour), column-line combo and cone/cylinder/pyramid columns.
+"""Stock, surface (contour) and cone/cylinder/pyramid columns.
 
 Chart Wizard types Excel 2003 offers beyond the basic ones (issue 607, L37).
 """
@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
 
 from atboffice.modules.presentation.chart.model import ChartData
-from atboffice.modules.presentation.chart.renderers.common import draw_marker, get_series_color
+from atboffice.modules.presentation.chart.renderers.common import get_series_color
 from atboffice.modules.presentation.chart.scale import scale
 
 # Column shapes of the 3-D column subtypes.
@@ -103,40 +103,3 @@ def draw_surface(painter: QPainter, chart: ChartData, plot_rect: QRectF) -> None
                     cell_h,
                 )
             )
-
-
-def draw_combo_lines(painter: QPainter, chart: ChartData, plot_rect: QRectF) -> None:
-    """Series marked ``secondary`` drawn as lines over the columns, on their own scale.
-
-    The secondary value axis is labelled on the right edge of the plot area.
-    """
-    lines = [(si, s) for si, s in enumerate(chart.series) if s.secondary]
-    n_cats = len(chart.cats or [])
-    if not lines or n_cats == 0:
-        return
-    vals = [v for _si, s in lines for v in s.vals]
-    lo, hi = _value_scale(chart, vals, plot_rect.height())
-    span = (hi - lo) or 1.0
-    for si, s in lines:
-        col = get_series_color(s, si)
-        painter.setPen(QPen(col, 2.0))
-        pts = [
-            QPointF(
-                _cat_x(plot_rect, n_cats, ci),
-                plot_rect.bottom() - (v - lo) / span * plot_rect.height(),
-            )
-            for ci, v in enumerate(s.vals[:n_cats])
-        ]
-        for a, b in zip(pts, pts[1:], strict=False):
-            painter.drawLine(a, b)
-        for p in pts:
-            draw_marker(painter, "circle", p.x(), p.y(), 5.0, col)
-    painter.setPen(QPen(QColor("#595959")))
-    for frac in (0.0, 0.5, 1.0):
-        v = lo + span * frac
-        y = plot_rect.bottom() - frac * plot_rect.height()
-        painter.drawText(
-            QRectF(plot_rect.right() + 3, y - 8, 60, 16),
-            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-            f"{v:g}",
-        )

@@ -131,8 +131,14 @@ def draw_areas(
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
+    *,
+    over_labels: bool = False,
 ) -> None:
-    """Render Standard, Stacked, and 100% Stacked Area charts."""
+    """Render Standard, Stacked, and 100% Stacked Area charts.
+
+    ``over_labels`` draws the area of a combo chart: solid, each point in the middle of its
+    category like the columns, instead of from edge to edge of the plot.
+    """
     cats = chart.cats or [""]
     series = chart.series or []
     n_cats = len(cats)
@@ -164,6 +170,8 @@ def draw_areas(
     slot_w = plot_rect.width() / max(1, n_cats - 1 if n_cats > 1 else 1)
 
     def cat_x(ci: int) -> float:
+        if over_labels:
+            return plot_rect.left() + (ci + 0.5) * plot_rect.width() / n_cats
         if n_cats <= 1:
             return plot_rect.center().x()
         return plot_rect.left() + ci * slot_w
@@ -186,7 +194,7 @@ def draw_areas(
         for si, s in enumerate(series):
             col = get_series_color(s, si)
             fill_col = QColor(col)
-            fill_col.setAlphaF(0.75)
+            fill_col.setAlphaF(1.0 if over_labels else 0.75)
 
             new_y: list[float] = []
             for ci in range(n_cats):
@@ -213,7 +221,7 @@ def draw_areas(
         for si, s in enumerate(series):
             col = get_series_color(s, si)
             fill_col = QColor(col)
-            fill_col.setAlphaF(0.6)
+            fill_col.setAlphaF(1.0 if over_labels else 0.6)
 
             pts: list[QPointF] = []
             for ci in range(n_cats):
