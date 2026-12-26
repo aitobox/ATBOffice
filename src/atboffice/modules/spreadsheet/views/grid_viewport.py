@@ -130,6 +130,8 @@ class GridViewport(
     COLOR_HDR_BORDER: Final[QColor] = QColor("#9EB6CE")
     COLOR_HDR_SEL_BORDER: Final[QColor] = QColor("#D7A43C")
     COLOR_HDR_TEXT: Final[QColor] = QColor(0, 0, 0)
+    # Numbers of the rows an active AutoFilter lets through (#1086)
+    COLOR_HDR_FILTERED: Final[QColor] = QColor(0, 0, 255)
     COLOR_ACTIVE_BORDER: Final[QColor] = QColor("#000000")
     # Header geometry minimums (logical px), as in render.js RD.frame.
     MIN_ROW_HEADER_WIDTH: Final[int] = 25
