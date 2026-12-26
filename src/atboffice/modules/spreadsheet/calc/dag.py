@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
@@ -18,7 +19,7 @@ from atboffice.modules.spreadsheet.calc.parser import (
     _formula_body,
     _parse_body_cached,
 )
-from atboffice.modules.spreadsheet.calc.references import cell_name, walk
+from atboffice.modules.spreadsheet.calc.references import cell_name, col_index, walk
 from atboffice.modules.spreadsheet.calc.symbol_refs import SymbolResolver, symbol_signature
 from atboffice.modules.spreadsheet.calc.tokens import (
     AreaRefNode,
@@ -241,18 +242,128 @@ def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> Precedent
     return out
 
 
-def _formula_precedents(formula: str, default_sheet: str) -> PrecedentsResult:
-    """Precedents and volatility of formula text on ``default_sheet``, kept per text.
-
-    The result is shared: callers must not change it. Raises :class:`ParseError`
-    like :func:`parse` for text that does not parse.
-    """
-    return _body_precedents(_formula_body(formula), default_sheet)
-
-
 @lru_cache(maxsize=1 << 16)
 def _body_precedents(body: str, default_sheet: str) -> PrecedentsResult:
+    """Precedents of a formula body, kept per text. The result is shared: do not change it."""
     return extract_precedents(_parse_body_cached(body), default_sheet=default_sheet)
+
+
+# A cell reference of a formula, or quoted text (kept as it is). Names, functions and
+# sheet names that merely look like a reference (LOG10(, Q1!) are not matched.
+_REF_IN_TEXT = re.compile(
+    r"""'(?:[^']|'')*'|"(?:[^"]|"")*\""""
+    r"""|(?<![\w.$\\?])(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d{0,6})(?![\w.(!\[\\?])"""
+)
+
+_COLUMN_INDEX = lru_cache(maxsize=1 << 15)(col_index)
+
+# One reference of a formula as its text gives it, before copies move it:
+# (sheet, is a cell, moves, row 1, column 1, row 2, column 2, which of those are absolute).
+_TemplateRef = tuple[str, bool, bool, int, int, int, int, bool, bool, bool, bool]
+
+
+@dataclass(slots=True)
+class _Template:
+    """What copies of one formula share: its precedents as seen from the cell ``r, c``."""
+
+    r: int
+    c: int
+    refs: list[_TemplateRef]
+    precedents: PrecedentsResult
+
+
+def _copy_key(body: str, r: int, c: int) -> tuple[str, int]:
+    """``body`` with relative references written as offsets, and how many there are.
+
+    Copies of a formula filled down or across all have the same key.
+    """
+    found = 0
+
+    def as_offset(m: re.Match[str]) -> str:
+        nonlocal found
+        ca, letters, ra, digits = m.groups()
+        if letters is None:
+            return m.group(0)
+        found += 1
+        row, col = int(digits) - 1, _COLUMN_INDEX(letters)
+        return f"\x01{'$' if ra else ''}{row if ra else row - r},{'$' if ca else ''}" + str(
+            col if ca else col - c
+        )
+
+    return _REF_IN_TEXT.sub(as_offset, body), found
+
+
+def _make_template(body: str, sheet: str, r: int, c: int, found: int) -> _Template | None:
+    """The template of ``body``, or None when its copies cannot safely share it."""
+    precs = extract_precedents(_parse_body_cached(body), default_sheet=sheet)
+    if precs.soft_refs:
+        return None
+    refs: list[_TemplateRef] = []
+    ends = 0
+    odd = False
+
+    def visitor(node: ASTNode) -> None:
+        nonlocal ends, odd
+        if isinstance(node, CellRefNode):
+            ends += 1
+            at, fixed = (node.r, node.c), (node.ra, node.ca)
+            refs.append((node.sheet or sheet, True, True, *at, *at, *fixed, *fixed))
+        elif isinstance(node, AreaRefNode):
+            moves = node.kind is None  # A:A and 1:5 stay as they are written in the key
+            ends += 2 if moves else 0
+            refs.append(
+                (
+                    node.sheet or sheet,
+                    False,
+                    moves,
+                    *(node.r1, node.c1, node.r2, node.c2),
+                    *(node.ra1, node.ca1, node.ra2, node.ca2),
+                )
+            )
+        elif isinstance(node, SheetReference):
+            odd = True
+
+    walk(_parse_body_cached(body), visitor)
+    # Every reference that moves with a copy must be one the key wrote as an offset.
+    if odd or ends != found:
+        return None
+    return _Template(r, c, refs, precs)
+
+
+class _TemplateCache:
+    """Precedents of formulas, parsed once for all the copies filled from one another."""
+
+    def __init__(self) -> None:
+        self._templates: dict[tuple[str, str], _Template | None] = {}
+
+    def precedents(self, formula: str, sheet: str, r: int, c: int) -> PrecedentsResult:
+        """Precedents of the formula of the cell at ``sheet!(r, c)``; shared, do not change.
+
+        Raises :class:`ParseError` for text that does not parse.
+        """
+        body = _formula_body(formula)
+        text, found = _copy_key(body, r, c)
+        key = (text, sheet)
+        try:
+            template = self._templates[key]
+        except KeyError:
+            template = self._templates[key] = _make_template(body, sheet, r, c, found)
+        if template is None:
+            return _body_precedents(body, sheet)
+        dr, dc = r - template.r, c - template.c
+        if not dr and not dc:
+            return template.precedents
+        refs: list[CellAddress | CellRange] = []
+        for name, is_cell, moves, r1, c1, r2, c2, ra1, ca1, ra2, ca2 in template.refs:
+            if moves:
+                r1, c1 = r1 if ra1 else r1 + dr, c1 if ca1 else c1 + dc
+                r2, c2 = r2 if ra2 else r2 + dr, c2 if ca2 else c2 + dc
+            if is_cell:
+                refs.append(CellAddress(name, r1, c1))
+            else:
+                refs.append(CellRange(name, min(r1, r2), min(c1, c2), max(r1, r2), max(c1, c2)))
+        shared = template.precedents
+        return PrecedentsResult(refs, shared.volatile, symbols=shared.symbols, opaque=shared.opaque)
 
 
 def _keeps_cached(cell: Any, result: Any) -> bool:
@@ -354,6 +465,9 @@ class DependencyGraph:
 
         self._garbage_count = 0
 
+        # Kept when the graph is cleared: what a formula's text says does not change.
+        self._templates = _TemplateCache()
+
     def bind_workbook(self, workbook: Any) -> None:
         """Resolve names, table references and sheet names against ``workbook`` as it is now."""
         self._resolver = SymbolResolver(workbook)
@@ -394,7 +508,7 @@ class DependencyGraph:
         self.remove_cell(sheet, r, c)
 
         if isinstance(formula, str):
-            precs = _formula_precedents(formula, sheet)
+            precs = self._templates.precedents(formula, sheet, r, c)
         else:
             if formula is None:
                 return

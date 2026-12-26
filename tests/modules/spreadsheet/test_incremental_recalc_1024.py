@@ -298,3 +298,52 @@ def test_undo_redo_paste_fill_and_delete_stay_incremental(qtbot, tmp_path, evalu
         assert grid.undo()
         assert sheet.get_cell(2, 25).value == expected
     assert set(evaluated) == {"Z1+Z2"}  # the rest of the workbook was never touched
+
+
+_COPIED = [
+    "A1+$B$2*C$3-$D4",
+    "SUM(A1:B9,$A$1:A5)",
+    "SUM($C$9:C5)",
+    "LOG10(A5)+A1B2+Q1!A5",
+    '\'A1 x\'!B7&"B7"&"say ""C7"""',
+    "SUM(A:A)+SUM(4:5)+A6",
+    "INDEX($A$1:B9,2):C7",
+    "IF(a5>0,Prices*T1[Amt],OFFSET(A5,1,0))",
+    'SUMIF(A5:A9,"x",B5)',
+    "SUM(Sheet2!A5:B$9)",
+    "_xlfn.XLOOKUP(A5,B5:B9,C5:C9)",
+    "LET(x,A5,x+B$6)",
+]
+
+
+@pytest.mark.parametrize("formula", _COPIED)
+def test_copies_of_a_formula_share_its_precedents_correctly(formula) -> None:
+    from atboffice.modules.spreadsheet.calc.dag import _TemplateCache, extract_precedents
+    from atboffice.modules.spreadsheet.calc.parser import parse
+    from atboffice.modules.spreadsheet.calc.references import translate
+
+    cache = _TemplateCache()
+    for dr, dc in [(0, 0), (1, 0), (0, 3), (7, 2), (-3, 0), (40, 30)]:
+        text = translate(formula, dr, dc)
+        if "#REF!" in text:
+            continue
+        expected = extract_precedents(parse(text), default_sheet="S")
+        shared = cache.precedents(text, "S", 10 + dr, 10 + dc)
+        assert shared.refs == expected.refs, text
+        assert shared.soft_refs == expected.soft_refs
+        assert (shared.volatile, shared.opaque) == (expected.volatile, expected.opaque)
+        assert shared.symbols == expected.symbols
+
+
+def test_positions_with_every_column_and_row_customised() -> None:
+    from atboffice.modules.spreadsheet.models.sheet_model import SheetGeometry
+
+    rng = random.Random(5)
+    geo = SheetGeometry()
+    geo.custom_col_widths = {c: rng.randint(0, 90) for c in rng.sample(range(400), 300)}
+    geo.custom_row_heights = {r: rng.randint(0, 40) for r in rng.sample(range(400), 300)}
+    geo.hidden_cols = set(rng.sample(range(400), 40))
+    geo.hidden_rows = set(rng.sample(range(400), 40))
+    for i in (0, 1, 7, 150, 299, 339, 340, 341, 399, 400, 5000):
+        assert geo.col_pos(i) == sum(geo.col_size(c) for c in range(i))
+        assert geo.row_pos(i) == sum(geo.row_size(r) for r in range(i))
