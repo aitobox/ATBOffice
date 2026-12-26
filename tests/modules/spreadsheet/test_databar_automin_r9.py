@@ -29,10 +29,7 @@ COLUMNS = (3, 5, 7, 9)  # D, F, H, J
 
 
 def _fractions(sheet, col: int) -> list[float]:
-    return [
-        evaluate_cf_for_cell(sheet, r, col).data_bar["frac"]
-        for r in (2, 3, 4)
-    ]
+    return [evaluate_cf_for_cell(sheet, r, col).data_bar["frac"] for r in (2, 3, 4)]
 
 
 @pytest.mark.parametrize("col", COLUMNS)

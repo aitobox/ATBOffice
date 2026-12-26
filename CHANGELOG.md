@@ -45,6 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Drop caps are as wide as their letters and stand beside the text or in the margin, instead of on top of the text (#1048).
 - **Quire (word processor)**: Phonetic guides that Word stored as a field are shown together with their text, which used to be missing. The offset of a guide above its text is kept to (#1049).
 - **Quire (word processor)**: Text watermarks from Word fill their shape in one line; of a Chinese watermark only the first character used to show (#1050).
+- **Ledger (spreadsheets)**: Workbooks with array formulas open in Excel again after an edit; Ledger no longer mistakes the results of such a formula for other data and shows #SPILL! (Epic #1053, #1054).
+- **Ledger (spreadsheets)**: SmartArt on a sheet is shown instead of a sample chart, and stays SmartArt when it is moved (#1055).
+- **Ledger (spreadsheets)**: Gradient and hatched cell fills and diagonal borders are shown, and kept when the cell is edited. Excel keeps the formatting of rich text saved by Ledger, and colour codes no longer show in page headers (#1056).
+- **Quire, Ledger and Lectern**: 3-D pie charts are drawn in 3-D with their slices pulled out, and show labels that were typed in or moved by hand. Narrow slices have their labels beside the pie (#1057).
+- **Ledger (spreadsheets)**: Data bars with automatic ends start at zero, so the smallest value has a bar too. Workbooks whose conditional formatting was changed can be saved again (#1058).
+- **Ledger (spreadsheets)**: Comments that stay open stand where Excel put them instead of covering the cells beside theirs (#1059).
+- **Quire, Ledger and Lectern**: Scatter and bubble charts show upright gridlines (#1059).
 
 ## [1.5.0] - 2026-12-25
 
