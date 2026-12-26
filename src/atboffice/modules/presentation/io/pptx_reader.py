@@ -374,6 +374,7 @@ class PptxReader(
         if run is not None and info.master is not None:
             fonts = (info.master.major_font, info.master.minor_font)
             run.font = _theme_typeface(run.font, *fonts)
+            run.font_inherited = _theme_typeface(run.font_inherited, *fonts)
             run.font_ea = _theme_typeface(run.font_ea, *fonts)
         return body
 

@@ -1559,7 +1559,7 @@ class PptxShapeParserMixin:
                         if r.size is None:
                             r.size = sz
                         if r.font is None:
-                            r.font = font
+                            r.font = r.font_inherited = font
                         if r.color is None and clr:
                             r.color = clr
         _grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style)

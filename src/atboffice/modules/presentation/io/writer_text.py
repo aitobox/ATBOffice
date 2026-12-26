@@ -13,6 +13,7 @@ from typing import Any
 
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
+from atboffice.modules.presentation.io.source_bullets import kept_bullet
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
     NS_R,
@@ -37,6 +38,9 @@ from atboffice.vfs import etree as ET
 LINK_RESOLVER: ContextVar[Callable[[str], str] | None] = ContextVar(
     "pptx_link_resolver", default=None
 )
+# On while a slide still on the layout it was loaded with is saved: runs leave out the font
+# they inherited from it (TextRun.font_inherited).
+FOLLOW_THEME_FONTS: ContextVar[bool] = ContextVar("pptx_follow_theme_fonts", default=False)
 # On while the ``mc:Choice`` branch of a shape with formulas is written.
 WRITE_MATH: ContextVar[bool] = ContextVar("pptx_write_math", default=False)
 
@@ -140,6 +144,8 @@ def run_props_to_xml(
         inner_xml += f'<a:uLn cmpd="{escape_xml(str(u_cmpd))}"/>'
 
     font = run.font if isinstance(run, TextRun) else run.get("font")
+    if FOLLOW_THEME_FONTS.get() and isinstance(run, TextRun) and font == run.font_inherited:
+        font = None
     if font:
         inner_xml += f'<a:latin typeface="{escape_xml(font)}"/>'
 
@@ -178,6 +184,11 @@ def bullet_to_xml(
 
     if b_type == "none":
         return xml + "<a:buNone/>"
+    b_src = bullet.src if isinstance(bullet, BulletInfo) else bullet.get("src")
+    kept = kept_bullet(b_src, b_type, b_char)
+    if b_type == "char" and kept is not None:
+        font_xml, raw_char = kept
+        return xml + f'{font_xml}<a:buChar char="{escape_xml(raw_char)}"/>'
     if b_type == "char":
         return xml + f'<a:buFont typeface="Arial"/><a:buChar char="{escape_xml(b_char)}"/>'
     if b_type in ("auto", "num"):
@@ -190,6 +201,8 @@ def bullet_to_xml(
                 start = int(bullet.get("start", 1) or 1)
             except (TypeError, ValueError):
                 start = 1
+        if kept is not None:
+            xml += kept[0]
         start_attr = f' startAt="{start}"' if start != 1 else ""
         return xml + f'<a:buAutoNum type="{escape_xml(scheme)}"{start_attr}/>'
     return xml
@@ -361,6 +374,8 @@ def body_properties_to_xml(text_body: TextBody) -> str:
             na_attrs.append(f'lnSpcReduction="{int(round(text_body.ln_spc_reduction * 100000))}"')
         attrs_str = f" {' '.join(na_attrs)}" if na_attrs else ""
         inner += f"<a:normAutofit{attrs_str}/>"
+    elif text_body.no_autofit:
+        inner += "<a:noAutofit/>"
 
     return f"<a:bodyPr {' '.join(attrs)}>{inner}</a:bodyPr>"
 

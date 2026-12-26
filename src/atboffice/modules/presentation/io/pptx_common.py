@@ -142,6 +142,7 @@ def _resolve_theme_typefaces(shapes: list[Any], major: str | None, minor: str | 
             runs.append(prompt)
         for run in runs:
             run.font = _theme_typeface(run.font, major, minor)
+            run.font_inherited = _theme_typeface(run.font_inherited, major, minor)
             run.font_ea = _theme_typeface(run.font_ea, major, minor)
 
     for sh in shapes:

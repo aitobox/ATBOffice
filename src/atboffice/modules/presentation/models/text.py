@@ -22,6 +22,8 @@ class BulletInfo:
     color: str | None = None
     scheme: str | None = None
     start: int = 1
+    # What the file said about the bullet when it read as this one (io.source_bullets).
+    src: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"t": self.type}
@@ -34,6 +36,8 @@ class BulletInfo:
                 d["start"] = self.start
         if self.color:
             d["c"] = self.color
+        if self.src:
+            d["src"] = dict(self.src)
         return d
 
     @classmethod
@@ -48,7 +52,7 @@ class BulletInfo:
             start = int(data.get("start", 1))
         except (TypeError, ValueError):
             start = 1
-        return cls(type=t, char=ch, color=c, scheme=scheme, start=start)
+        return cls(type=t, char=ch, color=c, scheme=scheme, start=start, src=data.get("src"))
 
 
 @dataclass
@@ -196,6 +200,10 @@ class TextRun:
     effects: dict[str, str] | None = None
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
     math: Any = dataclasses.field(default=None, repr=False, compare=False)
+    # The font the run took from its layout, master or theme on load. While ``font`` is still
+    # that one, saving the slide leaves it out, so the text keeps following the theme (#1042).
+    # Not in to_dict(): a copy pasted elsewhere would inherit another font.
+    font_inherited: str | None = dataclasses.field(default=None, repr=False, compare=False)
 
     @property
     def equation(self) -> Any | None:
@@ -450,6 +458,8 @@ class TextBody:
     font_scale: float = 1.0  # Dynamic font scale factor (AutoFit)
     ln_spc_reduction: float = 0.0  # Line spacing reduction factor (AutoFit)
     has_explicit_font_scale: bool = False
+    # The file says a:noAutofit, so with ``autofit`` "none" the layout's fitting does not apply.
+    no_autofit: bool = False
     # Which of ``insets`` the file states; the others come from the layout and master.
     own_insets: tuple[bool, bool, bool, bool] = dataclasses.field(
         default=(False, False, False, False), repr=False, compare=False
@@ -519,6 +529,8 @@ class TextBody:
             d["anchorCtr"] = True
         if self.has_explicit_font_scale:
             d["hasExplicitFontScale"] = True
+        if self.no_autofit:
+            d["noAutofit"] = True
         if abs(self.font_scale - 1.0) > 0.001:
             d["fontScale"] = self.font_scale
         if self.ln_spc_reduction > 0.001:
@@ -562,6 +574,7 @@ class TextBody:
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_red,
             has_explicit_font_scale=has_explicit_fs,
+            no_autofit=bool(data.get("noAutofit", False)),
             cols=cols,
             col_gap=col_gap,
             rtl_col=rtl_col,

@@ -1062,6 +1062,9 @@ class PptxWriter:
                 media_resolver=resolver,
                 controls=ControlWriter(slide, slide_part, s_rels, self.pkg_writer, self.source_pkg),
                 objects=ObjectFrameWriter(slide_part, s_rels, self.pkg_writer, self.source_pkg),
+                follow_theme_fonts=orig_state is not None
+                and self.source_pkg.has_part(part_name)
+                and (orig_state["design"], orig_state["layout"]) == (slide.design_id, slide.layout),
             )
             self._source_frames.finish_slide(slide_part, s_rels)
             self.pkg_writer.replace_part(part_name, s_xml.encode("utf-8"), content_type=CT_SLIDE)

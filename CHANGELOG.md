@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Presentations with a video or sound open in PowerPoint again after saving. The poster's crop and the play and pause actions are kept (Epic #1038, #1039).
 - **Lectern (presentations)**: Pictures in a placeholder take their place, size and shape from the layout, and stay in the placeholder when saved (#1040).
 - **Lectern (presentations)**: Saving keeps the diagonal borders, line details and theme colours of table cells. Changing one border or the shading leaves the rest as it was (#1041).
+- **Lectern (presentations)**: Numbered lists go on after an indented paragraph without a number. Saving no longer writes the theme's font into text that follows the theme, and keeps the fonts of bullets (#1042).
 
 ## [1.5.0] - 2026-12-25
 

@@ -112,6 +112,8 @@ PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
 PROP_TEXT_GRAD = QTextFormat.Property.UserProperty + 18
 PROP_TEXT_OUTLINE = QTextFormat.Property.UserProperty + 40
 PROP_TEXT_EFFECTS = QTextFormat.Property.UserProperty + 44  # 41-43: text_underline
+PROP_BULLET_SOURCE = QTextFormat.Property.UserProperty + 46  # 45: text_effects
+PROP_TEXT_FONT_INHERITED = QTextFormat.Property.UserProperty + 47
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -341,7 +343,9 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
             styles[level] = (scheme, start_at)
             results.append((bu_type, format_bullet_number(counters[level], scheme)))
         else:
-            counters.clear()
+            # Plain text ends the lists at its level and below it; an outer one goes on (#1042).
+            for lv in [k for k in counters if k >= level]:
+                del counters[lv]
             results.append(("none", ""))
     return results
 
@@ -1507,6 +1511,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     block_fmt.setProperty(PROP_BULLET_START, int(bu_info["start"]))
                 if bu_info.get("c"):
                     block_fmt.setProperty(PROP_BULLET_COLOR, str(bu_info["c"]))
+                if bu_info.get("src"):
+                    block_fmt.setProperty(PROP_BULLET_SOURCE, json.dumps(bu_info["src"]))
 
             mar_l_raw = para.props.get("marL")
             if (
@@ -1638,6 +1644,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_EFFECTS, json.dumps(run.effects))
                 if run.font_ea:
                     char_fmt.setProperty(PROP_TEXT_FONT_EA, str(run.font_ea))
+                if run.font_inherited:
+                    char_fmt.setProperty(PROP_TEXT_FONT_INHERITED, str(run.font_inherited))
                 if run.field:
                     char_fmt.setProperty(PROP_TEXT_FIELD, str(run.field))
                 if run.link:
@@ -1766,6 +1774,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 bu_clr = block_fmt.property(PROP_BULLET_COLOR)
                 if bu_clr:
                     bu_dict["c"] = str(bu_clr)
+                bu_src = block_fmt.property(PROP_BULLET_SOURCE)
+                if bu_src:
+                    bu_dict["src"] = json.loads(str(bu_src))
                 props["bu"] = bu_dict
 
             runs: list[TextRun] = []
@@ -1882,6 +1893,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             grad=grad_val,
                             outline=_outline_from_prop(cf),
                             effects=_effects_from_prop(cf),
+                            font_inherited=cf.property(PROP_TEXT_FONT_INHERITED) or None,
                         )
                     )
                 it += 1
@@ -1908,6 +1920,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             col_gap=col_gap,
             rtl_col=rtl_col,
             prompt_run=prompt_run,
+            no_autofit=orig_tb.no_autofit if orig_tb else False,
         )
         if orig_tb is not None and getattr(orig_tb, "_is_placeholder", False):
             setattr(tb_out, "_is_placeholder", True)
@@ -2541,7 +2554,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 styles[level] = style
                 prefix = format_bullet_number(counters[level], style[0])
             else:
-                counters.clear()
+                for lv in [k for k in counters if k >= level]:
+                    del counters[lv]
 
             if prefix:
                 layout = block.layout()
