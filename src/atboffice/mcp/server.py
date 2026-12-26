@@ -116,8 +116,14 @@ def tool_definitions(surface: ToolSurface) -> list[ToolDefinition]:
             surface.list_sessions,
         ),
         ToolDefinition(
+            "create_document",
+            "Create an empty document: kind is writer, spreadsheet or presentation. "
+            "Pass the absolute path to save it to later, and show=true for a window.",
+            surface.create_document,
+        ),
+        ToolDefinition(
             "open_document",
-            "Open a document from disk. A file already open on screen returns "
+            "Open a document from disk by its absolute path. A file already open on screen returns "
             "that window's session, so edits appear live.",
             surface.open_document,
         ),
@@ -133,9 +139,22 @@ def tool_definitions(surface: ToolSurface) -> list[ToolDefinition]:
             surface.save_document,
         ),
         ToolDefinition(
+            "export_document",
+            "Write an open document to an absolute path in another format (pdf, png, "
+            "or any format its editor saves) without changing the document itself. "
+            "Options for pdf and png: page, dpi, sheet, all_sheets.",
+            surface.export_document,
+        ),
+        ToolDefinition(
             "close_document",
             "Close an open document. Unsaved changes are kept unless you pass discard=true.",
             surface.close_document,
+        ),
+        ToolDefinition(
+            "read_document_overview",
+            "Get a document's structure (headings, sheets or slides) and the current "
+            "selection in one call. Start here.",
+            surface.read_document_overview,
         ),
         ToolDefinition(
             "list_commands",
@@ -162,7 +181,41 @@ def tool_definitions(surface: ToolSurface) -> list[ToolDefinition]:
             "List what a document can undo and redo, newest first.",
             surface.history,
         ),
+        ToolDefinition(
+            "get_runtime_status",
+            "Say whether you are working in the person's running ATBOffice or headlessly, "
+            "and what they allow.",
+            surface.get_runtime_status,
+        ),
     ]
+
+
+def _register_resources(server: Any, surface: ToolSurface) -> None:
+    """The read-only resources: what is open, and what one document holds.
+
+    They answer with the same JSON as the tools of the same name.
+    """
+
+    def answer(call: Callable[[], dict[str, Any]]) -> str:
+        return json.dumps(surface.host.run(call), ensure_ascii=False, default=str)
+
+    @server.resource(  # type: ignore[untyped-decorator]
+        "atboffice://sessions",
+        name="sessions",
+        description="The documents ATBOffice has open.",
+        mime_type="application/json",
+    )
+    def sessions() -> str:
+        return answer(surface.list_sessions)
+
+    @server.resource(  # type: ignore[untyped-decorator]
+        "atboffice://session/{session_id}/overview",
+        name="session_overview",
+        description="One document's structure and the current selection.",
+        mime_type="application/json",
+    )
+    def session_overview(session_id: str) -> str:
+        return answer(lambda: surface.read_document_overview(session_id))
 
 
 def build_server(surface: ToolSurface | None = None, *, name: str = SERVER_NAME) -> Any:
@@ -182,7 +235,8 @@ def build_server(surface: ToolSurface | None = None, *, name: str = SERVER_NAME)
             version=atboffice_version,
             instructions=(
                 "ATBOffice exposes a small generic tool surface instead of one tool "
-                "per editor command. Call list_commands for a document, then "
+                "per editor command. Call list_sessions or open_document, then "
+                "read_document_overview. Call list_commands for a document, then "
                 "describe_command for the schema, then execute_command. Pass "
                 "expected_revision so a concurrent edit by the person is reported "
                 "rather than overwritten."
@@ -194,6 +248,7 @@ def build_server(surface: ToolSurface | None = None, *, name: str = SERVER_NAME)
 
     for definition in tool_definitions(tools):
         _register_tool(server, definition, tools.host.run)
+    _register_resources(server, tools)
     return server
 
 

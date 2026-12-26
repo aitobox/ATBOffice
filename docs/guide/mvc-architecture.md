@@ -246,20 +246,27 @@ migration is per-action, not per-window.
 
 The agent surface is **generic on purpose**. Exposing one MCP tool per command
 would put hundreds of schemas into every agent's context window. Instead
-`atboffice/mcp/tools.py` exposes eleven tools:
+`atboffice/mcp/tools.py` exposes fifteen tools:
 
 | Tool | Purpose |
 |---|---|
 | `list_sessions` | what is open, with revision, path, dirty and window state |
+| `create_document` | start an empty document, optionally on screen |
 | `open_document` | open a file headlessly (optionally with a password) |
 | `show_document` | attach a GUI window to an existing headless session |
-| `save_document` | save, or save-as to a new path |
+| `save_document` | save, or save-as to a new path; replaces another file only with `overwrite=True` |
+| `export_document` | write PDF, PNG or another format without changing the open document |
+| `read_document_overview` | headings, sheets or slides, and the current selection |
 | `close_document` | close; refuses a dirty document without `discard=True` |
 | `list_commands` | names, labels and summaries, optionally filtered by `kind` |
 | `describe_command` | one command's JSON Schema and description |
 | `execute_command` | run it, with optional `expected_revision` |
 | `undo` / `redo` | move the session history by `steps` |
 | `history` | the session's undo stack with the `origin` of each step |
+| `get_runtime_status` | live desktop or headless, version, and what the person allows |
+
+Two read-only resources answer the same JSON: `atboffice://sessions` and
+`atboffice://session/{session_id}/overview`.
 
 An agent therefore discovers capability at runtime: `list_commands` →
 `describe_command` → `execute_command`. Adding a command to an editor makes it

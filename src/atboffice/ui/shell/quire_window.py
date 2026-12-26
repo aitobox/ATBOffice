@@ -1966,6 +1966,19 @@ class QuireWindow(BaseOfficeWindow):
             return
         super()._on_session_change(event)
 
+    def adopt_document_model(self, model: Any) -> bool:
+        """Show a document opened elsewhere, by an agent headlessly, in this window."""
+        view = getattr(self, "writer_view", None)
+        canvas = getattr(view, "canvas_view", None)
+        from atboffice.modules.writer.models.document import Document
+
+        if canvas is None or not isinstance(model, Document):
+            return False
+        canvas.set_document(model)
+        if hasattr(self, "search_adapter"):
+            self.search_adapter.doc = model
+        return True
+
     def refresh_after_external_change(self) -> None:
         """Relayout and clamp the caret after an agent or script edited the document."""
         canvas = getattr(getattr(self, "writer_view", None), "canvas_view", None)

@@ -48,6 +48,7 @@ from atboffice.mcp.policy import (
     ERROR_PERMISSION_DENIED,
     Refusal,
     check_open,
+    check_restricted,
     check_write,
 )
 
@@ -57,6 +58,9 @@ logger = logging.getLogger(__name__)
 ERROR_PASSWORD_REQUIRED = "password_required"
 #: A path that does not exist, or a format nothing opens.
 ERROR_UNSUPPORTED = "unsupported_document"
+#: The editors' own names for the kinds of document they create.
+KIND_ALIASES = {"quire": "writer", "ledger": "spreadsheet", "lectern": "presentation"}
+
 #: The suite is running with no GUI, so no window can be shown.
 ERROR_NO_GUI = "no_gui"
 
@@ -182,6 +186,48 @@ class ToolSurface:
             opened["warnings"] = [safe_tr(text, name) for text in session.load_warnings]
         return opened
 
+    def create_document(
+        self,
+        kind: str,
+        path: str | None = None,
+        *,
+        show: bool = False,
+    ) -> dict[str, Any]:
+        """Start an empty document, on screen as well when ``show`` asks for it.
+
+        ``path`` is where ``save_document`` will write it. Nothing is written
+        now, and a file already there is never taken over.
+        """
+        from atboffice.control.runtime import UnsupportedDocumentError, new_blank_session
+
+        refusal = check_restricted(restricted=self.host.restricted)
+        if refusal is None and path is not None:
+            refusal = check_write(
+                resolve_path(path), self.sessions, own=None, overwrite=False, restricted=False
+            )
+        if refusal is not None:
+            return _refused(refusal)
+        try:
+            session = new_blank_session(
+                KIND_ALIASES.get(kind.lower(), kind.lower()),
+                resolve_path(path) if path is not None else None,
+                sessions=self.sessions,
+            )
+        except UnsupportedDocumentError as err:
+            return _error(ERROR_UNSUPPORTED, str(err), kind=kind)
+        except Exception as err:
+            logger.exception("Could not create a %s document for an agent", kind)
+            return _error(ERROR_FAILED, str(err) or type(err).__name__, kind=kind)
+        created = _ok(session=describe_session(session))
+        if show:
+            shown = self.show_document(session.session_id)
+            if shown["ok"]:
+                created["session"] = shown["session"]
+            else:
+                # The document exists all the same; say why nobody can see it.
+                created["warnings"] = [shown["error"]["message"]]
+        return created
+
     def save_document(
         self,
         session_id: str,
@@ -266,6 +312,111 @@ class ToolSurface:
             )
         closed = close_session(session, sessions=self.sessions)
         return _ok(closed=closed, session_id=session_id)
+
+    def export_document(
+        self,
+        session_id: str,
+        target_path: str,
+        *,
+        format: str | None = None,
+        options: dict[str, Any] | None = None,
+        overwrite: bool = False,
+    ) -> dict[str, Any]:
+        """Write a document to another file or format; the open document stays as it is.
+
+        ``format`` defaults to the target's extension: any format the editor
+        saves, ``pdf``, or ``png`` (one file per page, numbered when there are
+        several). ``options`` for PDF and PNG: ``page``, ``dpi`` and, for a
+        workbook, ``sheet`` or ``all_sheets``.
+        """
+        from atboffice.control.export import ExportOptions, export_session, writable_formats
+        from atboffice.control.runtime import HeadlessError
+        from atboffice.control.schema import InvalidParamsError, coerce_params
+
+        session = self.sessions.get(session_id)
+        if session is None or session.closed:
+            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        refusal = check_restricted(restricted=self.host.restricted)
+        if refusal is not None:
+            return _refused(refusal)
+
+        def may_write(file: Path) -> None:
+            problem = check_write(
+                file, self.sessions, own=None, overwrite=overwrite, restricted=False
+            )
+            if problem is not None:
+                raise CommandError(problem.code, problem.message, detail=problem.detail)
+
+        def export() -> list[Path]:
+            session.flush_before_command()
+            with session.lock:
+                return export_session(
+                    session,
+                    resolve_path(target_path),
+                    format=format,
+                    options=coerce_params(ExportOptions, options),
+                    may_write=may_write,
+                )
+
+        try:
+            files = self.bus.run_for_session(session, export)
+        except CommandError as err:
+            return _error(err.code, str(err), **err.detail)
+        except (InvalidParamsError, ValueError) as err:
+            return _error(ERROR_INVALID_PARAMS, str(err), session_id=session_id)
+        except HeadlessError as err:
+            return _error(
+                ERROR_UNSUPPORTED,
+                str(err),
+                session_id=session_id,
+                formats=writable_formats(session.kind),
+            )
+        except OSError as err:
+            return _error(ERROR_FAILED, str(err), session_id=session_id)
+        except Exception as err:
+            logger.exception("Could not export session %s for an agent", session_id)
+            return _error(ERROR_FAILED, str(err) or type(err).__name__, session_id=session_id)
+        return _ok(files=[str(file) for file in files], session=describe_session(session))
+
+    # -- reading ---------------------------------------------------------------
+
+    def read_document_overview(self, session_id: str) -> dict[str, Any]:
+        """What a document holds and what is selected, in one call.
+
+        A Quire document gives its headings, counts and caret; a workbook its
+        sheets with their used ranges; a deck its slides with titles and layouts.
+        """
+        from atboffice.control.overview import document_overview
+
+        session = self.sessions.get(session_id)
+        if session is None or session.closed:
+            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+
+        def read() -> dict[str, Any]:
+            session.flush_before_command()
+            with session.lock:
+                return document_overview(session)
+
+        try:
+            overview = self.bus.run_for_session(session, read)
+        except Exception as err:
+            logger.exception("Could not describe session %s for an agent", session_id)
+            return _error(ERROR_FAILED, str(err) or type(err).__name__, session_id=session_id)
+        return _ok(session=describe_session(session), overview=overview)
+
+    def get_runtime_status(self) -> dict[str, Any]:
+        """Which ATBOffice this is, and what it allows."""
+        from atboffice import __version__
+
+        open_sessions = self.sessions.sessions
+        return _ok(
+            mode=self.host.mode,
+            version=__version__,
+            server=self.host.status(),
+            restrict_to_open_documents=self.host.restricted,
+            session_count=len(open_sessions),
+            window_count=sum(1 for session in open_sessions if session.has_window),
+        )
 
     # -- commands --------------------------------------------------------------
 
@@ -383,16 +534,20 @@ class ToolSurface:
 #: Names of every generic tool, in the order an agent meets them.
 TOOL_NAMES: tuple[str, ...] = (
     "list_sessions",
+    "create_document",
     "open_document",
     "show_document",
     "save_document",
+    "export_document",
     "close_document",
+    "read_document_overview",
     "list_commands",
     "describe_command",
     "execute_command",
     "undo",
     "redo",
     "history",
+    "get_runtime_status",
 )
 
 

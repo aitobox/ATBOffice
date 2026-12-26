@@ -334,6 +334,9 @@ class WindowManager(QObject):
             history = win.undo_service()
             if history is not None:
                 session.history = history
+            # Quire and Lectern record edits through their view, which the session
+            # must know before the next command runs.
+            win.ensure_session()
             win.update_window_title()
             win.set_modified(session.dirty)
         except Exception:

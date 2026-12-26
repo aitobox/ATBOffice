@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 
 logger = logging.getLogger(__name__)
@@ -95,13 +94,11 @@ def serve_headless(paths: list[str]) -> int:
         print(str(err), file=sys.stderr)
         return 2
 
-    from atboffice.control.runtime import OFFSCREEN_PLATFORM, ensure_headless_application
+    from atboffice.control.runtime import ensure_widget_application
 
-    # Not a default: a desktop session's own platform would put this process,
-    # which nobody is looking at, on the person's screen.
-    os.environ["QT_QPA_PLATFORM"] = OFFSCREEN_PLATFORM
-    # Kept until the server ends; Qt goes away with the last reference.
-    application = ensure_headless_application([])
+    # With widgets, although no window is ever shown: PDF and PNG exports are
+    # painted by the editors' own views.
+    ensure_widget_application()
 
     for path in paths:
         opened = surface.open_document(path)
@@ -109,5 +106,4 @@ def serve_headless(paths: list[str]) -> int:
             logger.warning("Could not open %s: %s", path, opened.get("error"))
 
     server.run("stdio")
-    del application
     return 0

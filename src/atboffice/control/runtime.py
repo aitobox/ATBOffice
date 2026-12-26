@@ -72,12 +72,16 @@ class DocumentLoader:
             package the model was read from — a path, or the decrypted bytes of
             a protected file — so a writer that patches package XML in place can
             carry over the parts the suite does not model.
+        write_extensions: The extensions ``save`` can write.
+        blank: Builds the empty document File > New starts with.
     """
 
     kind: str
     extensions: tuple[str, ...]
     load: Callable[[Path | bytes, Path | None], Any]
     save: Callable[[Any, Path, Path | bytes | None], None]
+    write_extensions: tuple[str, ...] = ()
+    blank: Callable[[], Any] | None = None
 
 
 def _load_document(source: Path | bytes, path: Path | None) -> Any:
@@ -174,6 +178,36 @@ def _adapter_extensions(adapters: list[FormatAdapter]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(ext for adapter in adapters for ext in adapter.extensions))
 
 
+def _writable_extensions(adapters: list[FormatAdapter]) -> tuple[str, ...]:
+    """The extensions ``adapters`` can save to, which may be fewer than they read."""
+    return tuple(
+        dict.fromkeys(
+            ext
+            for adapter in adapters
+            if adapter.capabilities.can_write
+            for ext in getattr(adapter, "write_extensions", adapter.extensions)
+        )
+    )
+
+
+def _blank_document() -> Any:
+    from atboffice.modules.writer.io.adapters import empty_document
+
+    return empty_document()
+
+
+def _blank_workbook() -> Any:
+    from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+
+    return WorkbookModel()
+
+
+def _blank_presentation() -> Any:
+    from atboffice.modules.presentation.models.presentation import Presentation
+
+    return Presentation.create_new()
+
+
 def builtin_loaders() -> list[DocumentLoader]:
     """Loaders over each editor's own format adapters.
 
@@ -190,18 +224,24 @@ def builtin_loaders() -> list[DocumentLoader]:
             extensions=_adapter_extensions(writer_adapters()),
             load=_load_document,
             save=_save_document,
+            write_extensions=_writable_extensions(writer_adapters()),
+            blank=_blank_document,
         ),
         DocumentLoader(
             kind=SPREADSHEET,
             extensions=_adapter_extensions(spreadsheet_adapters()),
             load=_load_workbook,
             save=_save_workbook,
+            write_extensions=_writable_extensions(spreadsheet_adapters()),
+            blank=_blank_workbook,
         ),
         DocumentLoader(
             kind=PRESENTATION,
             extensions=_adapter_extensions(presentation_adapters()),
             load=_load_presentation,
             save=_save_presentation,
+            write_extensions=_writable_extensions(presentation_adapters()),
+            blank=_blank_presentation,
         ),
     ]
 
@@ -267,6 +307,34 @@ def ensure_headless_application(argv: list[str] | None = None) -> QGuiApplicatio
     from atboffice.core.app import ensure_gui_application
 
     return ensure_gui_application(argv, platform=OFFSCREEN_PLATFORM)
+
+
+def ensure_widget_application() -> None:
+    """Make sure this process can paint with the editors' own views.
+
+    Those are widgets, which a bare ``QGuiApplication`` cannot hold. A desktop
+    session's application is used as it is. Without one an application is made on
+    the ``offscreen`` platform: fonts and look are the suite's own, and there is
+    no Start Center, no recovery prompt and no autosave.
+
+    Raises:
+        HeadlessError: The process already has an application without widgets.
+    """
+    global _application
+    app = QGuiApplication.instance()
+    if app is None:
+        from atboffice.core.app import create_application
+
+        # Not a default: a desktop session's own platform would put a process
+        # nobody is looking at on the person's screen.
+        os.environ["QT_QPA_PLATFORM"] = OFFSCREEN_PLATFORM
+        _application = create_application([])
+    elif not app.inherits("QApplication"):
+        raise HeadlessError("This process has no widget application, so nothing can be drawn")
+
+
+#: Keeps an application made here alive; Qt goes away with the last reference.
+_application: Any = None
 
 
 @contextmanager
@@ -346,6 +414,33 @@ def open_headless_session(
     return session
 
 
+def new_blank_session(
+    kind: str,
+    path: Path | None = None,
+    *,
+    sessions: SessionManager | None = None,
+) -> DocumentSession:
+    """Open a session over an empty document, as File > New does.
+
+    ``path`` is where a later save goes; nothing is written now.
+
+    Raises:
+        UnsupportedDocumentError: No editor makes this kind, or saves to ``path``.
+    """
+    loader = get_loader(kind)
+    if loader is None or loader.blank is None:
+        raise UnsupportedDocumentError(f"No editor creates {kind!r} documents")
+    if path is not None and path.suffix.lower() not in loader.write_extensions:
+        raise UnsupportedDocumentError(
+            f"A {kind} document cannot be saved as {path.suffix or path.name}; "
+            f"use one of {', '.join(loader.write_extensions)}"
+        )
+    ensure_headless_application()
+    session = new_headless_session(kind, loader.blank(), sessions=sessions)
+    session.set_path(path)
+    return session
+
+
 def new_headless_session(
     kind: str,
     model: Any,
@@ -387,21 +482,41 @@ def save_session(
         raise HeadlessError("This document has never been saved; pass a target path")
     destination = destination.absolute()
 
+    write_copy(session, destination, password=password)
+    session.set_path(destination)
+    session.mark_saved()
+    return destination
+
+
+def write_copy(session: DocumentSession, destination: Path, *, password: str | None = None) -> Path:
+    """Write ``session``'s document to ``destination``, leaving the session as it is.
+
+    Raises:
+        UnsupportedDocumentError: No loader writes this document there.
+    """
     loader = _require_loader(session.kind, destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     passcode = password if password is not None else session.package_password
-
-    # Write beside the target and move it into place, so a failed write — a full
-    # disk, a writer that raises, encryption that fails — leaves the file that
-    # was already there untouched, and a protected document is never left in
-    # plain text on disk.
-    # The scratch name keeps the real extension last, because a format adapter
-    # chooses how to write by the extension it is handed.
-    scratch = destination.with_name(f".{destination.stem}.atbsave{destination.suffix}")
-    try:
+    with scratch_file(destination) as scratch:
         loader.save(session.model, scratch, _original_source(session, passcode))
         if passcode and destination.suffix.lower() in ENCRYPTABLE_SUFFIXES:
             _encrypt_in_place(scratch, passcode)
+    return destination
+
+
+@contextmanager
+def scratch_file(destination: Path) -> Iterator[Path]:
+    """A file to write instead of ``destination``, moved into place afterwards.
+
+    A failed write (a full disk, a writer that raises, encryption that fails)
+    leaves the file that was already there untouched, and a protected document
+    is never left in plain text on disk. The scratch name keeps the real
+    extension last, because a format adapter chooses how to write by the
+    extension it is handed.
+    """
+    scratch = destination.with_name(f".{destination.stem}.atbsave{destination.suffix}")
+    try:
+        yield scratch
         os.replace(scratch, destination)
     finally:
         if scratch.exists():
@@ -409,10 +524,6 @@ def save_session(
                 scratch.unlink()
             except OSError:
                 logger.warning("Could not remove the temporary file %s", scratch, exc_info=True)
-
-    session.set_path(destination)
-    session.mark_saved()
-    return destination
 
 
 def _original_source(session: DocumentSession, password: str | None) -> Path | bytes | None:
