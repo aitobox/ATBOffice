@@ -27,6 +27,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
+from atboffice.drawing.picture_tile_painter import natural_size_pt, tile_brush
 from atboffice.modules.presentation.models.designs import resolve_color
 from atboffice.modules.presentation.models.shape import Fill
 from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
@@ -148,7 +149,8 @@ TEXTURE_KEY_MAP: dict[str, str] = {
 }
 
 _TEXTURE_CACHE: dict[str, QPixmap] = {}
-_IMAGE_BYTES_CACHE: dict[tuple[int, int], QPixmap] = {}
+# Decoded pictures with the size, in points, that each prints at.
+_IMAGE_BYTES_CACHE: dict[tuple[int, int], tuple[QPixmap, tuple[float, float]]] = {}
 _CACHE_APP_ID: int | None = None
 
 
@@ -237,6 +239,42 @@ def resolve_fill_color(
         "dk2": "#1E1E1E",
     }
     return QColor(fallback_map.get(c_str, default))
+
+
+def decoded_picture(raw_bytes: bytes) -> tuple[QPixmap, tuple[float, float]] | None:
+    """The picture in ``raw_bytes`` and its size in points, or None when it cannot be read."""
+    _ensure_app_cache_hook()
+    ckey = (len(raw_bytes), hash(raw_bytes))
+    entry = _IMAGE_BYTES_CACHE.get(ckey)
+    if entry is None:
+        qimg = QImage.fromData(raw_bytes)
+        if qimg.isNull():
+            return None
+        entry = (QPixmap.fromImage(qimg), natural_size_pt(qimg))
+        if len(_IMAGE_BYTES_CACHE) >= 32:
+            _IMAGE_BYTES_CACHE.pop(next(iter(_IMAGE_BYTES_CACHE)))
+        _IMAGE_BYTES_CACHE[ckey] = entry
+    return entry
+
+
+def _paint_picture(
+    painter: QPainter, rect: QRectF, pix: QPixmap, size_pt: tuple[float, float], fill: Fill
+) -> None:
+    """Tile or stretch a decoded picture over ``rect``."""
+    if getattr(fill, "tile", False):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.fillRect(rect, tile_brush(pix, size_pt, rect, fill.tile_attrs))
+        painter.restore()
+        return
+    painter.drawPixmap(
+        rect.toRect(),
+        pix.scaled(
+            rect.size().toSize(),
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ),
+    )
 
 
 def get_procedural_texture(name: str) -> QPixmap:
@@ -560,6 +598,14 @@ def paint_fill_rect(
 
     # 5. Image or Procedural Texture Fill
     if fill.type == "img":
+        if fill.alpha < 1.0:
+            painter.save()
+            painter.setOpacity(painter.opacity() * max(0.0, fill.alpha))
+            paint_fill_rect(
+                painter, rect, dataclasses.replace(fill, alpha=1.0), design, clr_map_ovr
+            )
+            painter.restore()
+            return
         ftr = getattr(fill, "fill_to_rect", None)
         if ftr is not None and not getattr(fill, "tile", False):
             # a:stretch/a:fillRect: the picture fills the box inset by these fractions
@@ -612,46 +658,16 @@ def paint_fill_rect(
         # B: Embedded media bytes (e.g. PPTX slide/layout/master blipFill)
         raw_bytes = getattr(fill, "image_bytes", None)
         if raw_bytes:
-            _ensure_app_cache_hook()
-            ckey = (len(raw_bytes), hash(raw_bytes))
-            pix = _IMAGE_BYTES_CACHE.get(ckey)
-            if pix is None:
-                qimg = QImage.fromData(raw_bytes)
-                if not qimg.isNull():
-                    pix = QPixmap.fromImage(qimg)
-                    if len(_IMAGE_BYTES_CACHE) >= 32:
-                        _IMAGE_BYTES_CACHE.pop(next(iter(_IMAGE_BYTES_CACHE)))
-                    _IMAGE_BYTES_CACHE[ckey] = pix
-            if pix is not None and not pix.isNull():
-                if tile_mode:
-                    painter.drawTiledPixmap(target_rect, pix)
-                else:
-                    painter.drawPixmap(
-                        target_rect,
-                        pix.scaled(
-                            target_sz,
-                            Qt.AspectRatioMode.IgnoreAspectRatio,
-                            Qt.TransformationMode.SmoothTransformation,
-                        ),
-                    )
+            decoded = decoded_picture(raw_bytes)
+            if decoded is not None:
+                _paint_picture(painter, rect, *decoded, fill)
                 return
 
         # C: Check local file path on disk
         if img_key and os.path.exists(img_key):
             qimg = QImage(img_key)
             if not qimg.isNull():
-                pix = QPixmap.fromImage(qimg)
-                if tile_mode:
-                    painter.drawTiledPixmap(target_rect, pix)
-                else:
-                    painter.drawPixmap(
-                        target_rect,
-                        pix.scaled(
-                            target_sz,
-                            Qt.AspectRatioMode.IgnoreAspectRatio,
-                            Qt.TransformationMode.SmoothTransformation,
-                        ),
-                    )
+                _paint_picture(painter, rect, QPixmap.fromImage(qimg), natural_size_pt(qimg), fill)
                 return
 
         # Fallback for missing image

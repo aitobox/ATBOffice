@@ -160,16 +160,18 @@ def test_arched_text_is_bent_not_drawn_on_one_line(qapp) -> None:
     assert (arched[-1] - arched[0]) > 2 * (flat[-1] - flat[0])
 
 
-def test_presets_without_a_curve_draw_as_plain_text() -> None:
+def test_presets_without_a_geometry_draw_as_plain_text() -> None:
     from atboffice.modules.presentation.models.text import TextBody
     from atboffice.modules.presentation.views.text_warp import has_drawable_warp
 
     body = TextBody.from_text("x")
     for prst, drawn in (
         ("textArchUp", True),
-        ("textPlain", False),
+        ("textPlain", True),  # fills the shape (#1075)
         ("textButton", True),
-        ("textDeflate", False),
+        ("textDeflate", True),
+        ("textNoShape", False),
+        ("textRingInside", False),
     ):
         body.warp = prst
         assert has_drawable_warp(body) is drawn

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.drawing.effect_list import effects_from_dict
+from atboffice.drawing.picture_tile import clean_tile
 from atboffice.modules.presentation.models.media_item import MediaItem
 from atboffice.modules.presentation.models.text import TextBody
 
@@ -31,6 +32,8 @@ class Fill:
     bg_alpha: float = 1.0
     image_path: str = ""
     tile: bool = False
+    # Attributes of a loaded a:tile (offset, scale, flip, alignment); None for a new fill.
+    tile_attrs: dict[str, str] | None = None
     image_bytes: bytes | None = field(default=None, repr=False, compare=False)
     # False (rotWithShape="0"): a gradient keeps its direction when the shape is flipped.
     rot_with_shape: bool = True
@@ -87,6 +90,10 @@ class Fill:
             d["image_path"] = self.image_path
             d["media"] = self.image_path
             d["tile"] = self.tile
+            if self.tile_attrs is not None:
+                d["tile_attrs"] = dict(self.tile_attrs)
+            if self.alpha != 1.0:
+                d["a"] = self.alpha
             if self.fill_to_rect is not None:
                 d["fill_to_rect"] = list(self.fill_to_rect)
         return d
@@ -121,6 +128,12 @@ class Fill:
                 type="img",
                 image_path=str(data.get("image_path", data.get("media", ""))),
                 tile=bool(data.get("tile", False)),
+                tile_attrs=(
+                    clean_tile(data["tile_attrs"])
+                    if isinstance(data.get("tile_attrs"), dict)
+                    else None
+                ),
+                alpha=float(data.get("a", 1.0)),
                 fill_to_rect=(
                     tuple(float(v) for v in data["fill_to_rect"])  # type: ignore[arg-type]
                     if data.get("fill_to_rect")
@@ -299,6 +312,9 @@ class Shape:
     text: TextBody | None = None
     adj: dict[str, Any] | None = None
     kids: list[Shape] = field(default_factory=list)
+    # The a:chOff/a:chExt a group was loaded with (x, y, width, height), when it is not the
+    # group's own box; ``kids`` are always in slide coordinates. See io.group_space.
+    child_space: tuple[float, float, float, float] | None = None
     media: str | None = None
     media_item: MediaItem | None = None
     crop: dict[str, float] | None = None
@@ -408,6 +424,8 @@ class Shape:
             "bentConnector5",
             "curvedConnector2",
             "curvedConnector3",
+            "curvedConnector4",
+            "curvedConnector5",
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -446,6 +464,8 @@ class Shape:
             d["adj"] = dict(self.adj)
         if self.kids:
             d["kids"] = [k.to_dict() for k in self.kids]
+            if self.child_space is not None:
+                d["child_space"] = list(self.child_space)
         if self.media:
             d["media"] = self.media
         if self.media_item:
@@ -513,6 +533,11 @@ class Shape:
             text=TextBody.from_dict(data.get("tx")) if "tx" in data else None,
             adj=dict(data.get("adj")) if data.get("adj") else None,
             kids=[cls.from_dict(k) for k in data.get("kids", [])],
+            child_space=(
+                tuple(float(v) for v in data["child_space"])  # type: ignore[arg-type]
+                if data.get("child_space")
+                else None
+            ),
             media=data.get("media"),
             media_item=MediaItem.from_dict(data.get("media_item")),
             crop=dict(data.get("crop")) if data.get("crop") else None,

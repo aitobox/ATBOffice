@@ -217,6 +217,9 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
 
         geom = s.get("geom", "rect")
         corner = s["adj"][0] if geom == "roundRect" and s.get("adj") else None
+        adj = {"adj": float(corner)} if corner is not None else None
+        if geom == "leftRightArrow" and s.get("adj"):
+            adj = {f"adj{i}": float(v) for i, v in enumerate(s["adj"], start=1)}
         poly = s.get("poly") if geom == "poly" else None
         custom_path = None
         if geom == "path" and s.get("path"):
@@ -280,7 +283,7 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             type=shape_type,
             name=f"{layout_id} {role}",
             geom=geom,
-            adj={"adj": float(corner)} if corner is not None else None,
+            adj=adj,
             x=s["x"],
             y=s["y"],
             flip_h=bool(s.get("flipH", False)),

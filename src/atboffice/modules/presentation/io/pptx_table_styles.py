@@ -405,8 +405,8 @@ def _apply_text_style(text_body: Any, tx: dict[str, Any]) -> None:
         for run in para.runs:
             if run.color is None and color:
                 run.color = color
-            # TextRun has no tri-state bold/italic: the style can only turn them on.
-            if tx.get("b"):
+            # The style can only turn bold and italic on; b="0" on the run keeps it off.
+            if tx.get("b") and not run.bold_off:
                 run.bold = True
             if tx.get("i"):
                 run.italic = True

@@ -15,8 +15,10 @@ from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.effect_list import read_effects
+from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
+from atboffice.modules.presentation.io.group_space import Stretch, place_member
 from atboffice.modules.presentation.io.pptx_common import (
     EMUS_PER_PT,
     NS_R,
@@ -32,7 +34,6 @@ from atboffice.modules.presentation.io.pptx_common import (
     _get_children,
     _guide_env,
     _local_tag,
-    _map_into_group,
     _mirror_in_group,
     _resolve_path,
     emu_to_pt,
@@ -41,13 +42,21 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
-from atboffice.modules.presentation.io.source_cells import frame_extensions, note_cell
+from atboffice.modules.presentation.io.source_cells import (
+    frame_extensions,
+    note_cell,
+    table_property_extras,
+)
 from atboffice.modules.presentation.io.source_controls import REL_VML
 from atboffice.modules.presentation.io.source_frames import source_frame
 from atboffice.modules.presentation.io.source_objects import (
     SourceObject,
     object_elements,
     vml_picture_rid,
+)
+from atboffice.modules.presentation.io.table_row_heights import (
+    grow_frame_to_fit_rows,
+    grow_rows_to_fit_text,
 )
 from atboffice.modules.presentation.models.designs import (
     COLOR_SLOT_MAP,
@@ -130,7 +139,6 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "cycle4": "cycle",
     "cycle5": "cycle",
     "cycle6": "cycle",
-    "cycle7": "cycle",
     "cycle8": "cycle",
     "radial1": "radial",
     "radial2": "radial",
@@ -564,6 +572,9 @@ class PptxShapeParserMixin:
             and fill is not None
             and fill.type == "img"
             and fill.image_bytes
+            # A picture object is neither tiled nor see-through; those stay picture fills.
+            and not fill.tile
+            and fill.alpha >= 1.0
             and (text_body is None or text_body.is_empty())
             and geom == "rect"
             and not custom_path
@@ -589,6 +600,8 @@ class PptxShapeParserMixin:
                 "bentConnector5",
                 "curvedConnector2",
                 "curvedConnector3",
+                "curvedConnector4",
+                "curvedConnector5",
             )
             or bool(cxn_start or cxn_end)
         ):
@@ -1236,7 +1249,8 @@ class PptxShapeParserMixin:
             kept_ext = frame_extensions(_get_child(nv_frame_pr, "nvPr"))
             if kept_ext:
                 tbl_dict["ext"] = kept_ext
-            self._parse_table(tbl_elem, tbl_dict, layout_info, slide_clr_map_ovr)
+            self._parse_table(tbl_elem, tbl_dict, layout_info, slide_clr_map_ovr, w)
+            h = grow_frame_to_fit_rows(tbl_dict, h)
 
         return Shape(
             id=frame_id or "tbl_1",
@@ -1422,6 +1436,7 @@ class PptxShapeParserMixin:
         tbl_dict: dict[str, Any],
         layout_info: LayoutInfo | None,
         slide_clr_map_ovr: dict[str, str] | None,
+        width: float = 0.0,
     ) -> None:
         """Parse <a:tbl> grid, cells, cell properties and the referenced table style."""
         master_info = layout_info.master if layout_info else None
@@ -1472,6 +1487,9 @@ class PptxShapeParserMixin:
         if style_id:
             tbl_dict["style_id"] = style_id
         tbl_dict.update(flags)
+        kept = table_property_extras(tbl_pr)
+        if kept:
+            tbl_dict["pr"] = kept
 
         tbl_grid = _get_child(tbl_elem, "tblGrid")
         if tbl_grid is not None:
@@ -1562,7 +1580,7 @@ class PptxShapeParserMixin:
                             r.font = r.font_inherited = font
                         if r.color is None and clr:
                             r.color = clr
-        _grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style)
+        grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style, tbl_dict["cols"], width)
 
     def _parse_group_element(
         self,
@@ -1604,12 +1622,23 @@ class PptxShapeParserMixin:
         xfrm = _get_child(grp_sp_pr, "xfrm") if grp_sp_pr is not None else None
         ch_off = _get_child(xfrm, "chOff") if xfrm is not None else None
         ch_ext = _get_child(xfrm, "chExt") if xfrm is not None else None
-        chx = emu_to_pt(_get_attr(ch_off, "x"), default=0.0) if ch_off is not None else 0.0
-        chy = emu_to_pt(_get_attr(ch_off, "y"), default=0.0) if ch_off is not None else 0.0
-        chw = emu_to_pt(_get_attr(ch_ext, "cx"), default=w) if ch_ext is not None else w
-        chh = emu_to_pt(_get_attr(ch_ext, "cy"), default=h) if ch_ext is not None else h
-        sx = (w / chw) if chw > 0.001 else 1.0
-        sy = (h / chh) if chh > 0.001 else 1.0
+        child_box = (
+            _exact_pt(_get_attr(ch_off, "x"), 0.0) if ch_off is not None else 0.0,
+            _exact_pt(_get_attr(ch_off, "y"), 0.0) if ch_off is not None else 0.0,
+            _exact_pt(_get_attr(ch_ext, "cx"), w) if ch_ext is not None else w,
+            _exact_pt(_get_attr(ch_ext, "cy"), h) if ch_ext is not None else h,
+        )
+        if min(child_box[2:]) < 1.0:
+            # Tiny spaces must be rounded as their members are, or the two no longer agree.
+            child_box = tuple(round(value, 2) for value in child_box)  # type: ignore[assignment]
+        stretch = Stretch.between(child_box, (x, y, w, h))
+        # Kept for saving when it is not simply the group's own box. A mirrored group is
+        # written with its members mirrored, so its child space would not fit them.
+        keeps_space = (
+            min(w, h, child_box[2], child_box[3]) > 0.001
+            and not (grp_flip_h or grp_flip_v)
+            and any(abs(a - b) > 0.006 for a, b in zip(child_box, (x, y, w, h), strict=True))
+        )
 
         kids: list[Shape] = []
         for child in elem:
@@ -1625,7 +1654,7 @@ class PptxShapeParserMixin:
                 )
                 if kid_shape:
                     if ch_off is not None or ch_ext is not None:
-                        _map_into_group(kid_shape, x, y, chx, chy, sx, sy)
+                        place_member(kid_shape, stretch)
                     if grp_flip_h or grp_flip_v:
                         _mirror_in_group(kid_shape, x, y, w, h, grp_flip_h, grp_flip_v)
                     kids.append(kid_shape)
@@ -1641,6 +1670,7 @@ class PptxShapeParserMixin:
             rot=rot,
             effects=read_effects(grp_sp_pr),
             kids=kids,
+            child_space=child_box if keeps_space else None,
         )
 
     def _parse_transform(
@@ -1830,9 +1860,12 @@ class PptxShapeParserMixin:
         if not data:
             return None
         self.media_map[media_path] = data
-        is_tile = _get_child(blip_fill, "tile") is not None
-        fill = Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
-        if not is_tile:
+        tile = _get_child(blip_fill, "tile")
+        fill = Fill.image_fill(media_path, tile=tile is not None, image_bytes=data)
+        fill.alpha = _blip_opacity(blip)
+        if tile is not None:
+            fill.tile_attrs = clean_tile({k: _get_attr(tile, k) for k in DEFAULT_TILE})
+        else:
             fill.fill_to_rect = _stretch_fill_rect(blip_fill)
         return fill
 
@@ -2245,6 +2278,21 @@ class PptxShapeParserMixin:
         return out
 
 
+def _exact_pt(emu: Any, default: float) -> float:
+    """EMUs in points, not rounded: small errors in a child space are stretched with it."""
+    value = safe_float(emu, math.nan)
+    return value / EMUS_PER_PT if math.isfinite(value) else default
+
+
+def _blip_opacity(blip: ET.Element | None) -> float:
+    """``a:blip/a:alphaModFix`` as an opacity; 1.0 without one."""
+    mod = _get_child(blip, "alphaModFix") if blip is not None else None
+    if mod is None:
+        return 1.0
+    amount = percentage(_get_attr(mod, "amt", "100000"), 100000.0) / 100000.0
+    return max(0.0, min(1.0, amount))
+
+
 def _stretch_fill_rect(
     blip_fill: ET.Element,
 ) -> tuple[float, float, float, float] | None:
@@ -2379,36 +2427,3 @@ def _apply_text_fill(sp: ET.Element, color: ET.Element | None) -> None:
     for old in list(font_ref):
         font_ref.remove(old)
     font_ref.append(copy.deepcopy(color))
-
-
-def _grow_rows_to_fit_text(
-    rows: list[dict[str, Any]],
-    default_style: dict[int, dict[str, Any]],
-    other_style: dict[int, dict[str, Any]],
-) -> None:
-    """Raise each table row to the height its text needs, as PowerPoint does on open.
-
-    A row's ``h`` is a minimum: an empty cell still holds one line of its end-of-paragraph
-    font size, so a row stored shorter than that is drawn taller. Wrapping is not
-    measured here, so this only ever under-estimates.
-    """
-    for row in rows:
-        needed = 0.0
-        for cell in row.get("cells", []):
-            if cell.get("hm") or cell.get("vm") or int(cell.get("rs") or 1) > 1:
-                continue
-            tx = cell.get("tx")
-            if not isinstance(tx, TextBody):
-                continue
-            mar = cell.get("mar") or tstyles.DEFAULT_CELL_MARGINS
-            text_h = 0.0
-            for p in tx.paragraphs or []:
-                style = other_style.get(p.level) or default_style.get(p.level) or {}
-                sizes = [float(r.size) for r in p.runs if r.size and r.text]
-                size = (
-                    max(sizes) if sizes else float(p.end_props.get("sz") or style.get("sz", 18.0))
-                )
-                text_h += size * 1.2
-            needed = max(needed, text_h + mar[1] + mar[3])
-        if needed > float(row.get("h", 0.0)) + 0.01:
-            row["h"] = round(needed, 2)

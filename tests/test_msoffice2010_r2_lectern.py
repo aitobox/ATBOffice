@@ -494,7 +494,7 @@ def test_single_column_slide_text_ignores_a_two_column_layout() -> None:
 
 
 def test_empty_table_row_is_as_tall_as_its_end_of_paragraph_font() -> None:
-    from atboffice.modules.presentation.io.pptx_shape_parser import _grow_rows_to_fit_text
+    from atboffice.modules.presentation.io.table_row_heights import grow_rows_to_fit_text
     from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 
     def cell(paragraph: Paragraph) -> dict:
@@ -506,7 +506,7 @@ def test_empty_table_row_is_as_tall_as_its_end_of_paragraph_font() -> None:
         {"h": 10.0, "cells": [cell(Paragraph(runs=[], end_props={"sz": 40.0}))]},
         {"h": 80.0, "cells": [cell(Paragraph(runs=[TextRun(text="Tall", size=12.0)]))]},
     ]
-    _grow_rows_to_fit_text(rows, {0: {"sz": 18.0}}, {})
+    grow_rows_to_fit_text(rows, {0: {"sz": 18.0}}, {})
     assert rows[0]["h"] == pytest.approx(18 * 1.2 + 7.2)
     assert rows[1]["h"] == pytest.approx(40 * 1.2 + 7.2)
     assert rows[2]["h"] == 80.0  # a row stored taller than its text keeps its height

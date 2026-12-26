@@ -20,6 +20,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from atboffice.modules.presentation.io.group_space import written_box
 from atboffice.modules.presentation.io.source_controls import move_slide_vml_shape
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
@@ -183,9 +184,10 @@ class ObjectFrameWriter:
                     props.set("hidden", "1")
         frames = root.findall(f"{_P}xfrm") + root.findall(f".//{_P}pic/{_P}spPr/{_A}xfrm")
         # Not only a move: a group places its members anew when it is written.
-        if frames and _differ(_xfrm_rect(frames[0]), _rect(shape)):
+        here = written_box(shape, turned=False)
+        if frames and _differ(_xfrm_rect(frames[0]), here):
             for xfrm in frames:
-                _place(xfrm, _rect(shape))
+                _place(xfrm, here)
         if _differ(source.rect, _rect(shape)):
             # PowerPoint 2007 and 2010 place the object by its VML shape.
             for spid in {el.get("spid") for el in root.iter(f"{_P}oleObj")} - {None, ""}:

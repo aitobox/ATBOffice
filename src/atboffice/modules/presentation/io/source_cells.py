@@ -12,11 +12,14 @@ read as; the writer starts from that markup and rewrites only what has changed s
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Callable
 from typing import Any
 
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_P, NS_R
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 _A = f"{{{NS_A}}}"
 _R = f"{{{NS_R}}}"
@@ -89,6 +92,20 @@ def kept_cell_properties(cell: dict[str, Any], write: Callable[[dict[str, Any]],
     rank = {_A + tag: at for at, tag in enumerate(_ORDER)}
     root[:] = sorted(root, key=lambda el: rank.get(el.tag, len(_ORDER)))
     return str(ET.tostring(root, encoding="unicode"))
+
+
+def table_property_extras(tbl_pr: Any | None) -> list[str]:
+    """The markup in ``<a:tblPr>`` beside the table style: its fill, effects and extensions."""
+    kept: list[str] = []
+    for child in tbl_pr if tbl_pr is not None else ():
+        if not isinstance(child.tag, str) or child.tag in (_A + "tableStyleId", _A + "tableStyle"):
+            continue
+        if _uses_relationship(child):
+            # A copy on another slide would not have the part a picture fill names.
+            logger.warning("The picture fill of a table is not kept")
+            continue
+        kept.append(str(ET.tostring(child, encoding="unicode", with_tail=False)))
+    return kept
 
 
 def frame_extensions(nv_pr: Any | None) -> str:

@@ -34,6 +34,8 @@ OPEN_GEOMETRIES: frozenset[str] = frozenset(
         "bentConnector5",
         "curvedConnector2",
         "curvedConnector3",
+        "curvedConnector4",
+        "curvedConnector5",
         *BASIC_OPEN_GEOMETRIES,
         *BRACKET_OPEN_GEOMETRIES,
         *CALLOUT_OPEN_GEOMETRIES,
@@ -88,6 +90,29 @@ def _build_connector_path(
         path.moveTo(0.0, 0.0)
         path.cubicTo(x1, 0.0, x2, h / 4.0, x2, h / 2.0)
         path.cubicTo(x2, h * 3.0 / 4.0, x3, h, w, h)
+        return path
+    elif geom == "curvedConnector4":
+        x2 = w * _connector_adj(adj, "adj1")
+        y4 = h * _connector_adj(adj, "adj2")
+        x3 = (w + x2) / 2.0
+        y1 = y4 / 2.0
+        path.moveTo(0.0, 0.0)
+        path.cubicTo(x2 / 2.0, 0.0, x2, y1 / 2.0, x2, y1)
+        path.cubicTo(x2, (y1 + y4) / 2.0, (x2 + x3) / 2.0, y4, x3, y4)
+        path.cubicTo((x3 + w) / 2.0, y4, w, (h + y4) / 2.0, w, h)
+        return path
+    elif geom == "curvedConnector5":
+        x3 = w * _connector_adj(adj, "adj1")
+        y4 = h * _connector_adj(adj, "adj2")
+        x6 = w * _connector_adj(adj, "adj3")
+        x1 = (x3 + x6) / 2.0
+        y1 = y4 / 2.0
+        y5 = (h + y4) / 2.0
+        path.moveTo(0.0, 0.0)
+        path.cubicTo(x3 / 2.0, 0.0, x3, y1 / 2.0, x3, y1)
+        path.cubicTo(x3, (y1 + y4) / 2.0, (x3 + x1) / 2.0, y4, x1, y4)
+        path.cubicTo((x6 + x1) / 2.0, y4, x6, (y5 + y4) / 2.0, x6, y5)
+        path.cubicTo(x6, (y5 + h) / 2.0, (x6 + w) / 2.0, h, w, h)
         return path
     else:
         return None

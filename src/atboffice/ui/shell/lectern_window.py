@@ -3347,7 +3347,7 @@ class LecternWindow(BaseOfficeWindow):
                         self._ensure_body_run(b)
                         for p in b.paragraphs:
                             for r in p.runs:
-                                r.color = color_hex
+                                r.color, r.grad = color_hex, None
                     item.update()
                     touched = True
         self._finish_text_format(touched)

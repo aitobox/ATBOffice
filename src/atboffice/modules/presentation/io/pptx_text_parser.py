@@ -32,7 +32,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.source_bullets import bullet_source
-from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient
+from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient, text_picture
 from atboffice.modules.presentation.models.shape import (
     Fill,
     PlaceholderInfo,
@@ -98,6 +98,24 @@ def _tab_list(p_pr: ET.Element) -> list[dict[str, Any]] | None:
         for tab in _get_children(tab_lst, "tab")
     )
     return [stop.to_dict() for stop in found if stop is not None]
+
+
+_ON, _OFF = ("1", "true", "on"), ("0", "false", "off")
+
+
+def _direction(p_pr: ET.Element) -> bool | None:
+    """``rtl`` of a paragraph or list level; None when it is not said."""
+    value = _get_attr(p_pr, "rtl")
+    return True if value in _ON else False if value in _OFF else None
+
+
+def _inherit_direction(props: dict[str, Any], *levels: dict[str, Any]) -> None:
+    """Take ``rtl`` from the first of ``levels`` that says it.
+
+    Left to right is what a paragraph is without it, so only the other way is noted.
+    """
+    if "rtl" not in props and next((lv["rtl"] for lv in levels if "rtl" in lv), False):
+        props["rtl"] = True
 
 
 def _src_get(src: Any, key: str) -> Any:
@@ -178,6 +196,9 @@ class PptxTextParserMixin:
             algn = _get_attr(lvl_elem, "algn")
             if algn:
                 props["algn"] = algn
+            rtl = _direction(lvl_elem)
+            if rtl is not None:
+                props["rtl"] = rtl
             mar_l = _get_attr(lvl_elem, "marL")
             if mar_l is not None:
                 props["marL"] = emu_to_pt(mar_l)
@@ -669,6 +690,8 @@ class PptxTextParserMixin:
                     # app's design default (a subtitle on a body layout is left-aligned)
                     p.props["algn"] = "l"
 
+            _inherit_direction(p.props, lp_props, mp_props, lvl_style)
+
             # Bullet
             if "bu" not in p.props:
                 if "bu" in lp_props:
@@ -768,7 +791,7 @@ class PptxTextParserMixin:
                     r.font_inherited = None  # from the shape's own style, which is not saved
 
                 # Bold
-                if not r.bold:
+                if not r.bold and not r.bold_off:
                     if lp_r and lp_r.bold:
                         r.bold = True
                     elif mp_r and mp_r.bold:
@@ -825,6 +848,7 @@ class PptxTextParserMixin:
             font = base_s.get("font") or default_font
             color = base_s.get("color") or ("tx1" if not base_s.get("grad") else None)
 
+            _inherit_direction(p.props, base_s)
             for k in (
                 "algn",
                 "marL",
@@ -855,7 +879,7 @@ class PptxTextParserMixin:
                     r.color = color
                 _inherit_cap(r, base_s)
                 _inherit_spacing(r, base_s)
-                if not r.bold and base_s.get("b"):
+                if not r.bold and not r.bold_off and base_s.get("b"):
                     r.bold = True
                 if not r.italic and base_s.get("i"):
                     r.italic = True
@@ -983,6 +1007,8 @@ class PptxTextParserMixin:
             )
             if lst_styles:
                 lvl_style = lst_styles.get(p.level) or lst_styles.get(0) or {}
+                if "rtl" in lvl_style:
+                    p.props.setdefault("rtl", lvl_style["rtl"])
                 for k in ("algn", "marL", "indent", "bu", "lnSpc", "spcBef", "spcAft"):
                     if k not in p.props and k in lvl_style:
                         p.props[k] = copy.deepcopy(lvl_style[k])
@@ -994,7 +1020,7 @@ class PptxTextParserMixin:
                     _inherit_text_fill(r, lvl_style)
                     _inherit_cap(r, lvl_style)
                     _inherit_spacing(r, lvl_style)
-                    if not r.bold and lvl_style.get("b"):
+                    if not r.bold and not r.bold_off and lvl_style.get("b"):
                         r.bold = True
             paragraphs.append(p)
 
@@ -1038,6 +1064,7 @@ class PptxTextParserMixin:
         ln_spc = None
         spc_bef = None
         spc_aft = None
+        rtl_val: bool | None = None
 
         if p_pr is not None:
             lvl_val = _get_attr(p_pr, "lvl")
@@ -1048,6 +1075,7 @@ class PptxTextParserMixin:
                     level = 0
 
             algn_val = _get_attr(p_pr, "algn")
+            rtl_val = _direction(p_pr)
 
             mar_l_str = _get_attr(p_pr, "marL")
             if mar_l_str is not None:
@@ -1194,7 +1222,7 @@ class PptxTextParserMixin:
                 _inherit_text_fill(r, p_def_style)
                 _inherit_cap(r, p_def_style)
                 _inherit_spacing(r, p_def_style)
-                if not r.bold and p_def_b:
+                if not r.bold and not r.bold_off and p_def_b:
                     r.bold = True
                 if not r.italic and p_def_i:
                     r.italic = True
@@ -1202,6 +1230,8 @@ class PptxTextParserMixin:
         props: dict[str, Any] = {}
         if algn_val:
             props["algn"] = algn_val
+        if rtl_val is not None:
+            props["rtl"] = rtl_val
         if mar_l_val is not None:
             props["marL"] = mar_l_val
         if indent_val is not None:
@@ -1224,6 +1254,8 @@ class PptxTextParserMixin:
         if end_sz:
             try:
                 end_props["sz"] = round(float(end_sz) / 100.0, 1)
+                if _get_attr(_get_child(p_elem, "endParaRPr"), "b") in ("0", "false", "off"):
+                    end_props["bOff"] = True
             except ValueError:
                 logger.debug("Ignoring malformed end-of-paragraph font size", exc_info=True)
         end_effects = read_effects(_get_child(p_elem, "endParaRPr"), RUN_EFFECTS)
@@ -1295,7 +1327,7 @@ class PptxTextParserMixin:
     def _run_picture_fill(
         self, blip_fill: ET.Element | None, rel_map: dict[str, Any] | None
     ) -> dict[str, Any] | None:
-        """Approximate an a:rPr a:blipFill (picture-filled text) as a run gradient."""
+        """An a:rPr a:blipFill (picture-filled text): its colours and the kept picture."""
         if blip_fill is None or not rel_map:
             return None
         blip = _get_child(blip_fill, "blip")
@@ -1307,7 +1339,10 @@ class PptxTextParserMixin:
         media_path = _resolve_path("ppt/slides/_.xml", rel.target)
         read_media = getattr(self, "_read_media_part", None)
         data = read_media(media_path) if read_media is not None else None
-        return picture_text_gradient(data)
+        grad = picture_text_gradient(data)
+        if grad is not None:
+            grad["pic"] = text_picture(blip_fill, media_path)
+        return grad
 
     def _parse_run(
         self,
@@ -1325,7 +1360,7 @@ class PptxTextParserMixin:
         font_ea: str | None = None
         size: float | None = None
         color: str | None = None
-        bold = False
+        bold = bold_off = False
         italic = False
         underline = False
         u_style = ""
@@ -1356,6 +1391,7 @@ class PptxTextParserMixin:
 
             b_val = _get_attr(r_pr, "b")
             bold = b_val in ("1", "true", "on")
+            bold_off = b_val in ("0", "false", "off")
 
             i_val = _get_attr(r_pr, "i")
             italic = i_val in ("1", "true", "on")
@@ -1433,6 +1469,7 @@ class PptxTextParserMixin:
             size=size,
             color=color,
             bold=bold,
+            bold_off=bold_off,
             italic=italic,
             underline=underline,
             u_style=u_style if underline else "",

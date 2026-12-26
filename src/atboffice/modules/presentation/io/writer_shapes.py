@@ -6,14 +6,20 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import replace
 
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
+from atboffice.modules.presentation.io.group_space import child_space, writing_members
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
 from atboffice.modules.presentation.io.source_cells import kept_cell_properties
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
+from atboffice.modules.presentation.io.table_row_heights import (
+    stored_frame_height,
+    stored_row_height,
+)
 from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
@@ -203,11 +209,15 @@ def _table_properties_xml(tbl_data: dict) -> str:
     else:
         flags = {flag: bool(tbl_data.get(flag)) for flag in _TBL_FLAGS}
     attrs = "".join(f' {flag}="1"' for flag in _TBL_FLAGS if flags.get(flag))
+    # CT_TableProperties: fill and effects, then the style, then extensions.
+    kept = [str(xml) for xml in tbl_data.get("pr") or ()]
+    after = [xml for xml in kept if re.match(r"<(\w+:)?extLst\b", xml)]
+    inner = "".join(xml for xml in kept if xml not in after)
     style_id = tbl_data.get("style_id")
     if style_id:
-        sid = escape_xml(str(style_id))
-        return f"<a:tblPr{attrs}><a:tableStyleId>{sid}</a:tableStyleId></a:tblPr>"
-    return f"<a:tblPr{attrs}/>"
+        inner += f"<a:tableStyleId>{escape_xml(str(style_id))}</a:tableStyleId>"
+    inner += "".join(after)
+    return f"<a:tblPr{attrs}>{inner}</a:tblPr>" if inner else f"<a:tblPr{attrs}/>"
 
 
 def table_to_xml(
@@ -222,14 +232,15 @@ def table_to_xml(
     tbl_data = shape.tbl or {}
     nv_pr = f"<p:nvPr>{_placeholder_xml(shape)}{tbl_data.get('ext') or ''}</p:nvPr>"
     nv_graphic_frame = f"<p:nvGraphicFramePr>{c_nv_pr}{c_nv_gframe}{nv_pr}</p:nvGraphicFramePr>"
-    xfrm_xml = transform_to_xml(shape, "p:xfrm")
+    frame = replace(shape, h=stored_frame_height(tbl_data, shape.h))
+    xfrm_xml = transform_to_xml(frame, "p:xfrm")
 
     cols = tbl_data.get("cols", [shape.w / 2, shape.w / 2])
     grid_xml = "".join(f'<a:gridCol w="{pt_to_emu(w)}"/>' for w in cols)
 
     rows_xml: list[str] = []
     for r in tbl_data.get("rows", []):
-        h_emu = pt_to_emu(r.get("h", 30.0))
+        h_emu = pt_to_emu(stored_row_height(r))
         cells_xml: list[str] = []
         for c in r.get("cells", []):
             tx_xml = text_body_to_xml(c.get("tx"), design=design, tag="a:txBody", lang=lang)
@@ -506,24 +517,26 @@ def _shape_body_to_xml(
     if shape.type == "group":
         c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
         nv_grp_sp_pr = f"<p:nvGrpSpPr>{c_nv_pr}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
+        ch_x, ch_y, ch_w, ch_h = child_space(shape)
         ext_xml = (
-            f'<a:chOff x="{pt_to_emu(shape.x)}" y="{pt_to_emu(shape.y)}"/>'
-            f'<a:chExt cx="{pt_to_emu(shape.w)}" cy="{pt_to_emu(shape.h)}"/>'
+            f'<a:chOff x="{pt_to_emu(ch_x)}" y="{pt_to_emu(ch_y)}"/>'
+            f'<a:chExt cx="{pt_to_emu(ch_w)}" cy="{pt_to_emu(ch_h)}"/>'
         )
         effects_xml = merged_effects_xml({}, shape.effects)
         grp_sp_pr = (
             f"<p:grpSpPr>{transform_to_xml(shape, 'a:xfrm', ext_xml)}{effects_xml}</p:grpSpPr>"
         )
-        kids_xml = "".join(
-            shape_to_xml(
-                k,
-                id_resolver=id_resolver,
-                design=design,
-                media_resolver=media_resolver,
-                lang=lang,
+        with writing_members(shape):
+            kids_xml = "".join(
+                shape_to_xml(
+                    k,
+                    id_resolver=id_resolver,
+                    design=design,
+                    media_resolver=media_resolver,
+                    lang=lang,
+                )
+                for k in shape.kids
             )
-            for k in shape.kids
-        )
         return f"<p:grpSp>{nv_grp_sp_pr}{grp_sp_pr}{kids_xml}</p:grpSp>"
 
     # 2. Table & Chart Frames

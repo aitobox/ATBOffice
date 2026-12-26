@@ -545,7 +545,23 @@ class ShapeGraphicsItem(QGraphicsObject):
         top = min(0.0, ey) - extra_top
         right = max(self.model.w, self.model.w + ex) + pad
         bottom = max(self.model.h, self.model.h + ey) + pad
-        return QRectF(left, top, right - left, bottom - top)
+        rect = QRectF(left, top, right - left, bottom - top)
+        route = self._route_outside_box()
+        return rect if route is None else rect.united(route.adjusted(-pad, -pad, pad, pad))
+
+    def _route_outside_box(self) -> QRectF | None:
+        """Where a connector goes whose guides lead it out of its box; None for others (#1079)."""
+        guides = self.model.adj
+        if not guides or not self.model.is_connector:
+            return None
+        values = [v for k, v in guides.items() if k in ("adj1", "adj2", "adj3")]
+        if not any(isinstance(v, (int, float)) and not 0 <= v <= 100000 for v in values):
+            return None
+        w, h = max(1.0, self.model.w), max(1.0, self.model.h)
+        path = create_shape_path(self.model.geom, w, h, guides)
+        return flip_transform(w, h, self.model.flip_h, self.model.flip_v).mapRect(
+            path.boundingRect()
+        )
 
     def shape(self) -> QPainterPath:
         path = QPainterPath()

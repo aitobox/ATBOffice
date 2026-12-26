@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Cycle category layouts for SmartArt (cycle, radial, continuousCycle)."""
+"""Cycle category layouts for SmartArt (cycle, cycle7, radial, continuousCycle)."""
 
 from __future__ import annotations
 
@@ -105,6 +105,71 @@ def make_cycle(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[st
             }
         )
 
+    return out
+
+
+def make_multidirectional_cycle(
+    items: list[SmartArtItem], box: dict[str, float]
+) -> list[dict[str, Any]]:
+    """Office's Multidirectional Cycle (``cycle7``): each step leads both ways.
+
+    The measures are those of its layout definition, in node widths: a node is half as high
+    as wide, nodes stand 0.65 apart, and an arrow 0.175 thick leaves a tenth of the shortest
+    way between two nodes free at each end.
+    """
+    n = max(1, len(items))
+    node_h, spacing, thickness = 0.5, 1.65, 0.175
+    radius = spacing / (2.0 * math.sin(math.pi / n)) if n > 1 else 0.0
+    angles = [2.0 * math.pi * i / n - math.pi / 2.0 for i in range(n)]
+    centres = [(radius * math.cos(a), radius * math.sin(a)) for a in angles]
+    xs, ys = [x for x, _ in centres], [y for _, y in centres]
+    unit = min(box["w"] / (max(xs) - min(xs) + 1.0), box["h"] / (max(ys) - min(ys) + node_h))
+    # The nodes, not the circle they stand on, are centred in the box.
+    left = box["x"] + box["w"] / 2.0 - (max(xs) + min(xs)) / 2.0 * unit
+    top = box["y"] + box["h"] / 2.0 - (max(ys) + min(ys)) / 2.0 * unit
+    placed = [(left + x * unit, top + y * unit) for x, y in centres]
+
+    w, h = unit, unit * node_h
+    out = [
+        node_shape(it, i, n, "roundRect", x - w / 2.0, y - h / 2.0, w, h, {"adj": [10000]})
+        for i, (it, (x, y)) in enumerate(zip(items, placed))
+    ]
+    if n < 2:
+        return out
+
+    pairs = [(i, (i + 1) % n) for i in range(n if n > 2 else 1)]
+    ways: list[tuple[int, float, float, float]] = []  # step, middle x and y, direction
+    shortest = math.inf
+    for a, b in pairs:
+        (x0, y0), (x1, y1) = placed[a], placed[b]
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        # From its centre to its edge a node takes up this much of the way.
+        inside = min(
+            w / 2.0 * length / abs(dx) if abs(dx) > 1e-9 else math.inf,
+            h / 2.0 * length / abs(dy) if abs(dy) > 1e-9 else math.inf,
+        )
+        shortest = min(shortest, length - 2.0 * inside)
+        ways.append((a, (x0 + x1) / 2.0, (y0 + y1) / 2.0, math.atan2(dy, dx)))
+    aw, ah = shortest * 0.8, unit * thickness
+    for i, mx, my, direction in ways:
+        out.append(
+            {
+                "role": "arrow",
+                "geom": "leftRightArrow",
+                "adj": [60000, 50000],
+                "x": mx - aw / 2.0,
+                "y": my - ah / 2.0,
+                "w": aw,
+                "h": ah,
+                "rot": deg(direction),
+                "itemId": items[i].id,
+                "level": 0,
+                "styleLbl": "sibTrans2D1",
+                "colorIdx": i,
+                "colorCnt": n,
+            }
+        )
     return out
 
 

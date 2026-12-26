@@ -170,6 +170,8 @@ class TextRun:
     size: float | None = None
     color: str | None = None
     bold: bool = False
+    # a:rPr b="0": the run itself says it is not bold, whatever its style or table says.
+    bold_off: bool = False
     italic: bool = False
     underline: bool = False
     strike: bool = False
@@ -190,6 +192,7 @@ class TextRun:
     u_cmpd: str = ""
     # a:rPr a:gradFill text fill: {"stops": [[pos 0..1, colour], ...], "ang": degrees}.
     # ``color`` then holds a representative stop for places that paint one colour.
+    # Picture-filled text (a:blipFill) has a "pic" there as well: {"media": key, "xml": markup}.
     grad: dict[str, Any] | None = None
     # a:rPr a:ln glyph outline: {"w": width in points, "color": colour token or hex}.
     outline: dict[str, Any] | None = None
@@ -227,6 +230,8 @@ class TextRun:
             d["color"] = self.color
         if self.bold:
             d["b"] = True
+        elif self.bold_off:
+            d["bOff"] = True
         if self.italic:
             d["i"] = True
         if self.underline:
@@ -254,6 +259,8 @@ class TextRun:
                 "stops": [list(st) for st in self.grad.get("stops", [])],
                 "ang": self.grad.get("ang", 0.0),
             }
+            if self.grad.get("pic"):
+                d["grad"]["pic"] = dict(self.grad["pic"])
         if self.outline:
             d["ln"] = dict(self.outline)
         if self.shadow:
@@ -277,6 +284,7 @@ class TextRun:
             size=float(data["sz"]) if "sz" in data and data["sz"] is not None else None,
             color=data.get("color"),
             bold=bool(data.get("b", False)),
+            bold_off=bool(data.get("bOff", False)),
             italic=bool(data.get("i", False)),
             underline=bool(data.get("u", False)),
             strike=bool(data.get("strike", False)),
@@ -341,7 +349,11 @@ def grad_from_dict(data: Any) -> dict[str, Any] | None:
         ang = float(data.get("ang", 0.0) or 0.0)
     except (TypeError, ValueError):
         ang = 0.0
-    return {"stops": stops, "ang": ang}
+    grad: dict[str, Any] = {"stops": stops, "ang": ang}
+    pic = data.get("pic")
+    if isinstance(pic, dict) and pic.get("media") and pic.get("xml"):
+        grad["pic"] = {"media": str(pic["media"]), "xml": str(pic["xml"])}
+    return grad
 
 
 def grad_mid_color(grad: dict[str, Any] | None) -> str | None:
@@ -404,6 +416,22 @@ class Paragraph:
     props: dict[str, Any] = field(default_factory=dict)
     runs: list[TextRun] = field(default_factory=list)
     end_props: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def rtl(self) -> bool | None:
+        """Whether the paragraph runs right to left; None when the file leaves it open.
+
+        Kept in ``props["rtl"]``, so it goes wherever the paragraph's formatting goes.
+        """
+        value = self.props.get("rtl")
+        return None if value is None else bool(value)
+
+    @rtl.setter
+    def rtl(self, value: bool | None) -> None:
+        if value is None:
+            self.props.pop("rtl", None)
+        else:
+            self.props["rtl"] = bool(value)
 
     @property
     def tab_stops(self) -> list[TabStop]:
