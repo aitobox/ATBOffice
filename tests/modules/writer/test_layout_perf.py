@@ -6,7 +6,10 @@
 from __future__ import annotations
 
 import copy
+import gc
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -580,6 +583,21 @@ def test_incremental_tail_splice_skipped_with_hf_or_body_fields() -> None:
     _assert_pagination_parity(rf1, paginate_document(doc_fld))
 
 
+@contextmanager
+def _collector_paused() -> Iterator[None]:
+    """Time layout alone.
+
+    Late in a long run a full collection walks every object earlier tests left
+    behind; one that lands on a keystroke costs more than all the typing.
+    """
+    gc.collect()
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
+
+
 def test_synthetic_200_page_incremental_typing_fast() -> None:
     """Verify O(1)-page incremental typing stays well under 15ms on a 200+ page doc."""
     doc = _make_multipage_doc(num_paras=1600, text_repeat=10)
@@ -594,11 +612,12 @@ def test_synthetic_200_page_incremental_typing_fast() -> None:
 
     cur = res0
     timings_ms: list[float] = []
-    for ch in "abcdef测试12":
-        target.runs[0].text += ch
-        ta = time.process_time()
-        cur = paginate_document(doc, prev_result=cur, dirty_para_ids={target.id})
-        timings_ms.append((time.process_time() - ta) * 1000.0)
+    with _collector_paused():
+        for ch in "abcdef测试12":
+            target.runs[0].text += ch
+            ta = time.process_time()
+            cur = paginate_document(doc, prev_result=cur, dirty_para_ids={target.id})
+            timings_ms.append((time.process_time() - ta) * 1000.0)
 
     avg_ms = sum(timings_ms) / len(timings_ms)
     assert avg_ms < 50.0, (
@@ -649,11 +668,12 @@ def test_large_docx_cold_and_incremental_performance(monkeypatch: pytest.MonkeyP
 
     cur = res
     timings_ms: list[float] = []
-    for ch in "增量性能测试abc":
-        mid_run.text += ch
-        ta = time.process_time()
-        cur = paginate_document(doc, prev_result=cur, dirty_para_ids={mid_para.id})
-        timings_ms.append((time.process_time() - ta) * 1000.0)
+    with _collector_paused():
+        for ch in "增量性能测试abc":
+            mid_run.text += ch
+            ta = time.process_time()
+            cur = paginate_document(doc, prev_result=cur, dirty_para_ids={mid_para.id})
+            timings_ms.append((time.process_time() - ta) * 1000.0)
 
     avg_ms = sum(timings_ms) / len(timings_ms)
     assert avg_ms < 50.0, f"Incremental pagination avg too slow: {avg_ms:.2f}ms CPU ({timings_ms})"
