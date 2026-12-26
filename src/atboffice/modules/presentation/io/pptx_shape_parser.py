@@ -41,6 +41,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
+from atboffice.modules.presentation.io.source_cells import frame_extensions, note_cell
 from atboffice.modules.presentation.io.source_controls import REL_VML
 from atboffice.modules.presentation.io.source_frames import source_frame
 from atboffice.modules.presentation.io.source_objects import (
@@ -1232,6 +1233,9 @@ class PptxShapeParserMixin:
         tbl_elem = _get_child(graphic_data, "tbl") if graphic_data is not None else None
 
         if tbl_elem is not None:
+            kept_ext = frame_extensions(_get_child(nv_frame_pr, "nvPr"))
+            if kept_ext:
+                tbl_dict["ext"] = kept_ext
             self._parse_table(tbl_elem, tbl_dict, layout_info, slide_clr_map_ovr)
 
         return Shape(
@@ -1499,6 +1503,7 @@ class PptxShapeParserMixin:
                             ("marL", "marT", "marR", "marB"), tstyles.DEFAULT_CELL_MARGINS
                         )
                     ]
+                note_cell(cell, tc_pr)
                 for key, attr in (("gs", "gridSpan"), ("rs", "rowSpan")):
                     span = safe_int(_get_attr(tc_elem, attr, "1"), 1)
                     if span > 1:

@@ -12,6 +12,7 @@ from dataclasses import replace
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
+from atboffice.modules.presentation.io.source_cells import kept_cell_properties
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
 from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
@@ -146,6 +147,13 @@ def _cell_border_xml(tag: str, line: dict | None, design: DesignTemplate | None)
 
 
 def _cell_properties_xml(cell: dict, design: DesignTemplate | None) -> str:
+    """The cell's own <a:tcPr>: as it was loaded, with the changes made since."""
+    return kept_cell_properties(cell, lambda c: _new_cell_properties_xml(c, design)) or (
+        _new_cell_properties_xml(cell, design)
+    )
+
+
+def _new_cell_properties_xml(cell: dict, design: DesignTemplate | None) -> str:
     """Serialize the cell's own <a:tcPr> (style-derived values are not baked in)."""
     own = cell.get("own")
     if own is None:
@@ -211,11 +219,11 @@ def table_to_xml(
     """Serialize Table shape to PresentationML <p:graphicFrame>."""
     c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
     c_nv_gframe = '<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr>'
-    nv_pr = placeholder_nv_to_xml(shape)
+    tbl_data = shape.tbl or {}
+    nv_pr = f"<p:nvPr>{_placeholder_xml(shape)}{tbl_data.get('ext') or ''}</p:nvPr>"
     nv_graphic_frame = f"<p:nvGraphicFramePr>{c_nv_pr}{c_nv_gframe}{nv_pr}</p:nvGraphicFramePr>"
     xfrm_xml = transform_to_xml(shape, "p:xfrm")
 
-    tbl_data = shape.tbl or {}
     cols = tbl_data.get("cols", [shape.w / 2, shape.w / 2])
     grid_xml = "".join(f'<a:gridCol w="{pt_to_emu(w)}"/>' for w in cols)
 

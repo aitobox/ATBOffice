@@ -12,6 +12,7 @@ Cells (plain dicts inside ``Shape.tbl["rows"][i]["cells"]``) receive:
 ``fill`` ``{"t": "solid", "c": str, "a": float}`` or ``{"t": "none"}``; ``bd`` ``{"l"|"r"|"t"|"b":
 {"c": str | None, "w": float, "dash": str}}`` (``w == 0`` means "no border"); and ``own``
 ``{"fill": bool, "bd": [sides]}`` marking properties that came from the cell's own ``tcPr``.
+``src`` keeps the loaded ``tcPr`` for saving (:mod:`.source_cells`).
 ``sty`` holds the text properties the style gave the cell, so another style can take them back.
 """
 
