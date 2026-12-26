@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Quire (word processor)**: Formulas show accents, bars, braces, limits and equation arrays, which used to stay invisible (Epic #1016, #1019).
+- **Lectern (presentations)**: Reflections and glows of shapes, pictures and text are shown; they used to be kept in the file only (Epic #1029, #1034).
 
 ### Changed
 - **Quire (word processor)**: Long documents with many sections open much faster; a 338-page book takes 4 seconds instead of 30 (#1017).
@@ -18,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Commands a protected sheet does not allow are greyed out, according to the permissions the sheet was protected with (#1025).
 - **Quire, Ledger and Lectern**: Chart titles and legends without a colour of their own are black, and 3-D bar charts in perspective fill their chart area as in Excel (#1027).
 - **Quire, Ledger and Lectern**: Ribbon groups close up before any of them folds away. In Ledger, the Insert, AutoSum, Fill and Clear buttons on the Home tab show their names (#1028).
+- **Lectern (presentations)**: Presentations with large embedded fonts open several times faster; the fonts are unpacked once the slides are on the screen (#1032).
 
 ### Fixed
 - **Updates**: The update window no longer crashes the application now and then when an update fails or is cancelled, nor when Esc is pressed during a download; Esc cancels the download. Closing the window during a download no longer freezes it for five seconds.
@@ -28,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Tab and Shift+Tab move between table cells again instead of leaving the document, also in nested tables (#1018).
 - **Quire and Lectern**: SmartArt text on shapes that lie on their side reads level and stays inside them (#1019).
 - **Quire (word processor)**: The space between Chinese characters and Latin text or digits is shown, dot leaders line up, thin character borders are grey, and the labels of Page Setup no longer show "&" (#1022).
+- **Quire, Ledger and Lectern**: Clouds, cloud callouts, bevels, suns, multidocument symbols and double arrow callouts are filled solid instead of showing white holes (#1030).
+- **Lectern (presentations)**: Curly quotes in vertical Chinese text lie on their side and take half a character, so columns break where PowerPoint breaks them (#1031).
+- **Lectern (presentations)**: A new slide shows the prompts of its layout in the layout's own style, so they can be read on dark designs, and typing starts in that style. An object that only touches an empty placeholder's prompt no longer hides it (#1033).
+- **Lectern (presentations)**: The status bar shows the name of the theme instead of "Master slideMaster1" (#1035).
 
 ## [1.5.0] - 2026-12-25
 

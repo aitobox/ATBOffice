@@ -1,13 +1,14 @@
-# Epic #1023: Excel vs. Ledger Round 8
+# Epic #1029: PowerPoint vs. Lectern Round 8
 
-**Branch:** `agent/epic-1023-excel-craft-diff-r8` (base `main@8ac1dad`)
+**Branch:** `agent/epic-1029-powerpoint-craft-diff-r8` (base `main@686d5cf`)
 
 One branch, one PR; issue-scoped commits.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #1024 | Incremental recalculation, undo | done: synthetic 30k-formula book, first edit 73.7 s to 19 ms, undo 71 s to 5 ms. The issue's workbooks (from `_agent-assets`), first edit once idle: 49, 18 and 23 ms |
-| #1025 | Protected-sheet warning, Ribbon state | done |
-| #1026 | Page Layout vertical ruler, Row 19 | done: the ruler measures a page in view; the row draws to its border. Excel's rows in this view are about 0.4 px shorter (printer metrics), not modelled |
-| #1027 | 3D bar chart calibration | done: chart-only `mae_sim` against Excel's capture 0.957 to 0.979; the whole-window score needs a Windows run |
-| #1028 | Pivot header weight, column widths, Ribbon labels | done, except that Light 15-21 headers stay bold: Excel's capture draws them bold. Columns are within 0.5 px each |
+| #1030 | Holes in the cloud callout | done: clouds and double arrow callouts are one outline; bevel, sun and multidocument fill solid |
+| #1031 | Vertical quotes, badge over the seal | partly: quotes lie on their side and columns break as in PowerPoint's capture. The badge overlap could not be reproduced: the 41 MB deck is not in the repository, and the R6 capture and synthetic badges show no shift |
+| #1032 | Decks with large embedded fonts | cause fixed: unpacking no longer competes with opening (synthetic deck 8.0 s to 1.6 s). The two named decks (55 and 101 MB) are not in the repository and were not run |
+| #1033 | Prompts on dark masters, covered title | prompts done on `master-slides.pptx`. The title rule was fixed on a synthetic slide after `tdf106867.pptx`, which is not in the repository |
+| #1034 | Reflection and glow | done for shapes, pictures, grouped shapes and text. Bevels are not painted; `古韵中秋`'s typeface needs the deck |
+| #1035 | Theme name, Home on wide windows | done; the groups were already open from 1440 px since #1028, now under test |

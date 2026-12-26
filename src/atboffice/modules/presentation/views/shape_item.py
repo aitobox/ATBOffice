@@ -772,7 +772,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                 self._paint_fill_and_line(canvas, path, w, h, fill_obj, line_pen)
                 if line_obj is not None and (line_obj.head or line_obj.tail):
                     self._paint_line_ends(canvas, path, line_obj, line_pen)
-                if self.model.text and self.model.text.plain_text.strip():
+                text = self.model.text
+                if text and text.plain_text.strip() and not self.is_editing_text:
                     self._paint_text(canvas, w, h)
 
             self._paint_reflection(
