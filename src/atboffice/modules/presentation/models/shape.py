@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.drawing.effect_list import effects_from_dict
+from atboffice.drawing.picture_tile import clean_tile
 from atboffice.modules.presentation.models.media_item import MediaItem
 from atboffice.modules.presentation.models.text import TextBody
 
@@ -31,6 +32,8 @@ class Fill:
     bg_alpha: float = 1.0
     image_path: str = ""
     tile: bool = False
+    # Attributes of a loaded a:tile (offset, scale, flip, alignment); None for a new fill.
+    tile_attrs: dict[str, str] | None = None
     image_bytes: bytes | None = field(default=None, repr=False, compare=False)
     # False (rotWithShape="0"): a gradient keeps its direction when the shape is flipped.
     rot_with_shape: bool = True
@@ -87,6 +90,10 @@ class Fill:
             d["image_path"] = self.image_path
             d["media"] = self.image_path
             d["tile"] = self.tile
+            if self.tile_attrs is not None:
+                d["tile_attrs"] = dict(self.tile_attrs)
+            if self.alpha != 1.0:
+                d["a"] = self.alpha
             if self.fill_to_rect is not None:
                 d["fill_to_rect"] = list(self.fill_to_rect)
         return d
@@ -121,6 +128,12 @@ class Fill:
                 type="img",
                 image_path=str(data.get("image_path", data.get("media", ""))),
                 tile=bool(data.get("tile", False)),
+                tile_attrs=(
+                    clean_tile(data["tile_attrs"])
+                    if isinstance(data.get("tile_attrs"), dict)
+                    else None
+                ),
+                alpha=float(data.get("a", 1.0)),
                 fill_to_rect=(
                     tuple(float(v) for v in data["fill_to_rect"])  # type: ignore[arg-type]
                     if data.get("fill_to_rect")

@@ -15,6 +15,7 @@ from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.effect_list import read_effects
+from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.pptx_common import (
@@ -564,6 +565,9 @@ class PptxShapeParserMixin:
             and fill is not None
             and fill.type == "img"
             and fill.image_bytes
+            # A picture object is neither tiled nor see-through; those stay picture fills.
+            and not fill.tile
+            and fill.alpha >= 1.0
             and (text_body is None or text_body.is_empty())
             and geom == "rect"
             and not custom_path
@@ -1830,9 +1834,12 @@ class PptxShapeParserMixin:
         if not data:
             return None
         self.media_map[media_path] = data
-        is_tile = _get_child(blip_fill, "tile") is not None
-        fill = Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
-        if not is_tile:
+        tile = _get_child(blip_fill, "tile")
+        fill = Fill.image_fill(media_path, tile=tile is not None, image_bytes=data)
+        fill.alpha = _blip_opacity(blip)
+        if tile is not None:
+            fill.tile_attrs = clean_tile({k: _get_attr(tile, k) for k in DEFAULT_TILE})
+        else:
             fill.fill_to_rect = _stretch_fill_rect(blip_fill)
         return fill
 
@@ -2243,6 +2250,15 @@ class PptxShapeParserMixin:
             if el is not None
         )
         return out
+
+
+def _blip_opacity(blip: ET.Element | None) -> float:
+    """``a:blip/a:alphaModFix`` as an opacity; 1.0 without one."""
+    mod = _get_child(blip, "alphaModFix") if blip is not None else None
+    if mod is None:
+        return 1.0
+    amount = safe_float(_get_attr(mod, "amt", "100000"), 100000.0) / 100000.0
+    return max(0.0, min(1.0, amount))
 
 
 def _stretch_fill_rect(

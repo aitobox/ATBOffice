@@ -548,7 +548,10 @@ class SlideScene(QGraphicsScene):
         if fill_to_paint is None and design and hasattr(design, "bg"):
             fill_to_paint = design.bg
 
+        see_through = fill_to_paint is not None and fill_to_paint.alpha < 1.0
         if self.export_mode:
+            if see_through:
+                painter.fillRect(slide_rect, QColor("#FFFFFF"))
             paint_fill_rect(
                 painter, slide_rect, fill_to_paint, design, getattr(self.slide, "clr_map_ovr", None)
             )
@@ -560,6 +563,8 @@ class SlideScene(QGraphicsScene):
         # Hard 3px drop shadow (lectern/index.html `box-shadow: 3px 3px 0 var(--page-shadow)`)
         shadow_rect = slide_rect.translated(3.0, 3.0)
         painter.fillRect(shadow_rect, QColor("#59657C"))
+        if see_through:
+            painter.fillRect(slide_rect, QColor("#FFFFFF"))  # the paper shows through
 
         paint_fill_rect(
             painter, slide_rect, fill_to_paint, design, getattr(self.slide, "clr_map_ovr", None)

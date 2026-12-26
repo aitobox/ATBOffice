@@ -9,6 +9,7 @@ import html
 from typing import Any
 
 from atboffice.drawing.effect_list import merged_effects_xml
+from atboffice.drawing.picture_tile import tile_to_xml
 from atboffice.modules.presentation.models.designs import (
     DesignTemplate,
     resolve_color,
@@ -359,12 +360,12 @@ def fill_to_xml(
                 f'<a:fillRect l="{round(ftr[0] * 100000)}" t="{round(ftr[1] * 100000)}" '
                 f'r="{round(ftr[2] * 100000)}" b="{round(ftr[3] * 100000)}"/>'
             )
-        return (
-            f'<a:blipFill dpi="0" rotWithShape="1">'
-            f'<a:blip r:embed="{embed_rid}"/>'
-            f"<a:stretch>{fill_rect}</a:stretch>"
-            "</a:blipFill>"
-        )
+        blip = f'<a:blip r:embed="{embed_rid}"/>'
+        if fill.alpha < 1.0:
+            amount = round(max(0.0, fill.alpha) * 100000)
+            blip = f'<a:blip r:embed="{embed_rid}"><a:alphaModFix amt="{amount}"/></a:blip>'
+        mode = tile_to_xml(fill.tile_attrs) if fill.tile else f"<a:stretch>{fill_rect}</a:stretch>"
+        return f'<a:blipFill dpi="0" rotWithShape="1">{blip}{mode}</a:blipFill>'
 
     return ""
 
