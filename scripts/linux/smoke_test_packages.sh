@@ -171,12 +171,16 @@ for format in "$@"; do
             ;;
         rpm-zypper)
             rpm_pkg=$(one "${APP_NAME}-*-linux-${TARGET_ARCH}.rpm")
+            zypper_cmd=(zypper --non-interactive install --allow-unsigned-rpm "$rpm_pkg")
+            if command -v timeout >/dev/null 2>&1; then
+                zypper_cmd=(timeout 180 "${zypper_cmd[@]}")
+            fi
             zypper_ok=0
             for attempt in 1 2 3 4 5; do
                 if [ "$attempt" -gt 1 ]; then
                     zypper --non-interactive clean --metadata >/dev/null 2>&1 || true
                 fi
-                if zypper --non-interactive install --allow-unsigned-rpm "$rpm_pkg"; then
+                if "${zypper_cmd[@]}"; then
                     zypper_ok=1
                     break
                 fi

@@ -50,6 +50,7 @@ def test_release_workflow_syntax():
     assert "publish-release" in jobs
     assert "publish-linux-channels" in jobs
     assert jobs["publish-release"]["needs"] == ["build-macos", "build-linux", "build-windows"]
+    assert "!contains(needs.*.result, 'cancelled')" in jobs["publish-release"]["if"]
     assert jobs["build-linux"]["uses"] == "./.github/workflows/release-linux.yml"
     assert jobs["build-linux"]["permissions"] == {"contents": "write"}
     assert jobs["build-linux"]["secrets"] == "inherit"
@@ -148,6 +149,14 @@ def test_linux_release_and_channel_workflows_syntax():
     assert "smoke-test-tarball-arm64" in jobs
     assert "smoke-test-arm64" in jobs
     assert "publish-linux-release" in jobs
+
+    for zypper_job in ("smoke-test", "smoke-test-arm64"):
+        prereq_step = next(
+            s
+            for s in jobs[zypper_job]["steps"]
+            if s.get("name") == "Install checkout prerequisites"
+        )
+        assert "timeout 180" in prereq_step["run"]
 
     for build_job in ("build-packages", "build-packages-arm64"):
         step_runs = "\n".join(str(s.get("run", "")) for s in jobs[build_job]["steps"])

@@ -312,12 +312,14 @@ jobs:
               # route through Fastly CDN (cdn.opensuse.org) and retry.
               sed -i 's|download\.opensuse\.org|cdn.opensuse.org|g' /etc/zypp/repos.d/*.repo 2>/dev/null || true
               zypper --non-interactive modifyrepo --disable repo-openh264 >/dev/null 2>&1 || true
+              ZYPPER_TIMEOUT=""
+              command -v timeout >/dev/null 2>&1 && ZYPPER_TIMEOUT="timeout 180"
               ok=0
               for attempt in 1 2 3 4 5; do
                 if [ "$attempt" -gt 1 ]; then
                   zypper --non-interactive clean --metadata >/dev/null 2>&1 || true
                 fi
-                if zypper --non-interactive install --no-recommends tar gzip; then
+                if $ZYPPER_TIMEOUT zypper --non-interactive install --no-recommends tar gzip; then
                   ok=1
                   break
                 fi
@@ -429,12 +431,14 @@ jobs:
             if command -v zypper >/dev/null 2>&1; then
               sed -i 's|download\.opensuse\.org|cdn.opensuse.org|g' /etc/zypp/repos.d/*.repo 2>/dev/null || true
               zypper --non-interactive modifyrepo --disable repo-openh264 >/dev/null 2>&1 || true
+              ZYPPER_TIMEOUT=""
+              command -v timeout >/dev/null 2>&1 && ZYPPER_TIMEOUT="timeout 180"
               ok=0
               for attempt in 1 2 3 4 5; do
                 if [ "$attempt" -gt 1 ]; then
                   zypper --non-interactive clean --metadata >/dev/null 2>&1 || true
                 fi
-                if zypper --non-interactive install --no-recommends tar gzip; then
+                if $ZYPPER_TIMEOUT zypper --non-interactive install --no-recommends tar gzip; then
                   ok=1
                   break
                 fi
