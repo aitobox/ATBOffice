@@ -34,6 +34,7 @@ from atboffice.drawing.dml_painter import (
     stroke_dml_path,
 )
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
+from atboffice.modules.common.wordart_textpath import fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
     flip_transform,
@@ -57,6 +58,7 @@ from atboffice.modules.writer.layout.shape_text import (
     shape_view as shape_view,
 )
 from atboffice.modules.writer.layout.shape_text import text_clip
+from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
 from atboffice.modules.writer.models.drawing import ShapeItem
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
@@ -156,6 +158,8 @@ def paint_shape(
             return
 
         _paint_geometry(painter, shape, rect, scale)
+        if paint_text_path(painter, shape, rect, scale):
+            return
         if paint_line is None:
             return
         text_dir = getattr(shape, "text_dir", "horz") or "horz"
@@ -198,6 +202,42 @@ def paint_shape(
                 paint_table(painter, origin, tb.layout, tb.x, tb.y)
     finally:
         painter.restore()
+
+
+def paint_text_path(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: float) -> bool:
+    """Paint VML WordArt or a text watermark; False for a shape that is neither (#1050, #1051).
+
+    The text fills the shape whatever its size, so it is drawn as outlines and not as lines
+    of text.
+    """
+    raw = getattr(shape, "raw_data", None)
+    spec = raw.get("vml_wordart") if isinstance(raw, dict) else None
+    if not isinstance(spec, dict) or shape.story is None:
+        return False
+    paras = [b for b in shape.story.blocks if isinstance(b, Paragraph)]
+    runs = [r for p in paras for r in p.runs if isinstance(r, TextItem) and r.text.strip()]
+    if not runs:
+        return True
+    r_pr = runs[0].r_pr
+    text = "\n".join(plain_text(p) for p in paras)
+    font = textpath_font(r_pr.font_ea or r_pr.font, bold=bool(r_pr.b), italic=bool(r_pr.i))
+    path = fitted_text_path(
+        text, font, rect, spec["preset"], adj=spec["adj"], trim=bool(spec["trim"])
+    )
+    if shape.flip_h or shape.flip_v:
+        origin = rect.topLeft()
+        path.translate(-origin)
+        path = flip_transform(rect.width(), rect.height(), shape.flip_h, shape.flip_v).map(path)
+        path.translate(origin)
+    _paint_shadow(painter, shape, path, scale)
+    alpha = float(spec["alpha"])
+    if alpha > 0.0:
+        color = r_pr.color if r_pr.color not in (None, "", "auto") else "000000"
+        painter.fillPath(path, QBrush(_color(f"#{str(color).lstrip('#')}", alpha)))
+    if spec["stroke"] is not None:
+        color, width = spec["stroke"]
+        painter.strokePath(path, QPen(_color(color), max(0.25, float(width)) * scale))
+    return True
 
 
 def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: float) -> None:

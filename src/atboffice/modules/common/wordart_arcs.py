@@ -23,7 +23,7 @@ from PySide6.QtGui import QFont, QFontMetricsF, QPainterPath, QTransform
 _UNITS_PER_DEGREE = 60000.0
 _FULL_TURN = 360 * 60000
 # Glyphs are outlined at this pixel size and scaled, so sizes need not be whole pixels.
-_OUTLINE_PX = 100
+ARC_OUTLINE_PX = 100
 
 DEFAULT_ARC_ADJ: dict[str, float] = {
     "textArchUp": 10800000.0,
@@ -92,7 +92,7 @@ def follow_path_text(
     curves = follow_path_curves(warp, rect, guides.get("adj", guides.get("adj1")))
 
     outline_font = QFont(font)
-    outline_font.setPixelSize(_OUTLINE_PX)
+    outline_font.setPixelSize(ARC_OUTLINE_PX)
     outline_font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     metrics = QFontMetricsF(outline_font)
 
@@ -106,7 +106,7 @@ def follow_path_text(
         natural = metrics.horizontalAdvance(line)
         if total <= 0.0 or natural <= 0.0:
             continue
-        scale = min(font_size / _OUTLINE_PX, total / natural)
+        scale = min(font_size / ARC_OUTLINE_PX, total / natural)
         slack = total - natural * scale
         offset = {"ctr": slack / 2.0, "r": slack}.get(align, 0.0)
 
@@ -130,4 +130,10 @@ def follow_path_text(
     return result
 
 
-__all__ = ["DEFAULT_ARC_ADJ", "arc_angles", "follow_path_curves", "follow_path_text"]
+__all__ = [
+    "ARC_OUTLINE_PX",
+    "DEFAULT_ARC_ADJ",
+    "arc_angles",
+    "follow_path_curves",
+    "follow_path_text",
+]

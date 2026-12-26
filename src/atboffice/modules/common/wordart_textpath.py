@@ -1,0 +1,307 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""WordArt text that fills its box, as Office draws a text path with ``fitshape``.
+
+The text is stretched to the box whatever its font size. Along the arches, the circle and
+the button the letters stand on the curve (:mod:`wordart_arcs`), inset so that they stay in
+the box. Every other preset bends the text between a top and a bottom edge. The presets have
+their DrawingML names; the default edges are those of the Office shape types 136 to 175.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable, Mapping, Sequence
+
+from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtGui import QFont, QFontMetricsF, QPainterPath, QPolygonF, QTransform
+
+from atboffice.modules.common.wordart_arcs import (
+    ARC_OUTLINE_PX,
+    DEFAULT_ARC_ADJ,
+    follow_path_curves,
+    follow_path_text,
+)
+from atboffice.utils.font_registry import document_font_families
+
+#: Pixel size the flat text is outlined at before it is fitted.
+_OUTLINE_PX = 200
+#: Ascent and descent of East Asian text in em, as in SimSun and MS Mincho. Fonts standing in
+#: for them have taller lines, which would flatten the characters.
+_EAST_ASIAN_LINE = (0.86, 0.14)
+#: Most of the box the letters on a curve may take up at each side.
+_MAX_INSET = 0.3
+#: Longest piece of an outline that is bent as a straight line, as a part of the box.
+_STEP = 0.02
+
+#: Maps a point of the flat text, both coordinates 0..1, into the box, also 0..1.
+Warp = Callable[[float, float], tuple[float, float]]
+#: Height of an edge at 0..1 along the box, for the adjustment ``a``.
+Edge = Callable[[float, float], float]
+
+
+def _arc(u: float) -> float:
+    """Half an ellipse: 0 at both ends, 1 in the middle."""
+    return math.sqrt(max(0.0, 1.0 - (2.0 * u - 1.0) ** 2))
+
+
+def _peak(u: float) -> float:
+    """A gable: 0 at both ends, 1 in the middle."""
+    return 1.0 - abs(2.0 * u - 1.0)
+
+
+def _plateau(u: float) -> float:
+    return min(1.0, 3.0 * min(u, 1.0 - u))
+
+
+def _wave(turns: float) -> tuple[Edge, Edge]:
+    """``turns`` waves; negative ones start downwards."""
+
+    def swing(u: float, a: float) -> float:
+        return a * math.copysign(1.0, turns) * math.sin(2.0 * math.pi * abs(turns) * u)
+
+    return (lambda u, a: a - swing(u, a), lambda u, a: 1.0 - a - swing(u, a))
+
+
+def _flat_top(_u: float, _a: float) -> float:
+    return 0.0
+
+
+def _flat_bottom(_u: float, _a: float) -> float:
+    return 1.0
+
+
+_WAVE1, _WAVE2, _WAVE3, _WAVE4 = _wave(1), _wave(-1), _wave(2), _wave(-2)
+_SLANT_UP: tuple[Edge, Edge] = (lambda u, a: a * (1.0 - u), lambda u, a: 1.0 - a * u)
+_SLANT_DOWN: tuple[Edge, Edge] = (lambda u, a: a * u, lambda u, a: 1.0 - a * (1.0 - u))
+
+#: Preset -> (default adjustment, top edge, bottom edge).
+_EDGES: dict[str, tuple[float, Edge, Edge]] = {
+    "textStop": (
+        0.222,
+        lambda u, a: a * (1.0 - _plateau(u)),
+        lambda u, a: 1.0 - a * (1.0 - _plateau(u)),
+    ),
+    "textTriangle": (0.5, lambda u, a: a * (1.0 - _peak(u)), _flat_bottom),
+    "textTriangleInverted": (0.5, _flat_top, lambda u, a: a + (1.0 - a) * _peak(u)),
+    "textChevron": (0.25, lambda u, a: a * (1.0 - _peak(u)), lambda u, a: 1.0 - a * _peak(u)),
+    "textChevronInverted": (
+        0.75,
+        lambda u, a: (1.0 - a) * _peak(u),
+        lambda u, a: a + (1.0 - a) * _peak(u),
+    ),
+    "textWave1": (0.13, *_WAVE1),
+    "textWave2": (0.13, *_WAVE2),
+    "textDoubleWave1": (0.065, *_WAVE3),
+    "textWave4": (0.065, *_WAVE4),
+    "textInflate": (
+        0.136,
+        lambda u, a: a * (1.0 - _arc(u)),
+        lambda u, a: 1.0 - a * (1.0 - _arc(u)),
+    ),
+    "textDeflate": (0.1875, lambda u, a: a * _arc(u), lambda u, a: 1.0 - a * _arc(u)),
+    "textInflateBottom": (0.681, _flat_top, lambda u, a: a + (1.0 - a) * _arc(u)),
+    "textDeflateBottom": (0.516, _flat_top, lambda u, a: 1.0 - (1.0 - a) * _arc(u)),
+    "textInflateTop": (0.319, lambda u, a: a * (1.0 - _arc(u)), _flat_bottom),
+    "textDeflateTop": (0.484, lambda u, a: a * _arc(u), _flat_bottom),
+    "textFadeRight": (0.333, lambda u, a: a * u, lambda u, a: 1.0 - a * u),
+    "textFadeLeft": (0.333, lambda u, a: a * (1.0 - u), lambda u, a: 1.0 - a * (1.0 - u)),
+    "textSlantUp": (0.556, *_SLANT_UP),
+    "textSlantDown": (0.444, *_SLANT_DOWN),
+    # The closest edges there are to the curved and stepped ones of Office.
+    "textCurveUp": (0.46, *_SLANT_UP),
+    "textCurveDown": (0.46, *_SLANT_DOWN),
+    "textCascadeUp": (0.444, *_SLANT_UP),
+    "textCascadeDown": (0.444, *_SLANT_DOWN),
+    "textCanUp": (
+        0.857,
+        lambda u, a: (1.0 - a) * (1.0 - _arc(u)),
+        lambda u, a: 1.0 - (1.0 - a) * _arc(u),
+    ),
+    "textCanDown": (0.143, lambda u, a: a * _arc(u), lambda u, a: 1.0 - a * (1.0 - _arc(u))),
+}
+#: Presets that make the lines of the text narrower towards the top or the bottom.
+_FADES = {"textFadeUp": 0.333, "textFadeDown": 0.333}
+
+
+def _warp(preset: str, adj: float | None) -> Warp | None:
+    """The bend of ``preset``; None for one that only fills the box."""
+
+    def amount(default: float) -> float:
+        given = adj is not None and math.isfinite(adj) and 0.0 <= adj <= 1.0
+        return adj if given and adj is not None else default
+
+    if preset in _FADES:
+        a = min(0.49, amount(_FADES[preset]))
+
+        def fade(u: float, v: float) -> tuple[float, float]:
+            inset = a * (1.0 - v if preset == "textFadeUp" else v)
+            return inset + u * (1.0 - 2.0 * inset), v
+
+        return fade
+    if preset not in _EDGES:
+        return None
+    default, top, bottom = _EDGES[preset]
+    a = amount(default)
+
+    def bend(u: float, v: float) -> tuple[float, float]:
+        upper, lower = top(u, a), bottom(u, a)
+        return u, upper + v * (lower - upper)
+
+    return bend
+
+
+def _is_east_asian(text: str) -> bool:
+    return any(
+        "\u2e80" <= c <= "\u9fff" or "\uac00" <= c <= "\ud7ff" or c >= "\uf900" for c in text
+    )
+
+
+def textpath_font(family: str, *, bold: bool = False, italic: bool = False) -> QFont:
+    """The font of a text path: that of ``family`` or the closest there is to it."""
+    # The ExtB fonts hold the rare characters of their namesake, which draws all others.
+    plain = re.sub(r"-ExtB$", "", family or "Times New Roman", flags=re.I)
+    is_black = plain.casefold() == "arial black"
+    families = document_font_families("Arial" if is_black else plain)
+    font = QFont()
+    font.setFamilies([family, *(f for f in families if f != family)] if family else families)
+    font.setBold(bold or is_black)
+    font.setItalic(italic)
+    font.setPixelSize(_OUTLINE_PX)
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return font
+
+
+def _flat_text(lines: Sequence[str], font: QFont, *, trim: bool) -> QPainterPath:
+    """The outlines of ``lines``, each as wide as the others, in a box from 0 to 1."""
+    result = QPainterPath()
+    metrics = QFontMetricsF(font)
+    count = len(lines)
+    for index, line in enumerate(lines):
+        path = QPainterPath()
+        path.addText(QPointF(0.0, 0.0), font, line)
+        ink = path.boundingRect()
+        if trim:
+            frame = ink
+        else:
+            ascent, descent = metrics.ascent(), metrics.descent()
+            if _is_east_asian(line):
+                ascent, descent = (part * _OUTLINE_PX for part in _EAST_ASIAN_LINE)
+            frame = QRectF(0.0, -ascent, metrics.horizontalAdvance(line), ascent + descent)
+        if ink.isEmpty() or frame.width() <= 0.0 or frame.height() <= 0.0:
+            continue
+        place = QTransform()
+        place.translate(0.0, index / count)
+        place.scale(1.0 / frame.width(), 1.0 / (frame.height() * count))
+        place.translate(-frame.left(), -frame.top())
+        result.addPath(place.map(path))
+    return result
+
+
+def _bent(path: QPainterPath, warp: Warp) -> QPainterPath:
+    """``path``, in a box from 0 to 1, with every outline bent by ``warp``."""
+    result = QPainterPath()
+    # Curves are flattened to a scale, so flatten them at a large one.
+    zoom = 1000.0
+    for polygon in path.toSubpathPolygons(QTransform.fromScale(zoom, zoom)):
+        points = [(p.x() / zoom, p.y() / zoom) for p in polygon.toList()]
+        out: list[QPointF] = []
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            steps = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / _STEP))
+            for i in range(steps):
+                t = i / steps
+                out.append(QPointF(*warp(x0 + t * (x1 - x0), y0 + t * (y1 - y0))))
+        if out:
+            result.addPolygon(QPolygonF(out))
+            result.closeSubpath()
+    return result
+
+
+def _along_arc(
+    lines: Sequence[str], font: QFont, preset: str, rect: QRectF, guides: Mapping[str, float]
+) -> QPainterPath:
+    """Letters on the curve of ``preset``, as large as the curve is long.
+
+    Letters outside the curve need room for themselves within ``rect``, and the smaller
+    curve this leaves makes them smaller in turn.
+    """
+    text = " ".join(lines)
+    natural = QFontMetricsF(font).horizontalAdvance(text)
+    outline = QPainterPath()
+    outline.addText(QPointF(0.0, 0.0), font, text)
+    ink = outline.boundingRect()
+    if natural <= 0.0 or ink.isEmpty():
+        return QPainterPath()
+    # What reaches out of the curve, in em: below the letters on the lower arch, else above.
+    reach = (ink.bottom() if preset == "textArchDown" else -ink.top()) / _OUTLINE_PX
+    reach = max(0.0, reach)
+    limit = _MAX_INSET * min(rect.width(), rect.height())
+    tallest = limit / max(0.05, -ink.top() / _OUTLINE_PX)
+
+    def curve_box(size: float) -> QRectF:
+        inset = min(limit, reach * size)
+        return rect.adjusted(inset, inset, -inset, -inset)
+
+    def curve_length(size: float) -> float:
+        curve = follow_path_curves(preset, curve_box(size), guides.get("adj"))[0]
+        return sum(math.dist(p, q) for p, q in zip(curve, curve[1:]))
+
+    low, high = 0.0, tallest
+    for _ in range(24):
+        size = (low + high) / 2.0
+        if natural * size / _OUTLINE_PX <= curve_length(size):
+            low = size
+        else:
+            high = size
+    # Letters that are as large as the box allows are spread out to the ends of the curve.
+    left = curve_length(low) - natural * low / _OUTLINE_PX
+    spread = QFont(font)
+    if low > 0.0 and left > 0.0:
+        spread.setLetterSpacing(
+            QFont.SpacingType.AbsoluteSpacing, left / low * ARC_OUTLINE_PX / len(text)
+        )
+    path = follow_path_text(lines, spread, low, preset, curve_box(low), guides, "ctr")
+    # The corners of slanted letters at the ends may still reach out a little.
+    centre, reached = rect.center(), path.boundingRect()
+    across = max(centre.x() - reached.left(), reached.right() - centre.x(), rect.width() / 2.0)
+    down = max(centre.y() - reached.top(), reached.bottom() - centre.y(), rect.height() / 2.0)
+    shrink = min(rect.width() / 2.0 / across, rect.height() / 2.0 / down)
+    place = QTransform.fromTranslate(centre.x(), centre.y())
+    place.scale(shrink, shrink)
+    place.translate(-centre.x(), -centre.y())
+    return place.map(path)
+
+
+def fitted_text_path(
+    text: str,
+    font: QFont,
+    rect: QRectF,
+    preset: str = "textPlain",
+    *,
+    adj: float | None = None,
+    trim: bool = False,
+) -> QPainterPath:
+    """The letters of ``text`` filling ``rect`` in the shape of ``preset``.
+
+    ``font`` comes from :func:`textpath_font`. ``adj`` is the first adjustment of the preset:
+    its DrawingML angle for a curve, else a part of the box from 0 to 1. ``trim`` leaves out
+    the space the font keeps above and below its letters.
+    """
+    lines = [line for line in re.split(r"\r\n|[\r\n]", text) if line.strip()]
+    if not lines or rect.width() <= 0 or rect.height() <= 0:
+        return QPainterPath()
+    if preset in DEFAULT_ARC_ADJ:
+        return _along_arc(lines, font, preset, rect, {} if adj is None else {"adj": adj})
+    path = _flat_text(lines, font, trim=trim)
+    warp = _warp(preset, adj)
+    if warp is not None:
+        path = _bent(path, warp)
+    place = QTransform()
+    place.translate(rect.left(), rect.top())
+    place.scale(rect.width(), rect.height())
+    return place.map(path)
+
+
+__all__ = ["fitted_text_path", "textpath_font"]

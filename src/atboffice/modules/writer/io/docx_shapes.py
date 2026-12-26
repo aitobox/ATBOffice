@@ -37,6 +37,7 @@ from atboffice.modules.writer.io.vml_style import (
     vml_arrowhead,
     vml_rotation_deg,
 )
+from atboffice.modules.writer.io.vml_textpath import parse_textpath_fit
 from atboffice.modules.writer.models.document import Paragraph, Story, TextItem
 from atboffice.modules.writer.models.drawing import LinkedTextBoxChain, ShapeChild, ShapeItem
 from atboffice.modules.writer.models.properties import RunProperties
@@ -645,8 +646,12 @@ def parse_vml_shape(
     height: float,
     collect: CollectBlocks,
     attr: Callable[[ET.Element, str], str | None],
+    shapetypes: Mapping[str, ET.Element] | None = None,
 ) -> ShapeItem:
-    """Parse VML ``rect``/``roundrect``/``oval``/``shape``/``line``/``polyline``/``group``."""
+    """Parse VML ``rect``/``roundrect``/``oval``/``shape``/``line``/``polyline``/``group``.
+
+    ``shapetypes`` are the ``v:shapetype`` elements read so far, by id.
+    """
     tag = local_name(shape.tag)
     css = _parse_vml_css(attr(shape, "style"))
     rot = vml_rotation_deg(css.get("rotation"))
@@ -680,7 +685,7 @@ def parse_vml_shape(
             cy = _safe_float(ccss.get("top", "0").rstrip("ptpx"), 0.0)
             c_w = _safe_float(ccss.get("width", str(cw)).rstrip("ptpx"), cw) * sx
             c_h = _safe_float(ccss.get("height", str(ch)).rstrip("ptpx"), ch) * sy
-            sub = parse_vml_shape(child_el, max(1.0, c_w), max(1.0, c_h), collect, attr)
+            sub = parse_vml_shape(child_el, max(1.0, c_w), max(1.0, c_h), collect, attr, shapetypes)
             group.children.append(ShapeChild(item=sub, x=(cx - ox) * sx, y=(cy - oy) * sy))
         return group
 
@@ -764,12 +769,20 @@ def parse_vml_shape(
     story = _text_story(textbox, collect) if textbox is not None else None
     insets = _vml_inset(attr(textbox, "inset")) if textbox is not None else DEFAULT_INSETS
     text_dir = _vml_text_dir(textbox, attr)
+    text_wrap = "square"
+    textpath_fit: dict[str, Any] | None = None
 
     if textpath_el is not None and story is None:
         story = _parse_vml_textpath_story(textpath_el, fill_color, attr)
+        textpath_fit = parse_textpath_fit(shape, shapetypes or {}, attr)
+        if textpath_fit is not None:
+            textpath_fit["alpha"] = fill_alpha if filled else 0.0
+            textpath_fit["stroke"] = (stroke_color, stroke_w) if stroked else None
         # Watermark / WordArt paints the text itself rather than a solid rectangle box
         filled = False
         stroked = False
+        insets = (0.0, 0.0, 0.0, 0.0)
+        text_wrap = "none"
         v_anchor = "ctr"
     else:
         v_anchor = "t"
@@ -795,11 +808,14 @@ def parse_vml_shape(
         story=story,
         insets=insets,
         v_anchor=v_anchor,
+        text_wrap=text_wrap,
         text_dir=text_dir,
         autofit="shape" if fit_to_text else "none",
     )
     if vml_shadow is not None:
         item.raw_data["shadow"] = vml_shadow
+    if textpath_fit is not None:
+        item.raw_data["vml_wordart"] = textpath_fit
     return item
 
 
