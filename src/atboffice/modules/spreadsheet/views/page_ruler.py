@@ -3,9 +3,10 @@
 
 """View > Ruler: the rulers over and beside the page in Page Layout view (#768, #990).
 
-Like Excel's, they stand on the grey desk along the page that holds the active cell: its
-margins are shaded, its printable part is white with the selected cells marked, and they
-count centimetres (inches where the system measures in inches) from the page's margin.
+Like Excel's, they stand on the grey desk along the page that holds the active cell, or
+the page in view once that one has scrolled away: its margins are shaded, its printable
+part is white with the selected cells marked, and they count centimetres (inches where the
+system measures in inches) from the page's margin.
 """
 
 from __future__ import annotations
@@ -60,14 +61,35 @@ class PageRuler(QWidget):
         return False
 
     def _active_span(self) -> tuple[int, int, int, int] | None:
-        """Paper start, printable start and end, and paper end of the page with the active
-        cell, in this widget's pixels."""
-        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+        """Paper start, printable start and end, and paper end of the measured page, in
+        this widget's pixels.
 
+        That is the page with the active cell, or the one in the middle of the view when
+        that page has scrolled out of it (a file may open with its cell far down, #1026).
+        """
         g = self.grid
         if getattr(g, "view_mode", "normal") != "page_layout":
             return None
         r, c = g.selection.active_cell
+        span = self._span_of(r, c)
+        header = g.col_header_height if self.vertical else g.row_header_width
+        shown_from = self._origin() + round(header * g.zoom)
+        shown_to = self.height() if self.vertical else self.width()
+        if span is not None and span[0] < shown_to and span[3] > shown_from:
+            return span
+        middle = (shown_from + shown_to) / 2 - self._origin()
+        bar = g.verticalScrollBar() if self.vertical else g.horizontalScrollBar()
+        at = round(middle / g.zoom) - header + bar.value()
+        geo = g.geometry_mapper
+        if self.vertical:
+            return self._span_of(geo.find_row_at(at), c)
+        return self._span_of(r, geo.find_col_at(at))
+
+    def _span_of(self, r: int, c: int) -> tuple[int, int, int, int] | None:
+        """:meth:`_active_span` for the page that holds the cell ``r, c``."""
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        g = self.grid
         geo = g.geometry_mapper
         row_page = geo.rows.pages(max(r, geo.rows.starts[0]), max(r, geo.rows.starts[0]))
         col_page = geo.cols.pages(max(c, geo.cols.starts[0]), max(c, geo.cols.starts[0]))
