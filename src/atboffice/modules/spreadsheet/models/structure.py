@@ -23,10 +23,16 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
+from atboffice.modules.spreadsheet.calc.grid_spill import (
+    DYNAMIC_ARRAYS,
+    FILE_ARRAYS,
+    file_array_rect,
+)
 from atboffice.modules.spreadsheet.calc.references import (
     MAXC,
     MAXR,
     adjust,
+    cell_name,
     map_ast,
     parse_range,
     range_name,
@@ -69,6 +75,8 @@ _CELL_ATTRS = frozenset(
 # Sheet-level settings that commands such as Page Setup or Freeze Panes change.
 _STATE_ATTRS = ("freeze_rows", "freeze_cols", "view_state", "pivot_reports")
 _STATE_EXTRA_KEYS = ("print_setup", *ROW_KEYS)
+# Where array formulas stand and spill; they move and are restored with the cells.
+_ARRAY_KEYS = ("_spills", "_array_formulas", FILE_ARRAYS, DYNAMIC_ARRAYS)
 
 
 class StructureError(ValueError):
@@ -99,6 +107,8 @@ def capture(
         state["extra_state"] = {
             k: copy.deepcopy(sh.extra[k]) for k in _STATE_EXTRA_KEYS if k in sh.extra
         }
+        if cells:
+            state["arrays"] = {k: copy.copy(sh.extra[k]) for k in _ARRAY_KEYS if k in sh.extra}
         state["name"] = sh.name
         state["geometry"] = (
             dict(geo.custom_row_heights),
@@ -130,6 +140,12 @@ def restore(workbook: Any, snap: dict[str, Any]) -> None:
                 sh.extra[k] = copy.deepcopy(state["extra_state"][k])
             elif "extra_state" in state:
                 sh.extra.pop(k, None)
+        if "arrays" in state:
+            for k in _ARRAY_KEYS:
+                if k in state["arrays"]:
+                    sh.extra[k] = copy.copy(state["arrays"][k])
+                else:
+                    sh.extra.pop(k, None)
         if sh.name != state["name"]:
             old_name, sh.name = sh.name, state["name"]
             signal = getattr(workbook, "sheet_renamed", None)
@@ -329,12 +345,14 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
 
     # Formulas on every sheet, then defined names.
     sheets = list(getattr(workbook, "sheets", None) or [sheet])
+    arrays = _unedited_arrays(sheets)
     for sh in sheets:
         for cell in sh.cells.values():
             if cell.formula:
                 new = _adjust_formula(cell.formula, op, sheet.name, sh.name)
                 if new is not None:
                     cell.formula = new
+    _update_array_texts(arrays)
     if workbook is not None:
         _adjust_defined_names(workbook, lambda t: _adjust_formula(t, op, sheet.name, None))
     for sh in sheets:
@@ -349,6 +367,7 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
         if p is not None:
             cells[p] = cell
     sheet.cells = cells
+    _shift_arrays(sheet, op)
     sheet.comments = {
         p: cm for (r, c), cm in sheet.comments.items() if (p := op.point(r, c)) is not None
     }
@@ -435,6 +454,54 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
     _shift_drawings(sheet, op)
     _shift_pivot_views(sheet, op)
     sheet.dirty = True
+
+
+def _unedited_arrays(sheets: list[Any]) -> list[tuple[Any, int, int, Any]]:
+    """(sheet, r, c, cell) of the array formulas that are still as their file has them."""
+    return [
+        (sh, r, c, sh.get_cell(r, c))
+        for sh in sheets
+        for r, c in sh.extra.get(FILE_ARRAYS) or {}
+        if file_array_rect(sh, r, c) is not None
+    ]
+
+
+def _update_array_texts(arrays: list[tuple[Any, int, int, Any]]) -> None:
+    """Follow a rewrite of references, which does not make them ordinary formulas."""
+    for sh, r, c, cell in arrays:
+        known = sh.extra[FILE_ARRAYS]
+        known[(r, c)] = (known[(r, c)][0], cell.formula)
+
+
+def _shift_arrays(sheet: Any, op: _Op) -> None:
+    """Array formulas and their spilled values follow the moved cells."""
+    extra = sheet.extra
+    for cell in sheet.cells.values():
+        if cell.spill_origin is not None:
+            cell.spill_origin = op.point(*cell.spill_origin)  # None: its formula is gone
+
+    def moved(anchor: tuple[int, int], end: tuple[int, int]) -> Rect | None:
+        at = op.point(*anchor)
+        rect = op.rect((*anchor, *end))
+        return (*at, *rect[2:]) if at is not None and rect is not None else None
+
+    if "_spills" in extra:
+        rects = [moved(at, end) for at, end in extra["_spills"].items()]
+        extra["_spills"] = {rect[:2]: rect[2:] for rect in rects if rect is not None}
+    if "_array_formulas" in extra:
+        rects = [moved(at, rect[2:]) for at, rect in extra["_array_formulas"].items()]
+        extra["_array_formulas"] = {rect[:2]: rect for rect in rects if rect is not None}
+    if FILE_ARRAYS in extra:
+        known = {}
+        for at, (ref, text) in extra[FILE_ARRAYS].items():
+            rg = parse_range(ref)
+            rect = moved(at, (rg["r2"], rg["c2"])) if rg is not None else None
+            if rect is not None:
+                known[rect[:2]] = (f"{cell_name(*rect[:2])}:{cell_name(*rect[2:])}", text)
+        extra[FILE_ARRAYS] = known
+    if DYNAMIC_ARRAYS in extra:
+        points = [op.point(*at) for at in extra[DYNAMIC_ARRAYS]]
+        extra[DYNAMIC_ARRAYS] = {at for at in points if at is not None}
 
 
 def _shift_lines(sheet: Any, op: _Op) -> None:
@@ -637,6 +704,7 @@ def rename_sheet_refs(workbook: Any, old: str, new: str | None) -> None:
             return None
         return ("=" if text.startswith("=") else "") + to_text(out)
 
+    arrays = _unedited_arrays(list(getattr(workbook, "sheets", None) or []))
     for sh in list(getattr(workbook, "sheets", None) or []):
         for cell in sh.cells.values():
             if cell.formula:
@@ -644,6 +712,7 @@ def rename_sheet_refs(workbook: Any, old: str, new: str | None) -> None:
                 if fixed is not None:
                     cell.formula = fixed
         sparklines.rewrite(sh, fix)
+    _update_array_texts(arrays)
     _adjust_defined_names(workbook, fix)
 
 

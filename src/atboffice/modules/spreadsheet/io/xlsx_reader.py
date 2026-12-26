@@ -17,6 +17,11 @@ from typing import Any, BinaryIO
 
 from atboffice.core.i18n import get_i18n_manager
 from atboffice.drawing.dml import theme_map as dml_theme_map
+from atboffice.modules.spreadsheet.calc.grid_spill import (
+    DYNAMIC_ARRAYS,
+    FILE_ARRAYS,
+    adopt_file_arrays,
+)
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
     parse_cell,
@@ -1973,10 +1978,12 @@ def _parse_worksheet(
                 if formula_el is not None:
                     formula_str = _cell_formula(formula_el, r, c, shared_formulas)
                     if formula_str and formula_el.get("t") == "array":
-                        sheet.extra.setdefault("xlsx_array_formulas", {})[(r, c)] = (
+                        sheet.extra.setdefault(FILE_ARRAYS, {})[(r, c)] = (
                             formula_el.get("ref") or cell_name(r, c),
                             formula_str,
                         )
+                        if c_el.get("cm"):
+                            sheet.extra.setdefault(DYNAMIC_ARRAYS, set()).add((r, c))
 
                 val_str: str | None = None
                 cell_rich_runs: list[RichTextRun] | None = None
@@ -2043,6 +2050,8 @@ def _parse_worksheet(
                 sheet_cells[(r, c)] = cell
                 if s_idx in aliased_xfs:
                     sheet.extra.setdefault("xlsx_cell_xfs", {})[(r, c)] = s_idx
+
+    adopt_file_arrays(sheet)
 
     # 3. Merged cells
     merges_el = _find_child(root, "mergeCells")

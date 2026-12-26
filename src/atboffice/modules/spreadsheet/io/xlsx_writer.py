@@ -19,6 +19,7 @@ from urllib.parse import quote
 from atboffice.drawing.text_effects_xml import effect_list_xml
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
+from atboffice.modules.spreadsheet.calc.grid_spill import DYNAMIC_ARRAYS, FILE_ARRAYS, spills
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name, parse_range
 from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
@@ -155,7 +156,8 @@ RE_UNSAFE_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 BUILTIN_CODE_TO_ID: dict[str, int] = {v: k for k, v in BUILTIN_NUMFMTS.items()}
 
 
-# Error values Excel accepts in <c t="e">; anything else makes it repair the file.
+# Error values every Excel version accepts in <c t="e">; anything else makes it repair
+# or refuse the file. Excel 2010 refuses #SPILL! and #CALC! (issue #1054).
 XLSX_ERROR_CODES = frozenset(
     {
         "#NULL!",
@@ -166,13 +168,12 @@ XLSX_ERROR_CODES = frozenset(
         "#NUM!",
         "#N/A",
         "#GETTING_DATA",
-        "#SPILL!",
-        "#CALC!",
     }
 )
-# Ledger-only errors and the standard code saved in their place. Excel reports
-# a circular reference that cannot converge as #NUM!.
-_ERROR_ON_SAVE = {"#CYCLE!": "#NUM!"}
+# Other errors and the standard code saved in their place. Excel reports a circular
+# reference that cannot converge as #NUM!; Excel 365 itself stores #VALUE! for the
+# errors of dynamic arrays.
+_ERROR_ON_SAVE = {"#CYCLE!": "#NUM!", "#SPILL!": "#VALUE!", "#CALC!": "#VALUE!"}
 
 
 def _xlsx_error_code(value: Any, *, result: bool = True) -> str | None:
@@ -1127,9 +1128,9 @@ def _serialize_sheet_data(
     outline_rows = sheet.extra.get("outline_rows") or {}
     cell_xfs: dict[tuple[int, int], int] = sheet.extra.get("xlsx_cell_xfs") or {}
     row_xfs: dict[int, int] = sheet.extra.get("xlsx_row_xfs") or {}
-    array_formulas: dict[tuple[int, int], tuple[str, str]] = (
-        sheet.extra.get("xlsx_array_formulas") or {}
-    )
+    array_formulas: dict[tuple[int, int], tuple[str, str]] = sheet.extra.get(FILE_ARRAYS) or {}
+    dynamic_arrays: set[tuple[int, int]] = sheet.extra.get(DYNAMIC_ARRAYS) or set()
+    spilled = spills(sheet)
     row_styles = getattr(sheet, "row_styles", None) or {}
     all_row_indices = (
         set(rows_dict.keys())
@@ -1197,7 +1198,10 @@ def _serialize_sheet_data(
                 array = array_formulas.get((r, c))
                 if array is not None and array[1].lstrip("=") == f_text:
                     # Array (CSE) formula from the file, still unedited.
-                    f_xml = f'<f t="array" ref="{array[0]}">{_xml_escape(f_text)}</f>'
+                    ref = array[0]
+                    if (r, c) in dynamic_arrays and (r, c) in spilled:
+                        ref = f"{c_ref}:{cell_name(*spilled[(r, c)])}"  # its size now
+                    f_xml = f'<f t="array" ref="{ref}">{_xml_escape(f_text)}</f>'
                 else:
                     f_xml = f"<f>{_xml_escape(f_text)}</f>"
                 v_xml = ""
