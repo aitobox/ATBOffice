@@ -109,10 +109,25 @@ def _error(request_id: Any, code: int, text: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": text}}
 
 
-async def sse_messages(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, Any]]:
+async def _event_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[str]:
+    """The lines of an event stream, which end in LF or CRLF and nothing else.
+
+    The HTTP library's own line reader also splits at characters such as U+2028,
+    which stand unescaped in JSON whenever a document contains them.
+    """
+    rest = b""
+    async for chunk in chunks:
+        *lines, rest = (rest + chunk).split(b"\n")
+        for line in lines:
+            yield line.removesuffix(b"\r").decode("utf-8", errors="replace")
+    if rest:
+        yield rest.decode("utf-8", errors="replace")
+
+
+async def sse_messages(chunks: AsyncIterator[bytes]) -> AsyncIterator[dict[str, Any]]:
     """The JSON-RPC messages in a ``text/event-stream`` body."""
     data: list[str] = []
-    async for line in lines:
+    async for line in _event_lines(chunks):
         if line.startswith("data:"):
             data.append(line[5:].removeprefix(" "))
             continue
@@ -253,10 +268,12 @@ class StdioBridge:
                 if response.status_code >= 400:
                     await self._refused(response, request_id)
                     return
+                if request_id is None and response.status_code == 202:
+                    return  # A notification was accepted; there is no answer to read.
                 answered = False
                 kind = response.headers.get("content-type", "").lower()
                 if kind.startswith("text/event-stream"):
-                    async for reply in sse_messages(response.aiter_lines()):
+                    async for reply in sse_messages(response.aiter_bytes()):
                         answered = self._reply(message, reply) or answered
                 elif kind.startswith("application/json"):
                     reply = json.loads(await response.aread())
@@ -321,7 +338,7 @@ class StdioBridge:
                 if response.status_code != 200:
                     logger.debug("No server stream: HTTP %s", response.status_code)
                     return
-                async for message in sse_messages(response.aiter_lines()):
+                async for message in sse_messages(response.aiter_bytes()):
                     self._emit(message)
         except self._http.HTTPError:
             # The next request finds out what happened and tells the client.

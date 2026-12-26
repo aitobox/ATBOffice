@@ -653,8 +653,12 @@ def test_turning_the_server_off_stops_it(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(mcp_server, "get_local_server", lambda **kwargs: RunningServer())
     monkeypatch.setattr(mcp_server, "mcp_available", lambda: True)
 
+    get_app_settings().set_value("mcp/enable_local_server", True)
     dlg = OptionsDialog()
     qtbot.addWidget(dlg)
+    dlg.save_to_settings()
+    assert calls == [], "OK on some other option must leave a running server alone"
+
     dlg.chk_mcp_server.setChecked(False)
     dlg.save_to_settings()
 

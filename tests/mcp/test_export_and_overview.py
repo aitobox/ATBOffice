@@ -341,6 +341,22 @@ def test_an_export_never_replaces_the_document_itself(surface: ToolSurface, work
     assert refused["error"]["code"] == ERROR_FILE_EXISTS
 
 
+@pytest.mark.parametrize("kind", ["writer", "spreadsheet"])
+def test_exports_leave_no_views_behind(
+    surface: ToolSurface, tmp_path: Path, qapp: Any, kind: str
+) -> None:
+    """A headless process runs no event loop that would delete them later."""
+    session_id = _create(surface, kind)
+    if kind == "spreadsheet":
+        surface.sessions.require(session_id).model.sheets[0].set_cell_value(0, 0, "x")
+    counts = []
+    for _ in range(3):
+        done = surface.export_document(session_id, str(tmp_path / "x.pdf"), overwrite=True)
+        assert done["ok"] is True, done
+        counts.append(len(qapp.allWidgets()))
+    assert counts[0] == counts[2]
+
+
 def test_a_failed_export_leaves_the_old_file(
     surface: ToolSurface, document: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

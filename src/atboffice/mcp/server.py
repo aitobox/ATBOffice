@@ -43,6 +43,16 @@ logger = logging.getLogger(__name__)
 #: Name the server reports to a client.
 SERVER_NAME = "atboffice"
 
+#: What an agent is told about the server as a whole.
+INSTRUCTIONS = (
+    "ATBOffice exposes a small generic tool surface instead of one tool "
+    "per editor command. Call list_sessions or open_document, then "
+    "read_document_overview. Call list_commands for a document, then "
+    "describe_command for the schema, then execute_command. Pass "
+    "expected_revision so a concurrent edit by the person is reported "
+    "rather than overwritten."
+)
+
 #: The in-app server binds this address and no other.
 LOCALHOST = "127.0.0.1"
 
@@ -234,18 +244,11 @@ def build_server(surface: ToolSurface | None = None, *, name: str = SERVER_NAME)
         server = server_class(
             name=name,
             version=atboffice_version,
-            instructions=(
-                "ATBOffice exposes a small generic tool surface instead of one tool "
-                "per editor command. Call list_sessions or open_document, then "
-                "read_document_overview. Call list_commands for a document, then "
-                "describe_command for the schema, then execute_command. Pass "
-                "expected_revision so a concurrent edit by the person is reported "
-                "rather than overwritten."
-            ),
+            instructions=INSTRUCTIONS,
         )
     except TypeError:
-        # mcp 1.x FastMCP takes a positional name and no version.
-        server = server_class(name)
+        # mcp 1.x FastMCP takes no version.
+        server = server_class(name, instructions=INSTRUCTIONS)
 
     record = _recorder(tools)
     for definition in tool_definitions(tools):
@@ -305,8 +308,14 @@ def _register_tool(
                 "error": {"code": "failed", "message": str(err) or type(err).__name__},
             }
 
-    def run(**kwargs: Any) -> dict[str, Any]:
-        return record(definition.name, kwargs, lambda: attempt(kwargs))
+    async def run(**kwargs: Any) -> dict[str, Any]:
+        # On a worker thread whichever SDK it is: 1.x would run a plain function
+        # on the event loop, and nobody could connect while a tool is working.
+        from anyio import to_thread
+
+        return await to_thread.run_sync(
+            lambda: record(definition.name, kwargs, lambda: attempt(kwargs))
+        )
 
     run.__name__ = definition.name
     run.__doc__ = definition.summary

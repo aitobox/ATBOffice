@@ -56,3 +56,20 @@ def test_an_edit_recorded_after_the_redraw_is_still_undoable(window: LecternWind
 
     window.undo()
     assert window.presentation.slides[0].transition.after == 5.0
+
+
+def test_text_typed_in_the_outline_survives_an_agent_command(window: LecternWindow) -> None:
+    """The outline waits for a typing pause; a command must not redraw over it."""
+    window.show()
+    outline = window.presentation_view.workspace.outline_editor
+    before = outline.editor.toPlainText()
+    cursor = outline.editor.textCursor()
+    cursor.movePosition(cursor.MoveOperation.End)
+    outline.editor.setTextCursor(cursor)
+    cursor.insertText("HELLO")
+    assert outline._commit_timer.isActive() and outline.editor.toPlainText() != before
+
+    session = window.ensure_session()
+    get_command_bus().execute(session.session_id, "lectern.slide.add", {}, origin="agent")
+    assert "HELLO" in outline.editor.toPlainText()
+    assert [origin for _label, origin in _steps(window)] == ["agent", "ui"]

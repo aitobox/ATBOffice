@@ -573,7 +573,12 @@ def test_a_packaged_application_names_its_own_program(
     for name in files:
         (tmp_path / name).write_bytes(b"")
     fake_sys = SimpleNamespace(
-        platform=platform, frozen=True, executable=str(tmp_path / files[0]), modules={}
+        platform=platform,
+        frozen=True,
+        # What Nuitka reports in a standalone build: a program that is not there.
+        executable=str(tmp_path / "python"),
+        argv=[str(tmp_path / files[0])],
+        modules={},
     )
     monkeypatch.setattr(client_config, "sys", fake_sys)
     monkeypatch.delenv("APPIMAGE", raising=False)

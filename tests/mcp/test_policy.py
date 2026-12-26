@@ -182,6 +182,33 @@ def test_a_document_may_always_replace_its_own_file(surface: ToolSurface, workbo
     assert surface.save_document(session_id, path=str(indirect))["ok"] is True
 
 
+def test_a_file_that_appeared_where_a_new_document_was_to_go_is_kept(
+    surface: ToolSurface, tmp_path: Path
+) -> None:
+    target = tmp_path / "new.docx"
+    session_id = surface.create_document("writer", str(target))["session"]["session_id"]
+    target.write_bytes(b"precious")
+    refused = surface.save_document(session_id)
+    assert refused["error"]["code"] == ERROR_FILE_EXISTS
+    assert target.read_bytes() == b"precious"
+    assert surface.save_document(session_id, overwrite=True)["ok"] is True
+    # From now on the file is the document's own.
+    assert surface.save_document(session_id)["ok"] is True
+
+
+@pytest.mark.parametrize("ext", [".csv", ".tsv"])
+def test_a_table_in_another_format_can_become_a_workbook(
+    surface: ToolSurface, workbook: Path, tmp_path: Path, ext: str
+) -> None:
+    source = tmp_path / f"table{ext}"
+    session_id = _open(surface, workbook)["session_id"]
+    assert surface.export_document(session_id, str(source))["ok"] is True
+    table = _open(surface, source)["session_id"]
+    exported = surface.export_document(table, str(tmp_path / "exported.xlsx"))
+    assert exported["ok"] is True, exported
+    assert surface.save_document(table, path=str(tmp_path / "saved.xlsx"))["ok"] is True
+
+
 def test_another_open_document_is_never_replaced(
     surface: ToolSurface, workbook: Path, tmp_path: Path
 ) -> None:
@@ -257,6 +284,28 @@ def test_the_restriction_allows_only_what_is_on_screen(
     refused = _tool(live.surface, "save_document", session_id=session_id, path=str(copy))
     assert refused["error"]["code"] == ERROR_PERMISSION_DENIED
     assert not copy.exists()
+
+
+def test_the_restriction_covers_what_an_agent_opened_before_it(
+    live: Any, server: Any, workbook: Path, tmp_path: Path
+) -> None:
+    server.restrict_to_open_documents = False
+    other = tmp_path / "other.xlsx"
+    other.write_bytes(workbook.read_bytes())
+    background = _tool(live.surface, "open_document", path=str(other))["session"]["session_id"]
+    server.restrict_to_open_documents = True
+    cell = {"row": 0, "column": 0, "value": "x"}
+    for tool, arguments in (
+        ("execute_command", {"name": "ledger.cell.set_value", "params": cell}),
+        ("save_document", {}),
+        ("read_document_overview", {}),
+        ("undo", {}),
+        ("history", {}),
+        ("show_document", {}),
+    ):
+        refused = _tool(live.surface, tool, session_id=background, **arguments)
+        assert refused["error"]["code"] == ERROR_PERMISSION_DENIED, tool
+    assert _tool(live.surface, "close_document", session_id=background)["ok"] is True
 
 
 def test_the_restriction_covers_commands_that_take_a_file(live: Any, workbook: Path) -> None:

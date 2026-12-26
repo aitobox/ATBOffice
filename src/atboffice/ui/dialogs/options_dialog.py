@@ -480,6 +480,7 @@ class OptionsDialog(QDialog):
         self.chk_mcp_restrict.setChecked(
             bool(self.settings.get_value("mcp/restrict_to_open_documents", False))
         )
+        self._loaded_mcp = (self.chk_mcp_server.isChecked(), self.spin_mcp_port.value())
         self._on_mcp_toggled(self.chk_mcp_server.isChecked())
 
         # View
@@ -667,6 +668,10 @@ class OptionsDialog(QDialog):
             return
         wanted = self.chk_mcp_server.isChecked()
         port = self.spin_mcp_port.value()
+        # Leave a server the person started or stopped elsewhere alone: OK on some
+        # other option must not cut off an agent at work.
+        unchanged = (wanted, port) == self._loaded_mcp
+        self._loaded_mcp = (wanted, port)
         # Through the controller, so the console and the status bars hear of it.
         controller = mcp_controller()
         controller.set_auto_start(wanted)
@@ -675,6 +680,9 @@ class OptionsDialog(QDialog):
 
         from atboffice.mcp.server import McpUnavailableError, get_local_server, mcp_available
 
+        if unchanged and not get_local_server().status().last_error:
+            self._refresh_mcp_status()
+            return
         if not wanted and not mcp_available():
             return
         try:

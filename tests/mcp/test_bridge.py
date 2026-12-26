@@ -200,6 +200,23 @@ def test_an_event_stream_passes_every_message_on(script: Any) -> None:
     assert answers == [progress, {"jsonrpc": "2.0", "id": 5, "result": {"text": "由助手"}}]
 
 
+def test_characters_that_break_lines_elsewhere_do_not_break_messages(script: Any) -> None:
+    """Text pasted from the web is full of them, and JSON may carry them unescaped."""
+    text = "a\u2028b\u2029c\u0085d\x0ce"
+    answer = {"jsonrpc": "2.0", "id": 5, "result": {"text": text}}
+    body = f"event: message\r\ndata: {json.dumps(answer, ensure_ascii=False)}\r\n\r\n"
+    assert "\u2028" in body
+    assert _converse(script(lambda method, sent: _sse(body)).info, [_request(5, "x")]) == [answer]
+
+
+def test_an_accepted_notification_is_not_a_failure(
+    script: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    server = script(lambda method, body: (202, "application/json", b"", {}))
+    assert _converse(server.info, [{"jsonrpc": "2.0", "method": "notifications/x"}]) == []
+    assert caplog.text == ""
+
+
 def test_a_stream_that_ends_without_an_answer_is_an_error(script: Any) -> None:
     answers = _converse(
         script(lambda method, body: _sse(": nothing\n\n")).info, [_request(5, "tools/list")]

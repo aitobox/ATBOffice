@@ -50,6 +50,7 @@ from atboffice.mcp.policy import (
     check_command,
     check_open,
     check_restricted,
+    check_session,
     check_write,
 )
 
@@ -130,6 +131,14 @@ class ToolSurface:
         if self._sessions is not None:
             return self._sessions
         return self.bus.sessions
+
+    def _session(self, session_id: str) -> DocumentSession | dict[str, Any]:
+        """The open session with ``session_id``, or the error to answer with."""
+        session = self.sessions.get(session_id)
+        if session is None or session.closed:
+            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        refusal = check_session(session, restricted=self.host.restricted)
+        return _refused(refusal) if refusal is not None else session
 
     # -- sessions -------------------------------------------------------------
 
@@ -247,9 +256,9 @@ class ToolSurface:
             save_session,
         )
 
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
         target = resolve_path(path) if path is not None else None
         if session.read_only and (target is None or session_path_key(target) == session.path_key):
             return _error(
@@ -258,9 +267,10 @@ class ToolSurface:
                 session_id=session_id,
             )
 
-        if target is not None:
+        written = target if target is not None else session.path
+        if written is not None:
             refusal = check_write(
-                target,
+                written,
                 self.sessions,
                 own=session,
                 overwrite=overwrite,
@@ -334,9 +344,9 @@ class ToolSurface:
         from atboffice.control.runtime import HeadlessError
         from atboffice.control.schema import InvalidParamsError, coerce_params
 
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
         refusal = check_restricted(restricted=self.host.restricted)
         if refusal is not None:
             return _refused(refusal)
@@ -389,9 +399,9 @@ class ToolSurface:
         """
         from atboffice.control.overview import document_overview
 
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
 
         def read() -> dict[str, Any]:
             session.flush_before_command()
@@ -461,6 +471,9 @@ class ToolSurface:
         document has moved on the call is refused with ``stale_revision`` and
         the current revision, instead of overwriting what it did not see.
         """
+        refused = self._session(session_id)
+        if isinstance(refused, dict) and refused["error"]["code"] == ERROR_PERMISSION_DENIED:
+            return refused
         refusal = check_command(params or {}, restricted=self.host.restricted)
         if refusal is not None:
             return _refused(refusal)
@@ -490,6 +503,9 @@ class ToolSurface:
     def _history(self, session_id: str, kind: str, steps: int) -> dict[str, Any]:
         if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
             return _error(ERROR_INVALID_PARAMS, "steps must be a positive whole number")
+        refused = self._session(session_id)
+        if isinstance(refused, dict) and refused["error"]["code"] == ERROR_PERMISSION_DENIED:
+            return refused
         mover = self.bus.undo if kind == "undo" else self.bus.redo
         payload = mover(session_id, steps).as_dict()
         session = self.sessions.get(session_id)
@@ -504,9 +520,9 @@ class ToolSurface:
         agent, ``"script"`` for a script — so an agent can see what it changed
         and what the person did.
         """
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
         service = session.history
         return _ok(undo=service.steps("undo"), redo=service.steps("redo"))
 
@@ -520,9 +536,9 @@ class ToolSurface:
         """
         from atboffice.mcp.windows import attach_window_to_session
 
-        session = self.sessions.get(session_id)
-        if session is None or session.closed:
-            return _error(ERROR_NO_SESSION, f"No open session {session_id!r}")
+        session = self._session(session_id)
+        if isinstance(session, dict):
+            return session
         if session.has_window:
             return _ok(session=describe_session(session), created=False)
         try:

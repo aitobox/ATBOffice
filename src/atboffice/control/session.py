@@ -116,6 +116,9 @@ class DocumentSession:
         #: Password of the encrypted package this document came from, so a save
         #: can re-protect it. Held in memory only, never written anywhere.
         self.package_password: str | None = None
+        #: The document was given a path but has never been written there, so a
+        #: file found at that path belongs to somebody else.
+        self.never_saved: bool = False
         #: What the reader could not take over faithfully, as translatable
         #: source strings with ``{0}`` for the file name.
         self.load_warnings: list[str] = []
@@ -330,6 +333,7 @@ class DocumentSession:
         not a change to the document.
         """
         self.dirty = False
+        self.never_saved = False
         history = self._history
         if history is not None:
             history.set_clean()

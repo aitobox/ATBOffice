@@ -53,6 +53,17 @@ def check_open(path: Path, sessions: SessionManager, *, restricted: bool) -> Ref
     return Refusal(ERROR_PERMISSION_DENIED, _RESTRICTED, {"path": str(path)})
 
 
+def check_session(session: DocumentSession, *, restricted: bool) -> Refusal | None:
+    """Whether an agent may work on ``session``.
+
+    One it opened in the background before the person set the restriction is not
+    a document the person has open.
+    """
+    if not restricted or session.has_window:
+        return None
+    return Refusal(ERROR_PERMISSION_DENIED, _RESTRICTED, {"session_id": session.session_id})
+
+
 def check_command(params: dict[str, Any], *, restricted: bool) -> Refusal | None:
     """Whether an editing command may run with ``params``.
 
@@ -89,6 +100,9 @@ def check_write(
     """
     key = session_path_key(target)
     if own is not None and own.path_key == key:
+        if own.never_saved and target.exists() and not overwrite:
+            # Somebody put a file there since the document was created.
+            return _exists(target)
         return None
     if restricted:
         return Refusal(ERROR_PERMISSION_DENIED, _RESTRICTED, {"path": str(target)})
@@ -100,12 +114,16 @@ def check_write(
             {"path": str(target), "session_id": holder.session_id},
         )
     if target.exists() and not overwrite:
-        return Refusal(
-            ERROR_FILE_EXISTS,
-            "That file already exists; choose another path, or pass overwrite=true",
-            {"path": str(target)},
-        )
+        return _exists(target)
     return None
+
+
+def _exists(target: Path) -> Refusal:
+    return Refusal(
+        ERROR_FILE_EXISTS,
+        "That file already exists; choose another path, or pass overwrite=true",
+        {"path": str(target)},
+    )
 
 
 __all__ = [
@@ -116,5 +134,6 @@ __all__ = [
     "check_command",
     "check_open",
     "check_restricted",
+    "check_session",
     "check_write",
 ]

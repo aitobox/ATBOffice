@@ -143,12 +143,13 @@ def test_an_entry_nobody_answers_for_is_cleaned_up(runtime_file: Path) -> None:
     assert not runtime_file.exists()
 
 
-def test_a_server_too_busy_to_answer_keeps_its_entry(
+def test_a_server_too_busy_to_answer_is_still_the_one_to_use(
     runtime_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     discovery.write_runtime_file(host="127.0.0.1", port=7345, token="secret")
     monkeypatch.setattr(discovery, "probe_health", lambda info: None)
-    assert discovery.find_live_server() is None
+    found = discovery.find_live_server()
+    assert found is not None and found.token == "secret", "two programs would edit one file"
     assert runtime_file.exists()
 
 

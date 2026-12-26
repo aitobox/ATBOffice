@@ -3930,8 +3930,12 @@ class LecternWindow(BaseOfficeWindow):
         """Put text still being typed into the deck and record pending edits (#708).
 
         Runs before every command, so a command never overwrites or loses the
-        text of a shape or table cell that is open for editing.
+        text of a shape or table cell that is open for editing, or of the outline.
         """
+        workspace = getattr(getattr(self, "presentation_view", None), "workspace", None)
+        outline = getattr(workspace, "outline_editor", None)
+        if outline is not None:
+            outline.flush_typed_text()
         scene = getattr(
             getattr(getattr(self, "presentation_view", None), "workspace", None), "scene", None
         )

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import os
+import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -438,6 +439,7 @@ def new_blank_session(
     ensure_headless_application()
     session = new_headless_session(kind, loader.blank(), sessions=sessions)
     session.set_path(path)
+    session.never_saved = True
     return session
 
 
@@ -535,10 +537,12 @@ def _original_source(session: DocumentSession, password: str | None) -> Path | b
     would drop them.
     """
     path = session.path
-    if path is None or not path.exists():
+    if path is None or session.never_saved or not path.exists():
         return None
     if password is None:
-        return path
+        # Only a package can be carried over: a CSV, an old .xls, or a file that is
+        # still encrypted although its password was just removed is not one.
+        return path if zipfile.is_zipfile(path) else None
     from atboffice.model.crypto import open_source
 
     try:

@@ -184,15 +184,19 @@ def probe_health(info: RuntimeInfo, *, timeout: float = HEALTH_TIMEOUT_S) -> boo
 def find_live_server() -> RuntimeInfo | None:
     """The desktop application's in-app server, if one is really running.
 
-    A leftover from a run that crashed is deleted on the way.
+    A leftover from a run that crashed is deleted on the way. An application too
+    busy to answer is still there: it is used, and answers when it can. Taking it
+    for gone would leave two programs editing the same files.
     """
     info = read_runtime_file()
     if info is None:
         return None
     healthy = probe_health(info) if process_alive(info.pid) else False
-    if healthy:
+    if healthy is None:
+        logger.info("ATBOffice (process %s) is busy; connecting to it anyway", info.pid)
+    if healthy is not False:
         return info
-    if healthy is False and read_runtime_file() == info:
+    if read_runtime_file() == info:
         logger.info("Removing the stale MCP discovery file of process %s", info.pid)
         remove_runtime_file(pid=info.pid)
     return None

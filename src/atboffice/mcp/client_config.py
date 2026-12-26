@@ -69,6 +69,25 @@ def is_packaged() -> bool:
     )
 
 
+def _packaged_program() -> str:
+    """The built application's own program file.
+
+    Not ``sys.executable``: Nuitka names a ``python`` there that a standalone
+    build does not contain.
+    """
+    compiled = getattr(sys.modules.get("__main__"), "__compiled__", None)
+    candidates = (
+        os.environ.get("NUITKA_ONEFILE_BINARY"),
+        getattr(compiled, "process_exe", None),
+        sys.argv[0] if sys.argv else None,
+        sys.executable,
+    )
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return str(Path(candidate).absolute())
+    return sys.executable
+
+
 def launch_command(*, headless: bool = False) -> LaunchCommand:
     """The command that starts this installation as an MCP server."""
     mode = ("--headless",) if headless else ()
@@ -77,7 +96,7 @@ def launch_command(*, headless: bool = False) -> LaunchCommand:
         image = os.environ.get("APPIMAGE", "").strip()
         if image:
             return LaunchCommand(image, ("--mcp", *mode))
-        return LaunchCommand(sys.executable, ("--mcp", *mode))
+        return LaunchCommand(_packaged_program(), ("--mcp", *mode))
 
     environment = {}
     try:

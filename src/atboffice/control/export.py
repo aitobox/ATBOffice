@@ -23,11 +23,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QCoreApplication, QEvent
+
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError
 from atboffice.control.runtime import (
     UnsupportedDocumentError,
     ensure_widget_application,
     get_loader,
+    is_offscreen,
     scratch_file,
     write_copy,
 )
@@ -154,6 +157,9 @@ def _page_source(session: DocumentSession, options: ExportOptions) -> Iterator[A
         yield source
     finally:
         source.close()
+        if is_offscreen():
+            # A headless process runs no Qt event loop to delete the view for us.
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
 
 
 def _chosen_pages(source: Any, page: int | None) -> list[int]:

@@ -1469,6 +1469,8 @@ class BaseOfficeWindow(QMainWindow):
             staged_temp_path = None
 
             self.current_file_path = target
+            if self._session is not None:
+                self._session.never_saved = False
             self.set_modified(False)
             self.update_window_title()
             self.recovery_service.clear_draft()
