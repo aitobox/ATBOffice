@@ -113,7 +113,7 @@ def serve_headless(paths: list[str]) -> int:
     for path in paths:
         opened = surface.open_document(path)
         if not opened.get("ok"):
-            logger.warning("Could not open %s: %s", path, opened.get("error"))
+            logger.warning("Could not open %s: %s", path, opened["error"]["message"])
 
     server.run("stdio")
     return 0

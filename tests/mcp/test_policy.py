@@ -147,10 +147,10 @@ def test_a_protected_document_exported_as_text_is_text(
     """Only OOXML packages can be encrypted; a wrapped .csv would open nowhere."""
     from atboffice.vfs.crypto import encrypt_package
 
-    secret = tmp_path / "secret.xlsx"
-    secret.write_bytes(encrypt_package(workbook.read_bytes(), passcode="hunter2"))
-    assert surface.open_document(str(secret))["error"]["code"] == ERROR_PASSWORD_REQUIRED
-    session = _open(surface, secret, password="hunter2")
+    protected = tmp_path / "protected.xlsx"
+    protected.write_bytes(encrypt_package(workbook.read_bytes(), passcode="hunter2"))
+    assert surface.open_document(str(protected))["error"]["code"] == ERROR_PASSWORD_REQUIRED
+    session = _open(surface, protected, password="hunter2")
     target = tmp_path / "plain.csv"
     assert surface.save_document(session["session_id"], path=str(target))["ok"] is True
     assert target.read_text(encoding="utf-8-sig").startswith("hello")
@@ -398,12 +398,12 @@ def test_a_shown_document_follows_the_agent_and_keeps_its_password(
     from atboffice.vfs.crypto import encrypt_package
 
     server.restrict_to_open_documents = False
-    secret = tmp_path / "secret.xlsx"
-    secret.write_bytes(encrypt_package(workbook.read_bytes(), passcode="hunter2"))
+    protected = tmp_path / "protected.xlsx"
+    protected.write_bytes(encrypt_package(workbook.read_bytes(), passcode="hunter2"))
     surface = live.surface
 
     def agent() -> str:
-        opened = _tool(surface, "open_document", path=str(secret), password="hunter2")
+        opened = _tool(surface, "open_document", path=str(protected), password="hunter2")
         session_id = str(opened["session"]["session_id"])
         shown = _tool(surface, "show_document", session_id=session_id)
         assert shown["ok"] is True, shown
