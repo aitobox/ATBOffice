@@ -65,6 +65,13 @@ from atboffice.modules.presentation.views.tab_stops import (
     qt_tab_positions,
     settle_decimal_tabs,
 )
+from atboffice.modules.presentation.views.text_direction import (
+    apply_direction,
+    fix_alignment,
+    is_right_to_left,
+    set_start_margin,
+    start_margin,
+)
 from atboffice.modules.presentation.views.text_effects import (
     has_text_effects,
     paint_text_effects,
@@ -458,6 +465,8 @@ def keep_bullets_inline(doc: QTextDocument, bullets: dict[int, int]) -> None:
     doc.size()  # lays the document out, so that its lines can be read
     for number, length in bullets.items():
         block = doc.findBlockByNumber(number)
+        if is_right_to_left(block.blockFormat()):
+            continue  # the measuring below runs from the left
         layout = block.layout()
         if layout.lineCount() < 2 or layout.lineAt(0).textLength() > length:
             continue
@@ -586,6 +595,7 @@ def measure_text_body_height(
             block_fmt.setTabPositions(
                 qt_tab_positions(para.tab_stops, mar_l, indent, bullet_prefix=has_bullet)
             )
+        apply_direction(block_fmt, para.rtl)
 
         # Line spacing & reduction
         first_run_sz = (
@@ -1234,6 +1244,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 block_fmt.setTextIndent(0.0)
                 if para.tab_stops:
                     block_fmt.setTabPositions(qt_tab_positions(para.tab_stops, mar_l_val, 0.0))
+            apply_direction(block_fmt, para.rtl)
 
             # Runs without an explicit size (including the empty run of an
             # empty paragraph) render at this size; size the line from it too.
@@ -1622,6 +1633,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 mark_distributed(block_fmt, algn)
             else:
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
+
+            apply_direction(block_fmt, para.rtl)
 
             # Line spacing & line spacing reduction (matching .vibeoffice default 1.2x factor)
             fallback_sz = (
@@ -2419,7 +2432,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
             block_fmt = block.blockFormat()
             block_fmt.setProperty(PROP_OUTLINE_LEVEL, new_level)
-            block_fmt.setLeftMargin(BODY_MARL[new_level])
+            set_start_margin(block_fmt, BODY_MARL[new_level], is_right_to_left(block_fmt))
             block_fmt.setTextIndent(BODY_INDENT[new_level])
 
             # Auto-update bullet character for the new level if char bullet is active
@@ -2475,6 +2488,16 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         else:
             fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
         cursor.mergeBlockFormat(fmt)
+        block = self.document().findBlock(cursor.selectionStart())
+        while block.isValid() and block.position() <= cursor.selectionEnd():
+            if is_right_to_left(block.blockFormat()):
+                own = block.blockFormat()
+                fix_alignment(own)
+                step = QTextCursor(block)
+                step.joinPreviousEditBlock()  # one step to undo, with the alignment
+                step.setBlockFormat(own)
+                step.endEditBlock()
+            block = block.next()
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
@@ -2492,20 +2515,21 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             level = clamp_outline_level(block.userState())
             fmt = QTextBlockFormat()
             fmt.setProperty(PROP_BULLET_TYPE, bu_code)
+            rtl = is_right_to_left(block.blockFormat())
             if bu_code == "char":
                 fmt.setProperty(PROP_BULLET_CHAR, char or BODY_BULLETS[level])
-                if block.blockFormat().leftMargin() <= 0.0:
-                    fmt.setLeftMargin(BODY_MARL[level])
+                if start_margin(block.blockFormat()) <= 0.0:
+                    set_start_margin(fmt, BODY_MARL[level], rtl)
                     fmt.setTextIndent(BODY_INDENT[level])
             elif bu_code in ("num", "auto"):
                 fmt.setProperty(PROP_BULLET_CHAR, "1.")
                 if not block.blockFormat().hasProperty(PROP_BULLET_SCHEME):
                     fmt.setProperty(PROP_BULLET_SCHEME, "arabicPeriod")
-                if block.blockFormat().leftMargin() <= 0.0:
-                    fmt.setLeftMargin(BODY_MARL[level])
+                if start_margin(block.blockFormat()) <= 0.0:
+                    set_start_margin(fmt, BODY_MARL[level], rtl)
                     fmt.setTextIndent(BODY_INDENT[level])
             else:
-                fmt.setLeftMargin(0.0)
+                set_start_margin(fmt, 0.0, rtl)
                 fmt.setTextIndent(0.0)
             QTextCursor(block).mergeBlockFormat(fmt)
             if block == end_block:
@@ -2636,7 +2660,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 if layout and layout.lineCount() > 0:
                     line0 = layout.lineAt(0)
                     bpos = layout.position()
-                    mar_l = bf.leftMargin()
+                    rtl = is_right_to_left(bf)
+                    mar_l = start_margin(bf)
                     indent = bf.textIndent()
                     px = max(0.0, mar_l + indent)
                     pw = max(14.0, mar_l - px)
@@ -2650,9 +2675,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     painter.save()
                     painter.setFont(font)
                     painter.setPen(color)
+                    side = Qt.AlignmentFlag.AlignLeft
+                    if rtl:
+                        px = doc.size().width() - px - pw
+                        side = Qt.AlignmentFlag.AlignRight
                     painter.drawText(
                         QRectF(px, py, pw, ph),
-                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        side | Qt.AlignmentFlag.AlignVCenter,
                         prefix,
                     )
                     painter.restore()

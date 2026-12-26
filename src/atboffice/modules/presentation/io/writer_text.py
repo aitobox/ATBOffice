@@ -262,6 +262,8 @@ def paragraph_to_xml(
     algn = props.get("algn", "l")
     if algn and algn != "l":
         p_attrs.append(f'algn="{algn}"')
+    if para.rtl is not None:
+        p_attrs.append(f'rtl="{int(para.rtl)}"')
     if "marL" in props:
         p_attrs.append(f'marL="{pt_to_emu(props["marL"])}"')
     if "indent" in props:

@@ -418,6 +418,22 @@ class Paragraph:
     end_props: dict[str, Any] = field(default_factory=dict)
 
     @property
+    def rtl(self) -> bool | None:
+        """Whether the paragraph runs right to left; None when the file leaves it open.
+
+        Kept in ``props["rtl"]``, so it goes wherever the paragraph's formatting goes.
+        """
+        value = self.props.get("rtl")
+        return None if value is None else bool(value)
+
+    @rtl.setter
+    def rtl(self, value: bool | None) -> None:
+        if value is None:
+            self.props.pop("rtl", None)
+        else:
+            self.props["rtl"] = bool(value)
+
+    @property
     def tab_stops(self) -> list[TabStop]:
         """The paragraph's own or inherited tab stops, kept in ``props["tabLst"]``."""
         stops = (TabStop.from_dict(d) for d in self.props.get("tabLst") or [])

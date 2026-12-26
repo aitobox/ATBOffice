@@ -100,6 +100,24 @@ def _tab_list(p_pr: ET.Element) -> list[dict[str, Any]] | None:
     return [stop.to_dict() for stop in found if stop is not None]
 
 
+_ON, _OFF = ("1", "true", "on"), ("0", "false", "off")
+
+
+def _direction(p_pr: ET.Element) -> bool | None:
+    """``rtl`` of a paragraph or list level; None when it is not said."""
+    value = _get_attr(p_pr, "rtl")
+    return True if value in _ON else False if value in _OFF else None
+
+
+def _inherit_direction(props: dict[str, Any], *levels: dict[str, Any]) -> None:
+    """Take ``rtl`` from the first of ``levels`` that says it.
+
+    Left to right is what a paragraph is without it, so only the other way is noted.
+    """
+    if "rtl" not in props and next((lv["rtl"] for lv in levels if "rtl" in lv), False):
+        props["rtl"] = True
+
+
 def _src_get(src: Any, key: str) -> Any:
     """Read a run property from a parsed Run or a style-level dict."""
     if src is None:
@@ -178,6 +196,9 @@ class PptxTextParserMixin:
             algn = _get_attr(lvl_elem, "algn")
             if algn:
                 props["algn"] = algn
+            rtl = _direction(lvl_elem)
+            if rtl is not None:
+                props["rtl"] = rtl
             mar_l = _get_attr(lvl_elem, "marL")
             if mar_l is not None:
                 props["marL"] = emu_to_pt(mar_l)
@@ -669,6 +690,8 @@ class PptxTextParserMixin:
                     # app's design default (a subtitle on a body layout is left-aligned)
                     p.props["algn"] = "l"
 
+            _inherit_direction(p.props, lp_props, mp_props, lvl_style)
+
             # Bullet
             if "bu" not in p.props:
                 if "bu" in lp_props:
@@ -825,6 +848,7 @@ class PptxTextParserMixin:
             font = base_s.get("font") or default_font
             color = base_s.get("color") or ("tx1" if not base_s.get("grad") else None)
 
+            _inherit_direction(p.props, base_s)
             for k in (
                 "algn",
                 "marL",
@@ -983,6 +1007,8 @@ class PptxTextParserMixin:
             )
             if lst_styles:
                 lvl_style = lst_styles.get(p.level) or lst_styles.get(0) or {}
+                if "rtl" in lvl_style:
+                    p.props.setdefault("rtl", lvl_style["rtl"])
                 for k in ("algn", "marL", "indent", "bu", "lnSpc", "spcBef", "spcAft"):
                     if k not in p.props and k in lvl_style:
                         p.props[k] = copy.deepcopy(lvl_style[k])
@@ -1038,6 +1064,7 @@ class PptxTextParserMixin:
         ln_spc = None
         spc_bef = None
         spc_aft = None
+        rtl_val: bool | None = None
 
         if p_pr is not None:
             lvl_val = _get_attr(p_pr, "lvl")
@@ -1048,6 +1075,7 @@ class PptxTextParserMixin:
                     level = 0
 
             algn_val = _get_attr(p_pr, "algn")
+            rtl_val = _direction(p_pr)
 
             mar_l_str = _get_attr(p_pr, "marL")
             if mar_l_str is not None:
@@ -1202,6 +1230,8 @@ class PptxTextParserMixin:
         props: dict[str, Any] = {}
         if algn_val:
             props["algn"] = algn_val
+        if rtl_val is not None:
+            props["rtl"] = rtl_val
         if mar_l_val is not None:
             props["marL"] = mar_l_val
         if indent_val is not None:
