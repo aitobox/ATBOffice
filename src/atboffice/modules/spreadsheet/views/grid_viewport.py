@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
@@ -58,6 +59,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
     SheetDataModel,
 )
+from atboffice.utils.font_registry import worksheet_family
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.views.editor_controller import (
@@ -87,6 +89,9 @@ logger = logging.getLogger(__name__)
 
 #: The diff engine shared with ``LedgerSession``; it holds no state.
 _RECORDER = SpreadsheetDiffRecorder()
+
+# Keystrokes closer together than this are one attempt to type into a cell.
+TYPING_PAUSE_S = 2.0
 
 
 class GridViewport(
@@ -185,6 +190,8 @@ class GridViewport(
         self.setAcceptDrops(True)
         self.viewport().setAcceptDrops(True)
         self._edit_depth = 0
+        # Where typing was last refused by protection, and when (see refuse_typing)
+        self._refused_typing: tuple[tuple[int, tuple[int, int]], float] | None = None
         self._dv_dropdown_rect: QRect | None = None
         self._format_painter_window: Any | None = None
         self._view_mode: str = "normal"  # "normal" | "page_break"
@@ -1196,7 +1203,7 @@ class GridViewport(
             if r.vert_align in ("subscript", "superscript"):
                 sz = max(1.0, sz * 0.7)
 
-            rf = QFont(fam, int(sz) if isinstance(sz, int) else round(sz))
+            rf = QFont(worksheet_family(fam), int(sz) if isinstance(sz, int) else round(sz))
             if isinstance(sz, float):
                 rf.setPointSizeF(sz * self._print_font_factor)
             rf.setBold(r.bold if r.bold is not None else cell.bold)
@@ -1463,7 +1470,7 @@ class GridViewport(
         if not (event.preeditString() or event.commitString()):
             super().inputMethodEvent(event)
             return
-        if self.guard_protect(cell_edit=True):
+        if self.refuse_typing():
             event.accept()
             return
         from atboffice.modules.spreadsheet.views.editor_controller import EditorMode
@@ -1599,15 +1606,12 @@ class GridViewport(
         if key == Qt.Key.Key_Delete:
             if self.editor_controller is not None and not self.editor_controller.is_active:
                 self.clear_contents()
-                wb = getattr(self, "workbook", None)
-                if wb is not None and hasattr(wb, "recalculate"):
-                    wb.recalculate()
                 self.viewport().update()
                 return
 
         if key == Qt.Key.Key_Backspace:
             if self.editor_controller is not None and not self.editor_controller.is_active:
-                if self.guard_protect(cell_edit=True):
+                if self.refuse_typing():
                     return
                 from atboffice.modules.spreadsheet.views.editor_controller import EditorMode
 
@@ -1629,7 +1633,7 @@ class GridViewport(
             )
         ):
             if self.editor_controller is not None and not self.editor_controller.is_active:
-                if self.guard_protect(cell_edit=True):
+                if self.refuse_typing():
                     return
                 from atboffice.modules.spreadsheet.views.editor_controller import EditorMode
 
@@ -1790,6 +1794,7 @@ class GridViewport(
         from atboffice.modules.spreadsheet.commands.protection import (
             PROTECTED_TITLE,
             protection_error,
+            refusal_text,
         )
 
         rects = None
@@ -1803,7 +1808,31 @@ class GridViewport(
         if error.detail.get("reason") == "sheet":
             QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
         else:
-            QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), error.message)
+            in_ribbon = getattr(self.window(), "is_ribbon_mode", None)
+            text = refusal_text(error, ribbon=bool(in_ribbon is not None and in_ribbon()))
+            QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), text)
+        return True
+
+    def refuse_typing(self, rects: list[tuple[int, int, int, int]] | None = None) -> bool:
+        """:meth:`guard_protect` for one keystroke: a word typed gets one warning, not many.
+
+        Keystrokes that follow a refused one in the same cell without a pause are
+        refused silently. ``rects`` are the cells typed into (the selection when None).
+        """
+        from atboffice.modules.spreadsheet.commands.protection import protection_error
+
+        if rects is None:
+            rects = [(rg.min_r, rg.min_c, rg.max_r, rg.max_c) for rg in self.selection.ranges]
+        if protection_error(self.model, None, rects) is None:
+            self._refused_typing = None
+            return False
+        where = (id(self.model), self.selection.active_cell)
+        last = self._refused_typing
+        if last is None or last[0] != where or time.monotonic() - last[1] > TYPING_PAUSE_S:
+            if not self.guard_protect(cell_edit=True):
+                return False  # the password of an edit range was given
+        # Counted from here, so the time the warning stayed open is not a pause.
+        self._refused_typing = (where, time.monotonic())
         return True
 
     def _open_edit_range(self, rects: list[tuple[int, int, int, int]]) -> bool:
@@ -1921,6 +1950,9 @@ class GridViewport(
 
         entry.setdefault("sheet", self.model)
         _RECORDER.compact(entry)
+        wb = self._resolve_workbook()
+        if wb is not None and hasattr(wb, "note_changes"):
+            wb.note_changes(getattr(entry["sheet"], "name", ""), _RECORDER.changed_cells(entry))
         self.history.record(
             entry_label(entry),
             lambda: self._apply_entry(entry, undo=True),
@@ -1997,6 +2029,18 @@ class GridViewport(
         elif getattr(self, "workbook", None) is not None and hasattr(self.workbook, "recalculate"):
             self.workbook.recalculate()
 
+    def _recalculate_after(self, cells: Iterable[tuple[int, int]]) -> None:
+        """Bring formulas up to date after ``cells`` of the shown sheet changed."""
+        wb = self._resolve_workbook()
+        if (
+            wb is not None
+            and hasattr(wb, "recalculate_cells")
+            and any(sh is self.model for sh in getattr(wb, "sheets", None) or ())
+        ):
+            wb.recalculate_cells(self.model.name, list(cells))
+        else:
+            self._recalculate()
+
     def _apply_entry(self, cmd: dict[str, Any], *, undo: bool) -> None:
         """Move the model to the ``before`` (undo) or ``after`` (redo) side of ``cmd``."""
         side = "before" if undo else "after"
@@ -2046,6 +2090,6 @@ class GridViewport(
         if cmd.get(f"{side}_sel"):
             self.selection.restore_snapshot(cmd[f"{side}_sel"])
         if cells:
-            self._recalculate()
+            self._recalculate_after(_RECORDER.changed_cells(cmd))
         self.mark_dirty()
         self.viewport().update()

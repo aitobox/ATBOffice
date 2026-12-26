@@ -110,9 +110,11 @@ class GridCellCommandsMixin:
         with self.undoable_edit("fill_down" if vertical else "fill_right", scope=[dest]):
             AutoFillEngine.auto_fill(self.model, src, dest, mode="copy", ctrl_pressed=False)
             self.mark_dirty()
-        wb = getattr(self, "workbook", None)
-        if wb is not None and hasattr(wb, "recalculate"):
-            wb.recalculate()
+        self._recalculate_after(
+            (r, c)
+            for r in range(dest.min_r, dest.max_r + 1)
+            for c in range(dest.min_c, dest.max_c + 1)
+        )
         self.viewport().update()
         return True
 
@@ -193,10 +195,7 @@ class GridCellCommandsMixin:
             }
         )
         self.mark_dirty()
-        if hasattr(self.model, "recalculate"):
-            self.model.recalculate()
-        elif hasattr(self, "workbook") and self.workbook and hasattr(self.workbook, "recalculate"):
-            self.workbook.recalculate()
+        self._recalculate_after(affected_coords)
         self.viewport().update()
 
     def structural_edit(

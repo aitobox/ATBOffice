@@ -14,9 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Long documents with many sections open much faster; a 338-page book takes 4 seconds instead of 30 (#1017).
 - **Quire (word processor)**: Comment balloons stand on a pale strip beside the page. Long comments are shortened so that all of them fit, with "..." where text is left out (#1021).
 - **Quire, Ledger and Lectern**: Flat bar and column charts keep the gap width and overlap of the file (#1020).
+- **Ledger (spreadsheets)**: Large workbooks full of formulas respond at once (Epic #1023, #1024). The first edit after opening a file, undo, redo, paste and fill recalculate only what depends on the cells they change. In a workbook with 118,000 formulas an edit takes under 0.1 seconds; it used to take minutes. Results stored in the file stay on show until something they depend on changes, unless the file asks for a full calculation.
+- **Ledger (spreadsheets)**: Commands a protected sheet does not allow are greyed out, according to the permissions the sheet was protected with (#1025).
+- **Quire, Ledger and Lectern**: Chart titles and legends without a colour of their own are black, and 3-D bar charts in perspective fill their chart area as in Excel (#1027).
+- **Quire, Ledger and Lectern**: Ribbon groups close up before any of them folds away. In Ledger, the Insert, AutoSum, Fill and Clear buttons on the Home tab show their names (#1028).
 
 ### Fixed
 - **Updates**: The update window no longer crashes the application now and then when an update fails or is cancelled, nor when Esc is pressed during a download; Esc cancels the download. Closing the window during a download no longer freezes it for five seconds.
+- **Ledger (spreadsheets)**: Formulas that use a defined name, a table column or a sheet name in different upper or lower case follow every edit, not only the first one (#1024).
+- **Ledger (spreadsheets)**: Typing into a protected cell shows the warning once instead of once per key, and in the Ribbon the warning points to Review > Unprotect Sheet (#1025).
+- **Ledger (spreadsheets)**: The vertical ruler of Page Layout view is no longer blank when the selected cell is on a page out of view (#1026).
+- **Ledger (spreadsheets)**: Text in a Chinese font that is not installed is shown in a serif face, as in Excel (#1028).
 - **Quire (word processor)**: Tab and Shift+Tab move between table cells again instead of leaving the document, also in nested tables (#1018).
 - **Quire and Lectern**: SmartArt text on shapes that lie on their side reads level and stays inside them (#1019).
 - **Quire (word processor)**: The space between Chinese characters and Latin text or digits is shown, dot leaders line up, thin character borders are grey, and the labels of Page Setup no longer show "&" (#1022).

@@ -8961,5 +8961,6 @@
   "Mark Entry...": "Eintrag festlegen...",
   "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "„{name}“ ist eine OpenDocument-Datei ({ext}), die ATBOffice noch nicht lesen kann. Speichern Sie sie in LibreOffice als .docx, .xlsx oder .pptx und öffnen Sie sie dann.",
   "“{name}” holds a {ext} document. Open it in {app}.": "„{name}“ enthält ein {ext}-Dokument. Öffnen Sie es in {app}.",
-  "The extension of “{name}” does not match its content. It was opened as {ext}.": "Die Erweiterung von „{name}“ passt nicht zum Inhalt. Die Datei wurde als {ext} geöffnet."
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "Die Erweiterung von „{name}“ passt nicht zum Inhalt. Die Datei wurde als {ext} geöffnet.",
+  "The cell or chart you are trying to change is protected and therefore read-only.\n\nTo modify a protected cell or chart, first remove protection using Review > Unprotect Sheet.": "Die Zelle oder das Diagramm, die bzw. das Sie ändern möchten, ist geschützt und daher schreibgeschützt.\n\nUm eine geschützte Zelle oder ein geschütztes Diagramm zu ändern, heben Sie zuerst den Schutz mit „Überarbeiten > Blattschutz aufheben“ auf."
 }

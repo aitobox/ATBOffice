@@ -574,9 +574,11 @@ class EditorController(QObject):
                     if cell.formula:
                         cell.formula = translate(cell.formula, rr - r, cc - c)
                     self.model.set_cell(rr, cc, cell)
-            wb = getattr(self.viewport, "workbook", None)
-            if wb is not None and hasattr(wb, "recalculate"):
-                wb.recalculate()
+            self.viewport._recalculate_after(
+                (rr, cc)
+                for rr in range(rng.min_r, rng.max_r + 1)
+                for cc in range(rng.min_c, rng.max_c + 1)
+            )
         self.viewport.viewport().update()
         return True
 
@@ -638,11 +640,20 @@ class EditorController(QObject):
                 sh.dirty = True
 
         after = {id(sh): (sh, src) for sh in group}
-        put(after)
-        history.record(safe_tr("编辑"), lambda: put(before), lambda: put(after))
         wb = getattr(self.viewport, "workbook", None)
-        if wb is not None and hasattr(wb, "recalculate"):
-            wb.recalculate()
+
+        def put_and_calculate(cells: dict[int, Any]) -> None:
+            put(cells)
+            if wb is not None and hasattr(wb, "recalculate_cells"):
+                for sh, _cell in cells.values():
+                    wb.recalculate_cells(sh.name, [(r, c)])
+
+        put_and_calculate(after)
+        history.record(
+            safe_tr("编辑"),
+            lambda: put_and_calculate(before),
+            lambda: put_and_calculate(after),
+        )
 
     def _place_cursor_in_empty_call(self, text: str) -> None:
         """Focus the editor with the cursor inside the first empty ``()``."""
@@ -1034,6 +1045,10 @@ class EditorController(QObject):
             return
         if not self.is_active:
             r, c = self.selection.active_cell
+            refuse = getattr(self.viewport, "refuse_typing", None)
+            if refuse is not None and refuse([(r, c, r, c)]):
+                self._update_formula_bar_from_model()
+                return
             self.begin_edit(r, c, mode=EditorMode.EDIT, initial_text=text, focus_in_cell=False)
             return
 

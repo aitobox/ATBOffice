@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray
-from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QGuiApplication
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetricsF, QGuiApplication
 
 from atboffice.utils.sfnt import COLLECTION, FontFormatError, rename_font
 
@@ -252,6 +252,7 @@ def _invalidate_font_caches() -> None:
     _AVAILABLE_FONT_FAMILIES = None
     _AVAILABLE_FONT_FAMILIES_LOWER = {}
     _FONT_FAMILY_MAP.clear()
+    _WORKSHEET_FAMILIES.clear()
     _TEXT_FAMILIES_CACHE.clear()
     _glyph_fallbacks = None
     _GLYPH_CACHE.clear()
@@ -838,6 +839,7 @@ _GENERIC_LATIN_FALLBACKS: tuple[str, ...] = (
 _AVAILABLE_FONT_FAMILIES: set[str] | None = None
 _AVAILABLE_FONT_FAMILIES_LOWER: dict[str, str] = {}
 _FONT_FAMILY_MAP: dict[str, str] = {}
+_WORKSHEET_FAMILIES: dict[str, str] = {}
 
 
 def _is_cjk_family_name(family: str) -> bool:
@@ -848,6 +850,40 @@ def _is_cjk_family_name(family: str) -> bool:
         or "\uf900" <= ch <= "\ufaff"
         for ch in family
     )
+
+
+# Parts of the names of Chinese faces without serifs: 黑体, 雅黑, 圆体, 等线...
+_CJK_SANS_NAME_PARTS = ("黑", "圆", "圓", "等线", "等線", "sans", "gothic")
+
+
+def worksheet_family(family: str) -> str:
+    """``family``, or 宋体 for a Chinese face this system neither has nor knows.
+
+    Excel shows such a face in SimSun, not in a sans face (#1028).
+    """
+    known = _WORKSHEET_FAMILIES.get(family)
+    if known is None:
+        known = "宋体" if _is_missing_chinese_face(family) else family
+        if QGuiApplication.instance() is not None:
+            _WORKSHEET_FAMILIES[family] = known
+    return known
+
+
+def _is_missing_chinese_face(family: str) -> bool:
+    if (
+        not any("\u3400" <= ch <= "\u9fff" for ch in family)
+        or family in SUBSTITUTES
+        or family in _CJK_FONT_FALLBACKS
+        or any(part in family.casefold() for part in _CJK_SANS_NAME_PARTS)
+        or (_EMBEDDED and embedded_family(family) is not None)
+        or QGuiApplication.instance() is None
+        or QFontDatabase.hasFamily(family)
+    ):
+        return False
+    # An installed face may be listed under its English name only; Qt still finds it.
+    # A missing one gets what any unknown name gets.
+    unknown = QFontInfo(QFont("atboffice no such face")).family()
+    return QFontInfo(QFont(family)).family() == unknown
 
 
 def resolve_font_family(family: str) -> str:

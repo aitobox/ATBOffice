@@ -8961,5 +8961,6 @@
   "Mark Entry...": "索引登録...",
   "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "「{name}」は OpenDocument ファイル ({ext}) で、ATBOffice ではまだ読み込めません。LibreOffice で .docx、.xlsx、または .pptx として保存してから開いてください。",
   "“{name}” holds a {ext} document. Open it in {app}.": "「{name}」の内容は {ext} 形式です。{app} で開いてください。",
-  "The extension of “{name}” does not match its content. It was opened as {ext}.": "「{name}」の拡張子は内容と一致しません。{ext} として開きました。"
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "「{name}」の拡張子は内容と一致しません。{ext} として開きました。",
+  "The cell or chart you are trying to change is protected and therefore read-only.\n\nTo modify a protected cell or chart, first remove protection using Review > Unprotect Sheet.": "変更しようとしているセルまたはグラフは保護されているため、読み取り専用となっています。\n\n保護されているセルまたはグラフを変更するには、[校閲] > [シート保護の解除] をクリックして保護を解除する必要があります。"
 }

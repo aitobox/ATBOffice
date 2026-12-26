@@ -139,6 +139,10 @@ def _label_gap(room: float, excel: float) -> float:
     return max(4.0, min(excel, room))
 
 
+#: Pixels between the edge of a turned bar chart and its title or legend.
+_TURNED_PAD = 6.0
+
+
 def _row_label_step(height: float, spacing: float) -> int:
     """Show every ``k``-th of the labels stacked ``spacing`` apart.
 
@@ -194,11 +198,16 @@ class ChartPainter:
         painter.drawRect(bounds)
 
         dark_bg = _is_dark_bg(chart.bg)
-        default_text_hex = "#E5E5E5" if dark_bg else "#333333"
+        # Text without a colour of its own is the theme's Text 1: black on white (#1027).
+        default_text_hex = "#E5E5E5" if dark_bg else "#000000"
 
         # 2. Inset padding
         pad = max(6.0, min(bounds.width(), bounds.height()) * 0.04)
-        rem_rect = bounds.adjusted(pad, pad, -pad, -pad)
+        perspective_bars = uses_true_perspective(chart)
+        # Excel keeps the title and legend of a turned chart close to the chart's edges
+        # and gives the room to the plot (#1027).
+        pad_y = min(pad, _TURNED_PAD) if perspective_bars else pad
+        rem_rect = bounds.adjusted(pad, pad_y, -pad, -pad_y)
 
         # 3. Title
         base_fsz = max(1.0, float(chart.fsz) if chart.fsz else 10.0)
@@ -240,7 +249,7 @@ class ChartPainter:
                 painter.setPen(QPen(title_color))
             painter.drawText(title_rect, int(Qt.AlignmentFlag.AlignCenter), "\n".join(lines))
 
-            rem_rect.setTop(rem_rect.top() + th + 6.0)
+            rem_rect.setTop(rem_rect.top() + th + 6.0 + (pad - pad_y))
 
         # 4. Legend items
         legend_items: list[tuple[str, QColor] | tuple[str, QColor, str]] = []
@@ -300,7 +309,6 @@ class ChartPainter:
             plot_area = QRectF(
                 plot_area.left(), plot_area.top(), plot_area.width(), plot_area.height() - table_h
             )
-        perspective_bars = uses_true_perspective(chart)
         if perspective_bars:
             plot_rect = cls._draw_perspective_bar_chart(painter, chart, plot_area)
         elif kind in cartesian_col_line:
@@ -739,7 +747,12 @@ class ChartPainter:
                 painter.drawLine(proj.at((x, 0.0, d)), proj.at((x, h, d)))
                 painter.drawLine(proj.at((x, h, 0.0)), proj.at((x, h, d)))
 
-        painter.setPen(QPen(axis_line_col, 1.0))
+        # The category axis, and its lines across the side of the box between categories
+        painter.setPen(QPen(axis_line_col.darker(150), 1.0))
+        for i in range(n_cats + 1):
+            y = h * i / n_cats
+            painter.drawLine(proj.at((0.0, y, 0.0)), proj.at((0.0, y, d)))
+        painter.setPen(QPen(axis_line_col, 2.0))
         painter.drawLine(proj.at((0.0, 0.0, 0.0)), proj.at((0.0, h, 0.0)))
 
         if not hide_val:

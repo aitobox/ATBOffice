@@ -918,14 +918,7 @@ class GridMouseMixin:
                     }
                 )
                 self.mark_dirty()
-                if hasattr(self.model, "recalculate"):
-                    self.model.recalculate()
-                elif (
-                    hasattr(self, "workbook")
-                    and self.workbook
-                    and hasattr(self.workbook, "recalculate")
-                ):
-                    self.workbook.recalculate()
+                self._recalculate_after(affected_coords)
             self._fill_start_src = None
             self._fill_preview_range = None
 

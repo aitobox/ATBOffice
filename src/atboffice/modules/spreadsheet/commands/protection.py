@@ -76,6 +76,12 @@ CELLS_PROTECTED_MESSAGE = (
     "若要修改受保护的单元格或图表，请先使用“撤消工作表保护”命令（在“工具”菜单的“保护”子菜单中）。"
 )
 
+#: The same, naming where the command is when the window shows the Ribbon.
+CELLS_PROTECTED_RIBBON_MESSAGE = (
+    "您试图更改的单元格或图表受保护，因而是只读的。\n\n"
+    "若要修改受保护的单元格或图表，请先使用“审阅 > 撤消工作表保护”命令。"
+)
+
 #: Shown when a locked workbook structure refuses a sheet edit.
 WORKBOOK_PROTECTED_MESSAGE = "工作簿有保护，不能更改。"
 
@@ -116,6 +122,21 @@ def protection_error(
     if permission:
         detail["permission"] = permission
     return ProtectedError(safe_tr(CELLS_PROTECTED_MESSAGE), detail=detail)
+
+
+def refusal_text(error: Any, *, ribbon: bool = False) -> str:
+    """What to tell the person about a refused edit, in the words of the menus they see.
+
+    ``error`` is a :class:`ProtectedError` or the error of a command result.
+    """
+    if ribbon and (error.detail or {}).get("reason") == "locked":
+        return safe_tr(CELLS_PROTECTED_RIBBON_MESSAGE)
+    return str(error.message)
+
+
+def permission_allowed(sheet: Any, permission: str | None) -> bool:
+    """Whether everyone may do ``permission`` on ``sheet``; None is never allowed when protected."""
+    return protection_error(sheet, permission) is None
 
 
 def _has_locked_cell(sheet: Any, rect: Rect) -> bool:

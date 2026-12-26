@@ -383,6 +383,9 @@ class SheetGeometry:
         """Calculate cumulative pixel Y offset for row target_r."""
         if not self.custom_row_heights and not self.hidden_rows:
             return target_r * self.default_row_height
+        if 0 <= target_r < len(self.custom_row_heights) + len(self.hidden_rows):
+            # Fewer rows before the target than rows of a height of their own.
+            return sum(map(self.row_size, range(target_r)))
 
         # Sparse calculation
         base = target_r * self.default_row_height
@@ -400,6 +403,9 @@ class SheetGeometry:
         """Calculate cumulative pixel X offset for column target_c."""
         if not self.custom_col_widths and not self.hidden_cols:
             return target_c * self.default_col_width
+        if 0 <= target_c < len(self.custom_col_widths) + len(self.hidden_cols):
+            # A file may give all 16,384 columns a width; only those before count.
+            return sum(map(self.col_size, range(target_c)))
 
         base = target_c * self.default_col_width
         diff = 0

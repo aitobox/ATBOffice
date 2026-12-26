@@ -8967,5 +8967,6 @@
   "Mark Entry...": "Пометить элемент...",
   "“{name}” is an OpenDocument file ({ext}), which ATBOffice cannot read yet. Save it as .docx, .xlsx or .pptx in LibreOffice, then open it.": "«{name}» — файл OpenDocument ({ext}), который ATBOffice пока не читает. Сохраните его в LibreOffice в формате .docx, .xlsx или .pptx, а затем откройте.",
   "“{name}” holds a {ext} document. Open it in {app}.": "«{name}» содержит документ {ext}. Откройте его в {app}.",
-  "The extension of “{name}” does not match its content. It was opened as {ext}.": "Расширение «{name}» не соответствует содержимому. Файл открыт как {ext}."
+  "The extension of “{name}” does not match its content. It was opened as {ext}.": "Расширение «{name}» не соответствует содержимому. Файл открыт как {ext}.",
+  "The cell or chart you are trying to change is protected and therefore read-only.\n\nTo modify a protected cell or chart, first remove protection using Review > Unprotect Sheet.": "Ячейка или диаграмма, которую вы пытаетесь изменить, защищена и доступна только для чтения.\n\nЧтобы изменить защищённую ячейку или диаграмму, сначала снимите защиту с помощью команды «Рецензирование > Снять защиту листа»."
 }

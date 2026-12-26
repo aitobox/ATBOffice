@@ -40,6 +40,7 @@ from atboffice.ui.shell.ledger_object_tools import (
     quick_layout_menu,
     table_styles_menu,
 )
+from atboffice.ui.shell.ledger_protection import track_format_widget
 from atboffice.ui.shell.ledger_ribbon_commands import (
     cell_styles_menu,
     open_function,
@@ -213,22 +214,24 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
     }
 
     def _font_combo(parent: QWidget) -> QWidget:
-        return make_mirrored_combo(
+        combo = make_mirrored_combo(
             getattr(window, "font_combo", None),
             window._apply_font_family,
             108,
             "字体",
             parent,
         )
+        return track_format_widget(window, combo)
 
     def _size_combo(parent: QWidget) -> QWidget:
-        return make_mirrored_combo(
+        combo = make_mirrored_combo(
             getattr(window, "size_combo", None),
             window._apply_font_size,
             42,
             "字号",
             parent,
         )
+        return track_format_widget(window, combo)
 
     def _zoom_combo(parent: QWidget) -> QWidget:
         return make_mirrored_combo(
@@ -248,17 +251,19 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             parent,
         )
         combo.setObjectName("Ledger_NumberFormatCombo")
-        return combo
+        return track_format_widget(window, combo)
 
     def _fill_color_btn(parent: QWidget) -> QWidget:
-        return make_ribbon_color_button(
+        button = make_ribbon_color_button(
             "fill", "#FFFF00", "填充颜色", window._apply_fill_color, parent
         )
+        return track_format_widget(window, button)
 
     def _font_color_btn(parent: QWidget) -> QWidget:
-        return make_ribbon_color_button(
+        button = make_ribbon_color_button(
             "font", "#FF0000", "字体颜色", window._apply_font_color, parent
         )
+        return track_format_widget(window, button)
 
     def _object_arrange_items() -> tuple[RibbonItemSpec | str, ...]:
         return (
@@ -507,7 +512,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="单元格",
                     en_label="Cells",
                     items=(
-                        "insertCellsMenu",
+                        RibbonItemSpec(cmd="insertCellsMenu", label="插入"),
                         "deleteCellsMenu",
                         RibbonItemSpec(cmd="format_cells", label="格式"),
                     ),
@@ -516,36 +521,27 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="编辑",
                     en_label="Editing",
                     items=(
+                        # Stacked with their names, as in Excel 2010 (#1028)
                         RibbonItemSpec(
-                            row=(
-                                RibbonItemSpec(
-                                    cmd="autoSum",
-                                    size="small",
-                                    label="求和",
-                                    split=True,
-                                    menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
-                                ),
-                                RibbonItemSpec(cmd="fillDown", size="small", label="填充"),
-                            )
+                            cmd="autoSum",
+                            label="求和",
+                            split=True,
+                            menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
                         ),
+                        RibbonItemSpec(cmd="fillDown", label="填充"),
                         RibbonItemSpec(
-                            row=(
-                                RibbonItemSpec(
-                                    label="清除",
-                                    icon="eraser",
-                                    size="small",
-                                    drop=True,
-                                    menu_builder=_menu_actions(
-                                        window,
-                                        (
-                                            "clearAll",
-                                            "clearFormats",
-                                            "clearContents",
-                                            "clearComments",
-                                        ),
-                                    ),
+                            label="清除",
+                            icon="eraser",
+                            drop=True,
+                            menu_builder=_menu_actions(
+                                window,
+                                (
+                                    "clearAll",
+                                    "clearFormats",
+                                    "clearContents",
+                                    "clearComments",
                                 ),
-                            )
+                            ),
                         ),
                         RibbonItemSpec(
                             label="排序和筛选",

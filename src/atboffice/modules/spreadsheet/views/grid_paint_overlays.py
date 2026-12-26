@@ -27,7 +27,7 @@ from PySide6.QtGui import (
     QRegion,
 )
 
-from atboffice.core.i18n import safe_tr
+from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
@@ -364,8 +364,11 @@ class GridOverlayPaintMixin:
                             int(align | Qt.AlignmentFlag.AlignVCenter),
                             header_footer.expand(section, number, len(pages), sheet_name),
                         )
-        # A page with nothing on it asks for data where its first cell is (#990).
+        # A page with nothing on it asks for data where its first cell is (#990), in the
+        # thin strokes Excel gives Chinese text beside a Latin default font (#1028).
         font.setPointSizeF(18.0)
+        if get_i18n_manager().current_locale == "zh-CN":
+            font.setFamily("宋体")
         painter.setFont(font)
         painter.setPen(QColor(current_theme_tokens(self).page_data_prompt))
         for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y):

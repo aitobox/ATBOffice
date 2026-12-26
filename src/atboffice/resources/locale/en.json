@@ -48622,5 +48622,10 @@
     "where": [
       "src/atboffice/ui/shell/base_window.py"
     ]
+  },
+  "The cell or chart you are trying to change is protected and therefore read-only.\n\nTo modify a protected cell or chart, first remove protection using Review > Unprotect Sheet.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/protection.py"
+    ]
   }
 }

@@ -104,6 +104,17 @@ def _table_box(table: Any) -> tuple[int, int, int, int]:
 
 def resolve(node: Any, ctx: EvalContext) -> Any:
     """Evaluate a StructuredRefNode to a Ref (or a single value / error)."""
+    box = resolve_box(node, ctx)
+    if not isinstance(box, tuple):
+        return box
+    ref = ctx.create_ref(*box)
+    if isinstance(ref, Ref) and ref.single:
+        return ctx.get_cell_value(box[0], ref.r1, ref.c1)
+    return ref
+
+
+def resolve_box(node: Any, ctx: EvalContext) -> Any:
+    """The cells a StructuredRefNode covers, ``(sheet, r1, c1, r2, c2)``, or an error."""
     found = find_table(ctx, node.table)
     if found is None:
         return REF
@@ -153,10 +164,7 @@ def resolve(node: Any, ctx: EvalContext) -> Any:
         rows = (min(p[0] for p in picks), max(p[1] for p in picks))
     if rows[1] < rows[0]:
         return REF
-    ref = ctx.create_ref(sheet.name, rows[0], c1 + col_a, rows[1], c1 + col_b)
-    if isinstance(ref, Ref) and ref.single:
-        return ctx.get_cell_value(sheet.name, ref.r1, ref.c1)
-    return ref
+    return sheet.name, rows[0], c1 + col_a, rows[1], c1 + col_b
 
 
 def implicit_intersection(value: Any, ctx: EvalContext) -> Any:

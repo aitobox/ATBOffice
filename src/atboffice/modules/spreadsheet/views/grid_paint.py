@@ -53,6 +53,7 @@ from atboffice.modules.spreadsheet.models.table_style import (
 )
 from atboffice.modules.spreadsheet.views.cf_icons import draw_icon, icon_size
 from atboffice.modules.spreadsheet.views.locale_dates import display_format
+from atboffice.utils.font_registry import worksheet_family
 
 if TYPE_CHECKING:
     pass
@@ -325,7 +326,7 @@ class GridPaintMixin:
             painter.restore()
 
     def _cell_font(self, family: str | None, size: float | None) -> QFont:
-        font = QFont(family or "Arial")
+        font = QFont(worksheet_family(family or "Arial"))
         font.setPointSizeF(float(size or 10) * self._print_font_factor)
         return font
 
@@ -1998,7 +1999,7 @@ class GridPaintMixin:
             if vert in ("subscript", "superscript"):
                 sz = max(1.0, sz * 0.7)
 
-            rf = QFont(fam, int(sz) if isinstance(sz, int) else round(sz))
+            rf = QFont(worksheet_family(fam), int(sz) if isinstance(sz, int) else round(sz))
             if isinstance(sz, float):
                 rf.setPointSizeF(sz * self._print_font_factor)
 
