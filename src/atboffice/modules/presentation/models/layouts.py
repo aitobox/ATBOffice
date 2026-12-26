@@ -253,6 +253,18 @@ def layout_frames(key: str, design: DesignTemplate) -> list[dict[str, Any]]:
     return [ttl, frame("body", 1, {"x": bx, "y": by, "w": bw, "h": bh})]
 
 
+def make_layout_placeholder(key: str, fr: dict[str, Any], design: DesignTemplate) -> Shape:
+    """:func:`make_placeholder` for a frame of layout ``key``, in that layout's text style."""
+    shape = make_placeholder(fr, design)
+    custom = design.custom_layout(key)
+    if custom is not None and shape.text is not None:
+        given = custom.prompts.get((fr["type"], fr.get("idx", 0)))
+        if given is not None:
+            shape.text.paragraphs = copy.deepcopy(given.paragraphs)
+            shape.text.prompt_run = copy.deepcopy(given.prompt_run)
+    return shape
+
+
 def make_placeholder(fr: dict[str, Any], design: DesignTemplate) -> Shape:
     """Create a Shape instance configured as a placeholder for the given frame and design."""
     ph_type = fr["type"]

@@ -13,7 +13,7 @@ from typing import Any
 from atboffice.modules.presentation.models.comment import Comment
 from atboffice.modules.presentation.models.custom_layouts import is_custom_key
 from atboffice.modules.presentation.models.designs import DesignTemplate
-from atboffice.modules.presentation.models.layouts import layout_frames, make_placeholder
+from atboffice.modules.presentation.models.layouts import layout_frames, make_layout_placeholder
 from atboffice.modules.presentation.models.shape import Fill, Shape
 
 #: Milliseconds each speed plays for, as PowerPoint times ``p:transition/@spd``.
@@ -370,7 +370,7 @@ def create_slide(
         design_id=design.id,
     )
     for fr in layout_frames(layout, design):
-        s.shapes.append(make_placeholder(fr, design))
+        s.shapes.append(make_layout_placeholder(layout, fr, design))
     adopt_layout(s, layout, design)
     return s
 

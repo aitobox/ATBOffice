@@ -18,7 +18,7 @@ from atboffice.modules.presentation.models.custom_layouts import (
 )
 from atboffice.modules.presentation.models.deck_lists import CustomShow, Section
 from atboffice.modules.presentation.models.designs import DesignTemplate, build_design
-from atboffice.modules.presentation.models.layouts import layout_frames, make_placeholder
+from atboffice.modules.presentation.models.layouts import layout_frames, make_layout_placeholder
 from atboffice.modules.presentation.models.shape import PlaceholderInfo, Shape
 from atboffice.modules.presentation.models.slide import Slide, adopt_layout, create_slide
 
@@ -427,7 +427,7 @@ class Presentation:
             )
 
             if matched and matched.type == "text":
-                fresh = make_placeholder(fr, design)
+                fresh = make_layout_placeholder(key, fr, design)
                 # Keep text paragraphs
                 if matched.text:
                     fresh.text.paragraphs = copy.deepcopy(matched.text.paragraphs)
@@ -443,7 +443,7 @@ class Presentation:
                     matched.h = float(fr["h"])
                 new_shapes.append(matched)
             else:
-                new_shapes.append(make_placeholder(fr, design))
+                new_shapes.append(make_layout_placeholder(key, fr, design))
 
         # Preserve unmapped user shapes (non-empty text, images, drawings)
         for s in old_shapes:

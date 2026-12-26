@@ -81,11 +81,13 @@ from atboffice.modules.presentation.models.presentation import (
 )
 from atboffice.modules.presentation.models.shape import (
     Fill,
+    PlaceholderInfo,
     Shape,
     ensure_unique_shape_ids,
     iter_shapes,
 )
 from atboffice.modules.presentation.models.slide import Slide
+from atboffice.modules.presentation.models.text import Paragraph, TextBody
 from atboffice.utils.embedded_fonts import EmbeddedFonts, FontSource
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import SourcePackage
@@ -324,6 +326,7 @@ class PptxReader(
             if info is None or any(p.type == "ctrTitle" for p in info.placeholders):
                 continue
             frames = []
+            prompts: dict[tuple[str, int], TextBody] = {}
             for ph in info.placeholders:
                 if ph.type in ("dt", "ftr", "sldNum"):
                     continue
@@ -337,6 +340,7 @@ class PptxReader(
                 if ph.text_body is not None and ph.text_body.vert not in (None, "horz"):
                     frame["vert"] = ph.text_body.vert
                 frames.append(frame)
+                prompts[(ph.type, ph.idx)] = self._empty_body(ph, info)
             layout = CustomLayout(
                 key=custom_layout_key(path),
                 name=info.name or Path(path).stem,
@@ -344,6 +348,7 @@ class PptxReader(
                 decorations=copy.deepcopy(info.decorations),
                 hides_master=not info.show_master,
                 bg=copy.deepcopy(info.bg),
+                prompts=prompts,
             )
             design.layouts.append(layout)
             pres.props.setdefault("_layout_parts", {})[layout.key] = {
@@ -352,6 +357,24 @@ class PptxReader(
                 "design": design.id,
                 "original": layout.to_dict(),
             }
+
+    def _empty_body(self, ph: PlaceholderTemplate, info: LayoutInfo) -> TextBody:
+        """The body of an empty placeholder as a slide of this layout would be read (#1033)."""
+        body = TextBody(paragraphs=[Paragraph(level=0)])
+        masters = info.master.placeholders if info.master else []
+        self._apply_placeholder_text_inheritance(
+            body,
+            PlaceholderInfo(type=ph.type, idx=ph.idx),
+            info,
+            ph,
+            self._match_master_ph(masters, ph.type),
+        )
+        run = body.prompt_run
+        if run is not None and info.master is not None:
+            fonts = (info.master.major_font, info.master.minor_font)
+            run.font = _theme_typeface(run.font, *fonts)
+            run.font_ea = _theme_typeface(run.font_ea, *fonts)
+        return body
 
     def _parse_show_settings(
         self, pres_part: str, pres_rels: list[Any], pres: Presentation

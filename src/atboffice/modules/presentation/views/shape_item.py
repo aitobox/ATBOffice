@@ -124,6 +124,9 @@ TABLE_GRIDLINE_COLOR = QColor(128, 128, 128)
 # Edit-view outline of an empty placeholder (original: 1px dashed rgba(90,90,90,.75)).
 PLACEHOLDER_OUTLINE_COLOR = QColor(90, 90, 90, 191)
 
+# The share of an empty placeholder's prompt an object has to cover to hide it.
+_HIDING_SHARE = 0.25
+
 # Placeholder types PROMPTS does not list fall back to the body prompt.
 _DEFAULT_PROMPT = "Click to add text"
 
@@ -988,8 +991,9 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _is_covered_by_content(self) -> bool:
         """True when an object stacked above (a chart, picture, table, ...) hides this one.
 
-        It counts once the object covers most of the placeholder or touches its prompt:
+        It counts once the object covers most of the placeholder or a good part of its prompt:
         the prompt and dashed frame would only show around it, or through it, as clutter.
+        PowerPoint keeps a prompt that an object only touches (#1033).
         """
         scene = self.scene()
         if scene is None:
@@ -1013,7 +1017,10 @@ class ShapeGraphicsItem(QGraphicsObject):
             if over.width() * over.height() >= 0.5 * area:
                 return True
             body = item.mapRectToScene(QRectF(0.0, 0.0, item.model.w, item.model.h))
-            if prompt is not None and not item.model.is_connector and body.intersects(prompt):
+            if prompt is None or item.model.is_connector:
+                continue
+            hit = body.intersected(prompt)
+            if hit.width() * hit.height() >= _HIDING_SHARE * prompt.width() * prompt.height():
                 return True
         return False
 
@@ -1031,7 +1038,33 @@ class ShapeGraphicsItem(QGraphicsObject):
         ph = self.model.placeholder
         prompt = build_prompt_body(self.model.text, ph.type if ph else None)
         if prompt is not None:
+            for run in (r for p in prompt.paragraphs for r in p.runs):
+                if run.color is None and run.grad is None:
+                    run.color = self._placeholder_text_color()
             self._paint_text(painter, w, h, text_body=prompt, use_autofit_cache=False)
+
+    def _placeholder_text_color(self) -> str:
+        """The colour the master gives text in a placeholder of this kind (#1033)."""
+        kind = self.model.placeholder.type if self.model.placeholder else ""
+        bucket = "title" if kind in ("title", "ctrTitle") else "body"
+        styles = getattr(self._design(), "text_styles", None) or {}
+        levels = styles.get(kind) or styles.get(bucket)
+        first: Any = None
+        if isinstance(levels, dict):
+            first = levels.get(0) or levels.get("0")
+        elif isinstance(levels, list) and levels:
+            first = levels[0]
+        if not isinstance(first, dict):
+            first = {"rPr": getattr(first, "r_pr", None)}
+        color = first.get("color") or (first.get("rPr") or {}).get("color")
+        return color if isinstance(color, str) and color else "tx1"
+
+    def light_placeholder_color(self) -> str | None:
+        """:meth:`_placeholder_text_color` where it is light, for a dark slide; else None."""
+        if self.model.placeholder is None:
+            return None
+        color = self._placeholder_text_color()
+        return color if self._resolve_color(color).lightness() > 128 else None
 
     def _paint_text(
         self,

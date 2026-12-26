@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import logging
 import math
@@ -1587,7 +1588,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             cursor.block().setUserState(level)
 
             # Runs
-            runs = para.runs if para.runs else [TextRun()]
+            runs = para.runs if para.runs else [self._starting_run(tb)]
             for run in runs:
                 char_fmt = QTextCharFormat()
                 family = run.font or "Tahoma"
@@ -1654,6 +1655,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         # Set caret at end
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.setTextCursor(cursor)
+
+    def _starting_run(self, text_body: TextBody) -> TextRun:
+        """The format typing starts in: an empty placeholder has the style of its prompt."""
+        prompt = text_body.prompt_run if text_body.is_empty() else None
+        if prompt is not None:
+            return dataclasses.replace(prompt, text="", field=None, link=None, math=None)
+        return TextRun(color=self.shape_item.light_placeholder_color())
 
     def to_text_body(self) -> TextBody:
         """Convert QTextDocument contents back to an ATBOffice TextBody model."""
