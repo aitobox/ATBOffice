@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import math
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
@@ -1599,9 +1599,6 @@ class GridViewport(
         if key == Qt.Key.Key_Delete:
             if self.editor_controller is not None and not self.editor_controller.is_active:
                 self.clear_contents()
-                wb = getattr(self, "workbook", None)
-                if wb is not None and hasattr(wb, "recalculate"):
-                    wb.recalculate()
                 self.viewport().update()
                 return
 
@@ -1997,6 +1994,18 @@ class GridViewport(
         elif getattr(self, "workbook", None) is not None and hasattr(self.workbook, "recalculate"):
             self.workbook.recalculate()
 
+    def _recalculate_after(self, cells: Iterable[tuple[int, int]]) -> None:
+        """Bring formulas up to date after ``cells`` of the shown sheet changed."""
+        wb = self._resolve_workbook()
+        if (
+            wb is not None
+            and hasattr(wb, "recalculate_cells")
+            and any(sh is self.model for sh in getattr(wb, "sheets", None) or ())
+        ):
+            wb.recalculate_cells(self.model.name, list(cells))
+        else:
+            self._recalculate()
+
     def _apply_entry(self, cmd: dict[str, Any], *, undo: bool) -> None:
         """Move the model to the ``before`` (undo) or ``after`` (redo) side of ``cmd``."""
         side = "before" if undo else "after"
@@ -2046,6 +2055,10 @@ class GridViewport(
         if cmd.get(f"{side}_sel"):
             self.selection.restore_snapshot(cmd[f"{side}_sel"])
         if cells:
-            self._recalculate()
+            old_geo, new_geo = cmd.get("before_geometry"), cmd.get("after_geometry")
+            if old_geo is not None and new_geo is not None and old_geo[2] != new_geo[2]:
+                self._recalculate()  # SUBTOTAL follows the hidden rows, wherever it is
+            else:
+                self._recalculate_after(_RECORDER.changed_cells(cmd))
         self.mark_dirty()
         self.viewport().update()

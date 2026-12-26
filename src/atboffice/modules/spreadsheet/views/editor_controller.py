@@ -574,9 +574,11 @@ class EditorController(QObject):
                     if cell.formula:
                         cell.formula = translate(cell.formula, rr - r, cc - c)
                     self.model.set_cell(rr, cc, cell)
-            wb = getattr(self.viewport, "workbook", None)
-            if wb is not None and hasattr(wb, "recalculate"):
-                wb.recalculate()
+            self.viewport._recalculate_after(
+                (rr, cc)
+                for rr in range(rng.min_r, rng.max_r + 1)
+                for cc in range(rng.min_c, rng.max_c + 1)
+            )
         self.viewport.viewport().update()
         return True
 

@@ -1,14 +1,13 @@
-# Epic #1016: Word vs. Quire Round 8
+# Epic #1023: Excel vs. Ledger Round 8
 
-**Branch:** `agent/epic-1016-word-craft-diff-r8` (base `main@eaf7c12`)
+**Branch:** `agent/epic-1023-excel-craft-diff-r8` (base `main@8ac1dad`)
 
 One branch, one PR; issue-scoped commits.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #1017 | Large CJK DOCX open and pagination | done: 30 s to 4 s; 338 pages (Word 347, LibreOffice 339); page 1 is empty in the file |
-| #1018 | Tab inside table cells | done |
-| #1019 | OMML braces, SmartArt trapezoid text | done |
-| #1020 | Embedded bar chart size and gap width | done |
-| #1021 | Comment balloons, Comment035 | done |
-| #1022 | complex2010, character border, Page Setup labels, `mmRecord` | done |
+| #1024 | Incremental recalculation, undo | done: synthetic 30k-formula book, first edit 73.7 s to 19 ms, undo 71 s to 5 ms; the issue's three workbooks are not in the repo |
+| #1025 | Protected-sheet warning, Ribbon state | pending |
+| #1026 | Page Layout vertical ruler, Row 19 | pending |
+| #1027 | 3D bar chart calibration | pending |
+| #1028 | Pivot header weight, column widths, Ribbon labels | pending |

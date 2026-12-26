@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import logging
 from collections import deque
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from functools import lru_cache
 from typing import Any
@@ -18,12 +19,16 @@ from atboffice.modules.spreadsheet.calc.parser import (
     _parse_body_cached,
 )
 from atboffice.modules.spreadsheet.calc.references import cell_name, walk
+from atboffice.modules.spreadsheet.calc.symbol_refs import SymbolResolver, symbol_signature
 from atboffice.modules.spreadsheet.calc.tokens import (
     AreaRefNode,
     ASTNode,
+    BinaryOpNode,
     CellRefNode,
     FunctionCallNode,
+    NameNode,
     SheetReference,
+    StructuredRefNode,
 )
 
 logger = logging.getLogger(__name__)
@@ -110,6 +115,7 @@ class RangeEntry:
     c2: int
     dependent: CellAddress
     dead: bool = False
+    soft: bool = False  # orders and dirties the dependent, but never closes a cycle
 
 
 @dataclass(slots=True)
@@ -128,6 +134,12 @@ class PrecedentsResult:
 
     refs: list[CellAddress | CellRange] = field(default_factory=list)
     volatile: bool = False
+    # Cells read beyond those written in the formula (SUMIF sizes its sum range).
+    soft_refs: list[CellAddress | CellRange] = field(default_factory=list)
+    # Defined names and table references: what they cover is up to the workbook.
+    symbols: list[ASTNode] = field(default_factory=list)
+    # Reads cells only evaluation can tell, as ``A1:INDEX(B:B,3)`` does.
+    opaque: bool = False
 
 
 @dataclass(slots=True)
@@ -151,14 +163,59 @@ class RecalcPlan:
     tolerance: float = 0.001
 
 
+# Functions whose third argument is read in the shape of the first.
+_SIZED_SUM_FUNCTIONS: frozenset[str] = frozenset({"SUMIF", "AVERAGEIF"})
+
+
+def _node_box(node: ASTNode) -> tuple[int, int, int, int] | None:
+    if isinstance(node, CellRefNode):
+        return node.r, node.c, node.r, node.c
+    if isinstance(node, AreaRefNode):
+        return (
+            min(node.r1, node.r2),
+            min(node.c1, node.c2),
+            max(node.r1, node.r2),
+            max(node.c1, node.c2),
+        )
+    return None
+
+
+def _sized_sum_range(node: FunctionCallNode, default_sheet: str) -> CellRange | None:
+    """The cells SUMIF really sums when its sum range is smaller than its criteria range."""
+    tested, summed = _node_box(node.args[0]), _node_box(node.args[2])
+    if tested is None or summed is None:
+        return None
+    r2 = summed[0] + tested[2] - tested[0]
+    c2 = summed[1] + tested[3] - tested[1]
+    if r2 <= summed[2] and c2 <= summed[3]:
+        return None
+    sheet = getattr(node.args[2], "sheet", None) or default_sheet
+    return CellRange(sheet, summed[0], summed[1], max(r2, summed[2]), max(c2, summed[3]))
+
+
 def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> PrecedentsResult:
     """Extract precedent cell/area references and volatility from an AST."""
     out = PrecedentsResult()
 
     def visitor(node: ASTNode) -> None:
         if isinstance(node, FunctionCallNode):
-            if node.name.upper() in VOLATILE_FUNCTIONS:
+            name = node.name.upper()
+            if name in VOLATILE_FUNCTIONS:
                 out.volatile = True
+            elif name in _SIZED_SUM_FUNCTIONS and len(node.args) >= 3:
+                sized = _sized_sum_range(node, default_sheet)
+                if sized is not None:
+                    out.soft_refs.append(sized)
+            elif name == "GETPIVOTDATA":
+                out.opaque = True  # names one cell of the report, reads the others
+        elif isinstance(node, BinaryOpNode):
+            if node.op == ":":
+                out.opaque = True
+        elif isinstance(node, NameNode):
+            if not node.param:
+                out.symbols.append(node)
+        elif isinstance(node, StructuredRefNode):
+            out.symbols.append(node)
         elif isinstance(node, CellRefNode):
             target_sheet = node.sheet or default_sheet
             out.refs.append(CellAddress(target_sheet, node.r, node.c))
@@ -184,22 +241,18 @@ def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> Precedent
     return out
 
 
-def _formula_precedents(
-    formula: str, default_sheet: str
-) -> tuple[tuple[CellAddress | CellRange, ...], bool]:
+def _formula_precedents(formula: str, default_sheet: str) -> PrecedentsResult:
     """Precedents and volatility of formula text on ``default_sheet``, kept per text.
 
-    Raises :class:`ParseError` like :func:`parse` for text that does not parse.
+    The result is shared: callers must not change it. Raises :class:`ParseError`
+    like :func:`parse` for text that does not parse.
     """
     return _body_precedents(_formula_body(formula), default_sheet)
 
 
 @lru_cache(maxsize=1 << 16)
-def _body_precedents(
-    body: str, default_sheet: str
-) -> tuple[tuple[CellAddress | CellRange, ...], bool]:
-    precs = extract_precedents(_parse_body_cached(body), default_sheet=default_sheet)
-    return tuple(precs.refs), precs.volatile
+def _body_precedents(body: str, default_sheet: str) -> PrecedentsResult:
+    return extract_precedents(_parse_body_cached(body), default_sheet=default_sheet)
 
 
 def _keeps_cached(cell: Any, result: Any) -> bool:
@@ -213,6 +266,35 @@ def _keeps_cached(cell: Any, result: Any) -> bool:
     if getattr(cell, "cached_value", None) is None:
         return False
     return "[" in (cell.formula or "") or to_error(result) == NAME
+
+
+# Up to this many changed cells are looked up one by one; more are joined into columns.
+_FEW_CHANGES = 64
+
+
+def _as_ranges(
+    changes: list[tuple[str, int, int]],
+) -> list[Change | CellAddress | tuple[str, int, int]]:
+    """``changes`` for :meth:`DependencyGraph.invalidate`, runs of cells joined when many.
+
+    Looking up one cell scans every range over its column, so a large paste would
+    scan them once per cell; a run of cells needs one scan.
+    """
+    if len(changes) <= _FEW_CHANGES:
+        return list(changes)
+    out: list[Change | CellAddress | tuple[str, int, int]] = []
+    run: list[int] | None = None
+    last: tuple[str, int] | None = None
+    for sheet, c, r in sorted({(sheet, c, r) for sheet, r, c in changes}):
+        if run is not None and last == (sheet, c) and r == run[1] + 1:
+            run[1] = r
+            continue
+        if run is not None and last is not None:
+            out.append(Change(last[0], range=CellRange(last[0], run[0], last[1], run[1], last[1])))
+        run, last = [r, r], (sheet, c)
+    if run is not None and last is not None:
+        out.append(Change(last[0], range=CellRange(last[0], run[0], last[1], run[1], last[1])))
+    return out
 
 
 class DependencyGraph:
@@ -256,7 +338,49 @@ class DependencyGraph:
         # Range entries registered per formula cell for cleanup
         self._node_range_entries: dict[CellAddress, list[RangeEntry]] = {}
 
+        # Formula cells that read a defined name or a table reference
+        self._symbolic_cells: set[CellAddress] = set()
+
+        # Dynamic arrays seen by evaluation: anchors that spill or show #SPILL!
+        self._array_cells: set[CellAddress] = set()
+
+        # Cells whose formula text did not parse when the workbook was registered
+        self._unparseable: list[Any] = []
+
+        # Set by bind_workbook: how names, tables and sheet names resolve
+        self._resolver: SymbolResolver | None = None
+        self._sheet_names: dict[str, str] = {}
+        self._symbol_signature: tuple[Any, ...] | None = None
+
         self._garbage_count = 0
+
+    def bind_workbook(self, workbook: Any) -> None:
+        """Resolve names, table references and sheet names against ``workbook`` as it is now."""
+        self._resolver = SymbolResolver(workbook)
+        self._symbol_signature = symbol_signature(workbook)
+        self._sheet_names = {
+            str(getattr(sh, "name", "")).lower(): getattr(sh, "name", "")
+            for sh in getattr(workbook, "sheets", None) or []
+        }
+
+    def symbols_changed(self, workbook: Any) -> bool:
+        """Whether a name or table was added, removed or redefined since the graph was built."""
+        return self._symbol_signature != symbol_signature(workbook)
+
+    def symbols_changed_since(self, signature: tuple[Any, ...]) -> bool:
+        """Whether the graph was built with other names or tables than ``signature`` holds."""
+        return self._symbol_signature != signature
+
+    def symbolic_cells(self) -> list[CellAddress]:
+        """Formula cells whose precedents depend on defined names or tables."""
+        return list(self._symbolic_cells)
+
+    def _on_known_sheet(self, ref: CellAddress | CellRange) -> CellAddress | CellRange:
+        """``ref`` with its sheet spelled as the workbook spells it (names ignore case)."""
+        name = self._sheet_names.get(ref.sheet.lower())
+        if name is None or name == ref.sheet:
+            return ref
+        return replace(ref, sheet=name)
 
     def set_cell_formula(
         self,
@@ -270,12 +394,21 @@ class DependencyGraph:
         self.remove_cell(sheet, r, c)
 
         if isinstance(formula, str):
-            refs, volatile = _formula_precedents(formula, sheet)
+            precs = _formula_precedents(formula, sheet)
         else:
             if formula is None:
                 return
             precs = extract_precedents(formula, default_sheet=sheet)
-            refs, volatile = tuple(precs.refs), precs.volatile
+        refs = [self._on_known_sheet(ref) for ref in precs.refs]
+        soft_refs = [self._on_known_sheet(ref) for ref in precs.soft_refs]
+        volatile = precs.volatile or precs.opaque
+        if precs.symbols:
+            self._symbolic_cells.add(addr)
+            if self._resolver is not None:
+                for symbol in precs.symbols:
+                    boxes, complete = self._resolver.resolve(symbol, sheet, r, c)
+                    soft_refs.extend(self._on_known_sheet(CellRange(*box)) for box in boxes)
+                    volatile = volatile or not complete
 
         self._formula_cells.add(addr)
         self._precedents[addr] = set(refs)
@@ -292,27 +425,36 @@ class DependencyGraph:
                 self._cell_dependents[ref].add(addr)
                 self._direct_precedents[addr].add(ref)
             elif isinstance(ref, CellRange):
-                entry = RangeEntry(
-                    sheet=ref.sheet,
-                    r1=ref.r1,
-                    c1=ref.c1,
-                    r2=ref.r2,
-                    c2=ref.c2,
-                    dependent=addr,
-                )
-                self._node_range_entries[addr].append(entry)
-                width = ref.c2 - ref.c1
-                if width > 24:
-                    if ref.sheet not in self._wide_buckets:
-                        self._wide_buckets[ref.sheet] = []
-                    self._wide_buckets[ref.sheet].append(entry)
-                else:
-                    if ref.sheet not in self._col_buckets:
-                        self._col_buckets[ref.sheet] = {}
-                    for col in range(ref.c1, ref.c2 + 1):
-                        if col not in self._col_buckets[ref.sheet]:
-                            self._col_buckets[ref.sheet][col] = []
-                        self._col_buckets[ref.sheet][col].append(entry)
+                self._add_range(addr, ref)
+        for ref in soft_refs:
+            if isinstance(ref, CellAddress):
+                ref = CellRange(ref.sheet, ref.r, ref.c, ref.r, ref.c)
+            self._add_range(addr, ref, soft=True)
+
+    def _add_range(self, addr: CellAddress, ref: CellRange, soft: bool = False) -> None:
+        """Index ``addr`` as a reader of every cell in ``ref``."""
+        entry = RangeEntry(
+            sheet=ref.sheet,
+            r1=ref.r1,
+            c1=ref.c1,
+            r2=ref.r2,
+            c2=ref.c2,
+            dependent=addr,
+            soft=soft,
+        )
+        self._node_range_entries[addr].append(entry)
+        width = ref.c2 - ref.c1
+        if width > 24:
+            if ref.sheet not in self._wide_buckets:
+                self._wide_buckets[ref.sheet] = []
+            self._wide_buckets[ref.sheet].append(entry)
+        else:
+            if ref.sheet not in self._col_buckets:
+                self._col_buckets[ref.sheet] = {}
+            for col in range(ref.c1, ref.c2 + 1):
+                if col not in self._col_buckets[ref.sheet]:
+                    self._col_buckets[ref.sheet][col] = []
+                self._col_buckets[ref.sheet][col].append(entry)
 
     def remove_cell(self, sheet: str, r: int, c: int) -> None:
         """Remove a formula cell and unregister all its dependencies."""
@@ -322,6 +464,8 @@ class DependencyGraph:
 
         self._formula_cells.remove(addr)
         self._volatile_cells.discard(addr)
+        self._symbolic_cells.discard(addr)
+        self._array_cells.discard(addr)
 
         # Remove from precedents
         old_precs = self._precedents.pop(addr, set())
@@ -350,6 +494,9 @@ class DependencyGraph:
         self._col_buckets.clear()
         self._wide_buckets.clear()
         self._volatile_cells.clear()
+        self._symbolic_cells.clear()
+        self._array_cells.clear()
+        self._unparseable.clear()
         self._node_range_entries.clear()
         self._garbage_count = 0
 
@@ -366,8 +513,12 @@ class DependencyGraph:
             self._wide_buckets[sheet] = [e for e in entries if not e.dead]
         self._garbage_count = 0
 
-    def get_dependents(self, sheet: str, r: int, c: int) -> set[CellAddress]:
-        """Query all formula cells that depend on the given coordinate."""
+    def get_dependents(self, sheet: str, r: int, c: int, *, soft: bool = True) -> set[CellAddress]:
+        """Query all formula cells that depend on the given coordinate.
+
+        ``soft`` includes those that read it through a name, a table reference or
+        an implied range rather than through a reference written in the formula.
+        """
         addr = CellAddress(sheet, r, c)
         dependents: set[CellAddress] = set()
 
@@ -380,13 +531,18 @@ class DependencyGraph:
             col_list = self._col_buckets[sheet].get(c)
             if col_list:
                 for entry in col_list:
-                    if not entry.dead and entry.r1 <= r <= entry.r2:
+                    if not entry.dead and entry.r1 <= r <= entry.r2 and (soft or not entry.soft):
                         dependents.add(entry.dependent)
 
         # Wide bucket range dependents
         if sheet in self._wide_buckets:
             for entry in self._wide_buckets[sheet]:
-                if not entry.dead and entry.r1 <= r <= entry.r2 and entry.c1 <= c <= entry.c2:
+                if (
+                    not entry.dead
+                    and entry.r1 <= r <= entry.r2
+                    and entry.c1 <= c <= entry.c2
+                    and (soft or not entry.soft)
+                ):
                     dependents.add(entry.dependent)
 
         return dependents
@@ -470,6 +626,16 @@ class DependencyGraph:
             elif isinstance(item, Change):
                 if item.range is not None:
                     rng = item.range
+                    if (rng.r2 - rng.r1 + 1) * (rng.c2 - rng.c1 + 1) <= len(self._formula_cells):
+                        for r in range(rng.r1, rng.r2 + 1):
+                            for c in range(rng.c1, rng.c2 + 1):
+                                addr = CellAddress(rng.sheet, r, c)
+                                if addr in self._formula_cells:
+                                    push(addr)
+                    else:
+                        for addr in self._formula_cells:
+                            if rng.contains(addr.sheet, addr.r, addr.c):
+                                push(addr)
                     for dep in self.get_range_dependents(rng):
                         push(dep)
                 elif item.r is not None and item.c is not None:
@@ -510,7 +676,7 @@ class DependencyGraph:
             colors[root] = Color.GRAY
             on_stack[root] = 0
             stack.append(root)
-            frames = [(root, iter(self.get_dependents(root.sheet, root.r, root.c)))]
+            frames = [(root, iter(self.get_dependents(root.sheet, root.r, root.c, soft=False)))]
             while frames:
                 u, deps = frames[-1]
                 descended = False
@@ -532,7 +698,8 @@ class DependencyGraph:
                         colors[v] = Color.GRAY
                         on_stack[v] = len(stack)
                         stack.append(v)
-                        frames.append((v, iter(self.get_dependents(v.sheet, v.r, v.c))))
+                        deps_of_v = self.get_dependents(v.sheet, v.r, v.c, soft=False)
+                        frames.append((v, iter(deps_of_v)))
                         descended = True
                         break
                 if not descended:
@@ -611,6 +778,35 @@ class DependencyGraph:
             tolerance=self.tolerance,
         )
 
+    def register_workbook(self, workbook: Any) -> Iterator[int]:
+        """Replace the graph with the formulas of ``workbook``, without evaluating any.
+
+        Yields the number of formulas registered so far after each one, so that a
+        caller can spread a large workbook over several turns of its event loop.
+        """
+        arrays = set(self._array_cells)
+        self.clear()
+        self.bind_workbook(workbook)
+        done = 0
+        for sh in getattr(workbook, "sheets", []):
+            sh_name = getattr(sh, "name", "Sheet1")
+            for (r, c), cell in list(getattr(sh, "cells", {}).items()):
+                formula = getattr(cell, "formula", None)
+                if not formula:
+                    continue
+                try:
+                    self.set_cell_formula(sh_name, r, c, formula)
+                    addr = CellAddress(sh_name, r, c)
+                    if addr in arrays:
+                        self._array_cells.add(addr)  # still spills; nothing was evaluated
+                except ParseError:
+                    logger.warning(
+                        "Skipping unparseable formula at %s!(%d,%d): %r", sh_name, r, c, formula
+                    )
+                    self._unparseable.append(cell)
+                done += 1
+                yield done
+
     def recalculate(
         self,
         workbook: Any,
@@ -625,26 +821,11 @@ class DependencyGraph:
             ctx.workbook = workbook
 
         # 1. Clear existing formula registrations and rebuild from workbook
-        self.clear()
-        sheets = getattr(workbook, "sheets", [])
-        for sh in sheets:
-            sh_name = getattr(sh, "name", "Sheet1")
-            cells_dict = getattr(sh, "cells", {})
-            for (r, c), cell in cells_dict.items():
-                formula = getattr(cell, "formula", None)
-                if formula:
-                    try:
-                        self.set_cell_formula(sh_name, r, c, formula)
-                    except ParseError:
-                        logger.warning(
-                            "Skipping unparseable formula at %s!(%d,%d): %r",
-                            sh_name,
-                            r,
-                            c,
-                            formula,
-                        )
-                        if getattr(cell, "value", None) is None:
-                            cell.value = "#VALUE!"
+        for _ in self.register_workbook(workbook):
+            pass
+        for cell in self._unparseable:
+            if getattr(cell, "value", None) is None:
+                cell.value = "#VALUE!"
 
         # 2. Cycle detection across all registered formula cells
         cycle_report = self.detect_cycles()
@@ -717,8 +898,9 @@ class DependencyGraph:
         self, eval_order: list[CellAddress], workbook: Any, ctx: Any, apply_spill: Any
     ) -> bool:
         """Evaluate cells in order; returns True when any dynamic-array spill changed."""
-        from atboffice.modules.spreadsheet.calc.errors import VALUE, is_error
+        from atboffice.modules.spreadsheet.calc.errors import SPILL, VALUE, is_error
         from atboffice.modules.spreadsheet.calc.evaluator import evaluate
+        from atboffice.modules.spreadsheet.calc.grid_spill import spills
 
         spill_moved = False
         for addr in eval_order:
@@ -747,11 +929,42 @@ class DependencyGraph:
                         cell.value = cell.cached_value
                     else:
                         cell.value, moved = apply_spill(sh, addr.r, addr.c, res)
+                        if cell.value == SPILL or (addr.r, addr.c) in spills(sh):
+                            self._array_cells.add(addr)
                         if cell.value is None or cell.value == "":
                             cell.cached_value = None  # must not stand in for an empty result
                         spill_moved = spill_moved or moved
 
         return spill_moved
+
+    def _arrays_touched(
+        self, changes: list[tuple[str, int, int]], workbook: Any
+    ) -> list[CellAddress]:
+        """Dynamic arrays to spill again: typed over by ``changes``, or blocked until now."""
+        from atboffice.modules.spreadsheet.calc.errors import SPILL
+        from atboffice.modules.spreadsheet.calc.grid_spill import spills
+
+        out: list[CellAddress] = []
+        if not self._array_cells:
+            return out
+        touched = {sheet for sheet, _, _ in changes}
+        for addr in self._array_cells:
+            if addr.sheet not in touched:
+                continue
+            sh = workbook.get_sheet_by_name(addr.sheet)
+            cell = sh.get_cell(addr.r, addr.c) if sh is not None else None
+            if cell is None:
+                continue
+            rect = spills(sh).get((addr.r, addr.c))
+            if cell.value == SPILL or (
+                rect is not None
+                and any(
+                    sheet == addr.sheet and addr.r <= r <= rect[0] and addr.c <= c <= rect[1]
+                    for sheet, r, c in changes
+                )
+            ):
+                out.append(addr)
+        return out
 
     def recalculate_cell(
         self,
@@ -793,7 +1006,9 @@ class DependencyGraph:
                 self.remove_cell(sheet, r, c)
                 cell.value = "#VALUE!"
 
-        plan = self.get_recalc_plan(list(changes))
+        plan = self.get_recalc_plan(
+            [*_as_ranges(changes), *self._arrays_touched(changes, workbook)]
+        )
         if plan.cycle_report.circular_cells and self.iterative_enabled:
             plan.cycle_report = self.recalculate(workbook, ctx)  # iterate the cycle
             return plan

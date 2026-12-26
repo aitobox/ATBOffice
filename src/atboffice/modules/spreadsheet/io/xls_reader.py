@@ -620,4 +620,5 @@ def read_xls(
     if progress_callback:
         progress_callback(num_sheets, num_sheets)
 
+    wb.adopt_stored_values()
     return wb

@@ -104,7 +104,7 @@ class GridDataMixin:
                 if hasattr(self, "undoable_edit"):
                     with self.undoable_edit("edit"):
                         self.model.set_cell_value(ar, ac, val)
-                        self._recalculate_workbook()
+                        self._recalculate_after([(ar, ac)])
                 else:
                     self.model.set_cell_value(ar, ac, val)
                 if (

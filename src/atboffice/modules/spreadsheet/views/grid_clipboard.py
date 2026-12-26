@@ -299,8 +299,11 @@ class GridClipboardMixin:
             self._paste_clipboard_image()
             return
         before_state = self._snapshot_state()
+        corners: list[tuple[int, int]] = []
+        pasted: list[tuple[int, int]] = []  # offsets written in each tile
         if clip:
             cells_data = clip.get("cells", {})
+            pasted = list(cells_data)
             src_range = clip.get("range")
             corners = self._paste_tiles(clip.get("h", 1), clip.get("w", 1))
             for ar, ac in corners:
@@ -321,6 +324,7 @@ class GridClipboardMixin:
             rows = parse_tsv(text)
             h = len(rows)
             w = max((len(r) for r in rows), default=1)
+            pasted = [(dr, dc) for dr, fields in enumerate(rows) for dc in range(len(fields))]
             corners = self._paste_tiles(h, w)
             for ar, ac in corners:
                 for dr, fields in enumerate(rows):
@@ -334,7 +338,7 @@ class GridClipboardMixin:
                         if val is None and cell == CellData():
                             self.model.cells.pop((ar + dr, ac + dc), None)
             self._select_pasted(corners, h, w)
-        self._recalculate_workbook()
+        self._recalculate_after((ar + dr, ac + dc) for ar, ac in corners for dr, dc in pasted)
         self._commit_undo(before_state, action="paste")
 
     def _select_pasted(self, corners: list[tuple[int, int]], h: int, w: int) -> None:

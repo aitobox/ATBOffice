@@ -49,6 +49,11 @@ def read(workbook: Any) -> list[DefinedName]:
     return [DefinedName(n, r, ls, dict(a)) for n, r, ls, a in _parse(xml)]
 
 
+def signature(workbook: Any) -> str:
+    """The names as stored: equal for as long as no name is added, removed or edited."""
+    return (getattr(workbook, "extra", None) or {}).get(_KEY) or ""
+
+
 @functools.lru_cache(maxsize=32)
 def _parse(xml: str) -> tuple[tuple[str, str, int | None, tuple[tuple[str, str], ...]], ...]:
     try:

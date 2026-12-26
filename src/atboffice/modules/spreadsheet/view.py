@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from atboffice.core.diagnostics import record_action
@@ -27,6 +27,10 @@ from atboffice.modules.spreadsheet.views.object_layer import (
     SpreadsheetObjectLayer,
 )
 from atboffice.modules.spreadsheet.views.sheet_tab_bar import SheetTabBar
+
+# A large workbook's dependency graph is built in slices this long, this far apart.
+_PREPARE_SLICE_S = 0.012
+_PREPARE_PAUSE_MS = 5
 
 
 class SpreadsheetView(QWidget):
@@ -253,6 +257,17 @@ class SpreadsheetView(QWidget):
         self._workbook.sheet_removed.connect(self._on_sheet_removed)
         self._on_active_sheet_changed(self._workbook.active_sheet_index)
         self.workbook_changed.emit(value)
+        self._prepare_recalculation()
+
+    def _prepare_recalculation(self) -> None:
+        """Build a just-opened workbook's dependency graph while the window is idle.
+
+        The first edit then costs what it changes. An edit made before this is done
+        finishes the graph itself.
+        """
+        if self._workbook.prepare_recalculation(_PREPARE_SLICE_S):
+            return
+        QTimer.singleShot(_PREPARE_PAUSE_MS, self, self._prepare_recalculation)
 
     @property
     def model(self) -> SheetDataModel:

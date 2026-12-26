@@ -65,6 +65,10 @@ class WorkbookModel(QObject):
         # reused by recalculate_cells while the sheet list and names are unchanged.
         self._graph: Any = None
         self._graph_sheets: list[tuple[int, str]] = []
+        # Values as the file stored them: the sheets and symbols they were calculated
+        # for (None once anything else calculated), and a graph being built for them.
+        self._stored_values: tuple[Any, Any] | None = None
+        self._graph_build: tuple[Any, Any] | None = None
 
         if sheets:
             for s in sheets:
@@ -85,8 +89,8 @@ class WorkbookModel(QObject):
         for key, value in self.__dict__.items():
             if isinstance(value, SignalInstance):
                 continue  # PySide caches bound signals here; the clone has its own.
-            if key == "_graph":
-                clone._graph = None
+            if key in ("_graph", "_graph_build", "_stored_values"):
+                clone.__dict__[key] = None  # they belong to this workbook's sheets
                 continue
             clone.__dict__[key] = copy.deepcopy(value, memo)
         return clone
@@ -296,9 +300,11 @@ class WorkbookModel(QObject):
         from atboffice.modules.spreadsheet.calc.dag import DependencyGraph
 
         if self.manual_calc and not force:
+            self._stored_values = self._graph_build = None  # something changed uncalculated
             return None
         enabled, count, delta = self.iteration_settings()
         graph = DependencyGraph(iterative_enabled=enabled, max_iterations=count, tolerance=delta)
+        self._stored_values = self._graph_build = None
         result = graph.recalculate(self)
         self._note_cycles(result, iterating=enabled)
         self._graph = graph
@@ -309,17 +315,78 @@ class WorkbookModel(QObject):
         sync_range_charts(self)
         return result
 
+    def adopt_stored_values(self) -> None:
+        """Trust the formula results just read from a file, as Excel does on open.
+
+        The first edit then recalculates only what depends on it, instead of the
+        whole workbook. A file that asks for a full calculation gets one.
+        """
+        from atboffice.modules.spreadsheet.calc.symbol_refs import symbol_signature
+
+        calc = self.extra.get("calc_pr") or {}
+        self._graph = self._graph_build = self._stored_values = None
+        if str(calc.get("fullCalcOnLoad", "0")).lower() not in ("1", "true"):
+            self._stored_values = (self._sheet_signature(), symbol_signature(self))
+
+    def prepare_recalculation(self, budget: float | None = None) -> bool:
+        """Build the dependency graph behind stored values; True when nothing is left to do.
+
+        ``budget`` limits the work to about that many seconds, so a window can
+        prepare a large workbook while it is idle. The next call carries on.
+        """
+        import time
+
+        from atboffice.modules.spreadsheet.calc.dag import DependencyGraph
+
+        if self._stored_values is None or self._graph is not None:
+            return True
+        if self._stored_values[0] != self._sheet_signature():
+            self._stored_values = self._graph_build = None
+            return True
+        if self._graph_build is None:
+            enabled, count, delta = self.iteration_settings()
+            graph = DependencyGraph(
+                iterative_enabled=enabled, max_iterations=count, tolerance=delta
+            )
+            self._graph_build = (graph, graph.register_workbook(self))
+        graph, steps = self._graph_build
+        deadline = None if budget is None else time.perf_counter() + budget
+        for done in steps:
+            if deadline is not None and done % 16 == 0 and time.perf_counter() >= deadline:
+                return False
+        self._graph, self._graph_sheets = graph, self._stored_values[0]
+        self._graph_build = None
+        return True
+
     def recalculate_cells(self, sheet_name: str, cells: Iterable[tuple[int, int]]) -> Any:
         """Recalculate after editing ``cells`` of one sheet: only their dependents.
 
-        Falls back to a full recalculation when no graph has been built yet.
-        Structural changes (rows, columns, sheets) must call :meth:`recalculate`.
+        Falls back to a full recalculation when no graph has been built yet and the
+        values are not those stored in the file. Structural changes (rows, columns,
+        sheets) must call :meth:`recalculate`.
         """
         if self.manual_calc:
+            self._stored_values = self._graph_build = None  # this edit stays uncalculated
             return None
+        self.prepare_recalculation()
         if self._graph is None or self._graph_sheets != self._sheet_signature():
             return self.recalculate()
         changes = [(sheet_name, r, c) for r, c in cells]
+        stored, self._stored_values = self._stored_values, None
+        if stored is not None:
+            # First calculation since the file was read: results it did not store are due.
+            changes += [
+                (sh.name, r, c)
+                for sh in self._sheets
+                for (r, c), cell in sh.cells.items()
+                if cell.formula and cell.value is None
+            ]
+        if self._graph.symbols_changed(self) or (
+            stored is not None and self._graph.symbols_changed_since(stored[1])
+        ):
+            for _ in self._graph.register_workbook(self):
+                pass
+            changes += [(a.sheet, a.r, a.c) for a in self._graph.symbolic_cells()]
         plan = self._graph.recalculate_cells(changes, self)
         self._note_cycles(
             getattr(plan, "cycle_report", None), iterating=self._graph.iterative_enabled
