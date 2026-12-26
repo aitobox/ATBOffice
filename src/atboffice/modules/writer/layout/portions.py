@@ -722,8 +722,14 @@ def map_symbol_char(ch: str, font: str = "") -> str:
             "\uf0fc": "✓",
             "\uf0d8": "➢",
             "\uf0a7": "▪",
+            "\uf049": "✋",
             "\uf04a": "☺",
-            "\uf049": "☹",
+            "\uf04b": "😐",
+            "\uf04c": "☹",
+            "I": "✋",
+            "J": "☺",
+            "K": "😐",
+            "L": "☹",
             "\uf0b2": "✧",
         }
         if ch in w_map:
@@ -761,8 +767,10 @@ def map_symbol_char(ch: str, font: str = "") -> str:
             "\uf0d8": "➢",
             "\uf0a7": "▪",
             "\uf0b7": "•",
+            "\uf049": "✋",
             "\uf04a": "☺",
-            "\uf049": "☹",
+            "\uf04b": "😐",
+            "\uf04c": "☹",
             "\uf0b2": "✧",
         }
         return p_map.get(ch, "•")
