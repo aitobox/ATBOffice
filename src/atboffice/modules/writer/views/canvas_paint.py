@@ -72,7 +72,12 @@ from atboffice.modules.writer.views.line_geometry import (
     LineVisualGeometry,
     trim_trailing_blanks,
 )
-from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
+from atboffice.modules.writer.views.paragraph_frame import (
+    FrameEntry,
+    frame_shadows,
+    paragraph_frame_ops,
+    shadow_strips,
+)
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import (
     document_font_design,
@@ -917,6 +922,12 @@ class CanvasPaintMixin:
     ) -> None:
         """Paint paragraph shading and borders (w:pBdr) behind a run of fragments."""
         left, top = page_rect.left(), page_rect.top()
+        px = self.pt_to_px(1.0)
+
+        def painted_width(border: Any) -> float:
+            pen = self._get_border_pen(border, self._zoom)
+            return pen.widthF() / px if pen is not None else 0.0
+
         for run in self._paragraph_frame_runs(fragments, x_pt, width_pt, y_pt):
             fills, lines = paragraph_frame_ops(run)
             for f in fills:
@@ -928,6 +939,10 @@ class CanvasPaintMixin:
                         self.pt_to_px(f.h),
                     ),
                     self._resolve_color(f.color),
+                )
+            for x, y, w, h in frame_shadows(lines, painted_width):
+                painter.fillRect(
+                    QRectF(left + x * px, top + y * px, w * px, h * px), Qt.GlobalColor.black
                 )
             for ln in lines:
                 pen = self._get_border_pen(ln.border, self._zoom)
@@ -1376,10 +1391,7 @@ class CanvasPaintMixin:
         borders: dict[str, Any],
         box: Callable[[float], tuple[float, float, float, float]],
     ) -> None:
-        """The black strips outside the right and bottom page borders with ``w:shadow`` (#1047).
-
-        A strip is as wide as its border and starts that far below or right of the corner.
-        """
+        """The black strips outside the right and bottom page borders with ``w:shadow`` (#1047)."""
         scale = self.pt_to_px(1.0)
 
         def shadow_width(side: str) -> float:
@@ -1395,16 +1407,7 @@ class CanvasPaintMixin:
         x0, y0, x1, y1 = box(float((borders.get("right") or borders["bottom"]).space or 0.0))
         if borders.get("bottom") is not None:
             y1 = box(float(borders["bottom"].space or 0.0))[3]
-        half_r, half_b = right_w / 2.0, bottom_w / 2.0
-        strips = []
-        if right_w:
-            strips.append((x1 + half_r, y0 + half_r, right_w, y1 + half_b - (y0 + half_r)))
-        if bottom_w:
-            # Under the right strip too, so that the corner is filled.
-            strips.append(
-                (x0 + half_b, y1 + half_b, x1 + half_r + right_w - (x0 + half_b), bottom_w)
-            )
-        for x, y, w, h in strips:
+        for x, y, w, h in shadow_strips((x0, y0, x1, y1), right_w, bottom_w):
             painter.fillRect(
                 QRectF(
                     page_rect.left() + x * scale, page_rect.top() + y * scale, w * scale, h * scale
