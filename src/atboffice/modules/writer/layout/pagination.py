@@ -190,6 +190,7 @@ class PageRegion:
     top: float
     height: float
     columns: list[ColumnFrame] = field(default_factory=list)
+    col_sep: bool = False  # w:cols w:sep: a line in the middle of each gap between columns
 
 
 @dataclass
@@ -2204,6 +2205,7 @@ class _PaginationContext:
             top=top,
             height=height,
             columns=columns,
+            col_sep=bool(sect.cols.sep) and len(columns) > 1,
         )
         if self.current_page:
             self.current_page.regions.append(region)

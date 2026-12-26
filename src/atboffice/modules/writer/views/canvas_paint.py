@@ -37,6 +37,7 @@ from atboffice.drawing.text_painter import paint_text_path
 from atboffice.modules.writer.layout.math_layout import paint_math
 from atboffice.modules.writer.layout.pagination import (
     Page,
+    PageRegion,
 )
 from atboffice.modules.writer.layout.portions import (
     PortionType,
@@ -1434,6 +1435,8 @@ class CanvasPaintMixin:
         # 2. Render Page Regions and Paragraphs/Tables
         line_no = self._first_line_number(page)
         for reg in page.regions:
+            if reg.col_sep:
+                self._paint_column_separators(painter, page_rect, page, reg)
             for col in reg.columns:
                 self._paint_paragraph_frames(
                     painter,
@@ -1486,6 +1489,27 @@ class CanvasPaintMixin:
         # 3. Render Footer if present
         if page.footer:
             self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
+
+    def _paint_column_separators(
+        self, painter: QPainter, page_rect: QRectF, page: Page, reg: PageRegion
+    ) -> None:
+        """Format > Columns > Line between: as tall as the longest column (#1090).
+
+        As in Word, a gap has its line once there is text in a column after it.
+        """
+        used = [i for i, col in enumerate(reg.columns) if col.fragments]
+        height = max((col.used_height for col in reg.columns), default=0.0)
+        if not used or height <= 0.0:
+            return
+        painter.save()
+        painter.setPen(QPen(QColor(0, 0, 0), max(1.0, self.pt_to_px(0.75))))
+        y1 = page_rect.top() + self.pt_to_px(page.body_top + reg.top)
+        y2 = y1 + self.pt_to_px(height)
+        for col, following in zip(reg.columns[: used[-1]], reg.columns[1:]):
+            middle = (col.left + col.width + following.left) / 2.0
+            x = page_rect.left() + self.pt_to_px(page.body_left + middle)
+            painter.drawLine(QPointF(x, y1), QPointF(x, y2))
+        painter.restore()
 
     def _first_line_number(self, page: Page) -> int | None:
         """Line number of ``page``'s first body line (Page Layout > Line Numbers), or None.
