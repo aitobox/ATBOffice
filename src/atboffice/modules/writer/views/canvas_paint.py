@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -751,6 +752,9 @@ class CanvasPaintMixin:
             return
         if style == "words" and po.type == PortionType.BLANK:
             return
+        own_color = getattr(po, "underline_color", None)
+        if own_color:
+            color = QColor(own_color)
         font_size_pt = getattr(po, "font_size", None) or 12.0
         y_px = baseline_px + self.pt_to_px(font_size_pt * 0.12)
         metrics = fm if fm is not None else self._metrics(font)

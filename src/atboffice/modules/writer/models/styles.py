@@ -524,8 +524,11 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["lang_ea"] = over.lang_ea
         res_d["lang_ea_explicit"] = True
     if over.u != "none" or over.u_explicit:
+        # w:u is one element, so its colour comes and goes with it (#1106).
         res_d["u"] = over.u
         res_d["u_explicit"] = True
+        res_d["u_color"] = over.u_color
+        res_d["u_color_src"] = over.u_color_src
     if over.color != "auto":
         res_d["color"] = over.color
     if over.vert != "baseline" or getattr(over, "vert_explicit", False):

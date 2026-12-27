@@ -108,6 +108,8 @@ class CanvasInputMixin:
             "b",
             "i",
             "u",
+            "u_color",
+            "u_color_src",
             "color",
             "vert",
             "highlight",

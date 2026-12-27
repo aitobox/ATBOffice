@@ -1663,6 +1663,11 @@ class DocxWriter:
         if r_pr.u and (r_pr.u != "none" or r_pr.u_explicit):
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
             u_elem.set(_w("val"), r_pr.u)
+            if r_pr.u_color_src is not None and r_pr.u_color_src[0] == r_pr.u_color:
+                for name, value in r_pr.u_color_src[1]:
+                    u_elem.set(_w(name), value)
+            elif r_pr.u_color:
+                u_elem.set(_w("color"), _clean_hex(r_pr.u_color) or "auto")
 
         if r_pr.shd is not None:
             _write_shd(r_pr_elem, r_pr.shd)

@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import pickle
+import re
 from pathlib import Path
 from typing import Any
 
@@ -305,6 +306,8 @@ _W_ATTR_KEYS: dict[str, str] = {
 }
 _EMPTY_ATTRS: dict[str, str] = {}
 
+_HEX_RGB = re.compile(r"[0-9A-F]{6}")
+_U_COLOR_ATTRS = ("color", "themeColor", "themeTint", "themeShade")
 _JC_MAP: dict[str, str] = {
     "start": "left",
     "end": "right",
@@ -2816,6 +2819,23 @@ class DocxReader:
         )
         return p_pr, r_pr_elem, sect_elem
 
+    def _read_underline_color(self, elem: ET.Element, d: dict[str, Any]) -> None:
+        """The colour of ``w:u``: its ``w:color``, or else its theme colour (#1106)."""
+        attrs = _local_attrs(elem)
+        written = attrs.get("color")
+        theme = attrs.get("themeColor")
+        if not written and not theme:
+            return
+        color = written.lstrip("#").upper() if written else ""
+        if not _HEX_RGB.fullmatch(color):
+            color = ""
+            base = self.theme_colors.get(_W_THEME_SLOTS.get(theme, theme)) if theme else None
+            if base:
+                color = _apply_theme_tint(base, attrs.get("themeTint"), attrs.get("themeShade"))
+        d["u_color"] = f"#{color}" if color else "auto"
+        source = tuple((k, v) for k, v in attrs.items() if k in _U_COLOR_ATTRS)
+        d["u_color_src"] = (d["u_color"], source)
+
     @staticmethod
     def _parse_run_border(elem: ET.Element) -> BorderProperties | None:
         """``w:rPr/w:bdr`` as a border, ``None`` for ``nil``/``none`` (no box)."""
@@ -2987,6 +3007,7 @@ class DocxReader:
                 u_val = _get_w_attr(child, "val", _W_VAL, "single")
                 d["u"] = u_val if u_val != "none" else "none"
                 d["u_explicit"] = True
+                self._read_underline_color(child, d)
             elif tag == "kern":
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":

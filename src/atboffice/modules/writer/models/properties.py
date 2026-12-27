@@ -385,6 +385,12 @@ class RunProperties:
     # The w:color attributes of a theme colour or a written "auto", which overrides the style,
     # behind the colour they were read as. Written back while that is unedited (#983).
     color_src: tuple[str, tuple[tuple[str, str], ...]] | None = field(default=None, repr=False)
+    # w:u/@w:color as "#RRGGBB" or "auto", None = unset: the line takes the text colour. The
+    # source holds the attributes a theme colour was read from, as ``color_src`` (#1106).
+    u_color: str | None = None
+    u_color_src: tuple[str | None, tuple[tuple[str, str], ...]] | None = field(
+        default=None, repr=False
+    )
     # w:noProof, w:bCs and w:iCs, None = unset. Kept for the round trip (#983).
     no_proof: bool | None = None
     b_cs: bool | None = None

@@ -1126,6 +1126,7 @@ def _r_pr_fp(r_pr: Any) -> Any:
         r_pr.b,
         r_pr.i,
         r_pr.u,
+        r_pr.u_color,
         r_pr.color,
         r_pr.vert,
         r_pr.highlight,

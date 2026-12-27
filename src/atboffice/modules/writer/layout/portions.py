@@ -273,6 +273,7 @@ def _ruby_portion(
         italic=bool(r_pr.i),
         color=r_pr.color,
         underline=_norm_underline(r_pr),
+        underline_color=_underline_color(r_pr),
         counts_for_height=True,
         char_offset=char_offset,
         length=1,
@@ -310,6 +311,7 @@ def _composed_portion(
         italic=bool(r_pr.i),
         color=r_pr.color,
         underline=_norm_underline(r_pr),
+        underline_color=_underline_color(r_pr),
         highlight=r_pr.highlight,
         strikethrough=bool(r_pr.strike),
         dstrike=bool(r_pr.dstrike),
@@ -1094,6 +1096,8 @@ class Portion:
     pieces: tuple[TextPiece, ...] = ()
     # Outline, shadow, glow... of the letters, from the w14 markup (models/text_effects.py).
     text_fx: dict[str, Any] | None = None
+    # Colour of the underline (w:u/@w:color) as #RRGGBB; None: that of the text (#1106).
+    underline_color: str | None = None
 
     @property
     def height(self) -> float:
@@ -1563,6 +1567,12 @@ def _norm_underline(r_pr: Any) -> str | None:
     return u
 
 
+def _underline_color(r_pr: Any) -> str | None:
+    """The underline's own colour as ``#RRGGBB``, None when it is drawn in the text's."""
+    color = r_pr.u_color
+    return color if color and color != "auto" and _norm_underline(r_pr) else None
+
+
 def decompose_paragraph_to_portions(
     p: Paragraph,
     doc: Document | None = None,
@@ -1907,6 +1917,7 @@ def decompose_paragraph_to_portions(
                                     "ruby_raise_pt": None,
                                     "pieces": (),
                                     "text_fx": None,
+                                    "underline_color": None,
                                 }
                             p_obj = _new_obj(_Portion)
                             d_obj = cjk_tpl.copy()
@@ -1999,6 +2010,10 @@ def decompose_paragraph_to_portions(
                 for po in portions[run_start:] if run_fx else ():
                     if po.type is _PT_TEXT:
                         po.text_fx = run_fx
+            r_underline_color = _underline_color(r_pr)
+            if r_underline_color:
+                for po in portions[run_start:]:
+                    po.underline_color = r_underline_color
             run_bdr = getattr(r_pr, "bdr", None)
             if run_bdr is not None and run_bdr.val not in ("none", "nil"):
                 bdr_color = str(run_bdr.color or "auto")
@@ -2144,6 +2159,7 @@ def decompose_paragraph_to_portions(
                     italic=bool(r_pr.i),
                     color=r_pr.color,
                     underline=_norm_underline(r_pr),
+                    underline_color=_underline_color(r_pr),
                     strikethrough=bool(r_pr.strike),
                     dstrike=bool(r_pr.dstrike),
                     counts_for_height=True,
@@ -3217,6 +3233,7 @@ def layout_paragraph(
                 italic=pt.italic,
                 color=pt.color,
                 underline=pt.underline,
+                underline_color=pt.underline_color,
                 strikethrough=pt.strikethrough,
                 dstrike=pt.dstrike,
                 caps=pt.caps,
@@ -3246,6 +3263,7 @@ def layout_paragraph(
                 italic=pt.italic,
                 color=pt.color,
                 underline=pt.underline,
+                underline_color=pt.underline_color,
                 strikethrough=pt.strikethrough,
                 dstrike=pt.dstrike,
                 caps=pt.caps,
