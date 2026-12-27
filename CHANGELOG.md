@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Paragraph borders with a shadow show it (#1091).
 - **Quire and Lectern**: The Wingdings frowning face, neutral face and raised hand show as such; the frowning face was a bullet (#1092).
 - **Quire (word processor)**: Page backgrounds with a "from center" gradient repeat across the page as in Word (#1093).
+- **Lectern (presentations)**: Decks with an embedded WAV sound open in PowerPoint again after saving; the sound used to be saved as a plain picture (Epic #1098, #1099).
+- **Lectern (presentations)**: Glows and shadows in a theme colour are drawn in that colour and keep it when saved, instead of turning black (#1100).
+- **Lectern (presentations)**: Charts with a theme of their own use its colours (#1101).
+- **Quire, Ledger and Lectern**: Dates and formatted numbers along a chart's category axis show as such instead of as serial numbers, turned when they do not fit, and area charts are solid unless the file makes them see-through (#1102).
+- **Quire, Ledger and Lectern**: Radar charts label their value axis, keep category labels clear of the web, have solid rings, and show a line in the legend (#1103).
 - **Lectern (presentations)**: Undo takes back a command such as New Slide in one step; an extra "Edit" step used to come first (#1068).
 - **AI assistants (MCP)**: Saving a password-protected document from an assistant keeps it protected, and a document is found in its window even before the first command has run in it (#1067).
 
