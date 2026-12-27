@@ -1037,6 +1037,7 @@
   "A Date Occurring": "Дата",
   "A cell reference is not valid.": "Недопустимая ссылка на ячейку.",
   "A central idea with the items that relate to it around it.": "Центральная идея и связанные с ней элементы вокруг.",
+  "A chart sheet has no cells, so this cannot be done there.": "На листе диаграммы нет ячеек, поэтому это действие невозможно.",
   "A comment on a deleted object is now attached to its slide.": "Примечание к удалённому объекту теперь прикреплено к его слайду.",
   "A comment on edited text is now attached to its slide.": "Примечание к изменённому тексту теперь прикреплено к его слайду.",
   "A comment thread you edited will be saved as an ordinary note. Excel will show it as a note, not as a conversation.": "Отредактированная ветка комментариев будет сохранена как обычная заметка. Excel покажет её как заметку, а не как обсуждение.",

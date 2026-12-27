@@ -653,6 +653,11 @@ class SheetDataModel:
         self.row_styles: dict[int, CellData] = {}
         self.col_styles: dict[int, CellData] = {}
 
+    @property
+    def is_chartsheet(self) -> bool:
+        """Whether this is an OOXML ``<chartsheet>``: one chart and no cells (#1150)."""
+        return self.extra.get("sheet_kind") == "chartsheet"
+
     def default_fill_at(self, r: int, c: int) -> str | None:
         """Fill an empty cell inherits: row default style first, then column."""
         style = self.style_template(r, c)

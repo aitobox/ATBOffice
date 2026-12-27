@@ -14,12 +14,12 @@ from atboffice.modules.spreadsheet.calc.references import cell_name, parse_cell
 from atboffice.modules.spreadsheet.commands._common import (
     Rect,
     a1,
+    cell_sheet_of,
     ledger,
     parse_point,
     parse_rect,
     require_cells,
     scope_of,
-    sheet_of,
 )
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
@@ -176,7 +176,7 @@ class DeleteHyperlinkParams:
 def set_comment(session: DocumentSession, params: CommentParams) -> dict[str, Any]:
     """Body of ``ledger.comment.set``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     r, c = parse_point(params.cell)
     check_sheet(sheet, "objects", rects=[(r, c, r, c)])
     with led.undoable_edit("comment", sheet=sheet, scope=scope_of((r, c, r, c))) as target:
@@ -188,7 +188,7 @@ def set_comment(session: DocumentSession, params: CommentParams) -> dict[str, An
 def delete_comments(session: DocumentSession, params: DeleteCommentParams) -> dict[str, Any]:
     """Body of ``ledger.comment.delete``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     check_sheet(sheet, "objects", rects=[rect])
     r1, c1, r2, c2 = rect
@@ -206,7 +206,7 @@ def set_hyperlink(session: DocumentSession, params: HyperlinkParams) -> dict[str
     if not (params.target or params.location):
         raise CommandError(ERROR_INVALID_PARAMS, "Give a target or a location to link to")
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     require_cells(rect)
     if (rect[2] - rect[0] + 1) * (rect[3] - rect[1] + 1) > 10_000:
@@ -226,7 +226,7 @@ def set_hyperlink(session: DocumentSession, params: HyperlinkParams) -> dict[str
 def delete_hyperlinks(session: DocumentSession, params: DeleteHyperlinkParams) -> dict[str, Any]:
     """Body of ``ledger.hyperlink.delete``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     check_sheet(sheet, "insertHyperlinks", rects=[rect])
     count = 0

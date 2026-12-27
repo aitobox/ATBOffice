@@ -22,13 +22,13 @@ from atboffice.modules.spreadsheet.commands._common import (
     Rect,
     a1,
     cell_count,
+    cell_sheet_of,
     cells_in,
     ledger,
     parse_rect,
     recalc,
     require_cells,
     scope_of,
-    sheet_of,
 )
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
@@ -247,7 +247,7 @@ def _write(
     recalculate: bool,
 ) -> dict[str, Any]:
     led = ledger(session)
-    sheet = sheet_of(session, sheet_name)
+    sheet = cell_sheet_of(session, sheet_name)
     check_sheet(sheet, rects=[rect])
     r1, c1 = rect[0], rect[1]
     changed: list[tuple[int, int]] = []
@@ -264,7 +264,7 @@ def _write(
 def clear(session: DocumentSession, params: ClearParams) -> dict[str, Any]:
     """Body of ``ledger.cell.clear``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     what = params.what
     check_sheet(sheet, "formatCells" if what == "formats" else None, rects=[rect])
@@ -315,7 +315,7 @@ def _is_number(value: Any) -> bool:
 def fill_series(session: DocumentSession, params: FillSeriesParams) -> dict[str, Any]:
     """Body of ``ledger.cell.fill_series``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     require_cells(rect)
     check_sheet(sheet, rects=[rect])
@@ -355,7 +355,7 @@ def fill_series(session: DocumentSession, params: FillSeriesParams) -> dict[str,
 def merge(session: DocumentSession, params: MergeParams) -> dict[str, Any]:
     """Body of ``ledger.cell.merge``: keep the top-left value, as Excel does."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     require_cells(rect)
     check_sheet(sheet, "formatCells", rects=[rect])
@@ -386,7 +386,7 @@ def merge(session: DocumentSession, params: MergeParams) -> dict[str, Any]:
 def unmerge(session: DocumentSession, params: MergeParams) -> dict[str, Any]:
     """Body of ``ledger.cell.unmerge``: remove every merge overlapping the range."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     check_sheet(sheet, "formatCells", rects=[rect])
     r1, c1, r2, c2 = rect

@@ -20,12 +20,12 @@ from atboffice.control.session import DocumentSession
 from atboffice.modules.spreadsheet.commands._common import (
     Rect,
     a1,
+    cell_sheet_of,
     is_whole_lines,
     ledger,
     parse_rect,
     require_cells,
     scope_of,
-    sheet_of,
 )
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
@@ -168,7 +168,7 @@ def apply_format(
 ) -> dict[str, Any]:
     """Run ``apply(cell, r, c)`` over a range as one undoable, protection-checked edit."""
     led = ledger(session)
-    sheet = sheet_of(session, sheet_name)
+    sheet = cell_sheet_of(session, sheet_name)
     rect = parse_rect(range_text)
     if not is_whole_lines(sheet, rect):
         require_cells(rect)
@@ -501,7 +501,7 @@ def parse_rects(text: str) -> list[Rect]:
 def format_cells(session: DocumentSession, params: FormatCellsParams) -> dict[str, Any]:
     """Body of ``ledger.format.cells``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rects = parse_rects(params.range)
     for rect in rects:
         if not is_whole_lines(sheet, rect):

@@ -624,13 +624,13 @@ class GridViewport(
     @property
     def show_headers(self) -> bool:
         """Whether row and column headers are shown (``showRowColHeaders``)."""
-        return self._view_flag("show_headers", True)
+        return self._view_flag("show_headers", True) and not self.model.is_chartsheet
 
     @property
     def show_grid_lines(self) -> bool:
         """Whether cell gridlines are painted for the current sheet (``showGridLines``)."""
         vs = getattr(self.model, "view_state", None)
-        return vs.show_grid_lines if vs is not None else True
+        return (vs.show_grid_lines if vs is not None else True) and not self.model.is_chartsheet
 
     SPLIT_BAR_SIZE: Final[int] = 6
 
@@ -1711,6 +1711,8 @@ class GridViewport(
 
     def cell_locked(self, r: int, c: int) -> bool:
         """True when the sheet is protected and (r, c) is a locked cell."""
+        if self.model.is_chartsheet:
+            return True
         if self._protection_attrs() is None:
             return False
         cell = self.model.get_cell(r, c)
@@ -1739,7 +1741,7 @@ class GridViewport(
         """Warn and return True when (r, c) may not be edited."""
         if not self.cell_locked(r, c):
             return False
-        return self.guard_protect(cell_edit=False)
+        return self.guard_protect(cell_edit=self.model.is_chartsheet)
 
     def select_at(self, r: int, c: int) -> None:
         """Select (r, c); inside a merge, select the whole merge with its top-left active."""
@@ -1811,7 +1813,9 @@ class GridViewport(
             error = protection_error(self.model, allow_key, rects)
         if error is None:
             return False
-        if error.detail.get("reason") == "sheet":
+        if error.detail.get("reason") == "chartsheet":
+            QMessageBox.information(self, safe_tr("Ledger"), error.message)
+        elif error.detail.get("reason") == "sheet":
             QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
         else:
             in_ribbon = getattr(self.window(), "is_ribbon_mode", None)

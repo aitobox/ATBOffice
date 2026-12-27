@@ -1037,6 +1037,7 @@
   "A Date Occurring": "Une date",
   "A cell reference is not valid.": "Une référence de cellule n'est pas valide.",
   "A central idea with the items that relate to it around it.": "Une idée centrale entourée des éléments qui s'y rapportent.",
+  "A chart sheet has no cells, so this cannot be done there.": "Une feuille graphique n’a pas de cellules ; cette opération y est impossible.",
   "A comment on a deleted object is now attached to its slide.": "Un commentaire sur un objet supprimé est désormais attaché à sa diapositive.",
   "A comment on edited text is now attached to its slide.": "Un commentaire sur du texte modifié est désormais attaché à sa diapositive.",
   "A comment thread you edited will be saved as an ordinary note. Excel will show it as a note, not as a conversation.": "Un fil de commentaires que vous avez modifié sera enregistré comme une note ordinaire. Excel l'affichera comme une note, et non comme une conversation.",

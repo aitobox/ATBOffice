@@ -1037,6 +1037,7 @@
   "A Date Occurring": "발생 날짜",
   "A cell reference is not valid.": "셀 참조가 잘못되었습니다.",
   "A central idea with the items that relate to it around it.": "중심 아이디어 주위에 관련 항목을 배치합니다.",
+  "A chart sheet has no cells, so this cannot be done there.": "차트 시트에는 셀이 없으므로 이 작업을 수행할 수 없습니다.",
   "A comment on a deleted object is now attached to its slide.": "삭제된 개체의 메모가 이제 해당 슬라이드에 연결됩니다.",
   "A comment on edited text is now attached to its slide.": "편집된 텍스트의 메모가 이제 해당 슬라이드에 연결됩니다.",
   "A comment thread you edited will be saved as an ordinary note. Excel will show it as a note, not as a conversation.": "편집한 스레드 메모는 일반 메모로 저장됩니다. Excel에서는 대화가 아닌 메모로 표시됩니다.",

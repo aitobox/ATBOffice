@@ -1037,6 +1037,7 @@
   "A Date Occurring": "日付",
   "A cell reference is not valid.": "セル参照が正しくありません。",
   "A central idea with the items that relate to it around it.": "中心となる考えと、それに関連する項目を周囲に配置します。",
+  "A chart sheet has no cells, so this cannot be done there.": "グラフ シートにはセルがないため、この操作は実行できません。",
   "A comment on a deleted object is now attached to its slide.": "削除されたオブジェクトに付いていたコメントは、スライドに付け替えられました。",
   "A comment on edited text is now attached to its slide.": "編集されたテキストに付いていたコメントは、スライドに付け替えられました。",
   "A comment thread you edited will be saved as an ordinary note. Excel will show it as a note, not as a conversation.": "編集したスレッド形式のコメントは通常のメモとして保存されます。Excel では、会話ではなくメモとして表示されます。",

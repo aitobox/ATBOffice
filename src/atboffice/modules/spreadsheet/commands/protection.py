@@ -32,7 +32,12 @@ from atboffice.control.commands import (
 )
 from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.commands._common import Rect, ledger, sheet_of
+from atboffice.modules.spreadsheet.commands._common import (
+    CHARTSHEET_MESSAGE,
+    Rect,
+    ledger,
+    sheet_of,
+)
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
 from atboffice.modules.spreadsheet.models.edit_ranges import is_open
 from atboffice.modules.spreadsheet.models.sheet_model import SHEET_PROTECTION_DEFAULTS
@@ -99,9 +104,13 @@ def protection_error(
     ``permission`` is the worksheet attribute the edit needs (``"formatCells"``,
     ``"insertRows"``...). ``rects`` are the cells a cell edit changes; the edit
     is allowed when none of them is locked. A cell that does not exist yet is
-    locked, as in Excel.
+    locked, as in Excel. A chart sheet has no cells, so it refuses every edit of cells.
     """
     name = getattr(sheet, "name", "")
+    if getattr(sheet, "is_chartsheet", False) and (rects or permission not in (None, "objects")):
+        return ProtectedError(
+            safe_tr(CHARTSHEET_MESSAGE), detail={"sheet": name, "reason": "chartsheet"}
+        )
     if getattr(sheet, "protected", False):
         return ProtectedError(
             safe_tr(SHEET_PROTECTED_MESSAGE), detail={"sheet": name, "reason": "sheet"}

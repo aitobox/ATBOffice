@@ -14,12 +14,12 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import abs_range_name, col_index, quote_sheet
 from atboffice.modules.spreadsheet.commands._common import (
     a1,
+    cell_sheet_of,
     ledger,
     parse_rect,
     recalc,
     require_cells,
     scope_of,
-    sheet_of,
 )
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
@@ -109,7 +109,7 @@ class DeleteNameParams:
 def sort(session: DocumentSession, params: SortParams) -> dict[str, Any]:
     """Body of ``ledger.data.sort``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     require_cells(rect)
     if not params.keys:
@@ -143,7 +143,7 @@ def sort(session: DocumentSession, params: SortParams) -> dict[str, Any]:
 def autofilter(session: DocumentSession, params: AutoFilterParams) -> dict[str, Any]:
     """Body of ``ledger.data.autofilter``."""
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     check_sheet(sheet, "autoFilter")
     if not params.enabled:
         if sheet.auto_filter is None:
@@ -175,7 +175,7 @@ def define_name(session: DocumentSession, params: DefineNameParams) -> dict[str,
         raise CommandError(
             ERROR_INVALID_PARAMS, safe_tr("输入的名称无效：{0}").format(name), detail={"name": name}
         )
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     r1, c1, r2, c2 = parse_rect(params.range)
     target = f"{quote_sheet(sheet.name)}!" + abs_range_name(
         {"r1": r1, "c1": c1, "r2": r2, "c2": c2}

@@ -153,6 +153,11 @@ class GridPaintMixin:
         # (ledger/js/render.js multiplies the same geometry by the zoom).
         if self.zoom != 1.0:
             painter.scale(self.zoom, self.zoom)
+        if self.model.is_chartsheet:
+            # A chart sheet has no cells: its chart, drawn by the object layer, lies on the desk.
+            vw, vh = self._view_size()
+            painter.fillRect(0, 0, vw, vh, QColor(current_theme_tokens(self).page_desk))
+            return
         if self._view_mode == "page_layout":
             self._sync_page_geometry()  # sizes or the page setup may have changed
         consume = getattr(self, "consume_pending_reveal", None)

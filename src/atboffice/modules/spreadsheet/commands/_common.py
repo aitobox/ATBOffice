@@ -14,7 +14,8 @@ from __future__ import annotations
 from typing import Any
 
 from atboffice.control.commands import ERROR_FAILED, ERROR_INVALID_PARAMS, CommandError
-from atboffice.control.session import DocumentSession
+from atboffice.control.session import ORIGIN_UI, DocumentSession
+from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import cell_name, parse_cell, parse_range
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET, LedgerSession
 from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
@@ -22,6 +23,9 @@ from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
 
 #: (first row, first column, last row, last column), 0-based and inclusive.
 Rect = tuple[int, int, int, int]
+
+#: Shown when a chart sheet refuses an edit of cells.
+CHARTSHEET_MESSAGE = "图表工作表没有单元格，不能执行此操作。"
 
 #: Commands that visit each cell refuse ranges larger than this, so a typo such
 #: as ``A1:XFD1048576`` cannot stall the application.
@@ -58,6 +62,36 @@ def sheet_of(session: DocumentSession, name: str | None) -> SheetDataModel:
             f"No sheet named {name!r}",
             detail={"sheet": name, "sheets": [sh.name for sh in led.workbook.sheets]},
         ) from None
+
+
+def cell_sheet_of(session: DocumentSession, name: str | None) -> SheetDataModel:
+    """:func:`sheet_of` for a command that changes cells, which a chart sheet has none of.
+
+    Without a name and with a chart sheet active, it is the first worksheet, as
+    ``Worksheets(1)`` is to Excel. An edit the person makes in a window is refused
+    instead: it must not change a sheet they are not looking at.
+
+    Raises:
+        CommandError: ``invalid_params`` when no sheet has that name or it is a chart sheet.
+    """
+    sheet = sheet_of(session, name)
+    if not sheet.is_chartsheet:
+        return sheet
+    led = ledger(session)
+    in_window = led.window is not None and led.history.current_origin == ORIGIN_UI
+    if not name and not in_window:
+        found = next((sh for sh in led.workbook.sheets if not sh.is_chartsheet), None)
+        if found is not None:
+            return found
+    raise CommandError(
+        ERROR_INVALID_PARAMS,
+        safe_tr(CHARTSHEET_MESSAGE),
+        detail={
+            "sheet": sheet.name,
+            "reason": "chartsheet",
+            "sheets": [sh.name for sh in led.workbook.sheets if not sh.is_chartsheet],
+        },
+    )
 
 
 def parse_rect(text: str, *, field: str = "range") -> Rect:

@@ -1604,6 +1604,9 @@ def _parse_worksheet(
     except ET.ParseError:
         return
 
+    if _clean_tag(root.tag) == "chartsheet":
+        sheet.extra["sheet_kind"] = "chartsheet"
+
     # 0. Sheet properties & Protection
     spr = _find_child(root, "sheetPr")
     outline_pr = _find_child(spr, "outlinePr") if spr is not None else None
@@ -1630,7 +1633,9 @@ def _parse_worksheet(
     if sp is not None:
         raw_sp = dict(sp.attrib)
         sheet.protection = dict(raw_sp)
-        sheet.protection["enabled"] = raw_sp.get("sheet", "0") in ("1", "true")
+        # A chart sheet locks its "content" where a worksheet locks the "sheet".
+        lock = "content" if sheet.is_chartsheet else "sheet"
+        sheet.protection["enabled"] = raw_sp.get(lock, "0") in ("1", "true")
         sheet.protection["locked"] = sheet.protection["enabled"]
         sheet.protection["attrs"] = dict(raw_sp)
         sheet.extra["protection"] = dict(raw_sp)
