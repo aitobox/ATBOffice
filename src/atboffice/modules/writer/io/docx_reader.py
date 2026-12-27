@@ -4469,7 +4469,6 @@ class DocxReader:
         r_pr: RunProperties | None = None,
     ) -> None:
         """Parse legacy VML <w:pict> or <w:object> image and shape elements."""
-        rels = self.cur_rels if self.cur_rels else self.rels
         raw_xml = normalize_strict_namespaces(ET.tostring(elem, encoding="unicode"))
         start_len = len(runs)
         dxa_orig = _get_attr(elem, "dxaOrig")

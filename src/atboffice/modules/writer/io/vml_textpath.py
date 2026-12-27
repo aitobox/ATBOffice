@@ -76,7 +76,7 @@ def _textpath(elem: ET.Element | None) -> ET.Element | None:
     return next((c for c in elem if local_name(c.tag) == "textpath"), None)
 
 
-def _preset_code(shape: ET.Element, shapetype: ET.Element | None, attr: Attr) -> int | None:
+def preset_code(shape: ET.Element, shapetype: ET.Element | None, attr: Attr) -> int | None:
     """``o:spt`` of the shape or its type; Word's type ids end in the same number."""
     for elem in (shape, shapetype):
         raw = attr(elem, "spt") if elem is not None else None
@@ -105,7 +105,7 @@ def parse_textpath_fit(
 ) -> dict[str, Any] | None:
     """Preset, adjustment and trimming of a text path that fills its shape, else None."""
     shapetype = shapetypes.get((attr(shape, "type") or "").lstrip("#"))
-    code = _preset_code(shape, shapetype, attr)
+    code = preset_code(shape, shapetype, attr)
     preset = WORDART_PRESETS.get(code) if code is not None else None
     if code is None or preset is None:
         return None
@@ -123,4 +123,4 @@ def parse_textpath_fit(
     return {"preset": preset, "adj": _adjustment(code, raw_adj), "trim": bool(flag("trim"))}
 
 
-__all__ = ["WORDART_PRESETS", "parse_textpath_fit"]
+__all__ = ["WORDART_PRESETS", "parse_textpath_fit", "preset_code"]
