@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire, Ledger and Lectern**: 3-D line charts whose series have no outline show their lines instead of an empty grid (#1128).
 - **Quire, Ledger and Lectern**: Vertical axis titles of stacked letters are drawn that way, and 3-D charts show the title of their depth axis (#1129).
 - **Ledger (spreadsheets)**: Conditional formats draw and keep their borders, and headers and footers have the colours of the file in Page Layout view and in print (#1131).
+- **Quire (word processor)**: Documents with grouped shapes of older Word versions are saved with one copy of the group; each save used to add more, with wrong sizes (Epic #1132, #1133).
+- **Quire (word processor)**: Elbow connectors of older Word versions are lines with their arrow heads instead of white boxes, and shapes take the fill, outline and form their type gives them (#1134).
+- **Quire (word processor)**: Text outlines may be gradients, double and dashed, and leave the letters clear (#1135).
+- **Quire (word processor)**: Glows stay close to the letters, slanted text shadows are drawn, and text reflections fade as in Word. Glows of text in Ledger are tighter too (#1136).
+- **Quire (word processor)**: Double, triple, thick-thin and thin-thick borders of tables, paragraphs and pages are drawn as separate lines (#1137).
 
 ## [1.6.0] - 2026-12-26
 
