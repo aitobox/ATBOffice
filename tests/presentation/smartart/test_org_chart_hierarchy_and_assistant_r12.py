@@ -142,9 +142,17 @@ def test_the_text_pane_keeps_both_lines_of_a_box(qapp) -> None:
 def test_nodes_without_or_with_circular_connections_are_kept_once() -> None:
     points = "".join(f'<dgm:pt modelId="{k}"/>' for k in "abc")
     items = outline_tree(_model(points, _link("a", "b") + _link("b", "a") + _link("x", "c")))
-    assert [(i["id"], [k["id"] for k in i["kids"]]) for i in items] == [("a", ["b"]), ("c", [])]
+    assert [(i["id"], [k["id"] for k in i["kids"]]) for i in items] == [("c", []), ("a", ["b"])]
     odd = _model(points, _link("d", "b", 1) + _link("d", "a", 0) + '<dgm:cxn srcOrd="?"/>')
     assert [i["id"] for i in outline_tree(odd)] == ["a", "b", "c"]
+
+
+def test_a_very_deep_diagram_is_read_and_laid_out(qapp) -> None:
+    points = "".join(f'<dgm:pt modelId="n{k}"/>' for k in range(3000))
+    links = _link("d", "n0") + "".join(_link(f"n{k}", f"n{k + 1}") for k in range(2999))
+    items = outline_tree(_model(points, links))
+    nodes = [SmartArtItem.from_dict(item) for item in items]
+    assert len(_boxes(nodes)) == 3000
 
 
 def test_assistants_take_turns_beside_the_line(qapp) -> None:

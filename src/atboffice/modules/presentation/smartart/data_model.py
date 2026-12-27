@@ -11,6 +11,8 @@ from atboffice.vfs.xml_tree import local_name
 
 #: The layouts that draw every level of their outline.
 TREE_LAYOUTS = frozenset({"orgChart", "hierarchy", "hHierarchy"})
+#: Nodes below this level stand at the top: the layouts go through a diagram recursively.
+_DEEPEST = 100
 
 
 def _point_text(point: Any) -> str:
@@ -56,24 +58,39 @@ def outline_tree(data_model: Any) -> list[dict[str, Any]]:
                 order = 0
             links.append((order, elem.get("srcId", ""), elem.get("destId", "")))
 
-    parent: dict[str, str] = {}
-    top: list[dict[str, Any]] = []
+    children: dict[str, list[str]] = {}
+    has_parent: set[str] = set()
     for _order, source, target in sorted(links, key=lambda link: link[0]):
-        if target not in nodes or target in parent:
-            continue
-        above: str | None = source
-        while above is not None and above != target:
-            above = parent.get(above)
-        if above == target:
-            continue  # the connection would close a circle
-        if source in nodes:
-            nodes[source]["kids"].append(nodes[target])
-        elif source in roots:
-            top.append(nodes[target])
-        else:
-            continue
-        parent[target] = source
-    top.extend(node for key, node in nodes.items() if key not in parent)
+        if target in nodes and target not in has_parent and (source in nodes or source in roots):
+            has_parent.add(target)
+            children.setdefault(source, []).append(target)
+
+    top: list[dict[str, Any]] = []
+    placed: set[str] = set()
+
+    def place(start: str) -> None:
+        """Hang ``start`` and all that is connected below it into the tree."""
+        placed.add(start)
+        top.append(nodes[start])
+        level = [start]
+        for _depth in range(_DEEPEST):
+            below: list[str] = []
+            for key in level:
+                for kid in children.get(key, []):
+                    if kid not in placed:
+                        placed.add(kid)
+                        nodes[key]["kids"].append(nodes[kid])
+                        below.append(kid)
+            level = below
+
+    for root in roots:
+        for key in children.get(root, []):
+            if key not in placed:
+                place(key)
+    # What is left is not connected, part of a circle, or too far down.
+    for key in [k for k in nodes if k not in has_parent] + list(nodes):
+        if key not in placed:
+            place(key)
     return top
 
 
