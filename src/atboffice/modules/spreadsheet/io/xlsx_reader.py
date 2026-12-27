@@ -2575,6 +2575,7 @@ def _parse_worksheet_drawings(
             obj_id = 1
             obj_name = "Chart"
             chart_dict: dict[str, Any] | None = None
+            uncached = False
 
             chart_link = read_hyperlink(gf_el, drw_rels)
             nv_gf = _find_child(gf_el, "nvGraphicFramePr")
@@ -2625,6 +2626,7 @@ def _parse_worksheet_drawings(
                                     source = source_from_chart_xml(chart_bytes, parsed_chart.kind)
                                     if source is not None:
                                         chart_dict["source"] = source
+                                        uncached = b"Cache" not in chart_bytes
                                 except Exception:
                                     logger.warning("Failed to parse chart XML %s", chart_target)
 
@@ -2644,6 +2646,24 @@ def _parse_worksheet_drawings(
                 hidden=read_hidden(gf_el),
             )
             sheet.drawings.append(obj)
+            if uncached:
+                sheet.extra.setdefault(_UNCACHED_CHARTS, []).append(chart_dict)
+
+
+#: ``sheet.extra`` key, while a workbook is read: its charts that store no numbers.
+_UNCACHED_CHARTS = "uncached_charts"
+
+
+def _fill_uncached_charts(wb: WorkbookModel) -> None:
+    """Read the numbers of charts that store ranges only from the cells, as Excel does (#1151)."""
+    from atboffice.modules.spreadsheet.tools.chart_builder import refresh_chart_data
+
+    for sheet in wb.sheets:
+        for chart in sheet.extra.pop(_UNCACHED_CHARTS, ()):
+            try:
+                refresh_chart_data(chart, wb, sheet)
+            except Exception:  # the chart is shown empty; the workbook still opens
+                logger.exception("A chart of %r could not be read from its cells", sheet.name)
 
 
 def sort_columns(af: ET.Element, first_col: int) -> dict[int, bool]:
@@ -2796,20 +2816,33 @@ def _parse_worksheet_comments(
         attach_comment_sources(sheet.comments, c_content, vml_bytes)
 
 
+class _PartNames(list[str]):
+    """Entry names of a package; ``in`` also finds a part written in another case (#1151)."""
+
+    def __init__(self, names: list[str], pkg: SourcePackage) -> None:
+        super().__init__(names)
+        self._exact = frozenset(names)
+        self._pkg = pkg
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._exact or (isinstance(name, str) and self._pkg.has_part(name))
+
+
 class _PackageArchive:
     """Read-only ``zipfile.ZipFile`` look-alike over an already parsed SourcePackage.
 
     The parsing helpers only need ``read`` and ``namelist``. Serving them from the
     SourcePackage means the archive is inflated once, under the package size limits.
+    Parts are found whatever the case of their name, as OPC requires.
     """
 
     def __init__(self, pkg: SourcePackage) -> None:
         self._pkg = pkg
-        self._names = [pkg.zip_name(p) for p in pkg.parts()]
+        self._names = _PartNames([pkg.zip_name(p) for p in pkg.parts()], pkg)
         self._lookup = {name: part for name, part in zip(self._names, pkg.parts())}
 
     def namelist(self) -> list[str]:
-        return list(self._names)
+        return self._names
 
     def read(self, name: str) -> bytes:
         part = self._lookup.get(name, name)
@@ -3357,4 +3390,5 @@ def read_xlsx(
         wb.dirty = False
     else:
         wb.adopt_stored_values()
+    _fill_uncached_charts(wb)
     return wb

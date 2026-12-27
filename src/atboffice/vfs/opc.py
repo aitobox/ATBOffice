@@ -308,6 +308,22 @@ class SourcePackage:
         #: The package as loaded, when this one is a Transitional view of a Strict file.
         self.strict_original: SourcePackage | None = None
         self._content_types_ci = {k.lower(): v for k, v in content_types.items()}
+        # Part names are case-insensitive (ECMA-376 Part 2, 6.2.2.3): a part or a
+        # relationship owner that is not found as written is looked up in lower case.
+        self._parts_ci = {name.lower(): name for name in reversed(list(parts_data))}
+        self._owners_ci = {
+            owner.lower(): owner for owner in relationships if owner not in parts_data
+        }
+
+    def actual_name(self, part_name: str) -> str:
+        """The name the package has the part under, which may differ in case only.
+
+        A name of no part is returned normalized.
+        """
+        norm = normalize_part_name(part_name)
+        if norm in self._parts_data:
+            return norm
+        return self._parts_ci.get(norm.lower(), norm)
 
     def zip_name(self, part_name: str) -> str:
         """Return the ZIP entry name to use when writing ``part_name`` back."""
@@ -358,6 +374,8 @@ class SourcePackage:
                 for info in zf.infolist():
                     if not info.is_dir():
                         norm_name = normalize_part_name(info.filename)
+                        if norm_name.lower() == "[content_types].xml":
+                            norm_name = "[Content_Types].xml"  # some writers use lower case
                         zip_names[norm_name] = info.filename.lstrip("/")
                         try:
                             parts_data[norm_name] = _read_member(zf, info)
@@ -447,11 +465,11 @@ class SourcePackage:
 
     def has_part(self, part_name: str) -> bool:
         """Check if part exists in package."""
-        return normalize_part_name(part_name) in self._parts_data
+        return self.actual_name(part_name) in self._parts_data
 
     def read_part(self, part_name: str) -> bytes:
         """Read raw bytes of a package part."""
-        norm_name = normalize_part_name(part_name)
+        norm_name = self.actual_name(part_name)
         if norm_name not in self._parts_data:
             raise KeyError(f"Part not found in package: {part_name}")
         return self._parts_data[norm_name]
@@ -471,6 +489,8 @@ class SourcePackage:
     def get_relationships(self, owner_part: str = "") -> list[Relationship]:
         """Get relationships defined for an owner part ('' for root relationships)."""
         norm_owner = normalize_part_name(owner_part)
+        if norm_owner not in self._relationships:
+            norm_owner = self._owners_ci.get(norm_owner.lower(), norm_owner)
         return list(self._relationships.get(norm_owner, []))
 
     def parts(self) -> list[str]:
@@ -529,18 +549,31 @@ class SourcePackage:
 
 
 class PackageWriter:
-    """Incrementally writes OPC packages carrying unmodified parts byte-for-byte."""
+    """Incrementally writes OPC packages carrying unmodified parts byte-for-byte.
 
-    def __init__(self, source_package: SourcePackage | None = None) -> None:
+    With ``ignore_case`` a part of the source package is also replaced or deleted under a
+    name that differs in case only, as relationships may spell it. The caller must then
+    not add a new part under such a name.
+    """
+
+    def __init__(
+        self, source_package: SourcePackage | None = None, *, ignore_case: bool = False
+    ) -> None:
         self._source = source_package
+        self._ignore_case = ignore_case
         self._modified_parts: dict[str, bytes] = {}
         self._added_parts: dict[str, bytes] = {}
         self._deleted_parts: set[str] = set()
         self._part_content_types: dict[str, str] = {}
 
+    def _name(self, part_name: str) -> str:
+        if self._ignore_case and self._source is not None:
+            return self._source.actual_name(part_name)
+        return normalize_part_name(part_name)
+
     def replace_part(self, part_name: str, content: bytes, content_type: str | None = None) -> None:
         """Replace an existing part with new content."""
-        norm = normalize_part_name(part_name)
+        norm = self._name(part_name)
         self._modified_parts[norm] = content
         self._deleted_parts.discard(norm)
         if content_type:
@@ -548,7 +581,7 @@ class PackageWriter:
 
     def read_part(self, part_name: str) -> bytes:
         """The part as it would be saved now: its new content, else the source package's."""
-        norm = normalize_part_name(part_name)
+        norm = self._name(part_name)
         for parts in (self._added_parts, self._modified_parts):
             if norm in parts:
                 return parts[norm]
@@ -560,7 +593,7 @@ class PackageWriter:
         self, part_name: str, content: bytes, content_type: str = "application/xml"
     ) -> None:
         """Add a new part to package."""
-        norm = normalize_part_name(part_name)
+        norm = self._name(part_name)
         self._added_parts[norm] = content
         self._deleted_parts.discard(norm)
         self._part_content_types[norm] = content_type
@@ -574,13 +607,13 @@ class PackageWriter:
 
     def set_content(self, part_name: str, content: bytes) -> None:
         """New content for a part that is there already, keeping its content type."""
-        norm = normalize_part_name(part_name)
+        norm = self._name(part_name)
         target = self._added_parts if norm in self._added_parts else self._modified_parts
         target[norm] = content
 
     def delete_part(self, part_name: str) -> None:
         """Mark a part for deletion from package."""
-        norm = normalize_part_name(part_name)
+        norm = self._name(part_name)
         self._deleted_parts.add(norm)
         self._modified_parts.pop(norm, None)
         self._added_parts.pop(norm, None)
@@ -622,7 +655,8 @@ class PackageWriter:
             ET.SubElement(root, f"{q}Default", Extension=ext, ContentType=defaults[ext])
 
         for part in sorted(overrides.keys()):
-            entry = self._source.zip_name(part) if self._source else part
+            # An entry may be stored with backslashes; a part name has none.
+            entry = (self._source.zip_name(part) if self._source else part).replace("\\", "/")
             ET.SubElement(root, f"{q}Override", PartName=f"/{entry}", ContentType=overrides[part])
 
         return ET.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)

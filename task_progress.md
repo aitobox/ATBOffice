@@ -9,7 +9,7 @@ the attached screenshots.
 | Step | Issue | Subject | Status |
 |---|---|---|---|
 | 1 | #1150 | chart sheets: saving, commands, view | done |
-| 2 | #1151 | part names in another case | in progress |
-| 3 | #1152 | `c:idx` colours, axis number formats | open |
+| 2 | #1151 | part names in another case | done |
+| 3 | #1152 | `c:idx` colours, axis number formats | in progress |
 | 4 | #1153 | row heights of formatted numbers | open |
 | 5 | #1154 | header and footer fonts, `showRuler`, `showWhiteSpace` | open |

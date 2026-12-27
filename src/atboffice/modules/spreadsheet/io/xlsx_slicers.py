@@ -382,7 +382,7 @@ def read_slicers(
     names = zip_file.namelist()
     caches: dict[str, ET.Element] = {}
     for part in names:
-        if part.startswith("xl/slicerCaches/") and part.endswith(".xml"):
+        if part.lower().startswith("xl/slicercaches/") and part.endswith(".xml"):
             root = _xml(zip_file, part)
             if root is not None and _attr(root, "name"):
                 caches[_attr(root, "name")] = root

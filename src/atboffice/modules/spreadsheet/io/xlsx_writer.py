@@ -3640,7 +3640,7 @@ def write_xlsx(
     else:
         ct_workbook = CT_WORKBOOK_MACRO if is_xlsm else CT_WORKBOOK
 
-    pkg_writer = PackageWriter(source_package=strict_source or source_pkg)
+    pkg_writer = PackageWriter(source_package=strict_source or source_pkg, ignore_case=True)
     used_parts: set[str] = {p.lower() for p in source_pkg.parts()} if source_pkg else set()
 
     # Original workbook relationships, resolved to part names.
