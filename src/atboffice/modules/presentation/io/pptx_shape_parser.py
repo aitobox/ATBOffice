@@ -249,7 +249,12 @@ class PptxShapeParserMixin:
             )
         elif tag == "pic":
             return self._parse_pic_element(
-                elem, slide_path, rel_map, timing_map=timing_map, layout_info=layout_info
+                elem,
+                slide_path,
+                rel_map,
+                timing_map=timing_map,
+                layout_info=layout_info,
+                slide_clr_map_ovr=slide_clr_map_ovr,
             )
         elif tag == "graphicFrame":
             return self._parse_graphic_frame(
@@ -484,8 +489,12 @@ class PptxShapeParserMixin:
             clr_map_ovr=clr_map_ovr,
         )
 
-        shadow = self._parse_shadow(sp_pr)
-        glow = self._parse_glow(sp_pr)
+        shadow = self._parse_shadow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
+        glow = self._parse_glow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
         scene3d = self._parse_scene3d(
             sp_pr,
             theme_colors=theme_colors,
@@ -660,6 +669,7 @@ class PptxShapeParserMixin:
         rel_map: dict[str, Any],
         timing_map: dict[str, PlaybackSettings] | None = None,
         layout_info: LayoutInfo | None = None,
+        slide_clr_map_ovr: dict[str, str] | None = None,
     ) -> Shape:
         """Parse <p:pic> image or multimedia element."""
         nv_pic_pr = _get_child(elem, "nvPicPr")
@@ -813,8 +823,15 @@ class PptxShapeParserMixin:
             (t.line for t in templates if t.line and t.line.type != "none"), Line.none()
         )
         pic_line = self._parse_line(sp_pr, base_line=copy.deepcopy(inherited_line))
-        pic_shadow = self._parse_shadow(sp_pr)
-        pic_glow = self._parse_glow(sp_pr)
+        theme_colors, _fmt, clr_map, clr_map_ovr = self._resolve_theme_context(
+            layout_info, slide_clr_map_ovr
+        )
+        pic_shadow = self._parse_shadow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
+        pic_glow = self._parse_glow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
         pic_geom, pic_adj, pic_custom = self._parse_geometry_with_adj(sp_pr)
         if placeholder is not None and not has_geometry(sp_pr):
             shaped = next((t for t in templates if t.geom), None)
@@ -2140,7 +2157,14 @@ class PptxShapeParserMixin:
 
         return res
 
-    def _parse_shadow(self, sp_pr: ET.Element | None) -> Shadow | None:
+    def _parse_shadow(
+        self,
+        sp_pr: ET.Element | None,
+        *,
+        theme_colors: ColorScheme | None = None,
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
+    ) -> Shadow | None:
         """Parse drop shadow from <a:effectLst>/<a:outerShdw>."""
         if sp_pr is None:
             return None
@@ -2155,7 +2179,7 @@ class PptxShapeParserMixin:
         dist = emu_to_pt(_get_attr(outer_shdw, "dist"), default=1.0)
         dir_raw = _get_attr(outer_shdw, "dir")
         angle = safe_float(dir_raw, 5400000.0) / 60000.0 if dir_raw is not None else 90.0
-        clr, alpha = self._extract_color_detail(outer_shdw)
+        clr, alpha = self._effect_color(outer_shdw, theme_colors, clr_map, clr_map_ovr)
         if not clr:
             clr = self._extract_color(outer_shdw) or "#000000"
         sx = safe_float(_get_attr(outer_shdw, "sx"), 100000.0) / 100000.0
@@ -2171,7 +2195,14 @@ class PptxShapeParserMixin:
             algn=_get_attr(outer_shdw, "algn") or "b",
         )
 
-    def _parse_glow(self, sp_pr: ET.Element | None) -> dict[str, Any] | None:
+    def _parse_glow(
+        self,
+        sp_pr: ET.Element | None,
+        *,
+        theme_colors: ColorScheme | None = None,
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
         """Parse <a:effectLst>/<a:glow>."""
         if sp_pr is None:
             return None
@@ -2182,7 +2213,7 @@ class PptxShapeParserMixin:
         if glow_el is None:
             return None
         rad = emu_to_pt(_get_attr(glow_el, "rad"), default=4.0)
-        clr, alpha = self._extract_color_detail(glow_el)
+        clr, alpha = self._effect_color(glow_el, theme_colors, clr_map, clr_map_ovr)
         if not clr:
             clr = self._extract_color(glow_el) or "#FFC000"
         return {"rad": rad, "color": clr, "alpha": alpha}
