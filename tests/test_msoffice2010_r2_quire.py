@@ -234,7 +234,7 @@ def test_even_page_first_section_lays_out_page_one_as_a_left_page(qapp) -> None:
     # page, so the wide margin is on the left and the text is not against the edge.
     canvas = WriterCanvasView(doc=read_docx(A019))
     page = canvas.pagination.pages[0]
-    assert page.page_number == 1
+    assert page.page_number == 2  # as in Word 2010 (#1110)
     assert abs(page.body_left - 120.9) < 0.1
     assert abs(page.body_right) < 0.1
 
