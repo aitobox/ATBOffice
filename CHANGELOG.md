@@ -55,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: SmartArt organization charts show their levels and assistants as in PowerPoint, and the connector lines of SmartArt diagrams are drawn (#1121).
 - **Lectern (presentations)**: Shapes with soft edges fade out towards their edges (#1122).
 - **Lectern (presentations)**: Glows are as wide as in PowerPoint; they used to spread about three times as far (#1123).
+- **Ledger (spreadsheets)**: Workbooks that do not say which program calculated them are calculated when opened, instead of showing placeholder results such as 0.00; results from linked workbooks stay (Epic #1125, #1126).
+- **Ledger (spreadsheets)**: Saving keeps split windows, the first cell of frozen panes and the selection of every pane (#1127).
+- **Quire, Ledger and Lectern**: 3-D line charts whose series have no outline show their lines instead of an empty grid (#1128).
+- **Quire, Ledger and Lectern**: Vertical axis titles of stacked letters are drawn that way, and 3-D charts show the title of their depth axis (#1129).
+- **Ledger (spreadsheets)**: Conditional formats draw and keep their borders, and headers and footers have the colours of the file in Page Layout view and in print (#1131).
 
 ## [1.6.0] - 2026-12-26
 
