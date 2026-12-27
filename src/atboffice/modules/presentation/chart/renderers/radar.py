@@ -18,7 +18,8 @@ from atboffice.modules.presentation.chart.renderers.common import (
     get_series_color,
     resolve_color,
 )
-from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.scale import scale
+from atboffice.modules.presentation.chart.value_format import value_text
 
 #: Pixels between the end of a spoke and a label beside it.
 _SIDE_GAP = 5.0
@@ -127,7 +128,7 @@ def _draw_value_labels(
     right = center.x() - fm.height() * 0.6
     flags = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
     for value, height in heights:
-        text = format_val(value)
+        text = value_text(value, chart.ax.get("v"))
         width = fm.horizontalAdvance(text)
         rect = QRectF(right - width, center.y() - height - fm.height() / 2.0, width, fm.height())
         painter.drawText(rect, int(flags) | int(Qt.TextFlag.TextDontClip), text)

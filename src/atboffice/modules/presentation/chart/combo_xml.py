@@ -146,11 +146,13 @@ def combo_plot_xml(
     *,
     secondary_deleted: bool = False,
     joins: tuple[tuple[bool, str] | None, str] = (None, ""),
+    secondary_format: str = "",
 ) -> tuple[str, str]:
     """The chart groups of a mixed chart and its secondary axes ("" without any).
 
     ``spacing`` is the gap and overlap markup of side by side and of stacked columns, and
     ``joins`` the group that has drop lines and the like with their markup.
+    ``secondary_format`` is the ``c:numFmt`` of the secondary value axis.
     """
     # Without a series on the primary axes, the only axes in use are the primary ones.
     any_primary = any(not s.secondary for s in series)
@@ -178,5 +180,6 @@ def combo_plot_xml(
         f'</c:scaling><c:delete val="1"/><c:axPos val="b"/><c:crossAx val="{val}"/>'
         f'</c:catAx><c:valAx><c:axId val="{val}"/><c:scaling>'
         f'<c:orientation val="minMax"/></c:scaling><c:delete val="{int(secondary_deleted)}"/>'
-        f'<c:axPos val="r"/><c:crossAx val="{cat}"/><c:crosses val="max"/></c:valAx>'
+        f'<c:axPos val="r"/>{secondary_format}<c:crossAx val="{cat}"/>'
+        '<c:crosses val="max"/></c:valAx>'
     )

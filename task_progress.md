@@ -10,6 +10,6 @@ the attached screenshots.
 |---|---|---|---|
 | 1 | #1150 | chart sheets: saving, commands, view | done |
 | 2 | #1151 | part names in another case | done |
-| 3 | #1152 | `c:idx` colours, axis number formats | in progress |
-| 4 | #1153 | row heights of formatted numbers | open |
+| 3 | #1152 | `c:idx` colours, axis number formats | done |
+| 4 | #1153 | row heights of formatted numbers | in progress |
 | 5 | #1154 | header and footer fonts, `showRuler`, `showWhiteSpace` | open |

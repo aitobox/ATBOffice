@@ -51,20 +51,20 @@ def test_marker_of_the_line(chart, monkeypatch, marker, expected) -> None:
 
 def test_secondary_axis_labels_every_major_unit(chart, monkeypatch) -> None:
     labels: list[str] = []
-    real = combo.format_val
+    real = combo.value_text
 
-    def spy(value: float) -> str:
-        labels.append(real(value))
+    def spy(value: float, axis, **kwargs) -> str:
+        labels.append(real(value, axis, **kwargs))
         return labels[-1]
 
-    monkeypatch.setattr(combo, "format_val", spy)
+    monkeypatch.setattr(combo, "value_text", spy)
     _render(chart)
     assert labels == ["0", "2", "4", "6", "8", "10", "12", "14"]
 
 
 def test_hidden_secondary_axis_has_no_labels(chart, monkeypatch) -> None:
     chart.ax["v2"] = {"delete": True}
-    monkeypatch.setattr(combo, "format_val", lambda _v: pytest.fail("labelled"))
+    monkeypatch.setattr(combo, "value_text", lambda *_a, **_k: pytest.fail("labelled"))
     _render(chart)
     assert combo.secondary_axis_width(chart) == 0.0
     assert parse_chart_xml(chart_to_xml(chart)).ax["v2"] == {"delete": True}

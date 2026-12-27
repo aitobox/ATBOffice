@@ -58,6 +58,11 @@ from atboffice.modules.presentation.chart.point_format import (
 )
 from atboffice.modules.presentation.chart.series_lines import parse_series_lines, series_lines_xml
 from atboffice.modules.presentation.chart.title_effects import parse_title_effects, title_run_xml
+from atboffice.modules.presentation.chart.value_format import (
+    read_value_format,
+    source_format,
+    value_format_xml,
+)
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
 from atboffice.vfs.strict_ooxml import STRICT_PREFIX, part_to_transitional
@@ -185,7 +190,10 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     ref_series = refs.get("series") or []
 
     numbers = number_source(c.ax, cats)
-    epoch = int(bool(numbers and numbers.get("date1904")))
+    epoch = int(
+        bool(numbers and numbers.get("date1904"))
+        or any(isinstance(look, dict) and look.get("date1904") for look in c.ax.values())
+    )
 
     def cat_xml() -> str:
         if numbers is not None:  # dates and numbers stay what they are, in their format
@@ -213,19 +221,22 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             )
         return f'<c:cat><c:strLit><c:ptCount val="{len(cats)}"/>{pt_xmls}</c:strLit></c:cat>'
 
-    def val_ref_xml(vals: list[float], f: str, tag: str = "c:val") -> str:
+    def code_xml(axis: str) -> str:
+        code = source_format(c.ax.get(axis)) or "General"
+        return f"<c:formatCode>{html.escape(code)}</c:formatCode>"
+
+    def val_ref_xml(vals: list[float], f: str, axis: str) -> str:
         pt_xmls = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate(vals))
         return (
-            f"<{tag}><c:numRef><c:f>{html.escape(f)}</c:f><c:numCache>"
-            f"<c:formatCode>General</c:formatCode>"
-            f'<c:ptCount val="{len(vals)}"/>{pt_xmls}</c:numCache></c:numRef></{tag}>'
+            f"<c:val><c:numRef><c:f>{html.escape(f)}</c:f><c:numCache>{code_xml(axis)}"
+            f'<c:ptCount val="{len(vals)}"/>{pt_xmls}</c:numCache></c:numRef></c:val>'
         )
 
     # Values XML for a series
-    def val_xml(vals: list[float], tag: str = "c:val") -> str:
+    def val_xml(vals: list[float], axis: str, tag: str = "c:val") -> str:
         pt_xmls = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate(vals))
         return (
-            f"<{tag}><c:numLit><c:formatCode>General</c:formatCode>"
+            f"<{tag}><c:numLit>{code_xml(axis)}"
             f'<c:ptCount val="{len(vals)}"/>{pt_xmls}</c:numLit></{tag}>'
         )
 
@@ -256,9 +267,11 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         points += analysis_xml(replace(c, kind=s.plot_kind()) if kind == "combo" else c, s)
         if kind in ("scatter", "bubble"):
             xs = s.xs or [float(k + 1) for k in range(len(s.vals))]
-            x_xml = val_xml(xs, tag="c:xVal")
-            y_xml = val_xml(s.vals, tag="c:yVal")
-            bubble_sz = val_xml(s.sizes or s.vals, tag="c:bubbleSize") if kind == "bubble" else ""
+            x_xml = val_xml(xs, "c", tag="c:xVal")
+            y_xml = val_xml(s.vals, "v", tag="c:yVal")
+            bubble_sz = (
+                val_xml(s.sizes or s.vals, "", tag="c:bubbleSize") if kind == "bubble" else ""
+            )
             if kind == "scatter":
                 # Points only, straight lines or smoothed lines stay distinct (issue 607).
                 has_line = bool(s.line) and (s.line or {}).get("type") != "none"
@@ -272,8 +285,11 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         else:
             if kind == "combo" and s.plot_kind() == "line":
                 sp_pr = line_props_xml(s) + _marker_xml(s)
+            axis = "v2" if kind == "combo" and s.secondary else "v"
             vals_xml = (
-                val_ref_xml(s.vals, s_ref["values"]) if s_ref.get("values") else val_xml(s.vals)
+                val_ref_xml(s.vals, s_ref["values"], axis)
+                if s_ref.get("values")
+                else val_xml(s.vals, axis)
             )
             ser_body = f"{tx_xml}{sp_pr}{points}{cat_xml()}{vals_xml}"
 
@@ -313,7 +329,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         f'<c:valAx><c:axId val="{ax2}"/><c:scaling><c:orientation val="minMax"/>'
         f'{v_bounds}</c:scaling><c:delete val="{val_del}"/><c:axPos val="l"/>{grid_xml}'
         f"{axis_title_xml(c.ax.get('v'), vertical=not is_bar)}"
-        f'<c:numFmt formatCode="General" sourceLinked="1"/>'
+        f"{value_format_xml(c.ax.get('v'))}"
         f'<c:majorTickMark val="out"/><c:minorTickMark val="none"/>'
         f'<c:tickLblPos val="nextTo"/><c:crossAx val="{ax1}"/><c:crosses val="autoZero"/>'
         f'<c:crossBetween val="{"midCat" if mid_cat else "between"}"/>{v_major}</c:valAx>'
@@ -427,6 +443,9 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             (spacing, _bar_spacing_xml(replace(c, kind="colStacked"))),
             secondary_deleted=bool((c.ax.get("v2") or {}).get("delete")),
             joins=(joined, series_lines_xml(replace(c, kind=joined[1])) if joined else ""),
+            secondary_format=value_format_xml(c.ax["v2"])
+            if (c.ax.get("v2") or {}).get("fmt")
+            else "",
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{sec_axes}</c:plotArea>"
     elif kind == "bubble":
@@ -1017,6 +1036,7 @@ def parse_chart_xml(
 
     # Parse categories and series
     plot_groups: list[Any] = []
+    ser_groups: list[tuple[int, Any]] = []
     secondary: list[bool] = []
     shape_el = None
     cats: list[str] = []
@@ -1034,16 +1054,17 @@ def parse_chart_xml(
             kind = "combo"
             secondary = secondary_groups(plot_elem, plot_groups)
         shape_el = chart_type_elem.find("c:shape", ns)
-        style_palette = chart_style_palette(
-            _chart_style_number(root, ns), len(ser_elems), theme_accents
-        )
+        color_numbers = [_series_number(el, ns, i) for i, el in enumerate(ser_elems)]
+        # Excel has at most 255 series; a larger number is not one to size a list by.
+        shades = min(max([*color_numbers, len(ser_elems) - 1]) + 1, max(255, len(ser_elems)))
+        style_palette = chart_style_palette(_chart_style_number(root, ns), shades, theme_accents)
         series_theme = dml_theme if theme_accents else {}
         for s_idx, ser in enumerate(ser_elems):
             group = plot_groups[group_of[id(ser)]]
             plot = group_kind(group) if kind == "combo" else ""
             is_secondary = kind == "combo" and secondary[group_of[id(ser)]]
-            # Office colours by the series' own number, which a combo's file order may not follow.
-            color_idx = _series_number(ser, ns, s_idx) if kind == "combo" else s_idx
+            # Office colours by the series' own number, which the file order may not follow.
+            color_idx = color_numbers[s_idx]
             # Name
             name_node = ser.find("c:tx//c:v", ns)  # its own: a data label may have a c:tx too
             if name_node is None:
@@ -1244,6 +1265,18 @@ def parse_chart_xml(
         )
         if look:
             ax_styles["v2"] = look
+    value_axes: dict[str, ET.Element | None] = {}
+    if series_list:
+        value_axes = {key: ax for key, ax in titled if key == "v" or xy_axes}
+    if any(secondary):
+        value_axes["v2"] = secondary_value_axis(plot_elem, plot_groups, secondary)
+    _read_value_formats(
+        ax_styles,
+        value_axes,
+        [(el, bool(secondary) and secondary[gi]) for gi, el in ser_groups],
+        root,
+        ns,
+    )
     if legend_elem is not None:
         leg_tx = legend_elem.find(".//a:defRPr/a:solidFill", ns)
         leg_spec = _color_of(leg_tx, ns, dml_theme) if leg_tx is not None else None
@@ -1300,6 +1333,30 @@ def parse_chart_xml(
         if parsed_space_bg is not None:
             chart.bg = parsed_space_bg
     return chart
+
+
+def _read_value_formats(
+    ax_styles: dict[str, Any],
+    axes: dict[str, ET.Element | None],
+    series: Sequence[tuple[ET.Element, bool]],
+    root: ET.Element,
+    ns: dict[str, str],
+) -> None:
+    """Number formats of the value ``axes`` ("v", "v2" and a scatter chart's "c").
+
+    ``series`` pairs each ``c:ser`` with whether it is on the secondary axes.
+    """
+    epoch = root.find("c:date1904", ns)
+    date1904 = epoch is not None and epoch.get("val", "1") in ("1", "true")
+    for key, axis in axes.items():
+        first = next((ser for ser, second in series if second == (key == "v2")), None)
+        points = None
+        if first is not None:
+            for tag in ("c:xVal",) if key == "c" else ("c:val", "c:yVal"):
+                points = first.find(tag, ns) if points is None else points
+        look = read_value_format(axis, points, ns, date1904=date1904)
+        if look:
+            ax_styles.setdefault(key, {}).update(look)
 
 
 def _series_number(ser: ET.Element, ns: dict[str, str], default: int) -> int:

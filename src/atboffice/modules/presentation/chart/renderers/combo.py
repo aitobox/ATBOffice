@@ -10,15 +10,20 @@ from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPen
 
 from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.renderers.bar_column import draw_columns
-from atboffice.modules.presentation.chart.renderers.common import get_series_color, resolve_color
+from atboffice.modules.presentation.chart.renderers.common import (
+    chart_font,
+    get_series_color,
+    resolve_color,
+)
 from atboffice.modules.presentation.chart.renderers.line_area import draw_areas, draw_lines
 from atboffice.modules.presentation.chart.renderers.three_d import value_scale_opts
-from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.scale import scale
+from atboffice.modules.presentation.chart.value_format import value_text
 
 #: Room for the labels of the secondary value axis, right of the plot.
 SECONDARY_AXIS_WIDTH = 40.0
@@ -101,7 +106,25 @@ def combo_axes(chart: ChartData, length: float) -> tuple[ChartData, ChartData | 
 def secondary_axis_width(chart: ChartData) -> float:
     """Width the labels of the secondary value axis take from the plot."""
     shown = any(s.secondary for s in chart.series) and not (chart.ax.get("v2") or {}).get("delete")
-    return SECONDARY_AXIS_WIDTH if shown else 0.0
+    if not shown:
+        return 0.0
+    look = chart.ax.get("v2") or {}
+    if not look.get("fmt"):
+        return SECONDARY_AXIS_WIDTH
+    # A long number format needs more: as much as the ends of the axis take.
+    font = QFont(chart_font())
+    font.setPointSizeF(_secondary_size(chart))
+    axis = _on_axis(chart, [s for s in chart.series if s.secondary], 200.0)
+    percent = axis.kind == "colPct"
+    texts = [value_text(axis.ax["v"][end], look, percent=percent) for end in ("min", "max")]
+    widest = max(QFontMetricsF(font).horizontalAdvance(text) for text in texts)
+    return max(SECONDARY_AXIS_WIDTH, widest + 6.0)
+
+
+def _secondary_size(chart: ChartData) -> float:
+    """Text size of the secondary value axis in points."""
+    look, axis = chart.ax.get("v2") or {}, chart.ax.get("v") or {}
+    return float(look.get("sz") or axis.get("sz") or chart.fsz)
 
 
 def draw_combo(
@@ -161,14 +184,15 @@ def _draw_secondary_labels(painter: QPainter, chart: ChartData, plot_rect: QRect
     sc = scale(axis["min"], axis["max"], axis, length=plot_rect.height(), label_sz=chart.fsz)
     span = (sc["max"] - sc["min"]) or 1.0
     font = painter.font()
-    font.setPointSizeF(float(look.get("sz") or axis.get("sz") or chart.fsz))
+    font.setPointSizeF(_secondary_size(chart))
     painter.setFont(font)
     painter.setPen(QPen(resolve_color(look.get("color") or axis.get("color"), "#595959")))
-    unit = "%" if chart.kind == "colPct" else ""
+    percent = chart.kind == "colPct"
     for tick in sc["ticks"]:
         y = plot_rect.bottom() - (tick - sc["min"]) / span * plot_rect.height()
         painter.drawText(
             QRectF(QPointF(plot_rect.right() + 3, y - 8), QPointF(plot_rect.right() + 63, y + 8)),
-            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-            format_val(tick) + unit,
+            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            | int(Qt.TextFlag.TextDontClip),
+            value_text(tick, look, percent=percent),
         )
