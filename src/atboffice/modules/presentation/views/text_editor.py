@@ -133,6 +133,7 @@ PROP_BULLET_SOURCE = QTextFormat.Property.UserProperty + 46  # 45: text_effects
 PROP_TEXT_FONT_INHERITED = QTextFormat.Property.UserProperty + 47
 PROP_TEXT_SIZE_INHERITED = QTextFormat.Property.UserProperty + 49
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
+PROP_TEXT_SIZE_SOURCE = QTextFormat.Property.UserProperty + 50
 PROP_TEXT_BOLD_OFF = QTextFormat.Property.UserProperty + 48
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -1715,6 +1716,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_FONT_INHERITED, str(run.font_inherited))
                 if run.size_inherited is not None:
                     char_fmt.setProperty(PROP_TEXT_SIZE_INHERITED, float(run.size_inherited))
+                    char_fmt.setProperty(PROP_TEXT_SIZE_SOURCE, run.size_source or "")
                 if run.field:
                     char_fmt.setProperty(PROP_TEXT_FIELD, str(run.field))
                 if run.link:
@@ -1973,6 +1975,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             effects=_effects_from_prop(cf),
                             font_inherited=cf.property(PROP_TEXT_FONT_INHERITED) or None,
                             size_inherited=cf.property(PROP_TEXT_SIZE_INHERITED) or None,
+                            size_source=cf.property(PROP_TEXT_SIZE_SOURCE) or None,
                         )
                     )
                 it += 1
@@ -2003,6 +2006,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             warp=orig_tb.warp if orig_tb else None,
             warp_adj=dict(orig_tb.warp_adj) if orig_tb else {},
             from_wordart=orig_tb.from_wordart if orig_tb else False,
+            scene3d=orig_tb.scene3d if orig_tb else None,
         )
         if orig_tb is not None and getattr(orig_tb, "_is_placeholder", False):
             setattr(tb_out, "_is_placeholder", True)

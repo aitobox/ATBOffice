@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 
 _OBLIQUE_DIRS: dict[str, tuple[float, float]] = {
@@ -145,6 +146,21 @@ def scene3d_transform(w: float, h: float, scene3d: dict[str, Any] | None) -> QTr
     return xf
 
 
+def turned_plane_transform(w: float, h: float, scene3d: dict[str, Any] | None) -> QTransform:
+    """The picture of a turned ``w`` x ``h`` plane, for the 3-D look of text (``a:bodyPr``).
+
+    Unlike :func:`scene3d_transform`, which only narrows a shape under an orthographic
+    camera, this slants it as well: turned about both axes, a level line rises or falls.
+    """
+    if not scene3d or str(scene3d.get("camera", "") or "").startswith("perspective"):
+        return scene3d_transform(w, h, scene3d)
+    lat, lon, rev = (math.radians(angle) for angle in camera_turn(scene3d))
+    cx, cy = w * 0.5, h * 0.5
+    turn = QTransform(math.cos(lon), -math.sin(lon) * math.sin(lat), 0.0, math.cos(lat), 0.0, 0.0)
+    turn = QTransform.fromTranslate(-cx, -cy) * turn
+    return turn * QTransform().rotate(-math.degrees(rev)) * QTransform.fromTranslate(cx, cy)
+
+
 def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
     """Compute the 2D screen extrusion offset ``(ex, ey)`` in points."""
     if not scene3d:
@@ -179,6 +195,14 @@ def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
         return ux * ext_h, uy * ext_h
 
     return 0.0, 0.0
+
+
+def extruded_plane_bounds(w: float, h: float, scene3d: dict[str, Any]) -> QRectF:
+    """What a turned and extruded ``w`` x ``h`` plane takes up (:func:`turned_plane_transform`)."""
+    front = turned_plane_transform(w, h, scene3d).mapRect(QRectF(0.0, 0.0, w, h))
+    margin = float(scene3d.get("contour_w", 0.0) or 0.0)
+    both = front.united(front.translated(*extrusion_vector(scene3d)))
+    return both.adjusted(-margin, -margin, margin, margin)
 
 
 def _polygon_signed_area(poly: QPolygonF) -> float:
@@ -266,14 +290,83 @@ def _shade_wall_color(base: QColor, ndotl: float) -> QColor:
     return QColor(max(0, min(255, nr)), max(0, min(255, ng)), max(0, min(255, nb)), a)
 
 
+# Shares of a wall's colour under the light of 3-D text, for the cosine between the wall's
+# normal and the light, measured on PowerPoint 2010's picture of extruded WordArt (#1141).
+_TEXT_SHADES: tuple[tuple[float, float], ...] = (
+    (-1.0, 0.30),
+    (0.0, 0.52),
+    (0.35, 0.66),
+    (0.97, 1.42),
+    (1.0, 1.44),
+)
+
+
+def text_wall_color(base: QColor, ndotl: float) -> QColor:
+    """Shade a side wall of extruded text."""
+    ndotl = max(-1.0, min(1.0, ndotl))
+    for (x0, share0), (x1, share1) in zip(_TEXT_SHADES, _TEXT_SHADES[1:]):
+        if ndotl <= x1:
+            share = share0 + (share1 - share0) * (ndotl - x0) / (x1 - x0)
+            return _with_highlight(base, share, 0.0)
+    return base
+
+
+def _is_hole(index: int, polygons: list[QPolygonF]) -> bool:
+    """True for the inside of a letter: an outline that lies in one drawn the other way."""
+    own = polygons[index]
+    area = _polygon_signed_area(own)
+    return any(
+        other is not own
+        and _polygon_signed_area(other) * area < 0.0
+        and other.boundingRect().contains(own.boundingRect())
+        and other.containsPoint(own.at(0), Qt.FillRule.OddEvenFill)
+        for other in polygons
+    )
+
+
+def paint_extruded_text(
+    painter: QPainter,
+    front: QPainterPath,
+    scene3d: dict[str, Any],
+    wall: QColor,
+    contour: QColor | None = None,
+) -> bool:
+    """Paint the side walls and the contour of extruded letters behind ``front``.
+
+    ``front`` is their outline on screen; ``contour`` is the colour of the line round the
+    edges (``a:contourClr``). The front face is left to the caller.
+    """
+    ex, ey = extrusion_vector(scene3d)
+    if math.hypot(ex, ey) < 0.5 or front.isEmpty():
+        return False
+    width = float(scene3d.get("contour_w", 0.0) or 0.0)
+    pen = QPen(Qt.PenStyle.NoPen)
+    if contour is not None and width > 0.0:
+        pen = QPen(contour, width, j=Qt.PenJoinStyle.RoundJoin)
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    if pen.style() != Qt.PenStyle.NoPen:
+        painter.strokePath(front.translated(ex, ey), pen)
+    paint_extrusion_walls(painter, front, scene3d, wall, shade=text_wall_color, with_holes=True)
+    if pen.style() != Qt.PenStyle.NoPen:
+        painter.strokePath(front, pen)
+    painter.restore()
+    return True
+
+
 def paint_extrusion_walls(
     painter: QPainter,
     front_path: QPainterPath,
     scene3d: dict[str, Any],
     base_color: QColor,
+    *,
+    shade: Callable[[QColor, float], QColor] | None = None,
+    with_holes: bool = False,
 ) -> bool:
     """Paint shaded 3D extruded side walls behind ``front_path``.
 
+    ``shade`` replaces the shading of the light rig; ``with_holes`` lights the walls inside
+    letters from their own side.
     Returns ``True`` if extrusion walls were painted.
     """
     ex, ey = extrusion_vector(scene3d)
@@ -283,8 +376,11 @@ def paint_extrusion_walls(
     light_dir = str(scene3d.get("light_dir", "t") or "t")
     lx, ly = _LIGHT_DIRS.get(light_dir, (-0.25, -0.97))
 
-    shade = _shade_wall_color
-    if _has_three_pt_oblique_light(scene3d):
+    if shade is not None:
+        pass
+    elif not _has_three_pt_oblique_light(scene3d):
+        shade = _shade_wall_color
+    else:
         # There the walls turned away from the rig's direction are the lit ones.
         lx, ly = -lx, -ly
         shade = _three_pt_wall_color
@@ -298,8 +394,11 @@ def paint_extrusion_walls(
 
     quads: list[tuple[float, QPolygonF, QColor]] = []
     fine_xf = QTransform.fromScale(4.0, 4.0)
-    for scaled_poly in front_path.toSubpathPolygons(fine_xf):
-        poly = QPolygonF([QPointF(pt.x() * 0.25, pt.y() * 0.25) for pt in scaled_poly])
+    outlines = [
+        QPolygonF([QPointF(pt.x() * 0.25, pt.y() * 0.25) for pt in scaled_poly])
+        for scaled_poly in front_path.toSubpathPolygons(fine_xf)
+    ]
+    for index, poly in enumerate(outlines):
         n = poly.count()
         if n < 2:
             continue
@@ -307,6 +406,8 @@ def paint_extrusion_walls(
         # In Y-down screen coordinates, positive area means clockwise winding
         # (interior is to the right of p0->p1, so outward normal is (dy, -dx)).
         sign = 1.0 if area >= 0.0 else -1.0
+        if with_holes and _is_hole(index, outlines):
+            sign = -sign
         for i in range(n):
             p0 = poly.at(i)
             p1 = poly.at((i + 1) % n)

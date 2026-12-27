@@ -2245,13 +2245,18 @@ class PptxShapeParserMixin:
         theme_colors: ColorScheme | None = None,
         clr_map: dict[str, str] | None = None,
         clr_map_ovr: dict[str, str] | None = None,
+        keep_flat: bool = False,
     ) -> dict[str, Any] | None:
-        """Parse ``<a:scene3d>`` camera/lighting and ``<a:sp3d>`` extrusion properties."""
+        """Parse ``<a:scene3d>`` camera/lighting and ``<a:sp3d>`` extrusion properties.
+
+        ``keep_flat`` returns markup that changes nothing on screen as well, for saving.
+        """
         if sp_pr is None:
             return None
         s3d_el = _get_child(sp_pr, "scene3d")
         sp3d_el = _get_child(sp_pr, "sp3d")
-        if s3d_el is None and sp3d_el is None:
+        flat_el = _get_child(sp_pr, "flatTx") if keep_flat else None  # instead of an sp3d
+        if s3d_el is None and sp3d_el is None and flat_el is None:
             return None
 
         camera = "orthographicFront"
@@ -2283,7 +2288,16 @@ class PptxShapeParserMixin:
         z_pt = 0.0
         extrusion_color: str | None = None
         bevel_t: dict[str, Any] | None = None
+        contour_w = 0.0
+        contour_color: str | None = None
         if sp3d_el is not None:
+            contour_w = emu_to_pt(_get_attr(sp3d_el, "contourW"), default=0.0)
+            contour_color, _ = self._extract_color_detail(
+                _get_child(sp3d_el, "contourClr"),
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
             extrusion_h = emu_to_pt(_get_attr(sp3d_el, "extrusionH"), default=0.0)
             z_pt = emu_to_pt(_get_attr(sp3d_el, "z"), default=0.0)
             ext_clr_el = _get_child(sp3d_el, "extrusionClr")
@@ -2304,7 +2318,8 @@ class PptxShapeParserMixin:
                 }
 
         if (
-            extrusion_h <= 0.0
+            not keep_flat
+            and extrusion_h <= 0.0
             and abs(lat) < 1e-3
             and abs(lon) < 1e-3
             and abs(rev) < 1e-3
@@ -2325,6 +2340,9 @@ class PptxShapeParserMixin:
         }
         if extrusion_color:
             out["extrusion_color"] = extrusion_color
+        if contour_w > 0.0 and contour_color:
+            out["contour_w"] = contour_w
+            out["contour_color"] = contour_color
         if fov is not None:
             out["fov"] = fov
         if bevel_t is not None:
@@ -2332,7 +2350,7 @@ class PptxShapeParserMixin:
         # Written back as it was read: the model covers only part of the markup.
         out["xml"] = "".join(
             ET.tostring(el, encoding="unicode").strip()
-            for el in (s3d_el, sp3d_el)
+            for el in (s3d_el, sp3d_el, flat_el)
             if el is not None
         )
         return out

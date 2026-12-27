@@ -65,6 +65,20 @@ def _wave(turns: float) -> tuple[Edge, Edge]:
     return (lambda u, a: a - swing(u, a), lambda u, a: 1.0 - a - swing(u, a))
 
 
+def _cubic(p0: float, p1: float, p2: float, p3: float) -> Edge:
+    """A Bezier curve with its control points at a third and two thirds of the width.
+
+    Its heights are parts of the adjustment.
+    """
+
+    def height(u: float, a: float) -> float:
+        v = 1.0 - u
+        a = min(a, _MAX_CURVE)
+        return a * (v**3 * p0 + 3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + u**3 * p3)
+
+    return height
+
+
 def _flat_top(_u: float, _a: float) -> float:
     return 0.0
 
@@ -76,6 +90,11 @@ def _flat_bottom(_u: float, _a: float) -> float:
 _WAVE1, _WAVE2, _WAVE3, _WAVE4 = _wave(1), _wave(-1), _wave(2), _wave(-2)
 _SLANT_UP: tuple[Edge, Edge] = (lambda u, a: a * (1.0 - u), lambda u, a: 1.0 - a * u)
 _SLANT_DOWN: tuple[Edge, Edge] = (lambda u, a: a * u, lambda u, a: 1.0 - a * (1.0 - u))
+
+#: The largest adjustment of the "Curve" presets.
+_MAX_CURVE = 0.56338
+_CURVE_DOWN_TOP = _cubic(0.0, 0.75, 1.25, 1.0)
+_CURVE_SAG = _cubic(-0.375, 0.125, 0.125, -0.375)
 
 #: Preset -> (default adjustment, top edge, bottom edge).
 _EDGES: dict[str, tuple[float, Edge, Edge]] = {
@@ -110,9 +129,14 @@ _EDGES: dict[str, tuple[float, Edge, Edge]] = {
     "textFadeLeft": (0.333, lambda u, a: a * (1.0 - u), lambda u, a: 1.0 - a * (1.0 - u)),
     "textSlantUp": (0.556, *_SLANT_UP),
     "textSlantDown": (0.444, *_SLANT_DOWN),
-    # The closest edges there are to the curved and stepped ones of Office.
-    "textCurveUp": (0.46, *_SLANT_UP),
-    "textCurveDown": (0.46, *_SLANT_DOWN),
+    # The curves of the preset, checked against PowerPoint's picture of one (#1141).
+    "textCurveUp": (
+        0.45977,
+        lambda u, a: _CURVE_DOWN_TOP(1.0 - u, a),
+        lambda u, a: 1.0 + _CURVE_SAG(u, a),
+    ),
+    "textCurveDown": (0.45977, _CURVE_DOWN_TOP, lambda u, a: 1.0 + _CURVE_SAG(u, a)),
+    # The closest edges there are to the stepped ones of Office.
     "textCascadeUp": (0.444, *_SLANT_UP),
     "textCascadeDown": (0.444, *_SLANT_DOWN),
     "textCanUp": (

@@ -54,6 +54,7 @@ from atboffice.drawing.preset_geometries.action_buttons import (
     shade_color,
 )
 from atboffice.drawing.scene3d import (
+    extruded_plane_bounds,
     extrusion_vector,
     lit_front_color,
     paint_extrusion_walls,
@@ -82,6 +83,7 @@ from atboffice.modules.presentation.views.picture_painter import (
     paint_picture,
     picture_bytes,
 )
+from atboffice.modules.presentation.views.text_warp import has_drawable_warp
 
 
 def is_text_editable_shape(model: Any) -> bool:
@@ -557,6 +559,10 @@ class ShapeGraphicsItem(QGraphicsObject):
         right = max(self.model.w, self.model.w + ex) + pad
         bottom = max(self.model.h, self.model.h + ey) + pad
         rect = QRectF(left, top, right - left, bottom - top)
+        text = self.model.text
+        if text is not None and text.scene3d and has_drawable_warp(text):
+            solid = extruded_plane_bounds(self.model.w, self.model.h, text.scene3d)
+            rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
         route = self._route_outside_box()
         return rect if route is None else rect.united(route.adjusted(-pad, -pad, pad, pad))
 

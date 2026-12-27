@@ -633,7 +633,11 @@ def _shape_body_to_xml(
         shape, design=design, tag="p:spPr", media_resolver=media_resolver
     )
     tx_body = (
-        text_body_to_xml(shape.text, design=design, tag="p:txBody", lang=lang) if shape.text else ""
+        text_body_to_xml(
+            shape.text, design=design, tag="p:txBody", lang=lang, placeholder=shape.placeholder
+        )
+        if shape.text
+        else ""
     )
 
     # Strict schema order: nvSpPr -> spPr -> style -> txBody -> extLst

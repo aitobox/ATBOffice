@@ -207,10 +207,14 @@ class TextRun:
     # that one, saving the slide leaves it out, so the text keeps following the theme (#1042).
     # Not in to_dict(): a copy pasted elsewhere would inherit another font.
     font_inherited: str | None = dataclasses.field(default=None, repr=False, compare=False)
-    # WordArt text without a size of its own (a:bodyPr fromWordArt) is as large as its warp
-    # allows. This is the size such a run took from its styles on load; while ``size`` is still
-    # that one, the text keeps filling the warp and saving writes no size (#1119).
+    # The size the run took from its layout, master or presentation on load. While ``size`` is
+    # still that one, saving writes no size, so the text keeps following its styles (#1142),
+    # and WordArt text (a:bodyPr fromWordArt) keeps filling its warp (#1119).
     size_inherited: float | None = dataclasses.field(default=None, repr=False, compare=False)
+    # What the inherited size belongs to (``inherited_size_source``): text moved to another
+    # placeholder or level would inherit another one, so there its size is written. Not in
+    # to_dict(), as with ``font_inherited``.
+    size_source: str | None = dataclasses.field(default=None, repr=False, compare=False)
 
     @property
     def fills_warp(self) -> bool:
@@ -316,6 +320,12 @@ class TextRun:
             effects=effects_from_dict(data.get("fx")),
             math=_math_from_xml(data.get("math"), data.get("sz")),
         )
+
+
+def inherited_size_source(placeholder: Any | None, level: int) -> str:
+    """Names the styles that text of ``level`` in ``placeholder`` (None: a plain shape) has."""
+    where = f"{placeholder.type}:{placeholder.idx}" if placeholder is not None else ""
+    return f"{where}:{level}"
 
 
 def _math_to_xml(item: Any) -> str:
@@ -516,6 +526,8 @@ class TextBody:
     warp_adj: dict[str, float] = field(default_factory=dict)
     # a:bodyPr fromWordArt: text without a size of its own fills the shape.
     from_wordart: bool = False
+    # a:bodyPr a:scene3d and a:sp3d, the 3-D look of the text itself: as Shape.scene3d.
+    scene3d: dict[str, Any] | None = None
     # Edit-view prompt for an empty placeholder: the run style it inherits from
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
@@ -594,6 +606,8 @@ class TextBody:
                 d["warpAdj"] = dict(self.warp_adj)
         if self.from_wordart:
             d["fromWordArt"] = True
+        if self.scene3d:
+            d["scene3d"] = dict(self.scene3d)
         return d
 
     @classmethod
@@ -627,4 +641,5 @@ class TextBody:
             warp=data.get("warp") or None,
             warp_adj={str(k): float(v) for k, v in (data.get("warpAdj") or {}).items()},
             from_wordart=bool(data.get("fromWordArt", False)),
+            scene3d=dict(data["scene3d"]) if isinstance(data.get("scene3d"), dict) else None,
         )

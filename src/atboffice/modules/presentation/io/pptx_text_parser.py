@@ -45,6 +45,7 @@ from atboffice.modules.presentation.models.text import (
     TabStop,
     TextBody,
     grad_mid_color,
+    inherited_size_source,
 )
 from atboffice.modules.writer.models.math_linear import nodes_to_linear
 from atboffice.modules.writer.models.omml import parse_omml
@@ -770,8 +771,8 @@ class PptxTextParserMixin:
                         r.size = mp_r.size
                     elif "sz" in lvl_style:
                         r.size = lvl_style["sz"]
-                    if text_body.from_wordart:
-                        r.size_inherited = r.size
+                    r.size_inherited = r.size
+                    r.size_source = inherited_size_source(ph, lvl)
 
                 # Color (a solid colour or a gradient, whichever comes first)
                 _inherit_text_fill(r, lp_r, mp_r, lvl_style)
@@ -840,9 +841,12 @@ class PptxTextParserMixin:
             oth_s = other_style.get(lvl) or other_style.get(0) or {}
             own_lst_s = shape_lst_styles.get(lvl) or shape_lst_styles.get(0) or {}
 
-            # Precedence: defaultTextStyle < otherStyle < shape lstStyle
+            # Precedence: defaultTextStyle < otherStyle < shape lstStyle. The size is the
+            # other way round: PowerPoint takes that of defaultTextStyle (#1142).
             base_s = copy.deepcopy(def_s)
             base_s.update(oth_s)
+            if "sz" in def_s:
+                base_s["sz"] = def_s["sz"]
             base_s.update(own_lst_s)
 
             # DrawingML default font size for otherStyle / regular shapes is 18.0 pt
@@ -867,9 +871,8 @@ class PptxTextParserMixin:
 
             for r in p.runs:
                 if r.size is None:
-                    r.size = sz
-                    if text_body.from_wordart:
-                        r.size_inherited = sz
+                    r.size = r.size_inherited = sz
+                    r.size_source = inherited_size_source(None, lvl)
                 if r.font is None:
                     r.font = r.font_inherited = font
                 elif r.font_inherited is not None:
@@ -918,6 +921,7 @@ class PptxTextParserMixin:
         warp_adj: dict[str, float] = {}
         has_explicit_cols = False
         from_wordart = False
+        scene3d: dict[str, Any] | None = None
         vert: str | None = None
         if body_pr is not None:
             l_ins = emu_to_pt(_get_attr(body_pr, "lIns"), default=7.2)
@@ -1000,6 +1004,7 @@ class PptxTextParserMixin:
             elif _get_child(body_pr, "spAutoFit") is not None:
                 autofit = "shape"
             no_autofit = _get_child(body_pr, "noAutofit") is not None
+            scene3d = self._parse_scene3d(body_pr, keep_flat=True)
 
         lst_style_elem = _get_child(tx_body, "lstStyle")
         lst_styles = self._parse_style_levels(lst_style_elem) if lst_style_elem is not None else {}
@@ -1050,6 +1055,7 @@ class PptxTextParserMixin:
             warp=warp,
             warp_adj=warp_adj,
             from_wordart=from_wordart,
+            scene3d=scene3d,
             vert=vert,
         )
 
