@@ -3342,7 +3342,11 @@ def read_xlsx(
 
     apply_print_names(wb)
     if wb.lacks_calc_engine():
-        wb.recalculate()
+        try:
+            wb.recalculate()
+        except Exception:  # the workbook still opens, with the results it stores
+            logger.exception("The workbook could not be calculated on opening")
+            wb.adopt_stored_values()
         for sheet_model in wb:
             sheet_model.dirty = False
         wb.dirty = False

@@ -70,6 +70,15 @@ def test_what_ledger_cannot_calculate_keeps_its_result(tmp_path: Path, formula: 
     assert _stale_book(tmp_path, "", formula).sheets[0].get_cell(0, 1).value == 999
 
 
+def test_a_failing_calculation_does_not_keep_the_file_closed(monkeypatch, caplog) -> None:
+    def fail(self: WorkbookModel, force: bool = False) -> None:
+        raise RecursionError
+
+    monkeypatch.setattr(WorkbookModel, "recalculate", fail)
+    assert read_xlsx(PROFIT).sheets[0].get_cell(6, 1).value == 0
+    assert "could not be calculated" in caplog.text
+
+
 def test_an_edit_after_opening_still_follows(tmp_path: Path) -> None:
     workbook = _stale_book(tmp_path, "")
     sheet = workbook.sheets[0]
