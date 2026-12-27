@@ -1,16 +1,20 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Drawing shape text whose runs differ in font, size or colour (#878)."""
+"""Drawing shape text whose runs differ in font, size or colour (#878), or hold equations."""
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetricsF,
     QPainter,
     QPainterPath,
     QTextCharFormat,
@@ -67,10 +71,89 @@ def _layout(line: dict[str, Any], default: QFont, width: float | None, dpi: floa
     return layout
 
 
+@lru_cache(maxsize=64)
+def _equation(xml: str, size: float) -> Any:
+    """The equation of a run laid out in 96-dpi pixels for a font of ``size`` points."""
+    from atboffice.modules.writer.layout.math_layout import layout_math_item
+    from atboffice.modules.writer.models.omml import parse_omml
+
+    item = parse_omml(xml)
+    # The layout is in the unit of its font size: points become pixels here.
+    item.font_size = size * 96.0 / 72.0
+    layout_math_item(item)
+    return item
+
+
+@dataclass
+class _Row:
+    """One row of a line with equations: its pieces are (run, text or equation, width)."""
+
+    align: str
+    pieces: list[tuple[dict[str, Any], Any, float]] = field(default_factory=list)
+    width: float = 0.0
+    ascent: float = 0.0
+    descent: float = 0.0
+
+    def add(self, run: dict[str, Any], what: Any, width: float, up: float, down: float) -> None:
+        self.pieces.append((run, what, width))
+        self.width += width
+        self.ascent = max(self.ascent, up)
+        self.descent = max(self.descent, down)
+
+
+def _has_equation(line: dict[str, Any]) -> bool:
+    return any(run.get("math") for run in line["runs"])
+
+
+def _equation_rows(line: dict[str, Any], width: float | None, dpi: float) -> list[_Row]:
+    """The rows of a line with equations. An ``m:oMathPara`` has a row of its own, placed
+    by its ``m:jc``; other equations stand among the words, as in Office."""
+    rows = [_Row(line["align"])]
+    for run in line["runs"]:
+        if run.get("math"):
+            item = _equation(run["math"], float(run["size"]))
+            if item.display:
+                rows.append(_Row(item.jc if item.jc in ("left", "right") else "center"))
+            elif width is not None and rows[-1].pieces and rows[-1].width + item.width > width:
+                rows.append(_Row(line["align"]))
+            rows[-1].add(run, item, item.width, item.ascent, item.descent)
+            if item.display:
+                rows.append(_Row(line["align"]))
+            continue
+        metrics = QFontMetricsF(run_font(run, dpi))
+        for word in re.findall(r"\s*\S+|\s+$", run["text"]):
+            taken = metrics.horizontalAdvance(word)
+            if width is not None and rows[-1].pieces and rows[-1].width + taken > width:
+                rows.append(_Row(line["align"]))
+                word = word.lstrip()
+                taken = metrics.horizontalAdvance(word)
+            rows[-1].add(run, word, taken, metrics.ascent(), metrics.descent())
+    return [row for row in rows if row.pieces]
+
+
+def _paint_equation_row(painter: QPainter, row: _Row, x: float, y: float, dpi: float) -> None:
+    from atboffice.modules.writer.layout.math_layout import paint_math
+
+    baseline = y + row.ascent
+    for run, what, width in row.pieces:
+        color = QColor(run["color"])
+        if isinstance(what, str):
+            painter.setFont(run_font(run, dpi))
+            painter.setPen(color)
+            painter.drawText(QPointF(x, baseline), what)
+        else:
+            scale = 72.0 / float(dpi or 96)
+            paint_math(painter, what, x, baseline, font_dpi_scale=scale, color=color)
+        x += width
+
+
 def natural_width(lines: list[dict[str, Any]], default: QFont, dpi: float) -> float:
     """Width of the widest line when nothing wraps."""
     widths = [0.0]
     for line in lines:
+        if _has_equation(line):
+            widths += [row.width for row in _equation_rows(line, None, dpi)]
+            continue
         layout = _layout(line, default, None, dpi)
         widths += [layout.lineAt(i).naturalTextWidth() for i in range(layout.lineCount())]
     return max(widths)
@@ -111,14 +194,32 @@ def paint_text_lines(
 ) -> None:
     """Draw ``lines`` in ``rect``: vertical alignment and wrapping from ``flags``."""
     wrap = bool(flags & int(Qt.TextFlag.TextWordWrap))
-    layouts = [_layout(line, default, rect.width() if wrap else None, dpi) for line in lines]
-    height = sum(layout.lineAt(i).height() for layout in layouts for i in range(layout.lineCount()))
+    width = rect.width() if wrap else None
+    layouts = [
+        _equation_rows(line, width, dpi)
+        if _has_equation(line)
+        else _layout(line, default, width, dpi)
+        for line in lines
+    ]
+    height = 0.0
+    for layout in layouts:
+        if isinstance(layout, list):
+            height += sum(row.ascent + row.descent for row in layout)
+        else:
+            height += sum(layout.lineAt(i).height() for i in range(layout.lineCount()))
     y = rect.top()
     if flags & int(Qt.AlignmentFlag.AlignVCenter):
         y += (rect.height() - height) / 2.0
     elif flags & int(Qt.AlignmentFlag.AlignBottom):
         y += rect.height() - height
     for line, layout in zip(lines, layouts, strict=True):
+        if isinstance(layout, list):
+            for words in layout:
+                spare = rect.width() - words.width
+                shift = {"center": spare / 2.0, "right": spare}.get(words.align, 0.0)
+                _paint_equation_row(painter, words, rect.left() + max(0.0, shift), y, dpi)
+                y += words.ascent + words.descent
+            continue
         for i in range(layout.lineCount()):
             row = layout.lineAt(i)
             spare = rect.width() - row.naturalTextWidth()

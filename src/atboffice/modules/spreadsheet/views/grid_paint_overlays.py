@@ -80,6 +80,32 @@ class GridOverlayPaintMixin:
             self.row_header_width + left - psx, self.col_header_height + top - psy, width, height
         )
 
+    def _comment_area(self, r: int, c: int) -> tuple[int, int, int, int]:
+        """The cells a comment at (r, c) belongs to: one, or a merged range."""
+        if self._is_merged_cell(r, c):
+            for merge in self.model.merges:
+                r1, c1, r2, c2 = area = self._normalize_merge(merge)
+                if r1 <= r <= r2 and c1 <= c <= c2:
+                    return area
+        return (r, c, r, c)
+
+    def _comment_areas(self) -> dict[tuple[int, int], tuple[int, int, int, int]]:
+        """:meth:`_comment_area` of every cell with a comment."""
+        first = {area[:2]: area for area in map(self._normalize_merge, self.model.merges)}
+        return {(r, c): first.get((r, c), (r, c, r, c)) for r, c in self.model.comments}
+
+    def _area_rect(self, area: tuple[int, int, int, int], psx: int, psy: int) -> QRect:
+        """Viewport rect of a range of cells at a pane's scroll position."""
+        r1, c1, r2, c2 = area
+        geo = self.geometry_mapper
+        left, top = geo.col_pos(c1), geo.row_pos(r1)
+        return QRect(
+            self.row_header_width + left - psx,
+            self.col_header_height + top - psy,
+            geo.col_end(c2) - left,
+            geo.row_end(r2) - top,
+        )
+
     def _comment_callout_rect(self, r: int, c: int, cm: Any, cell: QRect | None = None) -> QRect:
         """Viewport rect of the note callout for cell (r, c).
 

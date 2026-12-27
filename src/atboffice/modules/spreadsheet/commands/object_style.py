@@ -22,6 +22,7 @@ from atboffice.modules.spreadsheet.commands._common import sheet_of
 from atboffice.modules.spreadsheet.commands.drawings import _drawing, record_all
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
+from atboffice.modules.spreadsheet.models.floating_object import rotate_object
 
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 MAX_LINE_WIDTH = 1584.0  # points, Office's limit
@@ -306,7 +307,10 @@ def turn_objects(session: DocumentSession, params: TurnObjectsParams) -> dict[st
             name = "flip_h" if params.flip == "horizontal" else "flip_v"
             attrs[name] = not getattr(obj, name)
             angle = -angle  # a mirror turns the other way
-        attrs["rotation"] = (angle + params.by) % 360.0
+        turned = obj.clone()
+        rotate_object(turned, sheet.geometry, angle + params.by)
+        names = ("rotation", "from_point", "to_point", "abs_rect", "anchor_resolved", "xfrm_size")
+        attrs |= {name: getattr(turned, name) for name in names}
         values[obj.id] = attrs
     record_all(session, sheet, "旋转" if params.flip is None else "翻转", values)
     return {"sheet": sheet.name, "rotation": [o.rotation for o in objs]}

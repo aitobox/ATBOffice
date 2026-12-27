@@ -14,7 +14,8 @@ import copy
 import math
 from typing import Any
 
-from PySide6.QtCore import QPoint, QRect, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Signal
+from PySide6.QtGui import QTransform
 
 
 def rotated_contains(rect: QRect, rotation: float, x: float, y: float) -> bool:
@@ -26,7 +27,28 @@ def rotated_contains(rect: QRect, rotation: float, x: float, y: float) -> bool:
     dx, dy = x - cx, y - cy
     lx = dx * math.cos(a) - dy * math.sin(a)
     ly = dx * math.sin(a) + dy * math.cos(a)
-    return abs(lx) <= rect.width() / 2 and abs(ly) <= rect.height() / 2
+    # A line has no width of its own; give it the few pixels an anchor always covers.
+    return abs(lx) <= max(4, rect.width()) / 2 and abs(ly) <= max(4, rect.height()) / 2
+
+
+def turned_point(rect: QRect, rotation: float, x: float, y: float) -> QPoint:
+    """(x, y) where it would be if ``rect`` were not turned ``rotation`` degrees."""
+    c = QRectF(rect).center()
+    at = QTransform().rotate(-rotation).map(QPointF(x, y) - c) + c
+    return QPoint(round(at.x()), round(at.y()))
+
+
+def resized_in_place(old: QRect, new: QRect, rotation: float) -> QRect:
+    """``new``, a resize of ``old`` in its own axes, placed so that the side of the turned
+    object that was not dragged stays where it is."""
+    centre, moved = QRectF(old).center(), QRectF(new).center()
+    at = QTransform().rotate(rotation).map(moved - centre) + centre
+    return QRect(
+        round(at.x() - new.width() / 2),
+        round(at.y() - new.height() / 2),
+        new.width(),
+        new.height(),
+    )
 
 
 class ObjectInteractionMixin:
@@ -46,7 +68,7 @@ class ObjectInteractionMixin:
         from atboffice.modules.spreadsheet.views.object_layer import set_object_sheet_rect
 
         for obj in objs:
-            rect = self.get_object_rect(obj).translated(dx, dy)  # type: ignore[attr-defined]
+            rect = self.object_frame(obj).translated(dx, dy)  # type: ignore[attr-defined]
             if self.model is not None:  # type: ignore[attr-defined]
                 set_object_sheet_rect(obj, self.model.geometry, *self._sheet_rect_of(rect))  # type: ignore[attr-defined]
         self.update()  # type: ignore[attr-defined]

@@ -152,7 +152,6 @@ def set_object_size(
                 elif width_cm is not None and height_cm is None:
                     new_h = max(1, round(h * new_w / w))
             set_object_sheet_rect(obj, geo, x, y, new_w, new_h)
-            obj.xfrm_size = None
 
     _edit_objects(window, "大小", _apply)
     return True

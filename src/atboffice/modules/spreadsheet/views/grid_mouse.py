@@ -572,12 +572,12 @@ class GridMouseMixin:
 
             # Check comment tooltip hover and callout card
             if hit.row is not None and hit.col is not None:
+                # Any part of a merged cell shows the comment, which its first cell holds.
+                row, col = self._comment_area(hit.row, hit.col)[:2]
                 cm = (
-                    self.model.get_comment(hit.row, hit.col)
-                    if hasattr(self.model, "get_comment")
-                    else None
+                    self.model.get_comment(row, col) if hasattr(self.model, "get_comment") else None
                 )
-                new_hover = (hit.row, hit.col) if cm is not None else None
+                new_hover = (row, col) if cm is not None else None
                 # The painted callout shows the note; a system tooltip would
                 # duplicate it in the (possibly dark) platform palette.
                 QToolTip.hideText()

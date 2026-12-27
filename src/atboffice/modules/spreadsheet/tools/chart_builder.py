@@ -432,10 +432,11 @@ def source_from_chart_xml(chart_xml: bytes, kind: str) -> dict[str, Any] | None:
     from lxml import etree
 
     from atboffice.modules.presentation.chart.combo_xml import modelled_groups
+    from atboffice.vfs.strict_ooxml import part_to_transitional
 
     ns = {"c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
     try:
-        root = etree.fromstring(chart_xml)
+        root = etree.fromstring(part_to_transitional(chart_xml))
     except etree.XMLSyntaxError:
         return None
     series = []

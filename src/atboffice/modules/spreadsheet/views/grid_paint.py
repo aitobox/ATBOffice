@@ -28,6 +28,8 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QTextLayout,
+    QTextOption,
 )
 
 from atboffice.drawing.dml_painter import build_gradient_brush
@@ -846,6 +848,7 @@ class GridPaintMixin:
 
         # 5.8 Draw Comment Red Triangle Indicators
         comments = getattr(self.model, "comments", {})
+        comment_areas = self._comment_areas() if comments else {}
         if comments:
             painter.save()
             painter.setClipRect(pane_clip)
@@ -854,15 +857,15 @@ class GridPaintMixin:
             painter.setBrush(QBrush(QColor(255, 0, 0)))
             s = 6
             for cr, cc in comments.keys():
-                if cr < pr_start or cr > pr_end or cc < pc_start or cc > pc_end:
+                # The mark of a merged cell is in the corner of all of it (#1116).
+                mr1, mc1, _mr2, mc2 = area = comment_areas[(cr, cc)]
+                if mr1 < pr_start or mr1 > pr_end or mc2 < pc_start or mc1 > pc_end:
                     continue
-                cx = self.row_header_width + self.geometry_mapper.col_pos(cc) - psx
-                cy = self.col_header_height + self.geometry_mapper.row_pos(cr) - psy
-                cw = self.geometry_mapper.col_size(cc)
-                ch = self.geometry_mapper.row_size(cr)
-                if cw <= 0 or ch <= 0:
+                rect = self._area_rect(area, psx, psy)
+                if rect.width() <= 0 or rect.height() <= 0:
                     continue
-                right = cx + cw
+                cy = rect.y()
+                right = rect.x() + rect.width()
                 poly = [
                     QPoint(right - s, cy),
                     QPoint(right, cy),
@@ -884,17 +887,16 @@ class GridPaintMixin:
                 # A note that stays open stands where the file has it; one shown while the
                 # mouse is over its cell stands beside the cell, as in Excel.
                 pinned = self._comment_anchor_rect(cr, cc, cm, psx, psy) if stays else None
-                in_pane = pr_start <= cr <= pr_end and pc_start <= cc <= pc_end
+                mr1, mc1, mr2, mc2 = area = comment_areas[(cr, cc)]
+                in_pane = mr1 <= pr_end and mr2 >= pr_start and mc1 <= pc_end and mc2 >= pc_start
                 if not in_pane and (pinned is None or not pinned.intersects(pane_clip)):
                     continue
-                cx = self.row_header_width + self.geometry_mapper.col_pos(cc) - psx
-                cy = self.col_header_height + self.geometry_mapper.row_pos(cr) - psy
-                cw = self.geometry_mapper.col_size(cc)
-                ch = self.geometry_mapper.row_size(cr)
-                if cw <= 0 or ch <= 0:
+                cell_area = self._area_rect(area, psx, psy)
+                cx, cy, cw = cell_area.x(), cell_area.y(), cell_area.width()
+                if cw <= 0 or cell_area.height() <= 0:
                     continue
 
-                box = pinned or self._comment_callout_rect(cr, cc, cm, QRect(cx, cy, cw, ch))
+                box = pinned or self._comment_callout_rect(cr, cc, cm, cell_area)
                 bx, by, bw, bh = box.x(), box.y(), box.width(), box.height()
                 flipped = bx < cx
 
@@ -1578,6 +1580,9 @@ class GridPaintMixin:
                 clip_l = col_x
                 clip_r = col_x + col_w
             clip_rect = QRect(clip_l, row_y, max(0, clip_r - clip_l - 1), max(0, row_h - 1))
+            shrink = 1.0
+            if self._shrinks(cell, eff_h) and text_w > col_w - 6 > 0:
+                shrink = (col_w - 6) / text_w
 
             if eff_h in ("center", "centerContinuous") and can_spill:
                 draw_w = max(col_w, text_w + 8)
@@ -1600,6 +1605,7 @@ class GridPaintMixin:
                 eff_v,
                 cf_res,
                 clip_rect=clip_rect,
+                shrink=shrink,
             )
             return
 
@@ -1638,6 +1644,13 @@ class GridPaintMixin:
         header_button = pivot_header_button(self.model, r, c)
         if header_button:
             can_spill = False
+        shrink = 1.0
+        if self._shrinks(cell, eff_h):
+            avail_w = col_w - 6 - indent_px - icon_w
+            if header_button and col_w > filter_button_size(row_h):
+                avail_w -= filter_button_size(row_h)
+            if text_w > avail_w > 0:
+                shrink = avail_w / text_w
         if can_spill:
             left_c, right_c = self.calculate_spill_bounds(
                 r,
@@ -1726,13 +1739,26 @@ class GridPaintMixin:
             # Keep the text clear of the icon drawn at the left edge.
             text_rect = text_rect.adjusted(min(icon_w, text_rect.width()), 0, 0, 0)
 
+        if shrink < 1.0:
+            # Scaling the painter fits the text exactly; fonts come in whole pixel sizes.
+            painter.translate(text_rect.topLeft())
+            painter.scale(shrink, shrink)
+            text_rect = QRect(
+                0, 0, math.ceil(text_rect.width() / shrink), round(text_rect.height() / shrink)
+            )
+
         has_pad_or_fill = fmt_res.has_fill or any(s.kind == "pad" for s in fmt_res.segments)
         rotation = cell.text_rotation or 0
         if rotation:
             box = QRectF(col_x + 2, row_y + 1, max(0, col_w - 4), max(0, row_h - 2))
             if rotation == 255 and (cell.align_h or "general") == "general":
                 eff_h = "center"  # stacked text sits in the middle of the column
-            self._paint_rotated_text(painter, text, box, rotation, eff_h, eff_v, cell_fm)
+            elif 91 <= rotation <= 180 and (cell.align_h or "general") == "general":
+                if eff_h == "left":
+                    eff_h = "right"  # text that runs down ends at the right edge (#1115)
+            self._paint_rotated_text(
+                painter, text, box, rotation, eff_h, eff_v, cell_fm, wrap=cell.wrap_text
+            )
         elif has_pad_or_fill and fmt_res.segments:
             self._paint_formatted_segments(
                 painter,
@@ -1784,6 +1810,16 @@ class GridPaintMixin:
         painter.restore()
 
     @staticmethod
+    def _shrinks(cell: CellData, eff_h: str) -> bool:
+        """Whether text too wide for ``cell`` is made smaller: "Shrink to fit" (#1114)."""
+        return (
+            cell.shrink_to_fit
+            and not cell.wrap_text
+            and (cell.text_rotation or 0) == 0
+            and eff_h != "fill"
+        )
+
+    @staticmethod
     def _top_padding(fm: Any, text: str, rect: QRect, wrap: bool) -> int:
         """Pixels Excel leaves above top-aligned text, as far as its row has them (#990)."""
         height = fm.height()
@@ -1823,10 +1859,14 @@ class GridPaintMixin:
         align_h: str,
         align_v: str,
         fm: QFontMetrics,
+        wrap: bool = False,
     ) -> None:
-        """Cell text at an Excel ``textRotation``: 1-90 up, 91-180 down, 255 stacked."""
-        text = text.replace("\n", "")
+        """Cell text at an Excel ``textRotation``: 1-90 up, 91-180 down, 255 stacked.
+
+        With ``wrap`` the text breaks into lines side by side, except when stacked.
+        """
         if rotation == 255:
+            text = text.replace("\n", "")
             # Vertical text: one character under the other, each centred on the column.
             line_h = float(fm.height())
             total = line_h * len(text)
@@ -1848,9 +1888,20 @@ class GridPaintMixin:
                 y += line_h
             return
         degrees = float(rotation) if rotation <= 90 else -float(rotation - 90)
-        w = float(fm.horizontalAdvance(text))
-        h = float(fm.height())
         rad = math.radians(degrees)
+        line_h = float(fm.height())
+        if wrap:
+            across, along = abs(math.cos(rad)), abs(math.sin(rad))
+            room = min(
+                box.width() / across if across > 1e-6 else math.inf,
+                box.height() / along if along > 1e-6 else math.inf,
+            )
+            lines = _wrapped_lines(text, painter.font(), fm, room)
+        else:
+            lines = [text.replace("\n", "")]
+        widths = [float(fm.horizontalAdvance(line)) for line in lines]
+        w = max(widths)
+        h = line_h * len(lines)
         bw = abs(w * math.cos(rad)) + abs(h * math.sin(rad))
         bh = abs(w * math.sin(rad)) + abs(h * math.cos(rad))
         if align_h == "left":
@@ -1868,7 +1919,16 @@ class GridPaintMixin:
         painter.save()
         painter.translate(cx, cy)
         painter.rotate(-degrees)  # Qt turns clockwise, Excel counter-clockwise
-        painter.drawText(QPointF(-w / 2.0, fm.ascent() - h / 2.0), text)
+        # Along its own direction a line sits as the cell's alignment that way says.
+        if abs(degrees) < 90.0:
+            at_start, at_end = align_h == "left", align_h == "right"
+        else:
+            at_start, at_end = align_v == "bottom", align_v == "top"
+            if degrees < 0:
+                at_start, at_end = at_end, at_start
+        for i, (line, line_w) in enumerate(zip(lines, widths, strict=True)):
+            x = -w / 2.0 if at_start else w / 2.0 - line_w if at_end else -line_w / 2.0
+            painter.drawText(QPointF(x, fm.ascent() - h / 2.0 + i * line_h), line)
         painter.restore()
 
     def _paint_offscreen_overflow(
@@ -1977,8 +2037,12 @@ class GridPaintMixin:
         eff_v: str,
         cf_res: Any = None,
         clip_rect: QRect | None = None,
+        shrink: float = 1.0,
     ) -> None:
-        """Render in-cell rich text runs with mixed fonts, colors, sub/superscript, and wrapping."""
+        """Render in-cell rich text runs with mixed fonts, colors, sub/superscript, and wrapping.
+
+        ``shrink`` is the scale that makes the text of a "Shrink to fit" cell fit it.
+        """
         runs = cell.rich_runs or []
         if not runs:
             return
@@ -1988,6 +2052,14 @@ class GridPaintMixin:
             clip_rect if clip_rect is not None else QRect(col_x, row_y, span_w - 1, row_h - 1)
         )
         painter.setClipRect(effective_clip, Qt.ClipOperation.IntersectClip)
+
+        at_bottom = eff_v == "bottom" and row_h > 26
+        if shrink < 1.0:
+            painter.translate(col_x + 3.0 * (1.0 - shrink), row_y)
+            painter.scale(shrink, shrink)
+            col_x = row_y = 0
+            span_w = math.ceil((span_w - 6) / shrink) + 6
+            row_h = round(row_h / shrink)
 
         # Base font metrics for baseline calculation
         base_font = self._cell_font(cell.font_family or "Arial", cell.font_size or 10)
@@ -2079,7 +2151,7 @@ class GridPaintMixin:
 
         if eff_v == "top":
             start_y = row_y + 2.0
-        elif eff_v == "bottom" and row_h > 26:
+        elif at_bottom:
             start_y = row_y + row_h - total_block_h - 2.0
         else:
             start_y = row_y + max(2.0, (row_h - total_block_h) / 2.0)
@@ -2113,6 +2185,29 @@ class GridPaintMixin:
                 curr_x += run_w
 
         painter.restore()
+
+
+def _wrapped_lines(text: str, font: QFont, fm: Any, room: float) -> list[str]:
+    """``text`` in lines at most ``room`` long, broken between words where that is possible."""
+    lines: list[str] = []
+    for para in text.replace("\r", "").split("\n"):
+        if fm.horizontalAdvance(para) <= room or room <= 0:
+            lines.append(para)
+            continue
+        layout = QTextLayout(para, font)
+        # ``fm`` may measure for a printer, the layout always does for the screen.
+        width = room * QFontMetricsF(font).horizontalAdvance(para) / fm.horizontalAdvance(para)
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        layout.setTextOption(option)
+        units = para.encode("utf-16-le")  # Qt counts UTF-16 units
+        layout.beginLayout()
+        while (row := layout.createLine()).isValid():
+            row.setLineWidth(width)
+            start, end = row.textStart() * 2, (row.textStart() + row.textLength()) * 2
+            lines.append(units[start:end].decode("utf-16-le", "replace").rstrip())
+        layout.endLayout()
+    return lines
 
 
 # Excel border style -> (pen width, Qt pen style)
