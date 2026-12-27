@@ -51,6 +51,7 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     read_hyperlink,
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
+from atboffice.modules.spreadsheet.io.xlsx_panes import active_selection, remember_panes
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
 from atboffice.modules.spreadsheet.io.xlsx_slicers import (
     SlicerInfo,
@@ -1214,12 +1215,10 @@ def _parse_sheet_view_state(sv_el: ET.Element, sheet: SheetDataModel) -> None:
 
     # The selection belonging to the active pane wins; otherwise the last one.
     sels = _find_children(sv_el, "selection")
+    pane_el = _find_child(sv_el, "pane")
+    remember_panes(vs, pane_el, sels, _attr)
     if sels:
-        active_pane = _attr(_find_child(sv_el, "pane"), "activePane")
-        sel_el = next(
-            (el for el in sels if active_pane and _attr(el, "pane") == active_pane),
-            sels[-1],
-        )
+        sel_el = sels[active_selection(vs.source_selections, _attr(pane_el, "activePane"))]
         vs.active_cell = _attr(sel_el, "activeCell") or None
         vs.sqref = _attr(sel_el, "sqref") or vs.active_cell
 

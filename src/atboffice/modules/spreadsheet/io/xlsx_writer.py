@@ -20,7 +20,7 @@ from atboffice.drawing.text_effects_xml import effect_list_xml
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
 from atboffice.modules.spreadsheet.calc.grid_spill import DYNAMIC_ARRAYS, FILE_ARRAYS, spills
-from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name, parse_range
+from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name
 from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
     solver_params_to_defined_names,
@@ -35,6 +35,7 @@ from atboffice.modules.spreadsheet.io.xlsx_comments import (
 from atboffice.modules.spreadsheet.io.xlsx_diagrams import frame_xml
 from atboffice.modules.spreadsheet.io.xlsx_drawing_patch import patched_drawing
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
+from atboffice.modules.spreadsheet.io.xlsx_panes import panes_xml
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
 from atboffice.modules.spreadsheet.io.xlsx_reader import BUILTIN_NUMFMTS, comments_signature
 from atboffice.modules.spreadsheet.io.xlsx_shape_text import shape_text_body_xml
@@ -1468,35 +1469,7 @@ def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
     attrs = [f'{k}="{_xml_escape(values[k])}"' for k in _SHEET_VIEW_ATTR_ORDER if k in values]
     attrs.append('workbookViewId="0"')
     attr_str = "".join(f" {a}" for a in attrs)
-    pane_xml = ""
-    fr = max(0, int(getattr(sheet, "freeze_rows", 0) or 0))
-    fc = max(0, int(getattr(sheet, "freeze_cols", 0) or 0))
-    if fr > 0 or fc > 0:
-        pane_attrs: list[str] = []
-        if fc > 0:
-            pane_attrs.append(f'xSplit="{fc}"')
-        if fr > 0:
-            pane_attrs.append(f'ySplit="{fr}"')
-        # The scrolling pane's first cell; it can never sit inside the frozen panes.
-        pane_tl = vs.pane_top_left_rc()
-        pr, pc = (max(fr, pane_tl[0]), max(fc, pane_tl[1])) if pane_tl else (fr, fc)
-        pane_attrs.append(f'topLeftCell="{cell_name(pr, pc)}"')
-        active_pane = (
-            "bottomRight" if (fr > 0 and fc > 0) else ("bottomLeft" if fr > 0 else "topRight")
-        )
-        pane_attrs.append(f'activePane="{active_pane}"')
-        pane_attrs.append('state="frozen"')
-        pane_xml = f"<pane {' '.join(pane_attrs)}/>"
-    sel_xml = ""
-    if vs.active_cell_rc() is not None:
-        ranges = (
-            " ".join(p for p in (vs.sqref or "").split() if parse_range(p) is not None)
-            or vs.active_cell
-        )
-        sel_xml = (
-            f'<selection activeCell="{_xml_escape(vs.active_cell)}" sqref="{_xml_escape(ranges)}"/>'
-        )
-    inner_xml = f"{pane_xml}{sel_xml}"
+    inner_xml = panes_xml(sheet)
     if inner_xml:
         return f"<sheetViews><sheetView{attr_str}>{inner_xml}</sheetView></sheetViews>"
     return f"<sheetViews><sheetView{attr_str}/></sheetViews>"

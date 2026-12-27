@@ -9,7 +9,7 @@ repository, so the issue bodies and their attachments are the specification. The
 | Step | Issue | Subject | Status |
 |---|---|---|---|
 | 1 | #1126 | calculate workbooks without `calcId` on opening | done |
-| 2 | #1127 | split panes, frozen pane origin and selections on save | pending |
+| 2 | #1127 | split panes, frozen pane origin and selections on save | done |
 | 3 | #1128 | ribbons of 3-D line charts | pending |
 | 4 | #1129 | stacked axis titles, depth axis titles | pending |
 | 5 | #1131 | conditional borders, header and footer colours | pending |
