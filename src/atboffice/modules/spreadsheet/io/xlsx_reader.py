@@ -17,6 +17,8 @@ from typing import Any, BinaryIO
 
 from atboffice.core.i18n import get_i18n_manager
 from atboffice.drawing.dml import theme_map as dml_theme_map
+from atboffice.drawing.locale_dates import display_format
+from atboffice.drawing.numfmt import _is_date_format, format_value
 from atboffice.modules.spreadsheet.calc.grid_spill import (
     DYNAMIC_ARRAYS,
     FILE_ARRAYS,
@@ -1306,6 +1308,22 @@ def _fits_on_one_line(text: str, family: str, size: float, bold: bool, avail_pt:
     return em * size * (1.1 if bold else 1.0) <= avail_pt
 
 
+def _shown_number(cell: Any, value: float) -> tuple[str, bool]:
+    """A number as its cell shows it, and whether that text can wrap (#1153).
+
+    Excel breaks a number at the line breaks of its format, or between the words a format
+    adds to it. The number itself, or a date, stays on one line however narrow the cell.
+    """
+    code = display_format(cell.format_code or "General")
+    try:
+        text = format_value(value, code).text.strip(" ")
+    except (ValueError, ArithmeticError):
+        logger.debug("Could not format %r as %r", value, code, exc_info=True)
+        return str(value), False
+    words = " " in text and any(ch.isalpha() for ch in text) and not _is_date_format(code)
+    return text, words
+
+
 def _whole_sheet_style_row_px(
     root: ET.Element, default_height: str | None, style_deltas: list[FormatDelta]
 ) -> int:
@@ -1400,7 +1418,13 @@ def _auto_fit_loaded_rows(
                 col_px = sheet.geometry.col_size(c)
 
             avail_pt = max(6.0, (col_px - 6) * 0.75)
-            if cell.wrap_text and not is_vert_merge:
+            wraps = cell.wrap_text
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and (wraps or rot):
+                text, words = _shown_number(cell, val)
+                if not wraps:
+                    text = text.replace("\n", "")
+                wraps = wraps and words
+            if wraps and not is_vert_merge:
                 lines = sum(
                     1
                     if not p or _fits_on_one_line(p, fam, sz, cell.bold, avail_pt)
