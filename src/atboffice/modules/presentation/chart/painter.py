@@ -61,6 +61,7 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_surface,
 )
 from atboffice.modules.presentation.chart.renderers.line_area import line_marker, line_on_edges
+from atboffice.modules.presentation.chart.renderers.radar import radar_marker
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
     Projection,
@@ -278,6 +279,8 @@ class ChartPainter:
                     chart.kind == "combo" and s.plot_kind() == "line"
                 ):
                     legend_items.append((s_name, col, LINE_KEY + line_marker(chart, s)))
+                elif chart.kind in ("radar", "radarMarkers"):
+                    legend_items.append((s_name, col, LINE_KEY + radar_marker(chart, s)))
                 elif chart.kind == "scatter":
                     # A scatter legend shows the series' marker, as PowerPoint does.
                     legend_items.append((s_name, col, scatter_marker(s, si)))
@@ -552,19 +555,19 @@ class ChartPainter:
             # Measure left value label width
             max_lbl_w = max([fm.horizontalAdvance(format_val(t)) for t in ticks] + [24.0])
             left_margin = max_lbl_w + 6.0
-            group_h = cat_fm.height() + 6.0  # one row per outer level of a multi-level axis
-            bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
-
             date_widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats or []]
             turned = turns_date_labels(chart, date_widths, area.width() - left_margin)
             if turned:  # the first label reaches out to the left
                 left_margin = max(left_margin, max(date_widths) * SIN_45)
-            plot_rect = QRectF(
-                area.left() + left_margin,
+            group_h = cat_fm.height() + 6.0  # one row per outer level of a multi-level axis
+            bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
             if turned:
                 bottom_margin = min(
                     (max(date_widths) + cat_fm.height()) * SIN_45 + 8.0, area.height() * 0.5
                 )
+
+            plot_rect = QRectF(
+                area.left() + left_margin,
                 area.top(),
                 area.width() - left_margin,
                 area.height() - bottom_margin,
@@ -605,12 +608,12 @@ class ChartPainter:
             step = _label_step(widths, slot_w) if n_cats > 16 else 1
             lbl_w = max(slot_w * step, max([*widths, 26.0]) if n_cats > 16 else 26.0)
             on_edges = line_on_edges(chart)
-            for ci, cat in enumerate(chart.cats):
-                if turned or ci % step != 0:
-                    continue
             if turned:
                 painter.setPen(QPen(cat_lbl_col))
                 draw_turned_dates(painter, chart, plot_rect, cat_fm)
+            for ci, cat in enumerate(chart.cats):
+                if turned or ci % step != 0:
+                    continue
                 cx = plot_rect.left() + ci * slot_w
                 if on_edges:
                     cx = plot_rect.left() + ci * plot_rect.width() / max(1, n_cats - 1) - slot_w / 2
