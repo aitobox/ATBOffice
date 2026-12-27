@@ -27,7 +27,11 @@ from atboffice.modules.presentation.chart.axis_xml import (
     axis_title_xml,
     x_axis_xml,
 )
-from atboffice.modules.presentation.chart.categories import read_categories
+from atboffice.modules.presentation.chart.categories import (
+    axis_format,
+    number_source,
+    read_categories,
+)
 from atboffice.modules.presentation.chart.combo_xml import (
     combo_plot_xml,
     group_kind,
@@ -178,7 +182,25 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     refs = refs or {}
     ref_series = refs.get("series") or []
 
+    numbers = number_source(c.ax, cats)
+    epoch = int(bool(numbers and numbers.get("date1904")))
+
     def cat_xml() -> str:
+        if numbers is not None:  # dates and numbers stay what they are, in their format
+            points = "".join(
+                f'<c:pt idx="{i}"><c:v>{html.escape(v)}</c:v></c:pt>'
+                for i, v in enumerate(numbers["vals"])
+            )
+            data = (
+                f"<c:formatCode>{html.escape(numbers['code'])}</c:formatCode>"
+                f'<c:ptCount val="{len(cats)}"/>{points}'
+            )
+            if refs.get("cat"):
+                return (
+                    f"<c:cat><c:numRef><c:f>{html.escape(refs['cat'])}</c:f>"
+                    f"<c:numCache>{data}</c:numCache></c:numRef></c:cat>"
+                )
+            return f"<c:cat><c:numLit>{data}</c:numLit></c:cat>"
         pt_xmls = "".join(
             f'<c:pt idx="{i}"><c:v>{html.escape(cat)}</c:v></c:pt>' for i, cat in enumerate(cats)
         )
@@ -264,10 +286,14 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     cat_del = int(bool((c.ax.get("c") or {}).get("delete")))
     val_del = int(bool((c.ax.get("v") or {}).get("delete")))
     is_bar = kind in ("bar", "barStacked", "barPct")
+    own_format = axis_format(c.ax) if number_source(c.ax, cats) else ""
+    cat_format = (
+        f'<c:numFmt formatCode="{html.escape(own_format)}" sourceLinked="0"/>' if own_format else ""
+    )
     cat_ax = (
         f'<c:catAx><c:axId val="{ax1}"/><c:scaling><c:orientation val="{cat_orient}"/>'
         f'</c:scaling><c:delete val="{cat_del}"/><c:axPos val="b"/>'
-        f'{axis_title_xml(c.ax.get("c"), vertical=is_bar)}<c:majorTickMark val="out"/>'
+        f'{axis_title_xml(c.ax.get("c"), vertical=is_bar)}{cat_format}<c:majorTickMark val="out"/>'
         f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
         f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/></c:catAx>'
     )
@@ -438,7 +464,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     return (
         f"{XML_DECL}"
         f'<c:chartSpace xmlns:c="{NS_C}" xmlns:a="{NS_A}" xmlns:r="{NS_R}">'
-        f'<c:date1904 val="0"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
+        f'<c:date1904 val="{epoch}"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
         f"<c:chart>{title_xml}{view3d_xml}{walls_xml(c)}{plot_area}{legend_xml}"
         f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
         f"{_chart_space_props_xml(c)}</c:chartSpace>"
@@ -988,7 +1014,7 @@ def parse_chart_xml(
     secondary: list[bool] = []
     shape_el = None
     cats: list[str] = []
-    dates = False
+    number_cats: dict[str, Any] = {}
     cat_groups: list[list[tuple[int, str]]] = []
     series_list: list[SeriesData] = []
 
@@ -1072,7 +1098,7 @@ def parse_chart_xml(
                 if levels:
                     cats = [v.text or "" for v in levels[0].findall("c:pt/c:v", ns)]
                 else:
-                    cats, dates = read_categories(ser, root, plot_elem, ns)
+                    cats, number_cats = read_categories(ser, root, plot_elem, ns)
 
             # Values
             val_nodes = ser.findall(".//c:val//c:pt//c:v", ns)
@@ -1151,7 +1177,7 @@ def parse_chart_xml(
     # Major gridlines & axis/legend styling
     grid_y = bool(plot_elem.find(".//c:valAx//c:majorGridlines", ns) is not None)
     grid_x = False
-    ax_styles: dict[str, Any] = {"c": {"dates": True}} if dates else {}
+    ax_styles: dict[str, Any] = {"c": {"num": number_cats}} if number_cats else {}
     cat_ax_el = plot_elem.find("c:catAx", ns)
     if cat_ax_el is not None:
         orient = cat_ax_el.find("c:scaling/c:orientation", ns)

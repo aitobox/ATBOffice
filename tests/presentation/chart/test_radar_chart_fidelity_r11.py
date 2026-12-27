@@ -65,6 +65,18 @@ def test_a_hidden_value_axis_has_none(qapp) -> None:
     assert not [t for t, _r in _draw(chart).texts if t.isdigit()]
 
 
+def test_labels_are_light_on_a_dark_chart(qapp) -> None:
+    chart = _fixture_chart()
+    chart.bg = {"c": "#000000"}
+    chart.title, chart.legend = "", "none"
+    image = QImage(500, 400, QImage.Format.Format_RGB32)
+    painter = QPainter(image)
+    ChartPainter.paint_chart(painter, chart, QRectF(0, 0, 500, 400))
+    painter.end()
+    top = {image.pixelColor(x, y).name() for x in range(200, 300) for y in range(16, 45)}
+    assert "#d9d9d9" in top
+
+
 def test_rings_are_solid(qapp) -> None:
     assert set(_draw(_fixture_chart()).path_pens) == {Qt.PenStyle.SolidLine}
 

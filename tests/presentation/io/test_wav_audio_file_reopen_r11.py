@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 
 from atboffice.modules.presentation.io.pptx_reader import read_pptx
 from atboffice.modules.presentation.models.media_item import MediaItem
@@ -76,3 +77,23 @@ def test_a_sound_in_a_group_keeps_its_file() -> None:
 def test_another_sound_in_its_place_is_an_audio_file() -> None:
     item = MediaItem(media_type="audio", media_path="x.mp3", original_element="wavAudioFile")
     assert not item.is_embedded_wav
+
+
+def test_a_shape_with_a_sound_keeps_its_text() -> None:
+    pres = load(DECK)
+    source = save(pres)
+    title = '<p:nvPr><p:ph type="ctrTitle"/>'
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(source)) as src, zipfile.ZipFile(out, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "ppt/slides/slide1.xml":
+                rid = next(r for r, (kind, _t) in _targets(source).items() if kind == "audio")
+                wav = f'<a:wavAudioFile r:embed="{rid}" name="x"/>'
+                text = data.decode()
+                assert title in text
+                data = text.replace(title, title + wav).encode()
+            dst.writestr(name, data)
+    deck = read_pptx(io.BytesIO(out.getvalue()))
+    assert deck.slides[0].shapes[0].type == "text"
+    assert deck.slides[0].shapes[0].media_item is None

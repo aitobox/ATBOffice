@@ -79,3 +79,15 @@ def test_a_transform_without_a_value_becomes_a_plain_colour() -> None:
     clr = '<a:schemeClr val="accent4"><a:gray/></a:schemeClr>'
     pres = read_pptx(io.BytesIO(_with_effects(f'<a:glow rad="63500">{clr}</a:glow>')))
     assert pres.slides[0].shapes[0].glow["color"].startswith("#")
+
+
+def test_a_text_shadow_in_a_theme_colour() -> None:
+    from atboffice.modules.presentation.io.pptx_reader import PptxReader
+
+    ns = NS["a"]
+    r_pr = ET.fromstring(
+        f'<a:rPr xmlns:a="{ns}"><a:effectLst><a:outerShdw dist="38100"><a:schemeClr val="accent4">'
+        '<a:satMod val="175000"/></a:schemeClr></a:outerShdw></a:effectLst></a:rPr>'
+    )
+    reader = PptxReader.__new__(PptxReader)
+    assert reader._parse_shadow(r_pr).color == GLOW

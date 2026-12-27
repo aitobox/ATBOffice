@@ -262,13 +262,13 @@ class PptxThemeParserMixin:
             effect, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
         )
         scheme = _get_child(effect, "schemeClr")
-        if theme_colors is None or scheme is None:
+        if scheme is None:
             return color, alpha
         slot, bar, mods = (self._extract_color(effect) or "").partition("|")
         slot = (clr_map_ovr or {}).get(slot, slot)
         slot = (clr_map or {}).get(slot, slot)
         if any(_get_attr(m, "val") is None for m in scheme) or not hasattr(
-            theme_colors, COLOR_SLOT_MAP.get(slot, slot)
+            ColorScheme, COLOR_SLOT_MAP.get(slot, slot)
         ):
             return color, alpha  # a transform without a value (a:gray) does not fit the slot form
         return f"{slot}{bar}{mods}", alpha

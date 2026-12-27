@@ -153,13 +153,14 @@ def _label(value: Any) -> str:
     return str(value)
 
 
-def _category(sheet: Any, row: int, col: int, workbook: Any) -> str:
-    """The text of a category cell: a number or date in the cell's format, as Excel labels it."""
+def _category(sheet: Any, row: int, col: int, workbook: Any, axis_code: str = "") -> str:
+    """The text of a category cell: a number or date in the format of the axis, if it has one
+    of its own, else of the cell, as Excel labels it."""
     from atboffice.modules.presentation.chart.categories import category_text
 
     value = sheet.get_cell_value(row, col)
     cell = (getattr(sheet, "cells", None) or {}).get((row, col))
-    code = str(getattr(cell, "format_code", None) or "General")
+    code = axis_code or str(getattr(cell, "format_code", None) or "General")
     if isinstance(value, bool) or not isinstance(value, (int, float)) or code == "General":
         return _label(value)
     date1904 = bool((getattr(workbook, "extra", None) or {}).get("date1904"))
@@ -322,9 +323,15 @@ def table_from_range(
 
 
 def build_chart_data(
-    spec: dict[str, Any], workbook: Any = None, default_sheet: Any = None
+    spec: dict[str, Any],
+    workbook: Any = None,
+    default_sheet: Any = None,
+    axis_code: str = "",
 ) -> dict[str, Any]:
-    """Build a ``ChartData`` dictionary for a Chart Wizard ``get_chart_spec()`` result."""
+    """Build a ``ChartData`` dictionary for a Chart Wizard ``get_chart_spec()`` result.
+
+    ``axis_code`` is the number format an existing chart's category axis sets itself.
+    """
     cats: list[str] = []
     series: list[tuple[str, list[float]]] = []
     custom = spec.get("custom_series") or []
@@ -348,7 +355,7 @@ def build_chart_data(
                     xs, x_rect = x_ref
                     xr1, xc1, xr2, xc2 = _clamp_points(xs, *x_rect)
                     cats = [
-                        _category(xs, r, c, workbook)
+                        _category(xs, r, c, workbook, axis_code)
                         for r in range(xr1, xr2 + 1)
                         for c in range(xc1, xc2 + 1)
                     ]
@@ -464,10 +471,12 @@ def refresh_chart_data(cdata: dict[str, Any], workbook: Any, default_sheet: Any)
     Colours, kind and other formatting the person set later are kept; only the
     categories, series names and values are replaced.
     """
+    from atboffice.modules.presentation.chart.categories import axis_format
+
     source = cdata.get("source")
     if not isinstance(source, dict) or cdata.get("pivot_id"):
         return False
-    fresh = build_chart_data(source, workbook, default_sheet)
+    fresh = build_chart_data(source, workbook, default_sheet, axis_format(cdata.get("ax")))
     if not fresh["series"]:
         return False
     old = cdata.get("series") or []

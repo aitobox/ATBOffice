@@ -13,7 +13,7 @@ from atboffice.modules.presentation.chart.io import chart_to_xml, parse_chart_xm
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.painter import ChartPainter
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
-from atboffice.modules.spreadsheet.tools.chart_builder import build_chart_data
+from atboffice.modules.spreadsheet.tools.chart_builder import build_chart_data, refresh_chart_data
 from tests.presentation.pptx_r9_helpers import load
 
 DECK = "2D_Area-O12-PPT-Charts"
@@ -124,14 +124,12 @@ def test_the_alpha_of_an_area_survives_a_restyle() -> None:
 
 
 def test_dates_that_do_not_fit_are_turned(qapp) -> None:
-    def ink_below_axis(dates: bool) -> int:
-        cats = [f"12/{d}/2002" for d in range(10, 18)]
+    def ink_below_axis(cats: list[str], height: int = 300) -> int:
         chart = ChartData(
             kind="col", cats=cats, series=[SeriesData(vals=[1.0] * 8, color="#FF0000")]
         )
         chart.legend = "none"
-        chart.ax = {"c": {"dates": True}} if dates else {}
-        image = _paint(chart)
+        image = _paint(chart, h=height)
         bars = [
             y
             for y in range(image.height())
@@ -139,7 +137,29 @@ def test_dates_that_do_not_fit_are_turned(qapp) -> None:
         ]
         return image.height() - max(bars)
 
-    assert ink_below_axis(True) > ink_below_axis(False) + 20
+    dates = [f"12/{d}/2002" for d in range(10, 18)]
+    words = [f"North {d}, 2002" for d in range(10, 18)]
+    assert ink_below_axis(dates) > ink_below_axis(words) + 20
+    # No room for them in a low chart
+    assert ink_below_axis(dates, 90) == ink_below_axis(words, 90)
+
+
+def _saved(chart: ChartData) -> ChartData:
+    return parse_chart_xml(chart_to_xml(ChartData.from_dict(chart.to_dict())))
+
+
+@pytest.mark.parametrize("epoch", ["0", "1"])
+def test_an_edited_chart_keeps_the_dates_behind_its_labels(epoch: str) -> None:
+    axis = '<c:numFmt formatCode="mmm" sourceLinked="0"/>'
+    chart = parse_chart_xml(_xml(_num("37261", "m/d/yyyy"), axis=axis, epoch=epoch))
+    assert chart.cats == ["Jan"]
+    chart.series[0].vals = [9.0]
+    xml = chart_to_xml(chart)
+    assert "<c:numLit><c:formatCode>mmm</c:formatCode>" in xml and "37261" in xml
+    assert _saved(chart).cats == ["Jan"]
+    chart.cats = ["February"]
+    assert "37261" not in chart_to_xml(chart)
+    assert _saved(chart).cats == ["February"]
 
 
 def test_ledger_labels_a_chart_with_the_dates_of_its_cells() -> None:
@@ -154,4 +174,12 @@ def test_ledger_labels_a_chart_with_the_dates_of_its_cells() -> None:
         "type": "column",
         "custom_series": [{"values": f"={name}!$B$1:$B$2", "x_values": f"={name}!$A$1:$A$2"}],
     }
-    assert build_chart_data(spec, workbook, sheet)["cats"] == ["2002-01-05", "2002-01-06"]
+    data = build_chart_data(spec, workbook, sheet)
+    assert data["cats"] == ["2002-01-05", "2002-01-06"]
+
+    # The axis of a loaded chart may have a format of its own, which a recalculation keeps.
+    axis = '<c:numFmt formatCode="mmm-yy" sourceLinked="0"/>'
+    data["ax"] = parse_chart_xml(_xml(_num("37261", "m/d/yyyy"), axis=axis)).ax
+    data["source"] = spec
+    refresh_chart_data(data, workbook, sheet)
+    assert data["cats"] == ["Jan-02", "Jan-02"]

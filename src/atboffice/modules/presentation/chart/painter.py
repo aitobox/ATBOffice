@@ -25,6 +25,7 @@ from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
 from atboffice.modules.presentation.chart.date_labels import (
     SIN_45,
     draw_turned_dates,
+    turned_height,
     turns_date_labels,
 )
 from atboffice.modules.presentation.chart.model import ChartData
@@ -369,7 +370,8 @@ class ChartPainter:
         elif kind in ("scatter", "bubble"):
             draw_scatter_bubble(painter, chart, plot_rect)
         elif kind in ("radar", "radarFilled", "radarMarkers"):
-            draw_radar(painter, chart, plot_rect)
+            dark = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
+            draw_radar(painter, chart, plot_rect, dark=dark)
         elif kind == "stock":
             draw_stock(painter, chart, plot_rect)
         elif kind == "surface":
@@ -556,15 +558,15 @@ class ChartPainter:
             max_lbl_w = max([fm.horizontalAdvance(format_val(t)) for t in ticks] + [24.0])
             left_margin = max_lbl_w + 6.0
             date_widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats or []]
-            turned = turns_date_labels(chart, date_widths, area.width() - left_margin)
+            turned = turns_date_labels(
+                chart, date_widths, cat_fm, area.width() - left_margin, area.height()
+            )
             if turned:  # the first label reaches out to the left
                 left_margin = max(left_margin, max(date_widths) * SIN_45)
             group_h = cat_fm.height() + 6.0  # one row per outer level of a multi-level axis
             bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
             if turned:
-                bottom_margin = min(
-                    (max(date_widths) + cat_fm.height()) * SIN_45 + 8.0, area.height() * 0.5
-                )
+                bottom_margin = turned_height(date_widths, cat_fm)
 
             plot_rect = QRectF(
                 area.left() + left_margin,

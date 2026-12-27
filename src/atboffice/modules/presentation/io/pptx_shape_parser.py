@@ -546,7 +546,8 @@ class PptxShapeParserMixin:
         if nv_pr is not None and rel_map is not None:
             for child in nv_pr:
                 ltag = _local_tag(child.tag)
-                if ltag in MEDIA_TAGS:
+                # A shape with an a:wavAudioFile stays a shape: as a picture it would lose its text.
+                if ltag in MEDIA_TAGS and ltag != "wavAudioFile":
                     m_rid = ""
                     for k, v in child.attrib.items():
                         if _local_tag(k) in ("link", "embed"):
@@ -576,7 +577,6 @@ class PptxShapeParserMixin:
                             media_bytes=media_bytes,
                             playback=pb,
                             original_element=ltag,
-                            embed_name=_get_attr(child, "name", "") or "",
                         )
                         media_key = media_path
                         shape_type = "image"

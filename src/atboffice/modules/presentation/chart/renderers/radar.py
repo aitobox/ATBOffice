@@ -88,11 +88,12 @@ def _draw_category_labels(
     labels: Sequence[str],
     spokes: list[tuple[float, float]],
     radius: float,
+    ink: str,
 ) -> None:
     font = _axis_font(chart, "c")
     fm = QFontMetricsF(font)
     painter.setFont(font)
-    painter.setPen(QPen(resolve_color((chart.ax.get("c") or {}).get("color"), "#333333")))
+    painter.setPen(QPen(resolve_color((chart.ax.get("c") or {}).get("color"), ink)))
     for label, spoke in zip(labels, spokes, strict=True):
         room = plot_rect.width()
         if spoke[0]:
@@ -112,13 +113,17 @@ def _draw_category_labels(
 
 
 def _draw_value_labels(
-    painter: QPainter, chart: ChartData, center: QPointF, heights: list[tuple[float, float]]
+    painter: QPainter,
+    chart: ChartData,
+    center: QPointF,
+    heights: list[tuple[float, float]],
+    ink: str,
 ) -> None:
     """The value axis: ``(value, distance from the centre)`` left of the 12 o'clock spoke."""
     font = _axis_font(chart, "v")
     fm = QFontMetricsF(font)
     painter.setFont(font)
-    painter.setPen(QPen(resolve_color((chart.ax.get("v") or {}).get("color"), "#555555")))
+    painter.setPen(QPen(resolve_color((chart.ax.get("v") or {}).get("color"), ink)))
     right = center.x() - fm.height() * 0.6
     flags = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
     for value, height in heights:
@@ -142,8 +147,10 @@ def draw_radar(
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
+    *,
+    dark: bool = False,
 ) -> None:
-    """Render Radar and Filled Radar charts."""
+    """Render Radar and Filled Radar charts; ``dark`` is for a dark background."""
     cats = chart.cats or ["Cat 1", "Cat 2", "Cat 3"]
     series = chart.series or []
     n_cats = len(cats)
@@ -186,9 +193,17 @@ def draw_radar(
     for ci in range(n_cats):
         painter.drawLine(center, on_spoke(ci, max_radius))
 
-    _draw_category_labels(painter, chart, plot_rect, labels, spokes, max_radius)
+    _draw_category_labels(
+        painter, chart, plot_rect, labels, spokes, max_radius, "#D9D9D9" if dark else "#333333"
+    )
     if not v_ax.get("delete"):
-        _draw_value_labels(painter, chart, center, [(t, distance(t)) for t in ticks])
+        _draw_value_labels(
+            painter,
+            chart,
+            center,
+            [(t, distance(t)) for t in ticks],
+            "#D9D9D9" if dark else "#555555",
+        )
 
     # Series polygons
     for si, s in enumerate(series):

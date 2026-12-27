@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QFontMetricsF, QPainter
@@ -13,17 +14,36 @@ from PySide6.QtGui import QFontMetricsF, QPainter
 from atboffice.modules.presentation.chart.model import ChartData
 
 SIN_45 = math.sqrt(0.5)
+#: A day in figures, such as 1/5/2002, 2002-01-05 or 05.01.02, or with a name: 5-Jan-02.
+_DATE = re.compile(r"\d{1,4}([-/.])\d{1,2}\1\d{1,4}|\d{1,2}-[^\W\d]+-\d{2,4}")
+#: The painter leaves out labels that do not fit when there are more categories than this.
+_MOST = 16
 #: Pixels between the axis and the end of a turned label.
 _GAP = 8.0
 
 
-def turns_date_labels(chart: ChartData, widths: list[float], plot_width: float) -> bool:
+def turned_height(widths: list[float], fm: QFontMetricsF) -> float:
+    """Height that turned labels take below the plot."""
+    return _GAP + (max(widths) + fm.height()) * SIN_45
+
+
+def turns_date_labels(
+    chart: ChartData,
+    widths: list[float],
+    fm: QFontMetricsF,
+    plot_width: float,
+    height: float,
+) -> bool:
     """Whether the dates under the plot are turned: one of them is wider than its slot.
 
-    A date has no spaces to wrap at, so side by side they would run into each other.
+    A date has no spaces to wrap at, so side by side they would run into each other. Where
+    many dates are shown every k-th one is, and a low chart has no room for turned ones.
     """
-    c_ax = chart.ax.get("c") or {}
-    if not c_ax.get("dates") or c_ax.get("delete") or chart.data_table or not widths:
+    if (chart.ax.get("c") or {}).get("delete") or chart.data_table or not widths:
+        return False
+    if len(widths) > _MOST or not all(_DATE.fullmatch(str(c)) for c in chart.cats):
+        return False
+    if turned_height(widths, fm) > height * 0.5:
         return False
     return max(widths) + 4.0 > plot_width / len(widths)
 
