@@ -1578,6 +1578,9 @@ class GridPaintMixin:
                 clip_l = col_x
                 clip_r = col_x + col_w
             clip_rect = QRect(clip_l, row_y, max(0, clip_r - clip_l - 1), max(0, row_h - 1))
+            shrink = 1.0
+            if self._shrinks(cell, eff_h) and text_w > col_w - 6 > 0:
+                shrink = (col_w - 6) / text_w
 
             if eff_h in ("center", "centerContinuous") and can_spill:
                 draw_w = max(col_w, text_w + 8)
@@ -1600,6 +1603,7 @@ class GridPaintMixin:
                 eff_v,
                 cf_res,
                 clip_rect=clip_rect,
+                shrink=shrink,
             )
             return
 
@@ -1638,6 +1642,13 @@ class GridPaintMixin:
         header_button = pivot_header_button(self.model, r, c)
         if header_button:
             can_spill = False
+        shrink = 1.0
+        if self._shrinks(cell, eff_h):
+            avail_w = col_w - 6 - indent_px - icon_w
+            if header_button and col_w > filter_button_size(row_h):
+                avail_w -= filter_button_size(row_h)
+            if text_w > avail_w > 0:
+                shrink = avail_w / text_w
         if can_spill:
             left_c, right_c = self.calculate_spill_bounds(
                 r,
@@ -1726,6 +1737,14 @@ class GridPaintMixin:
             # Keep the text clear of the icon drawn at the left edge.
             text_rect = text_rect.adjusted(min(icon_w, text_rect.width()), 0, 0, 0)
 
+        if shrink < 1.0:
+            # Scaling the painter fits the text exactly; fonts come in whole pixel sizes.
+            painter.translate(text_rect.topLeft())
+            painter.scale(shrink, shrink)
+            text_rect = QRect(
+                0, 0, math.ceil(text_rect.width() / shrink), round(text_rect.height() / shrink)
+            )
+
         has_pad_or_fill = fmt_res.has_fill or any(s.kind == "pad" for s in fmt_res.segments)
         rotation = cell.text_rotation or 0
         if rotation:
@@ -1782,6 +1801,16 @@ class GridPaintMixin:
         else:
             painter.drawText(QRectF(text_rect).translated(0.0, vert_shift), align_flag, text)
         painter.restore()
+
+    @staticmethod
+    def _shrinks(cell: CellData, eff_h: str) -> bool:
+        """Whether text too wide for ``cell`` is made smaller: "Shrink to fit" (#1114)."""
+        return (
+            cell.shrink_to_fit
+            and not cell.wrap_text
+            and (cell.text_rotation or 0) == 0
+            and eff_h != "fill"
+        )
 
     @staticmethod
     def _top_padding(fm: Any, text: str, rect: QRect, wrap: bool) -> int:
@@ -1977,8 +2006,12 @@ class GridPaintMixin:
         eff_v: str,
         cf_res: Any = None,
         clip_rect: QRect | None = None,
+        shrink: float = 1.0,
     ) -> None:
-        """Render in-cell rich text runs with mixed fonts, colors, sub/superscript, and wrapping."""
+        """Render in-cell rich text runs with mixed fonts, colors, sub/superscript, and wrapping.
+
+        ``shrink`` is the scale that makes the text of a "Shrink to fit" cell fit it.
+        """
         runs = cell.rich_runs or []
         if not runs:
             return
@@ -1988,6 +2021,14 @@ class GridPaintMixin:
             clip_rect if clip_rect is not None else QRect(col_x, row_y, span_w - 1, row_h - 1)
         )
         painter.setClipRect(effective_clip, Qt.ClipOperation.IntersectClip)
+
+        at_bottom = eff_v == "bottom" and row_h > 26
+        if shrink < 1.0:
+            painter.translate(col_x + 3.0 * (1.0 - shrink), row_y)
+            painter.scale(shrink, shrink)
+            col_x = row_y = 0
+            span_w = math.ceil((span_w - 6) / shrink) + 6
+            row_h = round(row_h / shrink)
 
         # Base font metrics for baseline calculation
         base_font = self._cell_font(cell.font_family or "Arial", cell.font_size or 10)
@@ -2079,7 +2120,7 @@ class GridPaintMixin:
 
         if eff_v == "top":
             start_y = row_y + 2.0
-        elif eff_v == "bottom" and row_h > 26:
+        elif at_bottom:
             start_y = row_y + row_h - total_block_h - 2.0
         else:
             start_y = row_y + max(2.0, (row_h - total_block_h) / 2.0)

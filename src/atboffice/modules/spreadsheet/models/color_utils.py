@@ -323,7 +323,7 @@ def resolve_color_spec(
     Handles:
       - auto=True -> returns `auto`
       - theme=N -> looks up `theme_colors[N]` (or DEFAULT_THEME_COLORS)
-      - rgb=... -> normalizes to '#RRGGBB'
+      - rgb=... -> normalizes to '#RRGGBB'; the alpha byte of 'AARRGGBB' is ignored
       - indexed=64 -> system foreground (`auto` if provided else '#000000')
       - indexed=65 -> system background ('#FFFFFF')
       - indexed=N -> looks up `palette[N]` (or DEFAULT_INDEXED_PALETTE)
@@ -349,6 +349,9 @@ def resolve_color_spec(
             hex_val = "#000000"
     elif spec.get("rgb"):
         hex_val = normalize_hex_color(str(spec["rgb"]))
+        if hex_val and len(hex_val) == 9:
+            # Excel ignores the alpha byte: "00000000", as POI writes it, is black (#1114).
+            hex_val = f"#{hex_val[3:]}"
     elif "indexed" in spec and spec["indexed"] is not None:
         idx = int(spec["indexed"])
         if idx == 64:
