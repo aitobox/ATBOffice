@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from atboffice.modules.presentation.smartart.data_model import BRANCHES
 from atboffice.modules.presentation.smartart.layouts import LAYOUTS, get_layout
 from atboffice.modules.presentation.smartart.palettes import color_spec, style_info
 
@@ -70,19 +71,23 @@ def data_xml(
                 it_id = str(it.get("id", f"n{i}"))
                 raw_text = it.get("text", "")
                 kids = it.get("kids")
-                asst = bool(it.get("asst"))
+                asst, branch = bool(it.get("asst")), str(it.get("branch") or "")
+                look = it.get("fmt") or {}
             else:
                 it_id = str(getattr(it, "id", f"n{i}"))
                 raw_text = getattr(it, "text", "")
                 kids = getattr(it, "kids", None)
-                asst = bool(getattr(it, "asst", False))
+                asst, branch = bool(getattr(it, "asst", False)), getattr(it, "branch", "")
+                look = getattr(it, "fmt", None) or {}
             m_id = make_guid(f"{key}:{it_id}")
             cx_id = make_guid(f"{key}:{it_id}:cxn")
             par_id = make_guid(f"{key}:{it_id}:par")
             sib_id = make_guid(f"{key}:{it_id}:sib")
             text = html.escape(str(raw_text))
+            own = f' sz="{round(float(look["sz"]) * 100)}"' if look.get("sz") else ""
+            own += "".join(f' {key}="1"' for key in ("b", "i") if look.get(key))
             paras = "".join(
-                f'<a:p><a:r><a:rPr lang="en-US" dirty="0"/><a:t>{line}</a:t></a:r></a:p>'
+                f'<a:p><a:r><a:rPr lang="en-US"{own} dirty="0"/><a:t>{line}</a:t></a:r></a:p>'
                 for line in text.split("\n")
             )
             kind = ' type="asst"' if asst else ""
@@ -113,6 +118,14 @@ def data_xml(
                 f"</dgm:t></dgm:pt>"
             )
 
+            if branch in BRANCHES:
+                pres_id = make_guid(f"{key}:{it_id}:pres")
+                pts.append(
+                    f'<dgm:pt modelId="{pres_id}" type="pres">'
+                    f'<dgm:prSet presAssocID="{m_id}" presName="hierRoot" presStyleCnt="0">'
+                    f'<dgm:presLayoutVars><dgm:hierBranch val="{branch}"/></dgm:presLayoutVars>'
+                    f"</dgm:prSet><dgm:spPr/></dgm:pt>"
+                )
             cxns.append(
                 f'<dgm:cxn modelId="{cx_id}" srcId="{parent_id}" destId="{m_id}" '
                 f'srcOrd="{i}" destOrd="0" parTransId="{par_id}" sibTransId="{sib_id}"/>'

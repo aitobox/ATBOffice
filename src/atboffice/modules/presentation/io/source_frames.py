@@ -50,6 +50,7 @@ def _item_content(item: Any) -> Any:
         data.get("fmt") or {},
         [_item_content(kid) for kid in data.get("kids") or []],
         bool(data.get("asst")),
+        str(data.get("branch") or ""),
     ]
 
 
