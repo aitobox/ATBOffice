@@ -18,7 +18,7 @@ from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import PackageWriter, Relationship, SourcePackage
 
 _T = "http://schemas.openxmlformats.org/"
-_S = "http://purl.oclc.org/ooxml/"
+STRICT_PREFIX = _S = "http://purl.oclc.org/ooxml/"
 
 # (Transitional, Strict). Specific names come before the prefixes that contain them.
 _PAIRS: tuple[tuple[str, str], ...] = (
@@ -202,6 +202,13 @@ def percentages_to_strict(data: bytes) -> bytes:
                 el.set(key, f"{int(value) if chart else int(value) / 1000:.10g}%")
                 changed = True
     return _serialize(root) if changed else data
+
+
+def part_to_transitional(data: bytes) -> bytes:
+    """A single XML part in Transitional names and numbers; Transitional ones unchanged."""
+    if _S.encode() not in data:
+        return data
+    return percentages_to_transitional(to_transitional(data))
 
 
 # -- packages ----------------------------------------------------------------------------

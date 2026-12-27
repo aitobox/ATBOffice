@@ -59,6 +59,7 @@ from atboffice.modules.presentation.chart.series_lines import parse_series_lines
 from atboffice.modules.presentation.chart.title_effects import parse_title_effects, title_run_xml
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
+from atboffice.vfs.strict_ooxml import STRICT_PREFIX, part_to_transitional
 
 logger = logging.getLogger(__name__)
 
@@ -907,9 +908,12 @@ def parse_chart_xml(
     and colour series that set none.
     """
     if isinstance(xml_content, str):
-        root = ET.fromstring(xml_content)
+        xml_text = xml_content
     else:
-        root = ET.fromstring(xml_content.decode("utf-8", errors="ignore"))
+        xml_text = xml_content.decode("utf-8", errors="ignore")
+    if STRICT_PREFIX in xml_text:  # ISO/IEC 29500 Strict names and percentages (#1112)
+        xml_text = part_to_transitional(xml_text.encode("utf-8")).decode("utf-8")
+    root = ET.fromstring(xml_text)
 
     # Namespaces
     ns = {"c": NS_C, "a": NS_A}
