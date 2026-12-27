@@ -28,6 +28,8 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QTextLayout,
+    QTextOption,
 )
 
 from atboffice.drawing.dml_painter import build_gradient_brush
@@ -1751,7 +1753,12 @@ class GridPaintMixin:
             box = QRectF(col_x + 2, row_y + 1, max(0, col_w - 4), max(0, row_h - 2))
             if rotation == 255 and (cell.align_h or "general") == "general":
                 eff_h = "center"  # stacked text sits in the middle of the column
-            self._paint_rotated_text(painter, text, box, rotation, eff_h, eff_v, cell_fm)
+            elif 91 <= rotation <= 180 and (cell.align_h or "general") == "general":
+                if eff_h == "left":
+                    eff_h = "right"  # text that runs down ends at the right edge (#1115)
+            self._paint_rotated_text(
+                painter, text, box, rotation, eff_h, eff_v, cell_fm, wrap=cell.wrap_text
+            )
         elif has_pad_or_fill and fmt_res.segments:
             self._paint_formatted_segments(
                 painter,
@@ -1852,10 +1859,14 @@ class GridPaintMixin:
         align_h: str,
         align_v: str,
         fm: QFontMetrics,
+        wrap: bool = False,
     ) -> None:
-        """Cell text at an Excel ``textRotation``: 1-90 up, 91-180 down, 255 stacked."""
-        text = text.replace("\n", "")
+        """Cell text at an Excel ``textRotation``: 1-90 up, 91-180 down, 255 stacked.
+
+        With ``wrap`` the text breaks into lines side by side, except when stacked.
+        """
         if rotation == 255:
+            text = text.replace("\n", "")
             # Vertical text: one character under the other, each centred on the column.
             line_h = float(fm.height())
             total = line_h * len(text)
@@ -1877,9 +1888,20 @@ class GridPaintMixin:
                 y += line_h
             return
         degrees = float(rotation) if rotation <= 90 else -float(rotation - 90)
-        w = float(fm.horizontalAdvance(text))
-        h = float(fm.height())
         rad = math.radians(degrees)
+        line_h = float(fm.height())
+        if wrap:
+            across, along = abs(math.cos(rad)), abs(math.sin(rad))
+            room = min(
+                box.width() / across if across > 1e-6 else math.inf,
+                box.height() / along if along > 1e-6 else math.inf,
+            )
+            lines = _wrapped_lines(text, painter.font(), fm, room)
+        else:
+            lines = [text.replace("\n", "")]
+        widths = [float(fm.horizontalAdvance(line)) for line in lines]
+        w = max(widths)
+        h = line_h * len(lines)
         bw = abs(w * math.cos(rad)) + abs(h * math.sin(rad))
         bh = abs(w * math.sin(rad)) + abs(h * math.cos(rad))
         if align_h == "left":
@@ -1897,7 +1919,16 @@ class GridPaintMixin:
         painter.save()
         painter.translate(cx, cy)
         painter.rotate(-degrees)  # Qt turns clockwise, Excel counter-clockwise
-        painter.drawText(QPointF(-w / 2.0, fm.ascent() - h / 2.0), text)
+        # Along its own direction a line sits as the cell's alignment that way says.
+        if abs(degrees) < 90.0:
+            at_start, at_end = align_h == "left", align_h == "right"
+        else:
+            at_start, at_end = align_v == "bottom", align_v == "top"
+            if degrees < 0:
+                at_start, at_end = at_end, at_start
+        for i, (line, line_w) in enumerate(zip(lines, widths, strict=True)):
+            x = -w / 2.0 if at_start else w / 2.0 - line_w if at_end else -line_w / 2.0
+            painter.drawText(QPointF(x, fm.ascent() - h / 2.0 + i * line_h), line)
         painter.restore()
 
     def _paint_offscreen_overflow(
@@ -2154,6 +2185,29 @@ class GridPaintMixin:
                 curr_x += run_w
 
         painter.restore()
+
+
+def _wrapped_lines(text: str, font: QFont, fm: Any, room: float) -> list[str]:
+    """``text`` in lines at most ``room`` long, broken between words where that is possible."""
+    lines: list[str] = []
+    for para in text.replace("\r", "").split("\n"):
+        if fm.horizontalAdvance(para) <= room or room <= 0:
+            lines.append(para)
+            continue
+        layout = QTextLayout(para, font)
+        # ``fm`` may measure for a printer, the layout always does for the screen.
+        width = room * QFontMetricsF(font).horizontalAdvance(para) / fm.horizontalAdvance(para)
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        layout.setTextOption(option)
+        units = para.encode("utf-16-le")  # Qt counts UTF-16 units
+        layout.beginLayout()
+        while (row := layout.createLine()).isValid():
+            row.setLineWidth(width)
+            start, end = row.textStart() * 2, (row.textStart() + row.textLength()) * 2
+            lines.append(units[start:end].decode("utf-16-le", "replace").rstrip())
+        layout.endLayout()
+    return lines
 
 
 # Excel border style -> (pen width, Qt pen style)
