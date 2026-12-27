@@ -1,15 +1,17 @@
-# Epic #1132: Word vs. Quire, Round 12
+# Epic #1140: PowerPoint vs. Lectern, Round 13
 
-**Branch:** `agent/epic-1132-word-craft-diff-r12` (base `main@13d1ba7`)
+**Branch:** `agent/epic-1140-powerpoint-craft-diff-r13` (base `main@c092461`)
 
 One branch, one PR; issue-scoped commits. The audit reports the epic links to are not in the
 repository, so the issue bodies and their attachments are the specification. The paired
-`WINWORD.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
+`POWERPNT.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1133 | VML groups are read once and saved once | done |
-| 2 | #1134 | attributes of `v:shapetype`, elbow connectors | done |
-| 3 | #1135 | gradient and compound text outlines | done |
-| 4 | #1136 | skewed shadows, tight glows, reflections | done |
-| 5 | #1137 | compound table, paragraph and page borders | done |
+| 1 | #1141 | 3-D look of WordArt text | done |
+| 2 | #1142 | inherited sizes, `anchorCtr` in vertical text | done |
+| 3 | #1143 | Vertical Box List, bullets in blocks | done |
+| 4 | #1144 | hanging branches of organization charts | done |
+| 5 | #1145 | `mathEqual` and `mathNotEqual` guides | done |
+| 6 | #1146 | outer shadow of tables | done |
+| 7 | #1147 | bevel rims, text area and outline of clouds | done |
