@@ -62,6 +62,7 @@ from atboffice.modules.writer.models.styles import (
     resolve_p_props_readonly,
     resolve_r_props_readonly,
 )
+from atboffice.modules.writer.models.table import set_cell_borders
 from atboffice.modules.writer.view import WriterView
 from atboffice.modules.writer.views import (
     CloseFullScreenBar,
@@ -1152,7 +1153,7 @@ class QuireWindow(BaseOfficeWindow):
                     if shading is not None:  # table shading was dropped before #516
                         ctx["tbl"].tbl_pr.shd = copy.deepcopy(shading)
                 elif ctx is not None and props.get("apply_to") == "cell":
-                    ctx["cell"].tc_pr.borders = borders
+                    set_cell_borders(ctx["tbl"], ctx["cell"], borders)
                     if shading is not None:
                         ctx["cell"].tc_pr.shd = copy.deepcopy(shading)
                 else:
