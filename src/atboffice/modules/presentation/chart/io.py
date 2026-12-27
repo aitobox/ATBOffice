@@ -1132,7 +1132,10 @@ def parse_chart_xml(
             if (kind.startswith("line") or plot == "line") and ser_sp is not None:
                 ln_el = ser_sp.find("a:ln", ns)
                 if ln_el is not None and ln_el.find("a:noFill", ns) is not None:
-                    line_spec = {"type": "none"}
+                    # In a 3-D chart that is only the outline of a ribbon, which has a fill.
+                    ribbon = group.tag == f"{{{NS_C}}}line3DChart"
+                    if not ribbon or ser_sp.find("a:noFill", ns) is not None:
+                        line_spec = {"type": "none"}
                 elif ln_el is not None and (ln_el.get("w") or "").isdigit():
                     line_spec = {"type": "solid", "w": int(ln_el.get("w", "0")) / 9525}
 
