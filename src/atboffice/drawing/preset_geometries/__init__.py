@@ -125,15 +125,13 @@ def _build_connector_path(
 #: Presets with parts laid over one another; only the outline round them all is drawn.
 _MERGED_GEOMETRIES = frozenset(
     {
-        "cloud",
-        "cloudCallout",
         "leftRightArrowCallout",
         "quadArrowCallout",
         "upDownArrowCallout",
     }
 )
 #: Overlapping presets that show their inner edges but have no opening.
-_SOLID_GEOMETRIES = frozenset({"bevel", "flowChartMultidocument", "sun"})
+_SOLID_GEOMETRIES = frozenset({"bevel", "cloudCallout", "cloud", "flowChartMultidocument", "sun"})
 
 
 def _without_holes(geom: str, path: QPainterPath) -> QPainterPath:

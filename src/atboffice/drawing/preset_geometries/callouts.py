@@ -10,6 +10,8 @@ from typing import Any
 
 from PySide6.QtGui import QPainterPath
 
+from atboffice.drawing.preset_geometries.clouds import build_cloud_callout_path
+
 CALLOUT_OPEN_GEOMETRIES = frozenset(
     {
         "callout1",
@@ -88,20 +90,7 @@ def build_callout_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QP
         return path.united(wedge)
 
     if geom == "cloudCallout":
-        tx, ty = _callout_tip(w, h, adj)
-        box_h = h * 0.80
-        path.addEllipse(w * 0.05, box_h * 0.25, w * 0.35, box_h * 0.55)
-        path.addEllipse(w * 0.22, box_h * 0.05, w * 0.45, box_h * 0.65)
-        path.addEllipse(w * 0.55, box_h * 0.15, w * 0.40, box_h * 0.60)
-        path.addEllipse(w * 0.25, box_h * 0.35, w * 0.50, box_h * 0.60)
-        cx, cy = w * 0.45, box_h * 0.5
-        b1x, b1y = cx + (tx - cx) * 0.62, cy + (ty - cy) * 0.62
-        b2x, b2y = cx + (tx - cx) * 0.85, cy + (ty - cy) * 0.85
-        r1 = min(w, h) * 0.045
-        r2 = min(w, h) * 0.03
-        path.addEllipse(b1x - r1, b1y - r1, r1 * 2, r1 * 2)
-        path.addEllipse(b2x - r2, b2y - r2, r2 * 2, r2 * 2)
-        return path
+        return build_cloud_callout_path(w, h, *_callout_tip(w, h, adj))
 
     # Line / border / accent callouts: callout1..3, borderCallout1..3,
     # accentCallout1..3, accentBorderCallout1..3

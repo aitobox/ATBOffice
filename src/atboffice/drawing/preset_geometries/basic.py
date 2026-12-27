@@ -10,6 +10,8 @@ from typing import Any
 
 from PySide6.QtGui import QPainterPath
 
+from atboffice.drawing.preset_geometries.clouds import build_cloud_path
+
 BASIC_OPEN_GEOMETRIES = frozenset({"arc"})
 
 _STAR_PRESETS: dict[str, tuple[int, float, float, float]] = {
@@ -409,11 +411,7 @@ def build_basic_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
         return path
 
     if geom == "cloud":
-        path.addEllipse(w * 0.02, h * 0.30, w * 0.38, h * 0.52)
-        path.addEllipse(w * 0.20, h * 0.04, w * 0.46, h * 0.65)
-        path.addEllipse(w * 0.52, h * 0.16, w * 0.44, h * 0.58)
-        path.addEllipse(w * 0.24, h * 0.38, w * 0.54, h * 0.56)
-        return path
+        return build_cloud_path(w, h)
 
     if geom == "teardrop":
         path.moveTo(w, 0.0)

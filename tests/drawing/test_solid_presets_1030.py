@@ -64,8 +64,8 @@ def test_real_openings_stay_open(qtbot, geom: str) -> None:
     assert _holes(create_preset_path(geom, W, H)) > 50
 
 
-def test_cloud_callout_has_one_outline_and_two_bubbles(qtbot) -> None:
+def test_cloud_callout_has_one_outline_and_three_bubbles(qtbot) -> None:
     """The puffs' own edges are not stroked across the text."""
     path = create_shape_path("cloudCallout", W, H, {"adj1": -20833, "adj2": 90000})
-    assert len(path.toSubpathPolygons()) == 3
+    assert len(path.toSubpathPolygons()) == 4
     assert path.contains(QPointF(W * 0.45, H * 0.4))
