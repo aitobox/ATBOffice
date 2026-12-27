@@ -14,6 +14,9 @@ base value was changed for the whole text, so it applies to every run.
 
 A run (and ``base``) with WordArt styling also has ``"effects"``, as in
 ``FloatingObject.text_effects``; each part of it (fill, outline...) follows the same rule.
+
+An equation is a run with ``"math"``, its Office Math XML; its ``"text"`` is the equation
+in the linear format (``e^x=1+x/1!``).
 """
 
 from __future__ import annotations
@@ -35,7 +38,8 @@ def make_text_runs(obj: Any, lines: list[dict[str, Any]]) -> dict[str, Any] | No
     styles = {tuple(run[key] for key in RUN_FIELDS) for line in lines for run in line["runs"]}
     aligns = {line["align"] for line in lines if line["runs"]}
     effects = [run.get("effects") or {} for line in lines for run in line["runs"]]
-    if len(styles) <= 1 and len(aligns) <= 1 and all(e == effects[0] for e in effects):
+    plain = not any(run.get("math") for line in lines for run in line["runs"])
+    if plain and len(styles) <= 1 and len(aligns) <= 1 and all(e == effects[0] for e in effects):
         return None
     base = {key: getattr(obj, name) for key, name in RUN_FIELDS.items()}
     if obj.text_effects:
@@ -81,6 +85,8 @@ def text_lines(obj: Any) -> list[dict[str, Any]] | None:
             if "color" in changed:
                 effects.pop("fill", None)  # a colour for all the text covers gradients too
             new.pop("effects", None)
+            if run.get("math") and changed.keys() & {"size", "color"}:
+                new["restyled"] = True  # its XML still has the old look
             runs.append({**new, "effects": effects} if effects else new)
         out.append({"align": align or line["align"], "runs": runs})
     return out
@@ -92,6 +98,7 @@ def retext(obj: Any, new_text: str) -> None:
     Typed characters take the format of the character before them, as in Excel.
     """
     lines = text_lines(obj)
+    equations = {r["math"]: r["text"] for ln in lines or [] for r in ln["runs"] if r.get("math")}
     old = obj.text
     obj.text = new_text
     if lines is None:
@@ -103,7 +110,7 @@ def retext(obj: Any, new_text: str) -> None:
     formats: list[tuple[dict[str, Any], str]] = []
     for i, line in enumerate(lines):
         for run in line["runs"]:
-            style = {key: run.get(key) for key in (*RUN_FIELDS, "effects")}
+            style = {key: run.get(key) for key in (*RUN_FIELDS, "effects", "math")}
             formats += [(style, line["align"])] * len(run["text"])
         if i < len(lines) - 1:
             formats.append((formats[-1][0] if formats else whole, line["align"]))
@@ -126,10 +133,13 @@ def retext(obj: Any, new_text: str) -> None:
     for text in new_text.split("\n"):
         runs: list[dict[str, Any]] = []
         for ch, (style, _align) in zip(text, formats[pos : pos + len(text)], strict=True):
-            if runs and all(runs[-1].get(key) == style[key] for key in style):
+            if runs and all(runs[-1].get(key) == value for key, value in style.items()):
                 runs[-1]["text"] += ch
             else:
                 runs.append({"text": ch, **{k: v for k, v in style.items() if v is not None}})
+        for run in runs:
+            if run.get("math") and equations.get(run["math"]) != run["text"]:
+                del run["math"]  # edited as text, so text is what it is now
         out.append({"align": formats[min(pos, len(formats) - 1)][1], "runs": runs})
         pos += len(text) + 1
     obj.text_runs = make_text_runs(obj, out)

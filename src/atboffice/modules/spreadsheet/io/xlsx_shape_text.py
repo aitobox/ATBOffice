@@ -15,6 +15,9 @@ from atboffice.modules.spreadsheet.models.shape_text import RUN_FIELDS, text_lin
 _ALGN = {"center": "ctr", "right": "r"}
 _ANCHOR = {"center": "ctr", "bottom": "b"}
 _EMU_PER_PX = 9525
+_NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_NS_A14 = "http://schemas.microsoft.com/office/drawing/2010/main"
+_NS_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 
 def _hex(color: Any) -> str:
@@ -54,18 +57,42 @@ def _fill_xml(fill: Any, color: str) -> str:
     return f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
 
 
+def _equation_xml(run: dict[str, Any], text_run: str) -> str:
+    """An equation as Excel writes it: ``text_run`` is for programs that cannot show it."""
+    from atboffice.modules.writer.models.omml import parse_omml, serialize_omml
+    from atboffice.vfs import etree as ET
+
+    root = serialize_omml(parse_omml(run["math"]))
+    if run.get("restyled"):
+        size, color = str(round(float(run["size"]) * 100)), _hex(run["color"])
+        for r_pr in root.iter(f"{{{_NS_A}}}rPr"):
+            r_pr.set("sz", size)
+            for old in r_pr.findall(f"{{{_NS_A}}}solidFill"):
+                r_pr.remove(old)
+            fill = ET.Element(f"{{{_NS_A}}}solidFill")
+            ET.SubElement(fill, f"{{{_NS_A}}}srgbClr").set("val", color)
+            outline = r_pr.find(f"{{{_NS_A}}}ln")
+            r_pr.insert(0 if outline is None else list(r_pr).index(outline) + 1, fill)
+    return (
+        f'<mc:AlternateContent xmlns:mc="{_NS_MC}"><mc:Choice xmlns:a14="{_NS_A14}"'
+        f' Requires="a14"><a14:m>{ET.tostring(root, encoding="unicode")}</a14:m></mc:Choice>'
+        f"<mc:Fallback>{text_run}</mc:Fallback></mc:AlternateContent>"
+    )
+
+
 def _run_xml(run: dict[str, Any], effect_list: Callable[[dict[str, Any]], str]) -> str:
     effects = run.get("effects") or {}
     face = quoteattr(str(run["family"]))
     flags = "".join(
         f' {attr}="1"' for attr, key in (("b", "bold"), ("i", "italic")) if run.get(key)
     )
-    return (
+    text_run = (
         f'<a:r><a:rPr lang="en-US" sz="{round(float(run["size"]) * 100)}"{flags}>'
         f"{_outline_xml(effects.get('line'))}{_fill_xml(effects.get('fill'), _hex(run['color']))}"
         f"{effect_list(effects)}<a:latin typeface={face}/><a:ea typeface={face}/></a:rPr>"
         f"<a:t>{escape(run['text'])}</a:t></a:r>"
     )
+    return _equation_xml(run, text_run) if run.get("math") else text_run
 
 
 def _body_pr_xml(obj: Any) -> str:

@@ -18,6 +18,7 @@ from typing import Any
 from atboffice.drawing.dml import (
     DmlFill,
     child,
+    children,
     first_color,
     local_name,
     parse_fill,
@@ -455,6 +456,45 @@ def _run_style(
     return out
 
 
+def _equation_run(
+    zone: ET.Element, base: dict[str, Any], ctx: DrawingContext
+) -> dict[str, Any] | None:
+    """The run of an ``<m:oMathPara>`` or ``<m:oMath>``; None when nothing is in it."""
+    from atboffice.modules.writer.models.math_linear import nodes_to_linear
+    from atboffice.modules.writer.models.omml import parse_omml
+
+    item = parse_omml(zone)
+    text = (nodes_to_linear(item.nodes) or item.plain_text()).replace("\n", " ")
+    if not text or not item.raw_xml:
+        return None
+    # Its look comes from the first DrawingML properties inside the equation.
+    props = (el for el in zone.iter(ET.Element) if local_name(el.tag) == "rPr")
+    r_pr = next((el for el in props if "drawingml" in el.tag), None)
+    style = _run_style(r_pr, {**base, "family": "Cambria Math"}, ctx)
+    style.pop("effects", None)
+    return {"text": text, **style, "math": item.raw_xml}
+
+
+def _paragraph_items(p_el: ET.Element) -> list[ET.Element]:
+    """The children of a paragraph, with Office Math zones out of their wrappers.
+
+    Excel writes ``<a14:m>`` in the ``mc:Choice`` of an ``mc:AlternateContent``; the text in
+    its ``mc:Fallback`` stands for an equation that cannot be read.
+    """
+    out: list[ET.Element] = []
+    for el in p_el:
+        name = local_name(el.tag)
+        if name == "m":
+            out += [z for z in el if local_name(z.tag) in ("oMathPara", "oMath")]
+        elif name == "AlternateContent":
+            choices = [i for c in children(el, "Choice") for i in _paragraph_items(c)]
+            fallback = child(el, "Fallback")
+            out += choices or (_paragraph_items(fallback) if fallback is not None else [])
+        else:
+            out.append(el)
+    return out
+
+
 def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _ParsedTextStyle:
     lines: list[str] = []
     font_sz, font_fam, txt_col = 11, "Calibri", default_color
@@ -537,7 +577,13 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
         line: dict[str, Any] = {"align": own_align or "left", "runs": []}
         styled.append(line)
         parts: list[str] = []
-        for r_el in p_el:
+        for r_el in _paragraph_items(p_el):
+            if local_name(r_el.tag) in ("oMathPara", "oMath"):
+                equation = _equation_run(r_el, run_base, ctx)
+                if equation is not None:
+                    parts.append(equation["text"])
+                    line["runs"].append(equation)
+                continue
             if local_name(r_el.tag) == "br":
                 lines.append("".join(parts))
                 parts = []

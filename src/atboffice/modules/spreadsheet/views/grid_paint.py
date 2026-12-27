@@ -848,6 +848,7 @@ class GridPaintMixin:
 
         # 5.8 Draw Comment Red Triangle Indicators
         comments = getattr(self.model, "comments", {})
+        comment_areas = self._comment_areas() if comments else {}
         if comments:
             painter.save()
             painter.setClipRect(pane_clip)
@@ -856,15 +857,15 @@ class GridPaintMixin:
             painter.setBrush(QBrush(QColor(255, 0, 0)))
             s = 6
             for cr, cc in comments.keys():
-                if cr < pr_start or cr > pr_end or cc < pc_start or cc > pc_end:
+                # The mark of a merged cell is in the corner of all of it (#1116).
+                mr1, mc1, _mr2, mc2 = area = comment_areas[(cr, cc)]
+                if mr1 < pr_start or mr1 > pr_end or mc2 < pc_start or mc1 > pc_end:
                     continue
-                cx = self.row_header_width + self.geometry_mapper.col_pos(cc) - psx
-                cy = self.col_header_height + self.geometry_mapper.row_pos(cr) - psy
-                cw = self.geometry_mapper.col_size(cc)
-                ch = self.geometry_mapper.row_size(cr)
-                if cw <= 0 or ch <= 0:
+                rect = self._area_rect(area, psx, psy)
+                if rect.width() <= 0 or rect.height() <= 0:
                     continue
-                right = cx + cw
+                cy = rect.y()
+                right = rect.x() + rect.width()
                 poly = [
                     QPoint(right - s, cy),
                     QPoint(right, cy),
@@ -886,17 +887,16 @@ class GridPaintMixin:
                 # A note that stays open stands where the file has it; one shown while the
                 # mouse is over its cell stands beside the cell, as in Excel.
                 pinned = self._comment_anchor_rect(cr, cc, cm, psx, psy) if stays else None
-                in_pane = pr_start <= cr <= pr_end and pc_start <= cc <= pc_end
+                mr1, mc1, mr2, mc2 = area = comment_areas[(cr, cc)]
+                in_pane = mr1 <= pr_end and mr2 >= pr_start and mc1 <= pc_end and mc2 >= pc_start
                 if not in_pane and (pinned is None or not pinned.intersects(pane_clip)):
                     continue
-                cx = self.row_header_width + self.geometry_mapper.col_pos(cc) - psx
-                cy = self.col_header_height + self.geometry_mapper.row_pos(cr) - psy
-                cw = self.geometry_mapper.col_size(cc)
-                ch = self.geometry_mapper.row_size(cr)
-                if cw <= 0 or ch <= 0:
+                cell_area = self._area_rect(area, psx, psy)
+                cx, cy, cw = cell_area.x(), cell_area.y(), cell_area.width()
+                if cw <= 0 or cell_area.height() <= 0:
                     continue
 
-                box = pinned or self._comment_callout_rect(cr, cc, cm, QRect(cx, cy, cw, ch))
+                box = pinned or self._comment_callout_rect(cr, cc, cm, cell_area)
                 bx, by, bw, bh = box.x(), box.y(), box.width(), box.height()
                 flipped = bx < cx
 
