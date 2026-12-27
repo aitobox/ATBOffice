@@ -576,6 +576,7 @@ class PptxShapeParserMixin:
                             media_bytes=media_bytes,
                             playback=pb,
                             original_element=ltag,
+                            embed_name=_get_attr(child, "name", "") or "",
                         )
                         media_key = media_path
                         shape_type = "image"
@@ -585,7 +586,6 @@ class PptxShapeParserMixin:
             media_item is None
             and fill is not None
             and fill.type == "img"
-                            embed_name=_get_attr(child, "name", "") or "",
             and fill.image_bytes
             # A picture object is neither tiled nor see-through; those stay picture fills.
             and not fill.tile
@@ -744,23 +744,23 @@ class PptxShapeParserMixin:
         # 2. Check for media references in nvPr (MEDIA_TAGS)
         media_rel_id = ""
         media_tag_name = ""
+        embed_name = ""
         if nv_pr is not None:
             for child in nv_pr:
                 ltag = _local_tag(child.tag)
                 if ltag in MEDIA_TAGS:
                     media_tag_name = ltag
+                    embed_name = _get_attr(child, "name", "") or ""
                     for k, v in child.attrib.items():
                         if _local_tag(k) in ("link", "embed"):
                             media_rel_id = v
                             break
                     if media_rel_id:
-        embed_name = ""
                         break
 
         # Then p14:media: an extension of nvPr, or of cNvPr in files saved before #1039
         if not media_rel_id:
             media_rel_id = _p14_media_rid(nv_pr) or _p14_media_rid(c_nv_pr)
-                    embed_name = _get_attr(child, "name", "") or ""
             if media_rel_id:
                 media_tag_name = "p14:media"
 
@@ -808,6 +808,7 @@ class PptxShapeParserMixin:
                 poster_bytes=poster_bytes,
                 playback=pb,
                 original_element=media_tag_name or "videoFile",
+                embed_name=embed_name,
             )
         elif poster_bytes:
             media_item = MediaItem(
@@ -818,7 +819,6 @@ class PptxShapeParserMixin:
             )
 
         media_key = poster_path or (media_item.media_path if media_item else None)
-                embed_name=embed_name,
         inherited_line = next(
             (t.line for t in templates if t.line and t.line.type != "none"), Line.none()
         )
@@ -981,7 +981,14 @@ class PptxShapeParserMixin:
                         from atboffice.modules.presentation.chart.io import parse_chart_xml
 
                         chart_bytes = self.package.read_part(chart_path)
+                        chart_rels = self.package.get_relationships(chart_path)
                         scheme = self._resolve_theme_context(layout_info, slide_clr_map_ovr)[0]
+                        # A theme override of the slide, then the chart's own over it
+                        for owner, rels in (
+                            (slide_path, rel_map.values()),
+                            (chart_path, chart_rels),
+                        ):
+                            scheme = self._overridden_scheme(owner, rels, scheme)
                         accents = (
                             [getattr(scheme, f"accent{i}") for i in range(1, 7)]
                             if scheme is not None
@@ -992,7 +999,6 @@ class PptxShapeParserMixin:
                         )
 
                         # Look for embedded workbook in chart rels
-                        chart_rels = self.package.get_relationships(chart_path)
                         for cr in chart_rels:
                             if (
                                 "spreadsheetml" in cr.type.lower()
