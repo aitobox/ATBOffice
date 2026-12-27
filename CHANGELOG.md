@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
 ### Added
 - **AI assistants (MCP)**: The downloads now contain the MCP server, and `atboffice --mcp` is the one command a client needs: it works in the running ATBOffice when that allows it, and on files otherwise; `--headless` always works on files (Epic #1064).
 - **AI assistants (MCP)**: Tools > AI Assistant (MCP) Console starts and stops the server, shows every call an assistant makes and can undo its latest step, has ready-to-paste settings for Claude Desktop, Cursor, Antigravity and Claude Code with a connection test, and lists the open documents. A field in the status bar of every window shows the server's state and the call in progress (#1070).
@@ -70,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: SmartArt Vertical Box Lists show bars on frames, and a Basic Block List shows its sub-items as bullets (#1143). The lowest boxes of an organization chart hang in a column (#1144).
 - **Quire, Ledger and Lectern**: The equal and not-equal shapes follow their adjustments (#1145), and clouds have PowerPoint's outline (#1147).
 - **Lectern (presentations)**: Tables show their outer shadow (#1146). Shapes with a bevel have lit rims, and text in a cloud wraps inside it (#1147).
+- **CI & Docs**: Bounded `zypper` retries and skipped `publish-release` on cancelled jobs in release CI (`b34986e2`), and added/updated MCP user guide documentation (`3c4467b7`).
 
 ## [1.6.0] - 2026-12-26
 
@@ -608,7 +611,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/aitobox/ATBOffice/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/aitobox/ATBOffice/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/aitobox/ATBOffice/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/aitobox/ATBOffice/compare/v1.3.0...v1.4.0
