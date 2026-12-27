@@ -770,6 +770,8 @@ class PptxTextParserMixin:
                         r.size = mp_r.size
                     elif "sz" in lvl_style:
                         r.size = lvl_style["sz"]
+                    if text_body.from_wordart:
+                        r.size_inherited = r.size
 
                 # Color (a solid colour or a gradient, whichever comes first)
                 _inherit_text_fill(r, lp_r, mp_r, lvl_style)
@@ -866,6 +868,8 @@ class PptxTextParserMixin:
             for r in p.runs:
                 if r.size is None:
                     r.size = sz
+                    if text_body.from_wordart:
+                        r.size_inherited = sz
                 if r.font is None:
                     r.font = r.font_inherited = font
                 elif r.font_inherited is not None:
@@ -913,6 +917,7 @@ class PptxTextParserMixin:
         warp: str | None = None
         warp_adj: dict[str, float] = {}
         has_explicit_cols = False
+        from_wordart = False
         vert: str | None = None
         if body_pr is not None:
             l_ins = emu_to_pt(_get_attr(body_pr, "lIns"), default=7.2)
@@ -959,6 +964,8 @@ class PptxTextParserMixin:
             rtl_col_attr = _get_attr(body_pr, "rtlCol")
             if rtl_col_attr in ("1", "true", "True"):
                 rtl_col = True
+
+            from_wordart = _get_attr(body_pr, "fromWordArt") in ("1", "true", "True")
 
             warp_el = _get_child(body_pr, "prstTxWarp")
             if warp_el is not None:
@@ -1042,6 +1049,7 @@ class PptxTextParserMixin:
             has_explicit_cols=has_explicit_cols,
             warp=warp,
             warp_adj=warp_adj,
+            from_wordart=from_wordart,
             vert=vert,
         )
 

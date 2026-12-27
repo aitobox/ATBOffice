@@ -71,7 +71,8 @@ def run_props_to_xml(
     attrs: list[str] = [f'lang="{lang}"', 'dirty="0"']
 
     sz = run.size if isinstance(run, TextRun) else run.get("sz")
-    if sz:
+    # A size WordArt text never had would keep it from filling its shape (#1119).
+    if sz and not (isinstance(run, TextRun) and sz == run.size_inherited):
         attrs.append(f'sz="{int(round(float(sz) * 100))}"')
 
     bold = run.bold if isinstance(run, TextRun) else run.get("b", False)
@@ -359,6 +360,8 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         attrs.append('numCol="1"')  # keeps a multi-column layout from applying
     rtl_col = "1" if getattr(text_body, "rtl_col", False) else "0"
     attrs.append(f'rtlCol="{rtl_col}"')
+    if getattr(text_body, "from_wordart", False):
+        attrs.append('fromWordArt="1"')
     vert = getattr(text_body, "vert", None)
     if vert:
         attrs.append(f'vert="{escape_xml(str(vert))}"')

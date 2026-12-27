@@ -207,6 +207,15 @@ class TextRun:
     # that one, saving the slide leaves it out, so the text keeps following the theme (#1042).
     # Not in to_dict(): a copy pasted elsewhere would inherit another font.
     font_inherited: str | None = dataclasses.field(default=None, repr=False, compare=False)
+    # WordArt text without a size of its own (a:bodyPr fromWordArt) is as large as its warp
+    # allows. This is the size such a run took from its styles on load; while ``size`` is still
+    # that one, the text keeps filling the warp and saving writes no size (#1119).
+    size_inherited: float | None = dataclasses.field(default=None, repr=False, compare=False)
+
+    @property
+    def fills_warp(self) -> bool:
+        """True while a run of ``fromWordArt`` text has no size of its own."""
+        return self.size is None or self.size == self.size_inherited
 
     @property
     def equation(self) -> Any | None:
@@ -226,6 +235,8 @@ class TextRun:
             d["fontEA"] = self.font_ea
         if self.size is not None:
             d["sz"] = self.size
+            if self.size == self.size_inherited:
+                d["szInherited"] = True
         if self.color:
             d["color"] = self.color
         if self.bold:
@@ -277,11 +288,13 @@ class TextRun:
     def from_dict(cls, data: dict[str, Any] | None) -> TextRun:
         if not data:
             return cls()
+        size = float(data["sz"]) if "sz" in data and data["sz"] is not None else None
         return cls(
             text=str(data.get("t", "")),
             font=data.get("font"),
             font_ea=data.get("fontEA"),
-            size=float(data["sz"]) if "sz" in data and data["sz"] is not None else None,
+            size=size,
+            size_inherited=size if data.get("szInherited") else None,
             color=data.get("color"),
             bold=bool(data.get("b", False)),
             bold_off=bool(data.get("bOff", False)),
@@ -501,6 +514,8 @@ class TextBody:
     # a:prstTxWarp: preset name ("textArchUp", ...) and its guide values.
     warp: str | None = None
     warp_adj: dict[str, float] = field(default_factory=dict)
+    # a:bodyPr fromWordArt: text without a size of its own fills the shape.
+    from_wordart: bool = False
     # Edit-view prompt for an empty placeholder: the run style it inherits from
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
@@ -577,6 +592,8 @@ class TextBody:
             d["warp"] = self.warp
             if self.warp_adj:
                 d["warpAdj"] = dict(self.warp_adj)
+        if self.from_wordart:
+            d["fromWordArt"] = True
         return d
 
     @classmethod
@@ -609,4 +626,5 @@ class TextBody:
             has_explicit_cols=bool(data.get("explicitCols", False)),
             warp=data.get("warp") or None,
             warp_adj={str(k): float(v) for k, v in (data.get("warpAdj") or {}).items()},
+            from_wordart=bool(data.get("fromWordArt", False)),
         )

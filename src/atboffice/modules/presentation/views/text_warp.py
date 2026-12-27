@@ -1,9 +1,10 @@
 """Text bodies with an ``a:prstTxWarp`` preset (WordArt "Transform" effects).
 
 The "Follow Path" presets put the text along a curve at the run's size, from the angle in
-the warp's guides. The others stretch it over the whole shape, whatever its size, between
-the edges of the preset (:mod:`atboffice.modules.common.wordart_textpath`). Presets there is
-no geometry for draw as plain text.
+the warp's guides; ``fromWordArt`` text without a size is as large as the curve allows. The
+others stretch it over the whole shape, whatever its size, between the edges of the preset
+(:mod:`atboffice.modules.common.wordart_textpath`). Presets there is no geometry for draw as
+plain text.
 """
 
 from __future__ import annotations
@@ -11,16 +12,16 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QBrush, QColor, QPainter
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
 
-from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ
-from atboffice.modules.common.wordart_gallery import (
-    WordArtStyle,
-    create_wordart_composite_path,
-)
+from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_lines
 from atboffice.modules.common.wordart_textpath import BOX_PRESETS, fitted_text_path, textpath_font
-from atboffice.modules.presentation.views.text_picture_brush import text_picture_brush
+from atboffice.modules.presentation.views.text_picture_brush import (
+    text_gradient_brush,
+    text_picture_brush,
+)
+from atboffice.utils.font_registry import slide_font_families
 
 WARPED_PRESETS: frozenset[str] = BOX_PRESETS | frozenset(DEFAULT_ARC_ADJ)
 # Their guide does not measure what the shared engine's adjustment does.
@@ -70,23 +71,20 @@ def paint_warped_text(
     color = color_resolver(run.color) if run.color else QColor("#000000")
     align = paragraphs[0].props.get("algn") or "l"
     if text_body.warp in DEFAULT_ARC_ADJ:
-        style = WordArtStyle(
-            id=0,
-            name="",
-            fill_colors=[color.name()],
-            warp=str(text_body.warp),
-            bold=bool(run.bold),
-            italic=bool(run.italic),
-            font_family=run.font or "Arial",
-        )
+        font = QFont()
+        font.setFamilies(slide_font_families(run.font or "Arial"))
+        font.setBold(bool(run.bold))
+        font.setItalic(bool(run.italic))
+        fills = bool(text_body.from_wordart) and run.fills_warp
         scale = (text_body.font_scale or 1.0) if text_body.autofit == "norm" else 1.0
-        path = create_wordart_composite_path(
-            text,
-            style,
-            rect,
-            align=align,
-            guides=text_body.warp_adj,
-            font_size=(run.size or DEFAULT_SIZE) * scale,
+        paths = follow_path_lines(
+            text.split("\n"),
+            font,
+            None if fills else (run.size or DEFAULT_SIZE) * scale,
+            str(text_body.warp),
+            box if fills else rect,
+            text_body.warp_adj,
+            align,
         )
     else:
         path = fitted_text_path(
@@ -98,12 +96,22 @@ def paint_warped_text(
             trim=True,
             align=align if align in ("ctr", "r") else "l",
         )
+        paths = [path]
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     picture = text_picture_brush(run.grad, media or {}, box)
     if picture is not None:
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-    painter.fillPath(path, picture or QBrush(color))
+    brush = picture or QBrush(color)
+    if picture is None and run.grad:
+        brush = QBrush(text_gradient_brush(run.grad, color_resolver))
+    for path in paths:  # a gradient runs over each line on its own, as in PowerPoint
+        painter.fillPath(path, brush)
+        if run.outline:
+            width = float(run.outline.get("w", 0.75))
+            pen = QPen(color_resolver(str(run.outline.get("color"))), width)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.strokePath(path, pen)
     painter.restore()
     return True
 

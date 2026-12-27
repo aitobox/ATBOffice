@@ -1,16 +1,17 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Brushes for picture-filled text (``a:rPr/a:blipFill``, kept in ``TextRun.grad["pic"]``)."""
+"""Brushes for gradient-filled and picture-filled text, both kept in ``TextRun.grad``."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+import math
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QPainter, QPixmap, QTransform
+from PySide6.QtGui import QBrush, QColor, QGradient, QLinearGradient, QPainter, QPixmap, QTransform
 
 from atboffice.drawing.picture_tile_painter import tile_brush
 from atboffice.modules.presentation.io.text_picture_fill import picture_layout
@@ -34,6 +35,19 @@ def _faded(pix: QPixmap, alpha: float) -> QPixmap:
     painter.drawPixmap(0, 0, pix)
     painter.end()
     return out
+
+
+def text_gradient_brush(
+    grad: dict[str, Any], color_resolver: Callable[[str], QColor]
+) -> QLinearGradient:
+    """Build a brush for a run gradient fill, spread over the box of what it fills."""
+    ang = math.radians(float(grad.get("ang", 0.0) or 0.0))
+    dx, dy = math.cos(ang) * 0.5, math.sin(ang) * 0.5
+    brush = QLinearGradient(0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy)
+    brush.setCoordinateMode(QGradient.CoordinateMode.ObjectBoundingMode)
+    for pos, clr in grad.get("stops", []):
+        brush.setColorAt(max(0.0, min(1.0, float(pos))), color_resolver(str(clr)))
+    return brush
 
 
 def text_picture_brush(
