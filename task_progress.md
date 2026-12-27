@@ -8,8 +8,8 @@ repository, so the issue bodies and their attachments are the specification. The
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1133 | VML groups are read once and saved once | in progress |
-| 2 | #1134 | attributes of `v:shapetype`, elbow connectors | open |
-| 3 | #1135 | gradient and compound text outlines | open |
-| 4 | #1136 | skewed shadows, tight glows, reflections | open |
-| 5 | #1137 | compound table, paragraph and page borders | open |
+| 1 | #1133 | VML groups are read once and saved once | done |
+| 2 | #1134 | attributes of `v:shapetype`, elbow connectors | done |
+| 3 | #1135 | gradient and compound text outlines | done |
+| 4 | #1136 | skewed shadows, tight glows, reflections | done |
+| 5 | #1137 | compound table, paragraph and page borders | done |

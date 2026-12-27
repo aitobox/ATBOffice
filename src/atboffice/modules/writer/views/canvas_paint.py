@@ -34,6 +34,7 @@ from PySide6.QtGui import (
 )
 
 from atboffice.core.fault_guard import guard_qt_event
+from atboffice.drawing.compound_border import border_width, compound_widths
 from atboffice.drawing.dml_painter import paint_dml_fill
 from atboffice.drawing.text_painter import paint_text_path
 from atboffice.modules.writer.layout.math_layout import paint_math
@@ -77,6 +78,7 @@ from atboffice.modules.writer.views.line_geometry import (
 )
 from atboffice.modules.writer.views.paragraph_frame import (
     FrameEntry,
+    FrameLine,
     frame_shadows,
     paragraph_frame_ops,
     shadow_strips,
@@ -139,6 +141,15 @@ def _same_comment(po: Any, after: Any) -> bool:
     return bool(
         after.comment_ids and po.comment_ids[-1:] == after.comment_ids[-1:] and after.type in shaded
     )
+
+
+def _page_border_space(border: Any) -> float:
+    """From the text or the edge of the page to the middle of a page border, in points."""
+    space = float(border.space or 0.0)
+    if border.val == "double" or not compound_widths(border):
+        return space
+    # As near as a single line of the same w:sz; the rest of the lines lie beyond it.
+    return space + (border_width(border) - float(border.sz or 0.5)) / 2.0
 
 
 class _QtRtlLine:
@@ -959,6 +970,8 @@ class CanvasPaintMixin:
         px = self.pt_to_px(1.0)
 
         def painted_width(border: Any) -> float:
+            if compound_widths(border):
+                return border_width(border)
             pen = self._get_border_pen(border, self._zoom)
             return pen.widthF() / px if pen is not None else 0.0
 
@@ -982,11 +995,36 @@ class CanvasPaintMixin:
                 pen = self._get_border_pen(ln.border, self._zoom)
                 if pen is None:
                     continue
+                if compound_widths(ln.border):
+                    self._paint_frame_line(painter, ln, lines, left, top)
+                    continue
                 painter.setPen(pen)
                 painter.drawLine(
                     QPointF(left + self.pt_to_px(ln.x1), top + self.pt_to_px(ln.y1)),
                     QPointF(left + self.pt_to_px(ln.x2), top + self.pt_to_px(ln.y2)),
                 )
+
+    def _paint_frame_line(
+        self, painter: QPainter, ln: FrameLine, lines: list[FrameLine], left: float, top: float
+    ) -> None:
+        """Paint a paragraph border of several lines, joined to those it meets (#1137)."""
+        across = ln.side not in ("left", "right")
+        around = {
+            other.side: other.border
+            for other in lines
+            if other is not ln
+            and {(ln.x1, ln.y1), (ln.x2, ln.y2)} & {(other.x1, other.y1), (other.x2, other.y2)}
+        }
+        ends = ("left", "right") if across else ("top", "bottom")
+        x1, x2 = left + self.pt_to_px(ln.x1), left + self.pt_to_px(ln.x2)
+        y1, y2 = top + self.pt_to_px(ln.y1), top + self.pt_to_px(ln.y2)
+        self._paint_compound_border(
+            painter,
+            ln.border,
+            ln.side,
+            *((y1, x1, x2) if across else (x1, y1, y2)),
+            (around.get(ends[0]), around.get(ends[1])),
+        )
 
     def _paint_highlight(
         self,
@@ -1457,7 +1495,7 @@ class CanvasPaintMixin:
             for side, bp in borders.items():
                 if bp is None or bp.val in ("none", "nil"):
                     continue
-                space = float(bp.space or 0.0)
+                space = _page_border_space(bp)
                 color = self._resolve_color(bp.color if bp.color not in ("auto", "") else None)
                 pen = QPen(color, max(1.0, self.pt_to_px(float(bp.sz or 0.5))))
                 pen.setStyle(styles.get(bp.val, Qt.PenStyle.SolidLine))
@@ -1472,6 +1510,19 @@ class CanvasPaintMixin:
                 if ends is None:
                     continue
                 (ax, ay), (bx, by) = ends
+                if bp.val != "double" and compound_widths(bp):
+                    across = side in ("top", "bottom")
+                    met = ("left", "right") if across else ("top", "bottom")
+                    corner = page_rect.left(), page_rect.top()
+                    px = [corner[i % 2] + self.pt_to_px(v) for i, v in enumerate((ax, ay, bx, by))]
+                    self._paint_compound_border(
+                        painter,
+                        bp,
+                        side,
+                        *((px[1], px[0], px[2]) if across else (px[0], px[1], px[3])),
+                        (borders.get(met[0]), borders.get(met[1])),
+                    )
+                    continue
                 gap = self.pt_to_px(2.0) if bp.val == "double" else 0.0
                 for shift in (-gap / 2, gap / 2) if gap else (0.0,):
                     dx = shift if side in ("left", "right") else 0.0
@@ -1504,14 +1555,16 @@ class CanvasPaintMixin:
             if bp is None or not bp.shadow or bp.val in ("none", "nil"):
                 return 0.0
             lines = max(1.0 / scale, float(bp.sz or 0.5))
-            return lines + 2.0 if bp.val == "double" else lines
+            if bp.val == "double":
+                return lines + 2.0
+            return border_width(bp) if compound_widths(bp) else lines
 
         right_w, bottom_w = shadow_width("right"), shadow_width("bottom")
         if not (right_w or bottom_w):
             return
-        x0, y0, x1, y1 = box(float((borders.get("right") or borders["bottom"]).space or 0.0))
+        x0, y0, x1, y1 = box(_page_border_space(borders.get("right") or borders["bottom"]))
         if borders.get("bottom") is not None:
-            y1 = box(float(borders["bottom"].space or 0.0))[3]
+            y1 = box(_page_border_space(borders["bottom"]))[3]
         for x, y, w, h in shadow_strips((x0, y0, x1, y1), right_w, bottom_w):
             painter.fillRect(
                 QRectF(
