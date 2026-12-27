@@ -41,6 +41,7 @@ from atboffice.drawing.dml_painter import (
 )
 from atboffice.drawing.effect_painter import (
     Reflection,
+    paint_glow,
     paint_reflection,
     paint_soft_edge_shape,
     reflection_of,
@@ -740,15 +741,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 g_rad = float(glow.get("rad", 4.0) or 4.0)
                 g_col = self._effect_color(str(glow.get("color", "#FFC000")))
                 g_col.setAlphaF(max(0.0, min(1.0, float(glow.get("alpha", 0.6)))))
-                paint_blurred_path_effect(
-                    painter,
-                    sh_path,
-                    g_col,
-                    g_rad,
-                    is_open=is_open,
-                    pen_width_px=eff_lw,
-                    expand_px=max(1.0, g_rad * 0.5),
-                )
+                paint_glow(painter, sh_path, g_col, g_rad, is_open=is_open, line_width=eff_lw)
 
         # 2. Main shape path
         path = geom_xf.map(

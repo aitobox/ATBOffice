@@ -112,10 +112,29 @@ def _blur_radius(sigma: float) -> float:
     return sigma / 0.9
 
 
-def paint_glow(painter: QPainter, path: QPainterPath, color: QColor, radius: float) -> None:
-    """A soft halo of ``radius`` round ``path``."""
+def paint_glow(
+    painter: QPainter,
+    path: QPainterPath,
+    color: QColor,
+    radius: float,
+    *,
+    is_open: bool = False,
+    line_width: float = 0.0,
+) -> None:
+    """A soft halo of ``radius`` round ``path``.
+
+    Measured in PowerPoint (#1123): full next to the shape, half as strong at half the radius
+    and gone at the radius. ``line_width`` is that of an open path, which has no inside.
+    """
+    reach = max(0.5, radius * 0.5) + (line_width / 2.0 if is_open else 0.0)
     paint_blurred_path_effect(
-        painter, path, color, radius * 0.5, pen_width_px=0.0, expand_px=max(0.5, radius * 0.75)
+        painter,
+        path,
+        color,
+        max(1.0, _blur_radius(radius / 6.0)),
+        is_open=is_open,
+        pen_width_px=0.0,
+        expand_px=reach,
     )
 
 
