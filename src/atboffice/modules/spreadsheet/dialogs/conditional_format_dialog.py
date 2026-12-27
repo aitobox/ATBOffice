@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.models.conditional_format import (
+    CF_BORDERS,
     CFVO,
     CFOp,
     CFRule,
@@ -376,6 +377,8 @@ class ConditionRow(QGroupBox):
         if op in (CFOp.BETWEEN.value, CFOp.NOT_BETWEEN.value) and f2:
             formulas.append(f2)
 
+        # Borders are not offered here; those of the rule stay with its format.
+        borders = {name: getattr(self._loaded_rule, name, None) for name in CF_BORDERS}
         return CFRule(
             type=rtype,
             operator=op,
@@ -385,6 +388,7 @@ class ConditionRow(QGroupBox):
             fg_color=self.fg_color,
             bold=self.bold,
             italic=self.italic,
+            **borders,
         )
 
     def load_rule(self, rule: CFRule) -> None:

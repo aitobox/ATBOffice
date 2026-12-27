@@ -73,6 +73,7 @@ from atboffice.modules.spreadsheet.models.color_utils import (
     resolve_color_spec,
 )
 from atboffice.modules.spreadsheet.models.conditional_format import (
+    CF_BORDERS,
     CFVO,
     CFRule,
     ColorScaleRule,
@@ -2146,6 +2147,7 @@ def _parse_worksheet(
             fg_col_spec = None
             bold_val = None
             italic_val = None
+            cf_borders: dict[str, BorderStyle] = {}
             dxf_id_str = _attr(r_el, "dxfId")
             if dxf_id_str is not None:
                 try:
@@ -2158,6 +2160,11 @@ def _parse_worksheet(
                         fg_col_spec = dinfo.get("fg_color_spec")
                         bold_val = dinfo.get("bold")
                         italic_val = dinfo.get("italic")
+                        cf_borders = {
+                            f"border_{side}": border.clone()
+                            for side, border in dinfo.get("borders", {}).items()
+                            if f"border_{side}" in CF_BORDERS
+                        }
                 except ValueError:
                     logger.debug("Ignoring malformed differential format id", exc_info=True)
 
@@ -2237,6 +2244,7 @@ def _parse_worksheet(
                 fg_color_spec=fg_col_spec,
                 bold=bold_val,
                 italic=italic_val,
+                **cf_borders,
                 color_scale=scale_rule,
                 data_bar=bar_rule,
                 icon_set=icon_rule,

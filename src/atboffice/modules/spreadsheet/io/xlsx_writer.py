@@ -58,6 +58,7 @@ from atboffice.modules.spreadsheet.models.color_utils import (
     normalize_hex_color,
     resolve_color_spec,
 )
+from atboffice.modules.spreadsheet.models.conditional_format import CF_BORDERS
 from atboffice.modules.spreadsheet.models.excel_units import (
     COL_WIDTH_TEXT,
     DEFAULT_MDW,
@@ -995,6 +996,7 @@ class StyleManager:
         italic: bool | None = None,
         bg_color_spec: dict[str, Any] | None = None,
         fg_color_spec: dict[str, Any] | None = None,
+        borders: dict[str, BorderStyle] | None = None,
     ) -> int:
         """Register differential formatting record for conditional formatting."""
         dxf = {
@@ -1004,6 +1006,7 @@ class StyleManager:
             "fg_color_spec": fg_color_spec,
             "bold": bold,
             "italic": italic,
+            "borders": borders,
         }
         self.dxfs.append(dxf)
         return len(self.dxfs) - 1
@@ -1079,6 +1082,10 @@ class StyleManager:
                 parts.append(
                     f'<fill><patternFill patternType="solid">{fg_xml}</patternFill></fill>'
                 )
+        if borders := d.get("borders"):
+            sides = ("left", "right", "top", "bottom")
+            xml = "".join(self._border_side_xml(side, borders.get(side)) for side in sides)
+            parts.append(f"<border>{xml}</border>")
         parts.append("</dxf>")
         return "".join(parts)
 
@@ -1639,6 +1646,11 @@ def _serialize_conditional_formatting_blocks(
                     italic=rule.italic,
                     bg_color_spec=getattr(rule, "bg_color_spec", None),
                     fg_color_spec=getattr(rule, "fg_color_spec", None),
+                    borders={
+                        name.removeprefix("border_"): border
+                        for name in CF_BORDERS
+                        if (border := getattr(rule, name, None)) is not None
+                    },
                 )
                 r_attrs = [
                     f'type="{rule.type}"',

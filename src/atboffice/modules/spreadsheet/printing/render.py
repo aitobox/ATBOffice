@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
@@ -12,6 +13,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtPrintSupport import QPrinter
 
 from atboffice.modules.spreadsheet.printing import header_footer
+from atboffice.modules.spreadsheet.printing.header_footer_paint import draw_section
 from atboffice.modules.spreadsheet.printing.layout import (
     HEADING_H,
     HEADING_W,
@@ -174,13 +176,13 @@ def _paint_header_footer(
     sheet_name: str,
     file_name: str,
     file_path: str,
+    theme_colors: Sequence[str] | None = None,
 ) -> None:
     m = setup.margins
     font = QFont("Arial")
     font.setPointSizeF(10.0)
     painter.save()
     painter.setFont(font)
-    painter.setPen(QColor("#000000"))
     header, footer = setup.header_footer_for(page_no - (setup.first_page_number or 1) + 1)
     for text, top in ((header, True), (footer, False)):
         if not text:
@@ -197,10 +199,23 @@ def _paint_header_footer(
         ):
             if section:
                 more = (header_footer.line_count(section) - 1) * painter.fontMetrics().lineSpacing()
-                painter.drawText(
+                runs = header_footer.expand_runs(
+                    section,
+                    page_no,
+                    pages,
+                    sheet_name,
+                    file_name,
+                    file_path,
+                    theme_colors=theme_colors,
+                )
+                if setup.black_white:
+                    runs = [("".join(text for text, _ in runs), None)]
+                draw_section(
+                    painter,
                     rect.adjusted(0, 0, 0, more) if top else rect.adjusted(0, -more, 0, 0),
-                    int(align | Qt.AlignmentFlag.AlignVCenter),
-                    header_footer.expand(section, page_no, pages, sheet_name, file_name, file_path),
+                    align,
+                    runs,
+                    QColor("#000000"),
                 )
     painter.restore()
 
@@ -311,6 +326,7 @@ def render_sheet(
                 sheet.name,
                 file_name,
                 file_path,
+                getattr(getattr(grid, "workbook", None), "theme_colors", None),
             )
             if show_margins:
                 _paint_margin_guides(painter, setup, page_w, page_h)

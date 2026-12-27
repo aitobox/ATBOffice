@@ -12,4 +12,4 @@ repository, so the issue bodies and their attachments are the specification. The
 | 2 | #1127 | split panes, frozen pane origin and selections on save | done |
 | 3 | #1128 | ribbons of 3-D line charts | done |
 | 4 | #1129 | stacked axis titles, depth axis titles | done |
-| 5 | #1131 | conditional borders, header and footer colours | pending |
+| 5 | #1131 | conditional borders, header and footer colours | done |

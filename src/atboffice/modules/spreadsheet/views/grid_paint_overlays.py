@@ -359,9 +359,11 @@ class GridOverlayPaintMixin:
         if self._view_mode != "page_layout":
             return
         from atboffice.modules.spreadsheet.printing import header_footer
+        from atboffice.modules.spreadsheet.printing.header_footer_paint import draw_section
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
         setup = get_print_setup(self.model)
+        theme = getattr(getattr(self, "workbook", None), "theme_colors", None)
         pages = self._page_layout_pages(scroll_x, scroll_y)
         m = setup.margins
         pt = 4 / 3
@@ -400,7 +402,6 @@ class GridOverlayPaintMixin:
                     painter.setPen(prompt)
                     painter.drawText(band, int(Qt.AlignmentFlag.AlignCenter), placeholder)
                     continue
-                painter.setPen(QColor(0, 0, 0))
                 for section, align in zip(header_footer.split_sections(text), aligns):
                     if section:
                         more = (header_footer.line_count(section) - 1) * line_h
@@ -409,11 +410,10 @@ class GridOverlayPaintMixin:
                             if band.top() == top
                             else band.adjusted(0, -more, 0, 0)
                         )
-                        painter.drawText(
-                            lines,
-                            int(align | Qt.AlignmentFlag.AlignVCenter),
-                            header_footer.expand(section, number, len(pages), sheet_name),
+                        runs = header_footer.expand_runs(
+                            section, number, len(pages), sheet_name, theme_colors=theme
                         )
+                        draw_section(painter, lines, align, runs, QColor(0, 0, 0))
         # A page with nothing on it asks for data where its first cell is (#990), in the
         # thin strokes Excel gives Chinese text beside a Latin default font (#1028).
         font.setPointSizeF(18.0)
