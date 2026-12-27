@@ -40,6 +40,59 @@ def _adj(adj: dict[str, Any], key: str, default: float) -> float:
         return default
 
 
+def _pinned(adj: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
+    value = _adj(adj, key, default)
+    return max(low, min(high, value)) if math.isfinite(value) else default
+
+
+def _equal_sign(w: float, h: float, adj: dict[str, Any], crossed: bool) -> QPainterPath:
+    """``mathEqual`` and ``mathNotEqual`` with the guides of ECMA-376 (#1145).
+
+    ``adj1`` is how thick the bars are and the last guide the gap between them;
+    ``mathNotEqual`` has the angle of its stroke in between.
+    """
+    thick = _pinned(adj, "adj1", 23520.0, 0.0, 50000.0 if crossed else 36745.0)
+    gap = _pinned(adj, "adj3" if crossed else "adj2", 11760.0, 0.0, 100000.0 - 2.0 * thick)
+    bar = h * thick / 100000.0
+    cx, cy = w / 2.0, h / 2.0
+    left, right = cx - w * 0.36745, cx + w * 0.36745
+    y2, y3 = cy - h * gap / 200000.0, cy + h * gap / 200000.0
+    y1, y4 = y2 - bar, y3 + bar
+    path = QPainterPath()
+    if not crossed:
+        path.addRect(left, y1, right - left, bar)
+        path.addRect(left, y3, right - left, bar)
+        return path
+
+    # The stroke is as thick as the bars; its ends are square and touch the top and bottom.
+    angle = _pinned(adj, "adj2", 6600000.0, 4200000.0, 6600000.0) / 60000.0 - 90.0
+    lean = cy * math.tan(math.radians(angle))
+    length = math.hypot(lean, cy)
+    if length <= 0.0:
+        return path
+    across = length * bar / cy
+    top = cx + lean - across / 2.0  # the left side of the stroke at the top
+
+    def side(y: float) -> float:
+        return top - lean * y / cy
+
+    run, drop = bar * cy / length, bar * abs(lean) / length
+    if angle > 0.0:
+        head = [(top, 0.0), (top + run, drop)]
+    else:
+        head = [(top + across - run, drop), (top + across, 0.0)]
+    foot = [(w - x, h - y) for x, y in head]
+    return _poly(
+        path,
+        [
+            *[(left, y1), (side(y1), y1), *head, (side(y1) + across, y1), (right, y1)],
+            *[(right, y2), (side(y2) + across, y2), (side(y3) + across, y3), (right, y3)],
+            *[(right, y4), (side(y4) + across, y4), *foot, (side(y4), y4), (left, y4)],
+            *[(left, y3), (side(y3), y3), (side(y2), y2), (left, y2)],
+        ],
+    )
+
+
 def _poly(path: QPainterPath, pts: list[tuple[float, float]]) -> QPainterPath:
     path.moveTo(pts[0][0], pts[0][1])
     for x, y in pts[1:]:
@@ -469,29 +522,7 @@ def build_basic_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
         path.addEllipse(w / 2.0 - r, h * 0.78 - r, 2 * r, 2 * r)
         return path
 
-    if geom == "mathEqual":
-        t = h * 0.18
-        m = w * 0.12
-        path.addRect(m, h * 0.34 - t / 2.0, w - 2 * m, t)
-        path.addRect(m, h * 0.66 - t / 2.0, w - 2 * m, t)
-        return path
-
-    if geom == "mathNotEqual":
-        t = h * 0.16
-        m = w * 0.12
-        p_eq = QPainterPath()
-        p_eq.addRect(m, h * 0.34 - t / 2.0, w - 2 * m, t)
-        p_eq.addRect(m, h * 0.66 - t / 2.0, w - 2 * m, t)
-        slash = QPainterPath()
-        _poly(
-            slash,
-            [
-                (w * 0.65 - t * 0.5, h * 0.10),
-                (w * 0.65 + t * 0.5, h * 0.10),
-                (w * 0.35 + t * 0.5, h * 0.90),
-                (w * 0.35 - t * 0.5, h * 0.90),
-            ],
-        )
-        return p_eq.united(slash)
+    if geom in ("mathEqual", "mathNotEqual"):
+        return _equal_sign(w, h, adj, crossed=geom == "mathNotEqual")
 
     return None
