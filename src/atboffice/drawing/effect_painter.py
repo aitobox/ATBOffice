@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Paints the glow and reflection that :mod:`effect_list` keeps as markup (#1034)."""
+"""Paints the glow, reflection and soft edges that :mod:`effect_list` keeps as markup (#1034)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath
+from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
 from atboffice.drawing.dml import first_color
 from atboffice.drawing.dml_painter import blur_qimage, paint_blurred_path_effect
@@ -107,11 +107,89 @@ def glow_of(effects: Mapping[str, str] | None, color_of: ColorOf) -> tuple[QColo
     return color, radius
 
 
+def _blur_radius(sigma: float) -> float:
+    """The radius that makes :func:`blur_qimage` blur with a standard deviation of ``sigma``."""
+    return sigma / 0.9
+
+
 def paint_glow(painter: QPainter, path: QPainterPath, color: QColor, radius: float) -> None:
     """A soft halo of ``radius`` round ``path``."""
     paint_blurred_path_effect(
         painter, path, color, radius * 0.5, pen_width_px=0.0, expand_px=max(0.5, radius * 0.75)
     )
+
+
+def soft_edge_of(effects: Mapping[str, str] | None) -> float | None:
+    """The radius (points) of the soft edge in ``effects``, or None without one."""
+    el = _element(effects, "softEdge")
+    if el is None:
+        return None
+    try:
+        radius = float(el.get("rad", "0")) / _EMU_PER_PT
+    except ValueError:
+        return None
+    return radius if 0.0 < radius < math.inf else None
+
+
+def paint_soft_edge_shape(
+    painter: QPainter,
+    path: QPainterPath,
+    radius: float,
+    draw: Callable[[QPainter], None],
+    line_width: float = 0.0,
+) -> None:
+    """What ``draw`` paints for the outline ``path``, fading out towards its edges.
+
+    As in PowerPoint half of it is left ``radius`` inside the edge and next to nothing at the
+    edge itself, which lies ``line_width / 2`` outside ``path``.
+    """
+    half = max(0.0, line_width / 2.0)
+    bounds = path.boundingRect().adjusted(-half - 1, -half - 1, half + 1, half + 1)
+    scale = min(
+        max(1.0, min(4.0, _device_scale(painter))),
+        _MAX_SIDE / max(bounds.width(), bounds.height()),
+    )
+    shape = QImage(
+        max(1, math.ceil(bounds.width() * scale)),
+        max(1, math.ceil(bounds.height() * scale)),
+        QImage.Format.Format_ARGB32_Premultiplied,
+    )
+    if shape.isNull():
+        return
+    shape.fill(Qt.GlobalColor.transparent)
+    mask = shape.copy()
+
+    canvas = QPainter(mask)
+    canvas.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    canvas.scale(scale, scale)
+    canvas.translate(-bounds.topLeft())
+    canvas.fillPath(path, QColor("black"))
+    # Take ``radius`` off all round, then blur what is left.
+    rim = QPen(QBrush(QColor("black")), 2.0 * max(0.0, radius - half))
+    rim.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    if rim.widthF() > 0.0:
+        canvas.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+        canvas.strokePath(path, rim)
+    canvas.end()
+    mask = blur_qimage(mask, max(1.0, _blur_radius(radius / 3.0) * scale))
+
+    canvas = QPainter(shape)
+    canvas.setRenderHints(painter.renderHints())
+    canvas.scale(scale, scale)
+    canvas.translate(-bounds.topLeft())
+    canvas.save()
+    draw(canvas)
+    canvas.restore()
+    canvas.resetTransform()
+    canvas.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    canvas.drawImage(0, 0, mask)
+    canvas.end()
+
+    target = QRectF(bounds.topLeft(), QSizeF(shape.width() / scale, shape.height() / scale))
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    painter.drawImage(target, shape)
+    painter.restore()
 
 
 def _device_scale(painter: QPainter) -> float:
@@ -182,4 +260,12 @@ def paint_reflection(
     painter.restore()
 
 
-__all__ = ["Reflection", "glow_of", "paint_glow", "paint_reflection", "reflection_of"]
+__all__ = [
+    "Reflection",
+    "glow_of",
+    "paint_glow",
+    "paint_reflection",
+    "paint_soft_edge_shape",
+    "reflection_of",
+    "soft_edge_of",
+]
