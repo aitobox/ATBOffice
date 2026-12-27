@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from atboffice.drawing.compound_border import border_width
+
 _NO_LINE = ("none", "nil", "hidden", "")
 
 
@@ -140,7 +142,7 @@ def paragraph_frame_ops(entries: list[FrameEntry]) -> tuple[list[FrameFill], lis
         between_b = borders.get("between")
 
         def pad(bp: Any) -> float:
-            return (bp.space + bp.sz / 2.0) if _visible(bp) else 0.0
+            return (bp.space + border_width(bp) / 2.0) if _visible(bp) else 0.0
 
         x1 = min(e.left for e in group) - pad(left_b)
         x2 = max(e.right for e in group) + pad(right_b)
@@ -166,7 +168,7 @@ def paragraph_frame_ops(entries: list[FrameEntry]) -> tuple[list[FrameFill], lis
             lines.append(FrameLine(x2, y1, x2, y2, right_b, "right"))
         if _visible(between_b):
             for prev, nxt in zip(group, group[1:]):
-                y = nxt.top - between_b.space - between_b.sz / 2.0
+                y = nxt.top - between_b.space - border_width(between_b) / 2.0
                 y = max(y, prev.bottom)
                 lines.append(FrameLine(x1, y, x2, y, between_b, "between"))
     return fills, lines

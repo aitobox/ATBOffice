@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from functools import lru_cache
 from typing import Any
 
-from atboffice.drawing.dml import child, first_color, parse_fill_element
+from atboffice.drawing.dml import DmlFill, child, first_color, parse_fill_element
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -66,9 +66,53 @@ def _plain_names(el: Any) -> Any:
     return out
 
 
+def _outline(raw: Any, el: Any, theme: Mapping[str, str]) -> dict[str, Any] | None:
+    """A ``w14:textOutline`` that shows; ``cap``, ``cmpd``, ``dash`` and ``join`` when not plain.
+
+    ``fill`` holds a gradient, of which ``color`` is the first stop.
+    """
+    fills = ("solidFill", "gradFill", "noFill")
+    found = next((c for name in fills if (c := child(el, name)) is not None), None)
+    fill = parse_fill_element(found, theme) if found is not None else None
+    if fill is None and found is not None and found.tag == f"{_W14}solidFill":
+        fill = DmlFill(kind="solid", color="#000000")
+    if fill is None or fill.kind == "none" or _num(raw, "w") <= 0:
+        return None
+    line = {"width": _num(raw, "w") / _EMU, "color": fill.color, "alpha": fill.alpha}
+    dash, miter = child(el, "prstDash"), child(el, "miter")
+    join = "bevel" if child(el, "bevel") is not None else None
+    if miter is not None and float(miter.get("lim") or 800000.0) >= 100000.0:
+        join = "miter"  # with a lower limit no corner may be pointed
+    looks = {
+        "cap": (el.get("cap"), "flat"),
+        "cmpd": (el.get("cmpd"), "sng"),
+        "dash": (dash.get("val") if dash is not None else None, "solid"),
+        "join": (join, "round"),
+    }
+    line.update(
+        {name: value for name, (value, plain) in looks.items() if value not in (None, plain)}
+    )
+    if fill.kind == "gradient":
+        line["fill"] = fill
+    return line
+
+
 def _color(el: Any, theme: Mapping[str, str]) -> dict[str, Any]:
     found = first_color(el, theme) or ("#000000", 1.0)
     return {"color": found[0], "alpha": found[1]}
+
+
+def _perspective(raw: Any) -> dict[str, Any]:
+    """How a shadow is stretched and slanted, and the point that stays; {} when it is not."""
+    out: dict[str, Any] = {
+        "sx": _num(raw, "sx", 100000.0) / 100000.0,
+        "sy": _num(raw, "sy", 100000.0) / 100000.0,
+        "kx": _num(raw, "kx") / 60000.0,
+        "ky": _num(raw, "ky") / 60000.0,
+    }
+    if out == {"sx": 1.0, "sy": 1.0, "kx": 0.0, "ky": 0.0}:
+        return {}
+    return {**out, "algn": raw.get(_W14 + "algn", "b")}
 
 
 @lru_cache(maxsize=512)
@@ -92,17 +136,22 @@ def _parse(items: tuple[tuple[str, str], ...], theme: tuple[tuple[str, str], ...
                 "dist": _num(raw, "dist") / _EMU,
                 "angle": _num(raw, "dir") / 60000.0,
                 **_color(el, colors),
+                **_perspective(raw),
             }
         elif name == "reflection" and _num(raw, "stA", 100000.0) > 0:
             out["reflection"] = {
                 "start": _num(raw, "stA", 100000.0) / 100000.0,
                 "size": _num(raw, "endPos", 100000.0) / 100000.0,
                 "dist": _num(raw, "dist") / _EMU,
+                "end": _num(raw, "endA") / 100000.0,
+                "begin": _num(raw, "stPos") / 100000.0,
+                "blur": _num(raw, "blurRad") / _EMU,
+                "scale": -_num(raw, "sy", -100000.0) / 100000.0,
             }
         elif name == "textOutline":
-            solid = child(el, "solidFill")
-            if solid is not None and _num(raw, "w") > 0:
-                out["line"] = {"width": _num(raw, "w") / _EMU, **_color(solid, colors)}
+            line = _outline(raw, el, colors)
+            if line is not None:
+                out["line"] = line
         elif name == "textFill" and len(el):
             fill = parse_fill_element(el[0], colors)
             if fill is not None:

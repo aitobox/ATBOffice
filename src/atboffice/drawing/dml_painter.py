@@ -203,8 +203,13 @@ def stroke_dml_path(
     path: QPainterPath,
     pen: QPen,
     cmpd: str = "sng",
+    *,
+    dashed: bool = False,
 ) -> None:
-    """Stroke ``path`` with ``pen`` and optional DrawingML compound style (``dbl``, ``tri`` ...)."""
+    """Stroke ``path`` with ``pen`` and optional DrawingML compound style (``dbl``, ``tri`` ...).
+
+    ``dashed`` interrupts compound lines as well.
+    """
     if pen.style() == Qt.PenStyle.NoPen:
         return
     if not cmpd or cmpd == "sng":
@@ -218,6 +223,8 @@ def stroke_dml_path(
         stroker.setWidth(stroke_w)
         stroker.setCapStyle(pen.capStyle())
         stroker.setJoinStyle(pen.joinStyle())
+        if dashed and pen.dashPattern():  # counted in widths of the line
+            stroker.setDashPattern([length * w / stroke_w for length in pen.dashPattern()])
         return stroker.createStroke(path)
 
     if cmpd == "dbl":
@@ -240,7 +247,7 @@ def stroke_dml_path(
 
     painter.save()
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QBrush(pen.color()))
+    painter.setBrush(pen.brush())
     painter.drawPath(outline)
     painter.restore()
 

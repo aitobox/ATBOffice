@@ -62,6 +62,7 @@ from atboffice.modules.writer.views.canvas_common import (
 )
 from atboffice.modules.writer.views.canvas_paint import _resolve_font_family
 from atboffice.modules.writer.views.comment_balloons import fit_balloon_texts, paint_overflow_pill
+from atboffice.modules.writer.views.compound_borders import paint_compound_border
 from atboffice.modules.writer.views.shape_painter import outline_pen, paint_shape, shape_view
 from atboffice.modules.writer.views.view_modes import ViewMode
 
@@ -100,6 +101,22 @@ class CanvasObjectPaintMixin:
         else:
             pen.setStyle(Qt.PenStyle.SolidLine)
         return pen
+
+    def _paint_compound_border(
+        self,
+        painter: QPainter,
+        border: Any,
+        side: str,
+        at: float,
+        start: float,
+        end: float,
+        ends: tuple[Any, Any] = (None, None),
+    ) -> bool:
+        """Paint a border of several lines; False for one that a pen can draw (#1137)."""
+        pen = self._get_border_pen(border, self._zoom)
+        return pen is not None and paint_compound_border(
+            painter, border, pen.color(), side, at, start, end, self.pt_to_px(1.0), ends
+        )
 
     def _paint_page_shadow(self, painter: QPainter, page_rect: QRectF) -> None:
         """Draw classic Word 2003 physical paper drop shadow."""
@@ -955,15 +972,21 @@ class CanvasObjectPaintMixin:
                 for b in (*bds.values(), *(b for seg in cl.side_borders for b in seg[2:]))
             )
             if has_explicit_borders:
+                ends = (bds.get("left"), bds.get("right"))
+                span = (cell_rect.left(), cell_rect.right())
                 top_p = self._get_border_pen(bds.get("top"), self._zoom)
-                if top_p:
+                if top_p and not self._paint_compound_border(
+                    painter, bds.get("top"), "top", cell_rect.top(), *span, ends
+                ):
                     painter.setPen(top_p)
                     painter.drawLine(
                         QPointF(cell_rect.left(), cell_rect.top()),
                         QPointF(cell_rect.right(), cell_rect.top()),
                     )
                 bot_p = self._get_border_pen(bds.get("bottom"), self._zoom)
-                if bot_p:
+                if bot_p and not self._paint_compound_border(
+                    painter, bds.get("bottom"), "bottom", cell_rect.bottom(), *span, ends
+                ):
                     painter.setPen(bot_p)
                     painter.drawLine(
                         QPointF(cell_rect.left(), cell_rect.bottom()),
@@ -978,9 +1001,15 @@ class CanvasObjectPaintMixin:
                         y2 = cell_rect.bottom()
                     if y2 <= y1:
                         continue
-                    for border, x in zip(sides, (cell_rect.left(), cell_rect.right()), strict=True):
+                    ends = (
+                        bds.get("top") if top <= 0 else None,
+                        bds.get("bottom") if bottom >= cl.height else None,
+                    )
+                    for side, border, x in zip(("left", "right"), sides, span, strict=True):
                         side_p = self._get_border_pen(border, self._zoom)
-                        if side_p:
+                        if side_p and not self._paint_compound_border(
+                            painter, border, side, x, y1, y2, ends
+                        ):
                             painter.setPen(side_p)
                             painter.drawLine(QPointF(x, y1), QPointF(x, y2))
                 tl2br_p = self._get_border_pen(bds.get("tl2br"), self._zoom)

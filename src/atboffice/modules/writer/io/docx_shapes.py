@@ -32,12 +32,13 @@ from atboffice.drawing.shape_style import (
     resolve_shape_fill,
     resolve_shape_line,
 )
+from atboffice.modules.writer.io import vml_geometry
 from atboffice.modules.writer.io.vml_style import (
     VML_DASH_TO_DML,
     vml_arrowhead,
     vml_rotation_deg,
 )
-from atboffice.modules.writer.io.vml_textpath import parse_textpath_fit
+from atboffice.modules.writer.io.vml_textpath import parse_textpath_fit, preset_code
 from atboffice.modules.writer.models.document import Paragraph, Story, TextItem
 from atboffice.modules.writer.models.drawing import LinkedTextBoxChain, ShapeChild, ShapeItem
 from atboffice.modules.writer.models.properties import RunProperties
@@ -492,8 +493,21 @@ def _safe_float(raw: str | None, default: float = 0.0) -> float:
         return default
 
 
-def _parse_vml_path(path_str: str, coord_w: float, coord_h: float) -> dict[str, Any] | None:
-    """Convert a VML ``path`` / ``v:path/@v`` command string into DrawingML ``custom_path``."""
+def _parse_vml_path(
+    path_str: str,
+    coord_w: float,
+    coord_h: float,
+    results: list[float] | None = None,
+    adj: list[float] | None = None,
+) -> dict[str, Any] | None:
+    """Convert a VML ``path`` / ``v:path/@v`` command string into DrawingML ``custom_path``.
+
+    ``results`` are those of the formulas (``@0``) and ``adj`` the adjustments (``#0``).
+    """
+    whole = vml_geometry.parse_path(path_str or "", (coord_w, coord_h), results or [], adj or [])
+    if whole is not None:
+        return whole
+    # What can be made of a path with other commands.
     tokens = _VML_PATH_TOKEN_RE.findall(path_str or "")
     if not tokens:
         return None
@@ -647,10 +661,12 @@ def parse_vml_shape(
     collect: CollectBlocks,
     attr: Callable[[ET.Element, str], str | None],
     shapetypes: Mapping[str, ET.Element] | None = None,
+    image_of: ResolveBlip | None = None,
 ) -> ShapeItem:
     """Parse VML ``rect``/``roundrect``/``oval``/``shape``/``line``/``polyline``/``group``.
 
-    ``shapetypes`` are the ``v:shapetype`` elements read so far, by id.
+    ``shapetypes`` are the ``v:shapetype`` elements read so far, by id. ``image_of`` tells
+    the part of a picture in a group.
     """
     tag = local_name(shape.tag)
     css = _parse_vml_css(attr(shape, "style"))
@@ -678,16 +694,38 @@ def parse_vml_shape(
         )
         for child_el in shape:
             ctag = local_name(child_el.tag)
-            if ctag not in _VML_GEOMETRY or not is_vml_shape(child_el):
+            image_part = ""
+            if ctag == "image" or (ctag in _VML_GEOMETRY and not is_vml_shape(child_el)):
+                image_part = image_of(child_el) if image_of is not None else ""
+                if not image_part:
+                    continue
+            elif ctag not in _VML_GEOMETRY:
                 continue
             ccss = _parse_vml_css(attr(child_el, "style"))
             cx = _safe_float(ccss.get("left", "0").rstrip("ptpx"), 0.0)
             cy = _safe_float(ccss.get("top", "0").rstrip("ptpx"), 0.0)
             c_w = _safe_float(ccss.get("width", str(cw)).rstrip("ptpx"), cw) * sx
             c_h = _safe_float(ccss.get("height", str(ch)).rstrip("ptpx"), ch) * sy
-            sub = parse_vml_shape(child_el, max(1.0, c_w), max(1.0, c_h), collect, attr, shapetypes)
+            c_w, c_h = max(1.0, c_w), max(1.0, c_h)
+            if image_part:
+                sub = ShapeItem(
+                    name=attr(child_el, "id") or "",
+                    width=c_w,
+                    height=c_h,
+                    rotation=vml_rotation_deg(ccss.get("rotation")),
+                    fill=DmlFill(kind="none"),
+                    line=DmlLine(visible=False),
+                    image_part=image_part,
+                )
+            else:
+                sub = parse_vml_shape(child_el, c_w, c_h, collect, attr, shapetypes, image_of)
             group.children.append(ShapeChild(item=sub, x=(cx - ox) * sx, y=(cy - oy) * sy))
         return group
+
+    # A shape leaves out what the v:shapetype it names says (#1134).
+    shapetype = vml_geometry.shape_type(shape, shapetypes, attr) if tag == "shape" else None
+    own_attr, attr = attr, vml_geometry.with_type(shapetype, attr)
+    spt = preset_code(shape, shapetype, own_attr) if tag == "shape" else None
 
     filled = (
         attr(shape, "filled") or ("f" if tag in ("line", "polyline") else "t")
@@ -700,7 +738,7 @@ def parse_vml_shape(
     fill_alpha = 1.0
     stroke_color = vml_color(attr(shape, "strokecolor")) or "#000000"
     stroke_w = _vml_length_pt(attr(shape, "strokeweight"), 0.75)
-    vml_path_str = attr(shape, "path") or ""
+    vml_path_str = own_attr(shape, "path") or ""
     textpath_el: ET.Element | None = None
     vml_shadow: dict[str, Any] | None = None
     line_style: dict[str, Any] = {}
@@ -733,6 +771,7 @@ def parse_vml_shape(
 
     geometry = _VML_GEOMETRY.get(tag, "rect")
     custom_path: dict[str, Any] | None = None
+    preset_adj: dict[str, Any] = {}
 
     if tag == "line":
         fx, fy = _parse_vml_pair(attr(shape, "from"), (0.0, 0.0))
@@ -756,14 +795,29 @@ def parse_vml_shape(
                 height = ph
         geometry = "custom"
     elif tag == "shape":
-        spt = attr(shape, "spt")
-        if spt and spt in _VML_SPT_TO_GEOM:
-            geometry = _VML_SPT_TO_GEOM[spt]
-        if vml_path_str and textpath_el is None:
-            cw, ch = _parse_vml_pair(attr(shape, "coordsize"), (21600.0, 21600.0))
-            custom_path = _parse_vml_path(vml_path_str, cw, ch)
+        if spt is not None:
+            geometry = _VML_SPT_TO_GEOM.get(str(spt), "rect")
+        cw, ch = _parse_vml_pair(attr(shape, "coordsize"), (21600.0, 21600.0))
+        if textpath_el is None:
+            adj = vml_geometry.adjustments(shape, shapetype, own_attr)
+            results = vml_geometry.formula_values(shape, shapetype, adj, (cw, ch), own_attr)
+            if vml_path_str:
+                custom_path = _parse_vml_path(vml_path_str, cw, ch, results, adj)
+            elif str(spt) not in _VML_SPT_TO_GEOM and results is not None:
+                custom_path = vml_geometry.parse_path(
+                    attr(shape, "path") or "", (cw, ch), results, adj
+                )
             if custom_path is not None:
                 geometry = "custom"
+            elif spt in vml_geometry.CONNECTOR_PRESETS:
+                geometry = vml_geometry.CONNECTOR_PRESETS[spt]
+                preset_adj = {f"adj{i}": v / 0.216 for i, v in enumerate(adj, 1)}
+            if (
+                spt in vml_geometry.CONNECTOR_PRESETS
+                or geometry == "line"
+                or vml_geometry.is_never_filled(shape, shapetype, own_attr)
+            ):
+                filled = False
 
     textbox = next((c for c in shape if local_name(c.tag) == "textbox"), None)
     story = _text_story(textbox, collect) if textbox is not None else None
@@ -797,6 +851,7 @@ def parse_vml_shape(
         rotation=rot,
         geometry=geometry,
         custom_path=custom_path,
+        adjustments=preset_adj,
         fill=(
             DmlFill(kind="solid", color=fill_color, alpha=fill_alpha)
             if filled

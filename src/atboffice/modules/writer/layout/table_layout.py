@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from atboffice.drawing.compound_border import border_width, compound_widths
 from atboffice.modules.writer.layout.cell_direction import (
     TurnedFrame,
     is_turned,
@@ -155,6 +156,16 @@ def resolve_cell_borders(
         elif diag in cb:
             out[diag] = cb[diag]
     return out
+
+
+def _compound_room(border: BorderProperties | None) -> float:
+    """What a border of several lines needs of the height of a cell, in points.
+
+    Half of it lies in the cell; the first two points fit into the space above the letters.
+    """
+    if not compound_widths(border):
+        return 0.0
+    return max(0.0, border_width(border) / 2.0 - 2.0)
 
 
 def _is_drawn(border: BorderProperties) -> bool:
@@ -817,6 +828,21 @@ def _layout_table_impl(
 
             inner_w = max(10.0, cell_w - c_mar_l - c_mar_r)
 
+            resolved_bds = resolve_cell_borders(
+                tbl_borders=style_props["borders"],
+                cell_borders=entry.cell.tc_pr.borders,
+                row_idx=r_idx,
+                col_idx=c0,
+                rowspan=entry.rowspan,
+                span=entry.span,
+                num_rows=num_rows,
+                num_cols=num_cols,
+                cond_borders=cs["borders"],
+            )
+            # Thick borders of several lines keep off the text (#1137).
+            c_mar_t += _compound_room(resolved_bds.get("top"))
+            c_mar_b += _compound_room(resolved_bds.get("bottom"))
+
             # Shading precedence: direct cell > conditional style > table/style shading
             own_shd = entry.cell.tc_pr.shd
             if _shd_is_explicit(own_shd):
@@ -862,17 +888,6 @@ def _layout_table_impl(
                 )
                 total_h = (c_mar_t if compact else content_end) + c_mar_b
 
-            resolved_bds = resolve_cell_borders(
-                tbl_borders=style_props["borders"],
-                cell_borders=entry.cell.tc_pr.borders,
-                row_idx=r_idx,
-                col_idx=c0,
-                rowspan=entry.rowspan,
-                span=entry.span,
-                num_rows=num_rows,
-                num_cols=num_cols,
-                cond_borders=cs["borders"],
-            )
             row_sides: list[tuple[BorderProperties, BorderProperties]] = []
             if entry.rowspan > 1:
                 row_sides = _merged_cell_sides(
