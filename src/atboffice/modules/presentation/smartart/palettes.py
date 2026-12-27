@@ -211,6 +211,13 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
             "shadow": None,
             "text": "#1F2937",
         }
+    if s.get("frame"):
+        return {
+            "fill": {"t": "solid", "c": (pal or {}).get("lt1", "#FFFFFF"), "a": 0.9},
+            "line": {"c": c, "w": 2.0, "dash": "solid"},
+            "shadow": None,
+            "text": (pal or {}).get("dk1", "#1F2937"),
+        }
     if role == "child" or s.get("noFill"):
         return {
             "fill": {"t": "none"},

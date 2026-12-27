@@ -1066,6 +1066,13 @@ class PptxShapeParserMixin:
             for child in (graphic_data if graphic_data is not None else [])
         )
         if is_diagram:
+            from atboffice.modules.presentation.smartart.data_model import (
+                TREE_LAYOUTS,
+                linear_direction,
+                outline_texts,
+                outline_tree,
+            )
+
             rel_ids_elem = None
             if graphic_data is not None:
                 for child in graphic_data:
@@ -1158,20 +1165,18 @@ class PptxShapeParserMixin:
                             uid = lo_xml.attrib.get("uniqueId", "")
                             if uid:
                                 diag_layout = uid.split("/")[-1]
+                            if diag_layout == "list1" and linear_direction(lo_xml) == "fromT":
+                                diag_layout = "ruleList"
                             font_limits = _diagram_font_limits(lo_xml)
                         except Exception as exc:
                             self._warnings.append(
                                 LoadWarning(scope="smartart", location=lo_path, message=str(exc))
                             )
 
-            from atboffice.modules.presentation.smartart.data_model import (
-                TREE_LAYOUTS,
-                outline_texts,
-                outline_tree,
-            )
             from atboffice.modules.presentation.smartart.engine import relayout
             from atboffice.modules.presentation.smartart.layouts import get_layout
 
+            office_layout = diag_layout
             diag_layout = _normalize_smartart_layout(diag_layout, get_layout)
 
             dsp_kids: list[Shape] = []
@@ -1216,8 +1221,13 @@ class PptxShapeParserMixin:
                             dsp_kids = []
 
             sa_items: list[dict[str, Any]] = [{"text": t} for t in diag_texts]
-            if diag_layout in TREE_LAYOUTS and dm_xml_root is not None:
+            nested = office_layout == "default"  # its sub-items are bullets in the blocks
+            if (diag_layout in TREE_LAYOUTS or nested) and dm_xml_root is not None:
                 tree = outline_tree(dm_xml_root)
+                if nested and not any(item["kids"] for item in tree):
+                    tree = []
+                elif nested:
+                    diag_layout = "bulletList"
                 if outline_texts(tree):
                     sa_items, diag_texts = tree, outline_texts(tree)
             sa_items = sa_items or [{"text": "SmartArt"}]
