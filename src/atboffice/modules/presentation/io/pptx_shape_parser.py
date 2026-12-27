@@ -185,6 +185,11 @@ def _normalize_smartart_layout(raw_id: str, get_layout_fn: Any) -> str:
     return raw_id
 
 
+#: Elements of ``p:nvPr`` that make a shape or picture a sound, and all that make it media.
+AUDIO_TAGS = ("audioFile", "audioCd", "wavAudioFile")
+MEDIA_TAGS = (*AUDIO_TAGS, "videoFile", "quickTimeFile")
+
+
 class PptxShapeParserMixin:
     """Reads shapes, pictures, frames, tables, groups, geometry, fills, lines and shadows."""
 
@@ -532,7 +537,7 @@ class PptxShapeParserMixin:
         if nv_pr is not None and rel_map is not None:
             for child in nv_pr:
                 ltag = _local_tag(child.tag)
-                if ltag in ("audioFile", "videoFile", "quickTimeFile", "audioCd"):
+                if ltag in MEDIA_TAGS:
                     m_rid = ""
                     for k, v in child.attrib.items():
                         if _local_tag(k) in ("link", "embed"):
@@ -553,7 +558,7 @@ class PptxShapeParserMixin:
                             if self.package.has_part(media_path)
                             else guess_media_content_type(media_path)
                         )
-                        is_aud = ltag in ("audioFile", "audioCd") or is_audio_extension(media_path)
+                        is_aud = ltag in AUDIO_TAGS or is_audio_extension(media_path)
                         pb = (timing_map or {}).get(shape_id, PlaybackSettings())
                         media_item = MediaItem(
                             media_type="audio" if is_aud else "video",
@@ -571,6 +576,7 @@ class PptxShapeParserMixin:
             media_item is None
             and fill is not None
             and fill.type == "img"
+                            embed_name=_get_attr(child, "name", "") or "",
             and fill.image_bytes
             # A picture object is neither tiled nor see-through; those stay picture fills.
             and not fill.tile
@@ -725,24 +731,26 @@ class PptxShapeParserMixin:
             else:
                 poster_path = resolved_p
 
-        # 2. Check for media references in nvPr (videoFile, audioFile, quickTimeFile)
+        # 2. Check for media references in nvPr (MEDIA_TAGS)
         media_rel_id = ""
         media_tag_name = ""
         if nv_pr is not None:
             for child in nv_pr:
                 ltag = _local_tag(child.tag)
-                if ltag in ("videoFile", "audioFile", "quickTimeFile", "audioCd"):
+                if ltag in MEDIA_TAGS:
                     media_tag_name = ltag
                     for k, v in child.attrib.items():
                         if _local_tag(k) in ("link", "embed"):
                             media_rel_id = v
                             break
                     if media_rel_id:
+        embed_name = ""
                         break
 
         # Then p14:media: an extension of nvPr, or of cNvPr in files saved before #1039
         if not media_rel_id:
             media_rel_id = _p14_media_rid(nv_pr) or _p14_media_rid(c_nv_pr)
+                    embed_name = _get_attr(child, "name", "") or ""
             if media_rel_id:
                 media_tag_name = "p14:media"
 
@@ -776,7 +784,7 @@ class PptxShapeParserMixin:
                 else guess_media_content_type(resolved_m)
             )
             is_aud = (
-                media_tag_name in ("audioFile", "audioCd")
+                media_tag_name in AUDIO_TAGS
                 or is_audio_extension(resolved_m)
                 or m_rel.type == REL_AUDIO
             )
@@ -800,6 +808,7 @@ class PptxShapeParserMixin:
             )
 
         media_key = poster_path or (media_item.media_path if media_item else None)
+                embed_name=embed_name,
         inherited_line = next(
             (t.line for t in templates if t.line and t.line.type != "none"), Line.none()
         )

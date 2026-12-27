@@ -306,6 +306,8 @@ def _src_rect_xml(shape: Shape) -> str:
 
 def _picture_locks_xml(shape: Shape) -> str:
     no_group = ' noGrp="1"' if shape.placeholder else ""  # as for every placeholder
+    if shape.media_item and shape.media_item.is_embedded_wav:
+        no_group += ' noRot="1"'
     return f'<p:cNvPicPr><a:picLocks{no_group} noChangeAspect="1"/></p:cNvPicPr>'
 
 
@@ -385,15 +387,21 @@ def media_picture_to_xml(
         "</p:cNvPr>"
     )
     c_nv_pic = _picture_locks_xml(shape)
-    media_tag = "a:audioFile" if (shape.media_item and shape.media_item.is_audio) else "a:videoFile"
+    item = shape.media_item
+    media_tag = "a:audioFile" if (item and item.is_audio) else "a:videoFile"
     media_ref = f'<{media_tag} r:link="{file_rid}"/>' if file_rid else ""
-    # Strict schema order: ph -> audioFile/videoFile -> extLst
-    nv_pr = (
-        f"<p:nvPr>{_placeholder_xml(shape)}{media_ref}"
+    p14_media = (
         f'<p:extLst><p:ext uri="{MEDIA_EXT_URI}">'
         f'<p14:media xmlns:p14="{NS_P14}" r:embed="{media_rid}"/>'
-        "</p:ext></p:extLst></p:nvPr>"
+        "</p:ext></p:extLst>"
     )
+    if item and item.is_embedded_wav:
+        # The sound is in the audio relationship itself; there is no p14:media beside it.
+        wav_name = f' name="{escape_xml(item.embed_name)}"' if item.embed_name else ""
+        media_ref = f'<a:wavAudioFile r:embed="{file_rid}"{wav_name}/>'
+        p14_media = ""
+    # Strict schema order: ph -> audioFile/videoFile -> extLst
+    nv_pr = f"<p:nvPr>{_placeholder_xml(shape)}{media_ref}{p14_media}</p:nvPr>"
     nv_pic_pr = f"<p:nvPicPr>{c_nv_pr}{c_nv_pic}{nv_pr}</p:nvPicPr>"
 
     blip_fill = (

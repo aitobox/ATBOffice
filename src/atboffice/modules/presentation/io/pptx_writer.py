@@ -524,7 +524,9 @@ class PptxWriter:
             if media_key.startswith(("media_poster:", "media_p14:", "media_file:")):
                 prefix, shape_id = media_key.split(":", 1)
                 if shape_id not in media_cache:
-                    target_shape = next((sh for sh in slide.shapes if sh.id == shape_id), None)
+                    target_shape = next(
+                        (sh for sh in iter_shapes(slide.shapes) if sh.id == shape_id), None
+                    )
                     m_item = target_shape.media_item if target_shape else None
                     media_map = self.pres.props.get("_media_map", {})
 
@@ -556,9 +558,13 @@ class PptxWriter:
                         )
                         self.pkg_writer.replace_part(m_part, raw_media, content_type=ct)
 
-                    p14_rid = self._media_rel(slide_rels, slide_part, REL_MEDIA, m_part)
                     file_type = REL_AUDIO if m_item and m_item.is_audio else REL_VIDEO
-                    file_rid = self._media_rel(slide_rels, slide_part, file_type, m_part)
+                    if m_item and m_item.is_embedded_wav:  # a:wavAudioFile has no p14:media
+                        file_rid = self._media_rel(slide_rels, slide_part, file_type, m_part)
+                        p14_rid = file_rid
+                    else:
+                        p14_rid = self._media_rel(slide_rels, slide_part, REL_MEDIA, m_part)
+                        file_rid = self._media_rel(slide_rels, slide_part, file_type, m_part)
 
                     # 2. Poster image Part
                     raw_poster = m_item.poster_bytes if m_item else None
