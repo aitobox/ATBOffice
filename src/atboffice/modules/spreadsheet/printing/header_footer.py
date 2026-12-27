@@ -8,21 +8,77 @@ from __future__ import annotations
 import datetime as _dt
 import re
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from atboffice.modules.spreadsheet.models.color_utils import resolve_color_spec
 
-#: Text of a section and its ``#RRGGBB`` colour; None where the file states none.
-TextRun = tuple[str, str | None]
+
+class RunFont(NamedTuple):
+    """What the codes of a section say about the font of a piece of text."""
+
+    family: str = ""  #: "" is the font of the header itself
+    size: int | None = None  #: in points; None is the size of the header itself
+    bold: bool = False
+    italic: bool = False
+    underline: str = ""  #: "", "single" or "double"
+    strike: bool = False
+    script: str = ""  #: "", "super" or "sub"
+
+
+class TextRun(NamedTuple):
+    """Text of a section and its look; the colour is None where the file states none."""
+
+    text: str
+    color: str | None = None  #: ``#RRGGBB``
+    font: RunFont = RunFont()
+
 
 # A colour is &K and RRGGBB, or a theme colour with its tint: &K05+000.
 _FONT_CODE = re.compile(
-    r'&"[^"]*"|&\d{1,3}|&[Kk](?:\d{2}[+-]\d{3}|[0-9A-Fa-f]{6})?|&[BIUSEXYbiuseyx]'
+    r'&&|&"[^"]*"|&\d{1,3}|&[Kk](?:\d{2}[+-]\d{3}|[0-9A-Fa-f]{6})?|&[BIUSEXYbiuseyx]'
 )
 
-# The codes that hide a "&K" of their own, or the colour code itself.
-_COLOR_CODE = re.compile(
-    r'&&|&"[^"]*"|&[Kk](?:(?P<theme>\d{2})(?P<tint>[+-]\d{3})|(?P<rgb>[0-9A-Fa-f]{6}))'
+# The codes that change the look of the text after them ("&&" is a character, not a code).
+_LOOK_CODE = re.compile(
+    r'&&|&"(?P<face>[^"]*)"|&(?P<size>\d{1,3})|&(?P<toggle>[BIUSEXYbiuseyx])'
+    r"|&[Kk](?:(?P<theme>\d{2})(?P<tint>[+-]\d{3})|(?P<rgb>[0-9A-Fa-f]{6}))"
 )
+_MAX_FONT_SIZE = 409
+# Style names Excel writes: in English, or in the language of the Excel that saved the file.
+_BOLD_NAMES = ("bold", "加粗", "粗体", "粗體", "太字", "굵게", "fett", "gras", "negrita", "жирный")
+_ITALIC_NAMES = (
+    *("italic", "oblique", "倾斜", "斜体", "斜體", "기울임", "kursiv", "italique"),
+    *("cursiva", "курсив"),
+)
+
+
+def _face(code: str, font: RunFont) -> RunFont:
+    """``font`` after ``&"Family,Style"``; the family ``-`` is the header's own font."""
+    family, comma, style = code.partition(",")
+    family = family.strip()
+    font = font._replace(family="" if family in ("-", "") else family)
+    if not comma:
+        return font
+    style = style.strip().lower()
+    return font._replace(
+        bold=any(name in style for name in _BOLD_NAMES),
+        italic=any(name in style for name in _ITALIC_NAMES),
+    )
+
+
+def _toggled(code: str, font: RunFont) -> RunFont:
+    """``font`` after ``&B``, ``&I``, ``&U``, ``&E``, ``&S``, ``&X`` or ``&Y``."""
+    if code == "B":
+        return font._replace(bold=not font.bold)
+    if code == "I":
+        return font._replace(italic=not font.italic)
+    if code == "S":
+        return font._replace(strike=not font.strike)
+    if code in "UE":
+        kind = "single" if code == "U" else "double"
+        return font._replace(underline="" if font.underline == kind else kind)
+    kind = "super" if code == "X" else "sub"
+    return font._replace(script="" if font.script == kind else kind)
 
 
 def split_sections(text: str) -> tuple[str, str, str]:
@@ -62,7 +118,7 @@ def expand(
 ) -> str:
     """Replace field codes and drop font/style codes (&"Arial,Bold", &12, &B …)."""
     now = now or _dt.datetime.now()
-    out = _FONT_CODE.sub("", normalize_field_codes(section))
+    out = _FONT_CODE.sub(lambda m: "&&" if m[0] == "&&" else "", normalize_field_codes(section))
     fields = {
         "&P": str(page),
         "&N": str(pages),
@@ -98,24 +154,32 @@ def expand_runs(
     now: _dt.datetime | None = None,
     theme_colors: Sequence[str] | None = None,
 ) -> list[TextRun]:
-    """:func:`expand` with the colour each piece of text has from the ``&K`` code before it."""
+    """:func:`expand` with the colour and font the codes before each piece of text give it."""
     now = now or _dt.datetime.now()
     section = normalize_field_codes(section)
     runs: list[TextRun] = []
     color: str | None = None
+    font = RunFont()
     start = 0
 
     def add(piece: str) -> None:
         text = expand(piece, page, pages, sheet_name, file_name, file_path, now)
         if text:
-            runs.append((text, color))
+            runs.append(TextRun(text, color, font))
 
-    for m in _COLOR_CODE.finditer(section):
-        if m["rgb"] is None and m["theme"] is None:
+    for m in _LOOK_CODE.finditer(section):
+        if m[0] == "&&":
             continue
         add(section[start : m.start()])
         start = m.end()
-        if m["rgb"] is not None:
+        if m["face"] is not None:
+            font = _face(m["face"], font)
+        elif m["size"] is not None:
+            size = int(m["size"])
+            font = font._replace(size=size if 1 <= size <= _MAX_FONT_SIZE else None)
+        elif m["toggle"] is not None:
+            font = _toggled(m["toggle"].upper(), font)
+        elif m["rgb"] is not None:
             color = f"#{m['rgb'].upper()}"
         else:
             tint = max(-1.0, min(1.0, int(m["tint"]) / 100.0))  # in hundredths

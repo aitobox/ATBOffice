@@ -155,7 +155,7 @@ class GridDataMixin:
         """Insert > Table: make the selection, or the data round the cell, a table."""
         from atboffice.modules.spreadsheet.tools import tables
 
-        if self.guard_protect():
+        if self.guard_protect(cell_edit=self.model.is_chartsheet):
             return
         pr = self.selection.primary_range
         rect = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)

@@ -16,6 +16,7 @@ from atboffice.modules.spreadsheet.calc.references import quote_sheet
 from atboffice.modules.spreadsheet.commands._common import (
     Rect,
     a1,
+    cell_sheet_of,
     cells_in,
     ledger,
     parse_rect,
@@ -103,7 +104,7 @@ def insert_sparklines(session: DocumentSession, params: InsertSparklinesParams) 
     """Body of ``ledger.sparkline.insert``."""
     from atboffice.modules.spreadsheet.tools.chart_builder import split_sheet_ref
 
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     if params.kind not in sparklines.KINDS:
         raise _invalid(f"kind must be one of {', '.join(sparklines.KINDS)}", kind=params.kind)
     name, local = split_sheet_ref(params.data)
@@ -134,7 +135,7 @@ def insert_sparklines(session: DocumentSession, params: InsertSparklinesParams) 
 
 def clear_sparklines(session: DocumentSession, params: ClearSparklinesParams) -> dict[str, Any]:
     """Body of ``ledger.sparkline.clear``."""
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     r1, c1, r2, c2 = rect = parse_rect(params.range)
     kept, count = sparklines.remove(sheet.sparklines, lambda r, c: r1 <= r <= r2 and c1 <= c <= c2)
     if count:
@@ -169,7 +170,7 @@ def convert_chinese(session: DocumentSession, params: ConvertChineseParams) -> d
     if params.to not in ("traditional", "simplified"):
         raise _invalid('to must be "traditional" or "simplified"', to=params.to)
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     if params.range:
         rect = parse_rect(params.range)
         cells = [rc for rc in cells_in(sheet, rect) if rc in sheet.cells]

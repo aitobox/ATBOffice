@@ -77,8 +77,9 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
     value_scale_opts,
     with_perspective,
 )
-from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.scale import scale
 from atboffice.modules.presentation.chart.title_effects import paint_title
+from atboffice.modules.presentation.chart.value_format import source_format, value_text
 
 
 def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
@@ -146,6 +147,19 @@ def _label_step(widths: list[float], slot: float) -> int:
         if all((a + b) / 2.0 <= slot * step for a, b in zip(shown, shown[1:], strict=False)):
             return step
     return max(1, len(widths))
+
+
+def _tick_label_step(
+    axis: dict[str, Any], texts: list[str], fm: QFontMetricsF, length: float
+) -> int:
+    """Every how many ticks of a horizontal value axis are labelled.
+
+    The ticks are chosen for plain numbers; those in a longer format may need more room.
+    """
+    if not axis.get("fmt") or len(texts) < 2:
+        return 1
+    widths = [fm.horizontalAdvance(text) + 4.0 for text in texts]
+    return _label_step(widths, length / (len(texts) - 1))
 
 
 def _label_gap(room: float, excel: float) -> float:
@@ -396,6 +410,8 @@ class ChartPainter:
         slot_w = plot_rect.width() / n_cats
         row_h = area.height() / max(1, len(chart.series))
         painter.setPen(QPen(QColor("#868686"), 0.75))
+        v_ax = chart.ax.get("v") or {}
+        look = v_ax if source_format(v_ax) else {}  # the numbers have the format of their cells
         for si, ser in enumerate(chart.series):
             y = area.top() + si * row_h
             painter.drawLine(QPointF(area.left(), y), QPointF(plot_rect.right(), y))
@@ -415,7 +431,7 @@ class ChartPainter:
                 painter.drawText(
                     QRectF(plot_rect.left() + ci * slot_w, y, slot_w, row_h),
                     int(Qt.AlignmentFlag.AlignCenter),
-                    "" if v is None else format_val(v),
+                    "" if v is None else value_text(v, look),
                 )
         painter.drawLine(
             QPointF(area.left(), area.bottom()), QPointF(plot_rect.right(), area.bottom())
@@ -512,7 +528,10 @@ class ChartPainter:
                 xs = [plot_rect.left() + (t - min_v) / v_range * plot_rect.width() for t in ticks]
                 cls._draw_depth_grid(painter, chart, plot_rect, dep, xs, horizontal=True)
 
-            for tick in ticks:
+            texts = ["" if hide_val else value_text(t, v_ax, percent=is_pct) for t in ticks]
+            lbl_w = max([fm.horizontalAdvance(t) + 4.0 for t in texts] + [40.0])
+            lbl_step = _tick_label_step(v_ax, texts, fm, plot_rect.width())
+            for i, tick in enumerate(ticks):
                 ratio = (tick - min_v) / v_range
                 x = plot_rect.left() + ratio * plot_rect.width()
                 if chart.grid_y and dep == (0.0, 0.0):
@@ -520,11 +539,10 @@ class ChartPainter:
                     painter.drawLine(QPointF(x, plot_rect.top()), QPointF(x, plot_rect.bottom()))
 
                 painter.setPen(QPen(val_lbl_col))
-                tick_str = "" if hide_val else (f"{tick:.0f}%" if is_pct else format_val(tick))
                 painter.drawText(
-                    QRectF(x - 20, plot_rect.bottom() + 2, 40, bottom_margin),
+                    QRectF(x - lbl_w / 2.0, plot_rect.bottom() + 2, lbl_w, bottom_margin),
                     int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
-                    tick_str,
+                    "" if i % lbl_step else texts[i],
                 )
 
             # Draw category labels on left
@@ -555,7 +573,9 @@ class ChartPainter:
             )
             ticks = sc["ticks"]
             # Measure left value label width
-            max_lbl_w = max([fm.horizontalAdvance(format_val(t)) for t in ticks] + [24.0])
+            lbl_ax = {} if hide_val or (is_pct and "%" not in str(v_ax.get("fmt"))) else v_ax
+            lbl_texts = [value_text(t, lbl_ax, percent=is_pct and bool(lbl_ax)) for t in ticks]
+            max_lbl_w = max([fm.horizontalAdvance(t) for t in lbl_texts] + [24.0])
             left_margin = max_lbl_w + 6.0
             date_widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats or []]
             turned = turns_date_labels(
@@ -595,7 +615,7 @@ class ChartPainter:
                     painter.drawLine(QPointF(plot_rect.left(), y), QPointF(plot_rect.right(), y))
 
                 painter.setPen(QPen(val_lbl_col))
-                tick_str = "" if hide_val else (f"{tick:.0f}%" if is_pct else format_val(tick))
+                tick_str = "" if hide_val else value_text(tick, v_ax, percent=is_pct)
                 painter.drawText(
                     QRectF(area.left(), y - fm.height() / 2.0, left_margin - 4, fm.height()),
                     int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
@@ -794,9 +814,11 @@ class ChartPainter:
             is_pct = chart.kind == "barPct"
             lowest = max(proj.at((x, h, 0.0)).y() for x in (0.0, w))
             gap = _label_gap(area.bottom() - lowest - fm.height(), 10.0)
-            for t in ticks:
+            v_ax = chart.ax.get("v") or {}
+            texts = [value_text(t, v_ax, percent=is_pct) for t in ticks]
+            lbl_step = _tick_label_step(v_ax, texts, fm, w)
+            for t, text in list(zip(ticks, texts, strict=True))[::lbl_step]:
                 p = proj.at((tick_x(t), h, 0.0))
-                text = f"{t:.0f}%" if is_pct else format_val(t)
                 tw = fm.horizontalAdvance(text) + 4.0
                 painter.drawText(
                     QRectF(p.x() - tw / 2.0, p.y() + gap, tw, fm.height()),
@@ -931,7 +953,9 @@ class ChartPainter:
         y_tick_out = (_tick_span(str(v_ax.get("tick", "none"))) or (0.0, 0.0))[0]
         bottom_margin = 0.0 if hide_x else fm.height() + 8.0 + x_tick_out
         scales = xy_scales(chart, QRectF(area.left(), area.top(), area.width(), area.height()))
-        y_labels = [] if scales is None or hide_y else [format_val(t) for t in scales[1]["ticks"]]
+        y_labels = (
+            [] if scales is None or hide_y else [value_text(t, v_ax) for t in scales[1]["ticks"]]
+        )
         left_margin = 8.0 if hide_y else max([fm.horizontalAdvance(t) for t in y_labels] + [24.0])
         left_margin += 0.0 if hide_y else 6.0 + y_tick_out
         plot_rect = QRectF(
@@ -970,13 +994,14 @@ class ChartPainter:
                             fm.height(),
                         ),
                         int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
-                        format_val(tick),
+                        value_text(tick, v_ax),
                     )
             if not hide_x:
                 painter.setPen(QPen(x_lbl_col))
-                for tick in sc_x["ticks"]:
+                texts = [value_text(t, c_ax) for t in sc_x["ticks"]]
+                lbl_step = _tick_label_step(c_ax, texts, fm, plot_rect.width())
+                for tick, text in list(zip(sc_x["ticks"], texts, strict=True))[::lbl_step]:
                     x = plot_rect.left() + (tick - min_x) / span_x * plot_rect.width()
-                    text = format_val(tick)
                     w = max(fm.horizontalAdvance(text) + 4.0, 24.0)
                     painter.drawText(
                         QRectF(x - w / 2.0, plot_rect.bottom() + 3 + x_tick_out, w, bottom_margin),

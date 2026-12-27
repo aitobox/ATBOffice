@@ -145,11 +145,16 @@ class SpreadsheetView(QWidget):
 
     @property
     def show_ruler(self) -> bool:
-        """View > Ruler: whether Page Layout view shows the ruler (on, as in Excel)."""
-        return self._show_ruler
+        """View > Ruler: whether Page Layout view shows the ruler (on, as in Excel).
+
+        A sheet may come from its file with the ruler hidden (``showRuler="0"``).
+        """
+        return self._show_ruler and self.grid.model.view_state.show_ruler
 
     def set_show_ruler(self, on: bool) -> None:
         self._show_ruler = bool(on)
+        if on:
+            self.grid.model.view_state.source_attrs.pop("showRuler", None)
         self._sync_page_ruler()
 
     def _sync_page_ruler(self) -> None:
@@ -158,7 +163,7 @@ class SpreadsheetView(QWidget):
             return
         from atboffice.modules.spreadsheet.views.page_ruler import RULER_HEIGHT
 
-        on = self._show_ruler and self.grid.view_mode == "page_layout"
+        on = self.show_ruler and self.grid.view_mode == "page_layout"
         self.grid.set_ruler_margins(RULER_HEIGHT if on else 0)
         self.object_layer.setGeometry(self.grid.viewport().rect())
         for bar in (ruler, self.page_ruler_v):
@@ -468,6 +473,7 @@ class SpreadsheetView(QWidget):
             self.object_layer.select_object(None)
             self.object_layer.set_model(active_sheet)
             self._sync_object_layer_scroll()
+        self._sync_page_ruler()  # each sheet has its own showRuler
         self._forward_selection_signals(active_sel)
         self.grid.viewport().update()
         # The visible selection changed with the sheet: refresh listeners once.

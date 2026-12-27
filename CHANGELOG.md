@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Ledger (spreadsheets)**: A chart sheet stays a chart sheet when the workbook is saved; Excel used to lose it. It is shown without cell headers and gridlines, and refuses cell edits (Epic #1149, #1150).
+- **Ledger (spreadsheets)**: Workbooks whose parts are named in another case than their relationships say open with all their charts and texts, and charts that store no numbers read them from the cells (#1151).
+- **Charts (all editors)**: Series have the automatic colours of Office whatever their order in the file, and value axes show their numbers in the format of the chart, such as degrees, percent or currency (#1152).
+- **Ledger (spreadsheets)**: Rows with wrapped numbers are as high as the number shown needs, not up to three times as high (#1153).
+- **Ledger (spreadsheets)**: Headers and footers show and print their fonts, sizes, bold, italic, underline and strikethrough. Page Layout view hides the rulers and page margins where the file says so (#1154).
+
 ## [1.7.0] - 2026-12-27
 
 ### Added

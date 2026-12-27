@@ -116,6 +116,7 @@ CT_WORKBOOK_MACRO = "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
 CT_TEMPLATE = "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"
 CT_TEMPLATE_MACRO = "application/vnd.ms-excel.template.macroEnabled.main+xml"
 CT_WORKSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"
+CT_CHARTSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"
 CT_STYLES = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"
 CT_SHARED_STRINGS = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 CT_THEME = "application/vnd.openxmlformats-officedocument.theme+xml"
@@ -132,6 +133,7 @@ REL_OFFICE_DOC = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
 )
 REL_WORKSHEET = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+REL_CHARTSHEET = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet"
 REL_STYLES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
 REL_SHARED_STRINGS = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
@@ -2615,13 +2617,14 @@ _WORKBOOK_ORDER = [
 
 @dataclass
 class _SheetEntry:
-    """Where one worksheet lives in the written package."""
+    """Where one sheet lives in the written package."""
 
     sheet: SheetDataModel
     part: str
     rel_id: str
     sheet_id: str
     from_source: bool
+    chartsheet: bool = False  # written as <chartsheet>, not <worksheet>
 
 
 def _sheet_element_attrs(entry: _SheetEntry) -> list[tuple[str, str]]:
@@ -3216,6 +3219,100 @@ def _splice_outline_pr(root: LET._Element, settings: dict[str, str], ns: str | N
         pr.insert(1 if find_local(pr, "tabColor") is not None else 0, el)
 
 
+def _splice_tab_color(root: LET._Element, extra: dict[str, Any], ns: str | None) -> None:
+    """Bring ``<sheetPr><tabColor>`` in line with a tab colour that was changed."""
+    if extra.get("tab_color") == extra.get("tab_color_loaded"):
+        return
+    pr = find_local(root, "sheetPr")
+    if pr is None:
+        pr = LET.Element(f"{{{ns}}}sheetPr" if ns else "sheetPr")
+        root.insert(0, pr)
+    old_tc = find_local(pr, "tabColor")
+    if old_tc is not None:
+        pr.remove(old_tc)
+    if extra.get("tab_color"):
+        tc = LET.Element(f"{{{ns}}}tabColor" if ns else "tabColor")
+        tc.set("rgb", "FF" + _hex6(extra["tab_color"], "FFFFFF"))
+        pr.insert(0, tc)  # tabColor is sheetPr's first child
+
+
+_EMPTY_CHARTSHEET = (
+    f'{XML_HEADER}<chartsheet xmlns="{NS_MAIN}" xmlns:r="{NS_R}"><sheetPr/>'
+    '<sheetViews><sheetView workbookViewId="0" zoomToFit="1"/></sheetViews></chartsheet>'
+).encode()
+#: What ``<pageSetup>`` of a chart sheet (CT_CsPageSetup) lacks of a worksheet's.
+_WORKSHEET_ONLY_PAGE_SETUP = ("scale", "fitToWidth", "fitToHeight", "pageOrder")
+
+
+def _chartsheet_xml(
+    source: bytes, workbook: WorkbookModel, sheet: SheetDataModel, drawing_rid: str | None
+) -> bytes:
+    """The ``<chartsheet>`` part ``source`` with what was changed in Ledger (#1150).
+
+    A chart sheet has no cells, columns, filters or links, so only the elements it
+    shares with a worksheet are updated; an unchanged one is returned as it was.
+    """
+    root = parse_lxml(source)
+    before = LET.tostring(root)
+    ns = namespace_of(root)
+    _splice_tab_color(root, sheet.extra, ns)
+
+    vs = sheet.view_state
+    views = find_local(root, "sheetViews")
+    view = find_local(views, "sheetView") if views is not None else None
+    if view is not None and vs.zoom_scale and vs.source_zoom != (vs.view, vs.zoom_scale):
+        if vs.source_zoom is not None or vs.zoom_scale != 100:
+            view.set("zoomScale", str(max(10, min(400, int(vs.zoom_scale)))))
+            view.attrib.pop("zoomToFit", None)  # it would override the chosen zoom
+
+    stored = find_local(root, "sheetProtection")
+    was_locked = stored is not None and stored.get("content") in ("1", "true")
+    protection = sheet.protection or {}
+    if not protection.get("enabled"):
+        if was_locked:
+            root.remove(stored)
+    elif not was_locked or protection.get("attrs") != dict(stored.attrib):
+        attrs = protection.get("attrs") or {}
+        locks = {"content": "1", "objects": attrs.get("objects", "0")}
+        for name in ("algorithmName", "hashValue", "saltValue", "spinCount", "password"):
+            if attrs.get(name):
+                locks[name] = attrs[name]
+        text = " ".join(f'{k}="{_xml_escape(str(v))}"' for k, v in locks.items())
+        _replace_worksheet_section(root, "sheetProtection", f"<sheetProtection {text}/>", ns)
+
+    loaded = sheet.extra.get("print_setup_loaded")
+    if "print_setup" in sheet.extra and loaded != _page_setup(sheet).to_dict():
+        for el in parse_fragment(_page_setup_block_xml(sheet), ns):
+            tag = LET.QName(el).localname
+            if tag == "printOptions":
+                continue
+            old = find_local(root, tag)
+            if tag == "pageSetup":
+                for name in _WORKSHEET_ONLY_PAGE_SETUP:
+                    el.attrib.pop(name, None)
+                printer = old.get(f"{{{NS_R}}}id") if old is not None else None
+                if printer:
+                    el.set(f"{{{NS_R}}}id", printer)
+            if old is not None:
+                root.remove(old)
+            insert_in_order(root, el, _WORKSHEET_ORDER)
+
+    if _rewrite_custom_views(workbook):
+        kept = {view.guid for view in cviews.custom_views(workbook)}
+        section = find_local(root, "customSheetViews")
+        if section is not None:
+            for el in list(section):
+                if el.get("guid") not in kept:
+                    section.remove(el)
+            if not len(section):
+                root.remove(section)
+    if drawing_rid and find_local(root, "drawing") is None:
+        el = LET.Element(f"{{{ns}}}drawing" if ns else "drawing")
+        el.set(f"{{{NS_R}}}id", drawing_rid)
+        insert_in_order(root, el, _WORKSHEET_ORDER)
+    return source if LET.tostring(root) == before else serialize_lxml(root)
+
+
 def _splice_dirty_worksheet_extras(
     ws_bytes: bytes,
     sheet: SheetDataModel,
@@ -3226,20 +3323,8 @@ def _splice_dirty_worksheet_extras(
     """Update views, columns, protection, autofilter, and hyperlinks on a modified source sheet."""
     root = parse_lxml(ws_bytes)
     ns = namespace_of(root)
-    extra = sheet.extra
-    if extra.get("tab_color") != extra.get("tab_color_loaded"):
-        pr = find_local(root, "sheetPr")
-        if pr is None:
-            pr = LET.Element(f"{{{ns}}}sheetPr" if ns else "sheetPr")
-            root.insert(0, pr)
-        old_tc = find_local(pr, "tabColor")
-        if old_tc is not None:
-            pr.remove(old_tc)
-        if extra.get("tab_color"):
-            tc = LET.Element(f"{{{ns}}}tabColor" if ns else "tabColor")
-            tc.set("rgb", "FF" + _hex6(extra["tab_color"], "FFFFFF"))
-            pr.insert(0, tc)  # tabColor is sheetPr's first child
-    _splice_outline_pr(root, extra.get("outline_pr") or {}, ns)
+    _splice_tab_color(root, sheet.extra, ns)
+    _splice_outline_pr(root, sheet.extra.get("outline_pr") or {}, ns)
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet, style_manager), ns)
     protection_xml = _sheet_protection_xml(sheet)
@@ -3468,6 +3553,11 @@ def _rel_type_is(rel_type: str, name: str) -> bool:
     return rel_type.rsplit("/", 1)[-1] == name
 
 
+def _is_sheet_rel(rel_type: str) -> bool:
+    """Whether a workbook relationship leads to a sheet Ledger shows as a tab."""
+    return _rel_type_is(rel_type, "worksheet") or _rel_type_is(rel_type, "chartsheet")
+
+
 def write_xlsx(
     workbook: WorkbookModel,
     output_path: str | Path | BinaryIO | None = None,
@@ -3550,7 +3640,7 @@ def write_xlsx(
     else:
         ct_workbook = CT_WORKBOOK_MACRO if is_xlsm else CT_WORKBOOK
 
-    pkg_writer = PackageWriter(source_package=strict_source or source_pkg)
+    pkg_writer = PackageWriter(source_package=strict_source or source_pkg, ignore_case=True)
     used_parts: set[str] = {p.lower() for p in source_pkg.parts()} if source_pkg else set()
 
     # Original workbook relationships, resolved to part names.
@@ -3588,7 +3678,7 @@ def write_xlsx(
     orig_sheet_rels = {
         r.id: r.resolve_target(wb_part)
         for r in orig_wb_rels
-        if _rel_type_is(r.type, "worksheet") and not r.is_external
+        if _is_sheet_rel(r.type) and not r.is_external
     }
     used_wb_rids = {r.id for r in orig_wb_rels}
     used_sheet_ids: set[str] = {
@@ -3612,7 +3702,8 @@ def write_xlsx(
             if not rel_id:
                 rel_id = _unique_id(used_wb_rids)
         else:
-            part = _unique_part("xl/worksheets/sheet{}.xml", used_parts)
+            folder = "chartsheets" if sheet.is_chartsheet and sheet.drawings else "worksheets"
+            part = _unique_part(f"xl/{folder}/sheet{{}}.xml", used_parts)
             rel_id = _unique_id(used_wb_rids)
         claimed_parts.add(part)
         sheet_id = str(sheet.extra.get("sheet_id") or "")
@@ -3622,7 +3713,9 @@ def write_xlsx(
                 n += 1
             sheet_id = str(n)
         used_sheet_ids.add(sheet_id)
-        entries.append(_SheetEntry(sheet, part, rel_id, sheet_id, from_source))
+        # Without its chart, a chart sheet that is not from the file is an empty worksheet.
+        chartsheet = sheet.is_chartsheet and (from_source or bool(sheet.drawings))
+        entries.append(_SheetEntry(sheet, part, rel_id, sheet_id, from_source, chartsheet))
 
     # Worksheets that were deleted from the model are removed from the package.
     kept_parts = {e.part for e in entries}
@@ -3745,7 +3838,10 @@ def write_xlsx(
         if regenerate_hyperlinks:
             hyperlink_entries, hyperlink_rels = _prepare_sheet_hyperlinks(sheet, reserved_rids)
 
-        if entry.from_source:
+        if entry.chartsheet:
+            source = source_pkg.read_part(part_name) if entry.from_source else _EMPTY_CHARTSHEET
+            ws_bytes = _chartsheet_xml(source, workbook, sheet, drawing_rid)
+        elif entry.from_source:
             if (
                 not any_dirty
                 and not sheet.extra.get("cf_dirty")
@@ -3808,7 +3904,7 @@ def write_xlsx(
             ws_bytes = _remove_worksheet_rel_ref(ws_bytes, "picture")
             if background_rid:
                 ws_bytes = _ensure_worksheet_rel_ref(ws_bytes, "picture", background_rid)
-        if _rewrite_custom_views(workbook):
+        if _rewrite_custom_views(workbook) and not entry.chartsheet:
             ws_bytes = _replace_section(
                 ws_bytes,
                 "customSheetViews",
@@ -3817,7 +3913,9 @@ def write_xlsx(
             )
         if tab_moved:
             ws_bytes = _with_tab_selected(ws_bytes, is_active)
-        pkg_writer.add_part(part_name, ws_bytes, CT_WORKSHEET)
+        pkg_writer.add_part(
+            part_name, ws_bytes, CT_CHARTSHEET if entry.chartsheet else CT_WORKSHEET
+        )
 
         sheet_rels: list[tuple[str, str, str, str]] = []
         used_sheet_rids: set[str] = set()
@@ -4075,7 +4173,7 @@ def write_xlsx(
     wb_rels: list[tuple[str, str, str, str]] = []
     sheet_rel_ids = {e.rel_id for e in entries}
     for r in orig_wb_rels:
-        if _rel_type_is(r.type, "worksheet") and r.id not in sheet_rel_ids:
+        if _is_sheet_rel(r.type) and r.id not in sheet_rel_ids:
             continue  # deleted sheet
         if _rel_type_is(r.type, "pivotCacheDefinition") and pivots:
             continue  # re-added from the model below
@@ -4089,7 +4187,8 @@ def write_xlsx(
     present = {r[0] for r in wb_rels}
     for e in entries:
         if e.rel_id not in present:
-            wb_rels.append((e.rel_id, REL_WORKSHEET, relative_part_uri(wb_part, e.part), ""))
+            rel_type = REL_CHARTSHEET if e.chartsheet else REL_WORKSHEET
+            wb_rels.append((e.rel_id, rel_type, relative_part_uri(wb_part, e.part), ""))
     if "styles" not in have_types:
         wb_rels.append(
             (_unique_id(have_ids), REL_STYLES, relative_part_uri(wb_part, styles_part), "")

@@ -32,7 +32,8 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
     is_deep,
     uses_perspective,
 )
-from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.scale import scale
+from atboffice.modules.presentation.chart.value_format import value_text
 
 #: Office's ``c:gapWidth`` and ``c:gapDepth`` where a 3-D chart states none, in percent.
 _DEFAULT_GAP = 150.0
@@ -154,7 +155,9 @@ def draw_deep_columns(
     # The labels stand outside the box. Turned one way or the other, the side wall with the
     # values is on the left or on the right, and the depth axis opposite to it.
     turned_left = _turn(view3d) < 0.0
-    value_w = max(metrics[0].horizontalAdvance(format_val(t)) for t in value_scale(100.0)["ticks"])
+    value_w = max(
+        metrics[0].horizontalAdvance(value_text(t, value_ax)) for t in value_scale(100.0)["ticks"]
+    )
     value_w = value_w + _TICK + 6.0 if show_values else _TICK
     name_w = max(metrics[2].horizontalAdvance(n) for n in names)
     name_w = min(name_w + _TICK + 6.0, area.width() * 0.3) if show_names else _TICK
@@ -222,7 +225,7 @@ def draw_deep_columns(
         painter.setFont(fonts[0])
         painter.setPen(QPen(text[0]))
         for t in sc["ticks"]:
-            values.draw(painter, proj.at((wall_x, y_of(t), 0.0)), 0.0, format_val(t))
+            values.draw(painter, proj.at((wall_x, y_of(t), 0.0)), 0.0, value_text(t, value_ax))
     if show_cats:
         _draw_categories(painter, proj, cats, fonts[1], text[1])
     if show_names:

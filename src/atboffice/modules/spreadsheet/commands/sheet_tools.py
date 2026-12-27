@@ -21,6 +21,7 @@ from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.commands._common import (
     a1,
+    cell_sheet_of,
     ledger,
     parse_rect,
     require_cells,
@@ -298,7 +299,7 @@ def format_table(session: DocumentSession, params: FormatTableParams) -> dict[st
     from atboffice.modules.spreadsheet.tools import tables
 
     led = ledger(session)
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     check_sheet(sheet)
     require_cells(rect)

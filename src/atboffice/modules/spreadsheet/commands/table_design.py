@@ -21,10 +21,10 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.commands._common import (
     Rect,
     a1,
+    cell_sheet_of,
     ledger,
     parse_rect,
     require_cells,
-    sheet_of,
 )
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
@@ -212,7 +212,7 @@ def create_names(session: DocumentSession, params: CreateNamesParams) -> dict[st
 
     if not (params.top_row or params.left_column or params.bottom_row or params.right_column):
         raise _refused("请至少选择一个包含名称的位置。")
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     require_cells(rect)
     found = _labelled(sheet, rect, params)
@@ -249,7 +249,7 @@ def refresh_all(session: DocumentSession, params: RefreshAllParams) -> dict[str,
 
 def outline_settings(session: DocumentSession, params: OutlineSettingsParams) -> dict[str, Any]:
     """Body of ``ledger.outline.settings``."""
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     check_sheet(sheet, "formatRows")
     before = dict(sheet.extra.get("outline_pr") or {})
     after = dict(before)

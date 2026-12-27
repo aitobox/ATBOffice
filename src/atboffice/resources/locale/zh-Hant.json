@@ -1056,6 +1056,7 @@
   "A Date Occurring": "發生日期",
   "A cell reference is not valid.": "儲存格參照無效。",
   "A central idea with the items that relate to it around it.": "中心想法及其周圍的相關項目。",
+  "A chart sheet has no cells, so this cannot be done there.": "圖表工作表沒有儲存格，無法執行此操作。",
   "A comment on a deleted object is now attached to its slide.": "已刪除物件上的註解現已附加到其所在的投影片。",
   "A comment on edited text is now attached to its slide.": "已編輯文字上的註解現已附加到其所在的投影片。",
   "A comment thread you edited will be saved as an ordinary note. Excel will show it as a note, not as a conversation.": "您編輯的註解對話將儲存為普通備註。Excel 會將其顯示為備註，而非對話。",

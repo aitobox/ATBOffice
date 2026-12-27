@@ -100,8 +100,9 @@ _PERCENT_NAMESPACES = (
     _T + "presentationml/2006/main",
     _T + "drawingml/2006/diagram",
 )
-#: Attributes that hold a person's own text, and elements whose ``val`` does.
-_TEXT_ATTRS = frozenset({"name", "descr", "title", "tooltip", "text", "typeface"})
+#: Attributes that hold a person's own text or a number format ("0%"), and elements
+#: whose ``val`` does.
+_TEXT_ATTRS = frozenset({"name", "descr", "title", "tooltip", "text", "typeface", "formatCode"})
 _TEXT_ELEMENTS = frozenset({"strVal", "tag"})
 
 _CHART_PERCENT = frozenset(

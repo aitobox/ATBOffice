@@ -8,6 +8,8 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from atboffice.modules.presentation.chart.value_format import value_format_xml
+
 #: Text directions that stack upright letters, in columns from left to right or right to left.
 STACKED = ("wordArtVert", "wordArtVertRtl")
 
@@ -34,7 +36,7 @@ def x_axis_xml(
         f'{axis_bounds_xml(axis)}</c:scaling><c:delete val="{int(bool(axis.get("delete")))}"/>'
         f'<c:axPos val="b"/>{"<c:majorGridlines/>" if grid else ""}'
         f"{axis_title_xml(axis, vertical=False)}"
-        '<c:numFmt formatCode="General" sourceLinked="1"/>'
+        f"{value_format_xml(axis)}"
         f'<c:majorTickMark val="{html.escape(str(axis.get("tick") or "out"))}"/>'
         '<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
         f'<c:crossAx val="{cross_id}"/><c:crosses val="autoZero"/>'

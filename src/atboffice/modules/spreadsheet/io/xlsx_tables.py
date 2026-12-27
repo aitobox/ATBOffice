@@ -160,7 +160,7 @@ def parse_worksheet_tables(
     parts_el = ws_root.find("{*}tableParts")
     if parts_el is None:
         return
-    names = set(zip_file.namelist())
+    names = zip_file.namelist()
     for tp in parts_el.findall("{*}tablePart"):
         rel = sheet_rels.get(tp.get(_R_ID) or "")
         if rel is None or rel[1] not in names:

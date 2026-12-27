@@ -1056,6 +1056,7 @@
   "A Date Occurring": "发生日期",
   "A cell reference is not valid.": "单元格引用无效。",
   "A central idea with the items that relate to it around it.": "中心想法及其周围的相关项目。",
+  "A chart sheet has no cells, so this cannot be done there.": "图表工作表没有单元格，不能执行此操作。",
   "A comment on a deleted object is now attached to its slide.": "已删除对象上的批注现已附加到其所在的幻灯片。",
   "A comment on edited text is now attached to its slide.": "已编辑文本上的批注现已附加到其所在的幻灯片。",
   "A comment thread you edited will be saved as an ordinary note. Excel will show it as a note, not as a conversation.": "您编辑的批注对话将保存为普通备注。Excel 会将其显示为备注，而非对话。",

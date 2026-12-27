@@ -56,6 +56,12 @@ def test_strict_and_transitional_xml_read_the_same(part: str, as_text: bool) -> 
     assert source_from_chart_xml(strict, kind) == source_from_chart_xml(plain, kind) is not None
 
 
+def test_the_number_format_of_an_axis_is_no_percentage() -> None:
+    strict = _part(FIXTURE, "xl/charts/chart3.xml")
+    assert b'formatCode="0%"' in strict
+    assert parse_chart_xml(strict).ax["v"]["fmt"] == "0%"
+
+
 def test_strict_percentages_become_numbers() -> None:
     strict = _part(FIXTURE, CHARTS[0]).replace(b'gapWidth val="150"', b'gapWidth val="75%"')
     number = _part(FIXTURE, CHARTS[0]).replace(b'gapWidth val="150"', b'gapWidth val="75"')

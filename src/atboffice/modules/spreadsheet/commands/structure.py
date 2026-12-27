@@ -21,6 +21,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, col_index, col_name
 from atboffice.modules.spreadsheet.commands._common import (
     a1,
+    cell_sheet_of,
     ledger,
     parse_point,
     parse_rect,
@@ -272,7 +273,7 @@ def _structural(session: DocumentSession, action: str, label: str, mutate: Any) 
 
 
 def _shift(session: DocumentSession, params: Any, *, rows: bool, insert: bool) -> dict[str, Any]:
-    sheet = sheet_of(session, params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     first, count = _rows(params) if rows else _cols(params)
     key = ("insert" if insert else "delete") + ("Rows" if rows else "Columns")
     check_sheet(sheet, key)
@@ -312,8 +313,8 @@ def delete_cols(session: DocumentSession, params: ColsParams) -> dict[str, Any]:
 
 def insert_copied(session: DocumentSession, params: InsertCopiedParams) -> dict[str, Any]:
     """Body of ``ledger.cell.insert_copied``."""
-    source = sheet_of(session, params.source_sheet or params.sheet)
-    sheet = sheet_of(session, params.sheet)
+    source = cell_sheet_of(session, params.source_sheet or params.sheet)
+    sheet = cell_sheet_of(session, params.sheet)
     src = parse_rect(params.source, field="source")
     r, c = parse_point(params.cell)
     max_r, max_c = MAXR - 1, MAXC - 1
@@ -345,7 +346,7 @@ def _geometry_edit(
     session: DocumentSession, sheet_name: str | None, permission: str, action: str, apply: Any
 ) -> Any:
     led = ledger(session)
-    sheet = sheet_of(session, sheet_name)
+    sheet = cell_sheet_of(session, sheet_name)
     check_sheet(sheet, permission)
     with led.undoable_edit(action, sheet=sheet, scope=scope_of((0, 0, 0, 0))) as target:
         apply(target)

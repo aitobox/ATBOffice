@@ -285,12 +285,10 @@ class GridViewport(
         base = self.model.geometry
         paged = None
         if self._view_mode == "page_layout":
-            from atboffice.modules.spreadsheet.printing.setup import get_print_setup
-
             rows, cols, avail_w, avail_h = self._page_layout_bounds()
-            m = get_print_setup(self.model).margins
+            m = self.page_layout_margins()
             lead = [
-                round(m[a] * 4 / 3) + round(m[b] * 4 / 3) + self.PAGE_LAYOUT_GUTTER
+                round(m[a] * 4 / 3) + round(m[b] * 4 / 3) + self.page_layout_gutter()
                 for a, b in (("left", "right"), ("top", "bottom"))
             ]
             paged = paged_geometry(base, rows, cols, (avail_w, avail_h), (lead[0], lead[1]))
@@ -299,6 +297,22 @@ class GridViewport(
         if layer is not None:
             layer.paged_geometry = paged
 
+    @property
+    def shows_white_space(self) -> bool:
+        """Whether Page Layout view shows the margins of the pages (``showWhiteSpace``)."""
+        return self._view_flag("show_white_space", True)
+
+    def page_layout_margins(self) -> dict[str, float]:
+        """The page margins as Page Layout view shows them, in points: 0 while hidden."""
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        margins = get_print_setup(self.model).margins
+        return dict(margins) if self.shows_white_space else dict.fromkeys(margins, 0.0)
+
+    def page_layout_gutter(self) -> int:
+        """Grid pixels between two pages; without margins, only a line parts them."""
+        return self.PAGE_LAYOUT_GUTTER if self.shows_white_space else 1
+
     def set_ruler_margins(self, thickness: int) -> None:
         """Leave room above and left of the viewport for the rulers of Page Layout view."""
         if self.viewportMargins().top() != thickness:
@@ -306,11 +320,9 @@ class GridViewport(
 
     def page_layout_inset(self) -> tuple[int, int]:
         """(left, top) grid pixels before the first cell in Page Layout view, else (0, 0)."""
-        if self._view_mode != "page_layout":
+        if self._view_mode != "page_layout" or not self.shows_white_space:
             return 0, 0
-        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
-
-        m = get_print_setup(self.model).margins
+        m = self.page_layout_margins()
         return (
             self.PAGE_LAYOUT_GAP + round(m["left"] * 4 / 3),
             self.PAGE_LAYOUT_GAP + round(m["top"] * 4 / 3),
@@ -624,13 +636,13 @@ class GridViewport(
     @property
     def show_headers(self) -> bool:
         """Whether row and column headers are shown (``showRowColHeaders``)."""
-        return self._view_flag("show_headers", True)
+        return self._view_flag("show_headers", True) and not self.model.is_chartsheet
 
     @property
     def show_grid_lines(self) -> bool:
         """Whether cell gridlines are painted for the current sheet (``showGridLines``)."""
         vs = getattr(self.model, "view_state", None)
-        return vs.show_grid_lines if vs is not None else True
+        return (vs.show_grid_lines if vs is not None else True) and not self.model.is_chartsheet
 
     SPLIT_BAR_SIZE: Final[int] = 6
 
@@ -1711,6 +1723,8 @@ class GridViewport(
 
     def cell_locked(self, r: int, c: int) -> bool:
         """True when the sheet is protected and (r, c) is a locked cell."""
+        if self.model.is_chartsheet:
+            return True
         if self._protection_attrs() is None:
             return False
         cell = self.model.get_cell(r, c)
@@ -1739,7 +1753,7 @@ class GridViewport(
         """Warn and return True when (r, c) may not be edited."""
         if not self.cell_locked(r, c):
             return False
-        return self.guard_protect(cell_edit=False)
+        return self.guard_protect(cell_edit=self.model.is_chartsheet)
 
     def select_at(self, r: int, c: int) -> None:
         """Select (r, c); inside a merge, select the whole merge with its top-left active."""
@@ -1811,7 +1825,9 @@ class GridViewport(
             error = protection_error(self.model, allow_key, rects)
         if error is None:
             return False
-        if error.detail.get("reason") == "sheet":
+        if error.detail.get("reason") == "chartsheet":
+            QMessageBox.information(self, safe_tr("Ledger"), error.message)
+        elif error.detail.get("reason") == "sheet":
             QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
         else:
             in_ribbon = getattr(self.window(), "is_ribbon_mode", None)
