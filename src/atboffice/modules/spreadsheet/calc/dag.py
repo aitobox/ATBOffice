@@ -407,6 +407,19 @@ def _keeps_cached(cell: Any, result: Any) -> bool:
     return "[" in (cell.formula or "") or to_error(result) == NAME
 
 
+def _reads_other_workbook(cell: Any) -> bool:
+    """Whether a cell has a result from the file that only another workbook can renew.
+
+    ``[1]Sheet1!A1`` would otherwise be read from, or found circular through, a sheet of
+    this workbook that happens to have the same name (#1126).
+    """
+    if "[" not in cell.formula or getattr(cell, "cached_value", None) is None:
+        return False
+    from atboffice.modules.spreadsheet.models.workbook_links import indexes
+
+    return bool(indexes(cell.formula))
+
+
 def _components(
     nodes: list[CellAddress], after: dict[CellAddress, list[CellAddress]]
 ) -> list[list[CellAddress]]:
@@ -1041,7 +1054,7 @@ class DependencyGraph:
             sh_name = getattr(sh, "name", "Sheet1")
             for (r, c), cell in list(getattr(sh, "cells", {}).items()):
                 formula = getattr(cell, "formula", None)
-                if not formula:
+                if not formula or _reads_other_workbook(cell):
                     continue
                 try:
                     self.set_cell_formula(sh_name, r, c, formula)

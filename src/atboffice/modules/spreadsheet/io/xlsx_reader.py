@@ -3334,5 +3334,11 @@ def read_xlsx(
     from atboffice.modules.spreadsheet.models.defined_names import apply_print_names
 
     apply_print_names(wb)
-    wb.adopt_stored_values()
+    if wb.lacks_calc_engine():
+        wb.recalculate()
+        for sheet_model in wb:
+            sheet_model.dirty = False
+        wb.dirty = False
+    else:
+        wb.adopt_stored_values()
     return wb
