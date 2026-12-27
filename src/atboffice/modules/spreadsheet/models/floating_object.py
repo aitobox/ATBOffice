@@ -484,12 +484,20 @@ def set_object_sheet_rect(
     (Format Object > Properties) never moves the object. For a rotated object the frame is
     the one before its rotation, as :func:`object_sheet_rect` gives it.
     """
-    # A turned line keeps its side without extent, though its anchor covers a few pixels.
-    obj.xfrm_size = (float(max(0, int(w))), float(max(0, int(h)))) if obj.rotation else None
-    x, y, w, h = max(0, int(x)), max(0, int(y)), max(4, int(w)), max(4, int(h))
+    x, y, w, h = int(x), int(y), max(0, int(w)), max(0, int(h))
+    obj.xfrm_size = None
+    if obj.rotation:
+        # A turned line keeps its side without extent, though its anchor covers a few pixels.
+        obj.xfrm_size = (float(w), float(h))
+        x, y = _centred(x, y, w, h, max(4, w), max(4, h))
+    w, h = max(4, w), max(4, h)
     if obj.rotation and obj.anchor_type == AnchorType.TWO_CELL and frame_is_swapped(obj.rotation):
-        x, y = _centred(x, y, w, h, h, w)
-        x, y, w, h = max(0, x), max(0, y), h, w
+        left, top = _centred(x, y, w, h, h, w)
+        if left >= 0 and top >= 0:
+            x, y, w, h = left, top, h, w
+        else:
+            obj.xfrm_size = None  # no room on its side at the sheet's edge: anchor it upright
+    x, y = max(0, x), max(0, y)
     obj.from_point = _sheet_point(geometry, x, y)
     obj.to_point = _sheet_point(geometry, x + w, y + h)
     obj.abs_rect = (x, y, w, h)

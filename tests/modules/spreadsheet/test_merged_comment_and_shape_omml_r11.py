@@ -10,8 +10,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
 
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import DrawingContext, _parse_text
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
@@ -23,6 +23,7 @@ from atboffice.modules.spreadsheet.views.grid_viewport import GridViewport
 from atboffice.modules.spreadsheet.views.object_layer import SpreadsheetObjectLayer
 from atboffice.modules.spreadsheet.views.shape_text_painting import natural_width, paint_text_lines
 from atboffice.vfs import etree as ET
+from atboffice.vfs.strict_ooxml import is_xml_part, to_strict
 
 FIXTURE = (
     Path(__file__).parents[2] / "docs/excel/craft/poi__880073bc86bc__LIBRE_OFFICE-128382-0.xlsx"
@@ -98,8 +99,11 @@ def test_mark_shows_while_the_first_column_is_scrolled_away(qtbot) -> None:
 def test_any_part_of_the_merged_cell_shows_the_note(qtbot) -> None:
     grid = _grid(qtbot, _sheet_with_merge())
     assert grid._comment_area(2, 3) == (1, 1, 2, 4)
-    qtbot.mouseMove(grid.viewport(), QPoint(5, 5))
-    qtbot.mouseMove(grid.viewport(), QRect(grid.cell_rect(1, 1)).center() + QPoint(130, 25))
+    at = QPointF(grid._area_rect((2, 3, 2, 3), 0, 0).center())
+    none = Qt.MouseButton.NoButton
+    grid.mouseMoveEvent(
+        QMouseEvent(QEvent.Type.MouseMove, at, at, none, none, Qt.KeyboardModifier.NoModifier)
+    )
     assert grid.hover_comment_cell == (1, 1)
     grid.grab()
 
@@ -219,9 +223,55 @@ def test_typing_beside_an_equation_keeps_it_and_typing_in_it_makes_it_text() -> 
     beside, inside = copy.deepcopy(obj), copy.deepcopy(obj)
     retext(beside, "One half is 1/2")
     assert text_lines(beside)[0]["runs"][-1]["math"] == text_lines(obj)[0]["runs"][-1]["math"]
-    retext(inside, "Half is 1/23")
+    retext(inside, "Half is 1/32")
     assert "math" not in str(inside.text_runs).replace("Cambria Math", "")
-    assert inside.text == "Half is 1/23"
+    assert inside.text == "Half is 1/32"
+
+
+@pytest.mark.parametrize("text", ["{} hello", "Formula: {}", "{}\nmore", "a {} b"])
+def test_typing_right_at_an_equation_keeps_it(text: str) -> None:
+    obj = _equation_shape(read_xlsx(FIXTURE).sheets[0])
+    xml = text_lines(obj)[0]["runs"][0]["math"]
+    retext(obj, text.format(obj.text))
+    runs = [run for line in text_lines(obj) for run in line["runs"]]
+    assert [run["math"] for run in runs if run.get("math")] == [xml]
+    assert "equation" not in {key for run in runs for key in run}
+
+
+def test_equal_equations_side_by_side_stay_two() -> None:
+    obj = _text_shape(
+        f"<a:p><a:r><a:t>x </a:t></a:r><a14:m>{HALF}</a14:m><a14:m>{HALF}</a14:m></a:p>"
+    )
+    retext(obj, "y 1/21/2")
+    assert [bool(r.get("math")) for r in text_lines(obj)[0]["runs"]] == [False, True, True]
+
+
+def test_new_look_of_an_equation_outlives_typing(tmp_path: Path) -> None:
+    book = read_xlsx(FIXTURE)
+    obj = _equation_shape(book.sheets[0])
+    obj.text_color, obj.font_size = "#C00000", 20
+    retext(obj, obj.text + "\nmore")
+    out = tmp_path / "out.xlsx"
+    write_xlsx(book, out)
+    run = text_lines(_equation_shape(read_xlsx(out).sheets[0]))[0]["runs"][0]
+    assert (run["color"], run["size"]) == ("#C00000", 20.0)
+
+
+def test_equation_of_a_strict_workbook_takes_a_new_look(tmp_path: Path) -> None:
+    strict = tmp_path / "strict.xlsx"
+    with zipfile.ZipFile(strict, "w", zipfile.ZIP_DEFLATED) as package:
+        for name, data in _parts(FIXTURE).items():
+            package.writestr(name, to_strict(data) if is_xml_part(name) else data)
+    book = read_xlsx(strict)
+    obj = _equation_shape(book.sheets[0])
+    obj.text_color, obj.font_size = "#C00000", 20
+    out = tmp_path / "out.xlsx"
+    write_xlsx(book, out)
+    xml = _parts(out)["xl/drawings/drawing1.xml"]
+    assert b"schemas.openxmlformats.org/drawingml" not in xml
+    assert b"schemas.openxmlformats.org/officeDocument/2006/math" not in xml
+    run = text_lines(_equation_shape(read_xlsx(out).sheets[0]))[0]["runs"][0]
+    assert (run["color"], run["size"]) == ("#C00000", 20.0)
 
 
 @pytest.mark.parametrize("width", [60.0, 400.0])

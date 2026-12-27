@@ -23,6 +23,7 @@ from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
 from atboffice.modules.spreadsheet.models.floating_object import (
     object_sheet_rect,
+    rotate_object,
     set_object_sheet_rect,
 )
 
@@ -407,8 +408,8 @@ def _cropped_frame(sheet: Any, obj: Any, crop: tuple[float, ...]) -> dict[str, A
     set_object_sheet_rect(
         framed,
         sheet.geometry,
-        max(0, round(x + (crop[0] - old[0]) * full_w)),
-        max(0, round(y + (crop[1] - old[1]) * full_h)),
+        round(x + (crop[0] - old[0]) * full_w),
+        round(y + (crop[1] - old[1]) * full_h),
         max(1, round((1 - crop[0] - crop[2]) * full_w)),
         max(1, round((1 - crop[1] - crop[3]) * full_h)),
     )
@@ -511,9 +512,14 @@ def _original_picture(obj: Any) -> dict[str, Any]:
 def reset_picture(session: DocumentSession, params: PictureParams) -> dict[str, Any]:
     """Body of ``ledger.picture.reset``: no adjustments, border, effects, turn or flip."""
     sheet, obj = _picture(session, params.object_id, params.sheet)
+    upright = obj.clone()
+    for name, value in _cropped_frame(sheet, obj, (0.0, 0.0, 0.0, 0.0)).items():
+        setattr(upright, name, value)
+    if upright.rotation:
+        rotate_object(upright, sheet.geometry, 0.0)
     values = {
         **_original_picture(obj),
-        **_cropped_frame(sheet, obj, (0.0, 0.0, 0.0, 0.0)),
+        **_anchors(upright),
         "image_adjust": {},
         "line_visible": False,
         "shadow": None,

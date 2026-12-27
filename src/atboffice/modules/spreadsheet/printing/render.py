@@ -119,12 +119,13 @@ def _paint_drawings(
         if obj.hidden or getattr(obj, "print_object", True) is False:
             continue
         rect = object_to_rect(obj, geo, 0, 0, 0, 0).translated(-ox, -oy)
-        if not rect.intersects(block):
+        margin = max(rect.width(), rect.height()) if obj.rotation else 0
+        if not rect.adjusted(-margin, -margin, margin, margin).intersects(block):
             continue
         painter.save()
         painter.setClipRect(block)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        layer._paint_object(painter, obj, rect)
+        layer.paint_anchored_object(painter, obj, rect)
         painter.restore()
 
 

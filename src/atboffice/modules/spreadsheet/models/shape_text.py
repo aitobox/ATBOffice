@@ -98,7 +98,7 @@ def retext(obj: Any, new_text: str) -> None:
     Typed characters take the format of the character before them, as in Excel.
     """
     lines = text_lines(obj)
-    equations = {r["math"]: r["text"] for ln in lines or [] for r in ln["runs"] if r.get("math")}
+    equations: list[dict[str, Any]] = []
     old = obj.text
     obj.text = new_text
     if lines is None:
@@ -110,7 +110,10 @@ def retext(obj: Any, new_text: str) -> None:
     formats: list[tuple[dict[str, Any], str]] = []
     for i, line in enumerate(lines):
         for run in line["runs"]:
-            style = {key: run.get(key) for key in (*RUN_FIELDS, "effects", "math")}
+            style = {key: run.get(key) for key in (*RUN_FIELDS, "effects")}
+            if run.get("math"):
+                style["equation"] = len(equations)  # equations side by side stay apart
+                equations.append(run)
             formats += [(style, line["align"])] * len(run["text"])
         if i < len(lines) - 1:
             formats.append((formats[-1][0] if formats else whole, line["align"]))
@@ -124,22 +127,36 @@ def retext(obj: Any, new_text: str) -> None:
     tail = 0
     while tail < limit - head and old[-1 - tail] == new_text[-1 - tail]:
         tail += 1
-    typed = formats[head - 1] if head else formats[0]
-    formats = (
-        formats[:head] + [typed] * (len(new_text) - head - tail) + formats[len(formats) - tail :]
-    )
+    look, align = formats[head - 1] if head else formats[0]
+    typed = ({key: value for key, value in look.items() if key != "equation"}, align)
+    middle = [typed] * (len(new_text) - head - tail)
+    # Text typed on both sides of an equation at once leaves the equation as it was.
+    at = head
+    for number, run in enumerate(equations):
+        place = next(i for i, f in enumerate(formats) if f[0].get("equation") == number)
+        size = len(run["text"])
+        if size < 3 or place + size <= head or place >= len(formats) - tail:
+            continue  # untouched, or too short to tell from typed letters
+        found = new_text.find(run["text"], at, len(new_text) - tail)
+        if found >= 0:
+            at = found + size
+            middle[found - head : at - head] = formats[place : place + size]
+    formats = formats[:head] + middle + formats[len(formats) - tail :]
     out: list[dict[str, Any]] = []
     pos = 0
     for text in new_text.split("\n"):
         runs: list[dict[str, Any]] = []
         for ch, (style, _align) in zip(text, formats[pos : pos + len(text)], strict=True):
-            if runs and all(runs[-1].get(key) == value for key, value in style.items()):
+            if runs and all(
+                runs[-1].get(key) == style.get(key) for key in {*style, *runs[-1]} - {"text"}
+            ):
                 runs[-1]["text"] += ch
             else:
                 runs.append({"text": ch, **{k: v for k, v in style.items() if v is not None}})
         for run in runs:
-            if run.get("math") and equations.get(run["math"]) != run["text"]:
-                del run["math"]  # edited as text, so text is what it is now
+            source = equations[run.pop("equation")] if "equation" in run else {}
+            if source.get("text") == run["text"]:  # else edited as text, which it is now
+                run.update({key: source[key] for key in ("math", "restyled") if source.get(key)})
         out.append({"align": formats[min(pos, len(formats) - 1)][1], "runs": runs})
         pos += len(text) + 1
     obj.text_runs = make_text_runs(obj, out)

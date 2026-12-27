@@ -33,6 +33,7 @@ from atboffice.drawing.text_effects_xml import parse_reflection
 from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
 from atboffice.modules.spreadsheet.models.shape_text import make_text_runs
 from atboffice.vfs import etree as ET
+from atboffice.vfs.strict_ooxml import part_to_transitional
 
 EMU_PER_PX = 9525
 EMU_PER_PT = 12700
@@ -472,7 +473,9 @@ def _equation_run(
     r_pr = next((el for el in props if "drawingml" in el.tag), None)
     style = _run_style(r_pr, {**base, "family": "Cambria Math"}, ctx)
     style.pop("effects", None)
-    return {"text": text, **style, "math": item.raw_xml}
+    # Kept in Transitional names; saving a Strict workbook translates the whole part.
+    xml = part_to_transitional(item.raw_xml.encode("utf-8")).decode("utf-8")
+    return {"text": text, **style, "math": xml}
 
 
 def _paragraph_items(p_el: ET.Element) -> list[ET.Element]:

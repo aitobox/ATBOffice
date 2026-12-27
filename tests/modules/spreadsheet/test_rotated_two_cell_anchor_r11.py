@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QTransform
+from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 
+from atboffice.modules.spreadsheet.dialogs.format_object_dialog import FormatObjectDialog
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
 from atboffice.modules.spreadsheet.models.floating_object import (
@@ -23,6 +24,7 @@ from atboffice.modules.spreadsheet.models.floating_object import (
     unrotated_size,
 )
 from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
+from atboffice.modules.spreadsheet.views.grid_viewport import GridViewport
 from atboffice.modules.spreadsheet.views.object_layer import HandleType, SpreadsheetObjectLayer
 
 FIXTURE = (
@@ -166,3 +168,73 @@ def test_moving_a_turned_shape_keeps_its_frame(qtbot) -> None:
     old = layer.object_frame(obj)
     layer.move_objects_by([obj], 10, 20)
     assert layer.object_frame(obj) == old.translated(10, 20)
+
+
+@pytest.mark.parametrize("angle", [60.0, 90.0])
+def test_tall_object_near_the_edge_stays_where_it_is(angle: float) -> None:
+    geometry = SheetDataModel().geometry
+    obj = FloatingObject(id=1, rotation=angle)
+    # Its cells begin at x = 10, though its frame before the rotation begins left of the sheet.
+    set_object_sheet_rect(obj, geometry, -120, 180, 300, 40)
+    assert object_sheet_rect(obj, geometry) == (-120, 180, 300, 40)
+    x, y, w, h = object_sheet_rect(obj, geometry)
+    set_object_sheet_rect(obj, geometry, x + 5, y, w, h)
+    assert object_sheet_rect(obj, geometry) == (-115, 180, 300, 40)
+
+
+def test_turning_at_the_edge_and_back_returns() -> None:
+    geometry = SheetDataModel().geometry
+    obj = FloatingObject(id=1)
+    set_object_sheet_rect(obj, geometry, 300, 0, 200, 40)
+    for angle in (60, 90, 120, 10, 0):
+        rotate_object(obj, geometry, angle)
+        assert object_sheet_rect(obj, geometry) == (300, 0, 200, 40)
+
+
+@pytest.mark.parametrize("size", [(200, 0), (0, 200)])
+def test_a_turned_line_does_not_drift(size: tuple[int, int]) -> None:
+    geometry = SheetDataModel().geometry
+    obj = FloatingObject(id=1, kind="line", rotation=30.0)
+    set_object_sheet_rect(obj, geometry, 300, 300, *size)
+    for angle in (30, 31, 60, 80, 32, 30):
+        rotate_object(obj, geometry, angle)
+        assert object_sheet_rect(obj, geometry) == (300, 300, *size)
+
+
+def test_dialog_keeps_a_turned_line_straight(qtbot) -> None:
+    geometry = SheetDataModel().geometry
+    obj = FloatingObject(id=1, kind="line", rotation=30.0)
+    set_object_sheet_rect(obj, geometry, 300, 300, 200, 0)
+    dialog = FormatObjectDialog(obj, geometry=geometry)
+    qtbot.addWidget(dialog)
+    dialog._apply_and_accept()
+    assert object_sheet_rect(obj, geometry) == (300, 300, 200, 0)
+
+
+def _red_box(image: QImage) -> tuple[int, int]:
+    red = [
+        (x, y)
+        for x in range(0, image.width(), 2)
+        for y in range(0, image.height(), 2)
+        if image.pixelColor(x, y) == QColor(RED)
+    ]
+    xs, ys = [p[0] for p in red], [p[1] for p in red]
+    return max(xs) - min(xs), max(ys) - min(ys)
+
+
+def test_a_turned_shape_prints_turned(qtbot) -> None:
+    from atboffice.modules.spreadsheet.printing.render import _paint_drawings
+
+    sheet = SheetDataModel()
+    sheet.drawings = [_shape(90.0)]
+    grid = GridViewport(model=sheet)
+    qtbot.addWidget(grid)
+    grid.object_layer = SpreadsheetObjectLayer(model=sheet, parent=grid)
+    image = QImage(1000, 1000, QImage.Format.Format_ARGB32)
+    image.fill(QColor("white"))
+    painter = QPainter(image)
+    _paint_drawings(painter, grid, sheet, (0, 45), (0, 14))
+    painter.end()
+    width, height = _red_box(image)
+    assert width < 45
+    assert height > 290

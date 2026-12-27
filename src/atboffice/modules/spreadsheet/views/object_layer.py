@@ -622,6 +622,22 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         """Like :meth:`get_object_rect`, but for a turned object the frame it had before."""
         return self._pre_rotation_rect(obj, self.get_object_rect(obj))
 
+    def paint_anchored_object(self, painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
+        """Draw ``obj``, turned as it is, where its anchor covers ``rect``."""
+        if not obj.rotation:
+            self._paint_object(painter, obj, rect)
+            return
+        painter.save()
+        c = QRectF(rect).center()
+        painter.translate(c)
+        painter.rotate(obj.rotation)
+        painter.translate(-c)
+        frame = self._pre_rotation_rect(obj, rect)
+        self._paint_object(painter, obj, frame, draw_text=not obj.text_upright)
+        painter.restore()
+        if obj.text_upright and obj.text:
+            self._paint_object_text(painter, obj, rect)
+
     # Painting
     @guard_qt_event("spreadsheet_object_layer", "paint")
     def paintEvent(self, event: Any) -> None:
@@ -646,24 +662,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 # Objects never paint over the row and column headers, and those in the
                 # scrolling part never over frozen rows or columns, as in Excel.
                 painter.setClipRect(self._object_clip(obj, cells))
-                if obj.rotation:
-                    paint_rect = self._pre_rotation_rect(obj, rect)
-                    painter.save()
-                    c = QRectF(rect).center()
-                    painter.translate(c)
-                    painter.rotate(obj.rotation)
-                    painter.translate(-c)
-                    self._paint_object(
-                        painter,
-                        obj,
-                        paint_rect,
-                        draw_text=not obj.text_upright,
-                    )
-                    painter.restore()
-                    if obj.text_upright and obj.text:
-                        self._paint_object_text(painter, obj, rect)
-                else:
-                    self._paint_object(painter, obj, rect)
+                self.paint_anchored_object(painter, obj, rect)
 
             # Form controls from the file sit above the drawings, as in Excel
             for ctrl in getattr(self.model, "form_controls", None) or []:

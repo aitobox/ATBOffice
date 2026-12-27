@@ -225,9 +225,14 @@ class FormatObjectDialog(QDialog):
         self.obj.line_color = self._current_line_color
         self.obj.line_width = self.spin_line_width.value()
 
-        rx, ry, _w, _h = self._frame()
+        rx, ry, old_w, old_h = self._frame()
         new_w = self.spin_width.value()
         new_h = self.spin_height.value()
+        # The boxes start at 5; a size they cannot show stays unless it was changed.
+        if self.obj.rotation and new_w == self.spin_width.minimum() > old_w:
+            new_w = old_w
+        if self.obj.rotation and new_h == self.spin_height.minimum() > old_h:
+            new_h = old_h
         if self.radio_one_cell.isChecked():
             self.obj.anchor_type = AnchorType.ONE_CELL
         elif self.radio_absolute.isChecked():

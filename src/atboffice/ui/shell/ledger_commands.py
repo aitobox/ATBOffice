@@ -13,7 +13,7 @@ import re
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -417,7 +417,7 @@ class LedgerCommands:
         from atboffice.modules.spreadsheet.views.object_layer import (
             AnchorType,
             FloatingObject,
-            object_to_rect,
+            object_sheet_rect,
         )
 
         layer = getattr(self.view, "object_layer", None)
@@ -426,19 +426,9 @@ class LedgerCommands:
             QMessageBox.information(self.w, safe_tr("组合"), safe_tr("请至少选择两个图形。"))
             return False
         geom = self.sheet.geometry if self.sheet is not None else SheetGeometry()
-        rects = [
-            object_to_rect(
-                obj=o,
-                geometry=geom,
-                scroll_x=0,
-                scroll_y=0,
-                row_header_width=0,
-                col_header_height=0,
-                freeze_rows=0,
-                freeze_cols=0,
-            )
-            for o in objs
-        ]
+        # A member is held by its frame before its own rotation.
+        frames = [object_sheet_rect(o, geom) for o in objs]
+        rects = [QRect(x, y, max(4, w), max(4, h)) for x, y, w, h in frames]
         frame = rects[0]
         for rect in rects[1:]:
             frame = frame.united(rect)

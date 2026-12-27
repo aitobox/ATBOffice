@@ -351,3 +351,55 @@ def test_format_as_table_button(win: LedgerWindow) -> None:
     _pick(tools.table_styles_menu(win)(), title, f"{title} 2")
     assert grid.model.tables[0].style_info.name == "TableStyleMedium2"
     assert grid.model.table_at(2, 0) is grid.model.tables[0]
+
+
+def _turned(win, obj: FloatingObject) -> tuple[int, int, int, int]:
+    """``obj`` at (300, 300), 300 x 40 pixels, turned upright (#1113)."""
+    from atboffice.modules.spreadsheet.models.floating_object import (
+        object_sheet_rect,
+        rotate_object,
+        set_object_sheet_rect,
+    )
+
+    geometry = win.spreadsheet_view.model.geometry
+    set_object_sheet_rect(obj, geometry, 300, 300, 300, 40)
+    rotate_object(obj, geometry, 90)
+    return object_sheet_rect(obj, geometry)
+
+
+def test_reset_puts_a_turned_picture_upright_at_its_size(win) -> None:
+    from atboffice.modules.spreadsheet.models.floating_object import object_sheet_rect
+
+    obj = _picture("blue")
+    _add(win, obj)
+    before = _turned(win, obj)
+    assert before == (300, 300, 300, 40)
+    assert win.run_ledger_command("ledger.picture.reset", {"object_id": obj.id}) is not None
+    sheet = win.spreadsheet_view.model
+    (picture,) = sheet.drawings
+    assert picture.rotation == 0
+    assert object_sheet_rect(picture, sheet.geometry) == before
+    win.undo()
+    (picture,) = win.spreadsheet_view.model.drawings
+    assert picture.rotation == 90
+    assert object_sheet_rect(picture, sheet.geometry) == before
+
+
+def test_group_holds_a_turned_shape_by_its_own_frame(win) -> None:
+    from atboffice.modules.spreadsheet.models.floating_object import object_sheet_rect
+
+    turned, other = _object("rect"), _object("rect")
+    other.id = turned.id + 1
+    _add(win, turned)
+    _turned(win, turned)
+    _add(win, other)
+    layer = win.spreadsheet_view.object_layer
+    layer.select_object(turned)
+    layer.add_to_selection(other)
+    assert win.ledger_commands.group()
+    sheet = win.spreadsheet_view.model
+    (group,) = sheet.drawings
+    _x, _y, w, h = object_sheet_rect(group, sheet.geometry)
+    child = next(c for c in group.children if c.rotation)
+    assert round(child.group_frac[2] * w) == 300
+    assert round(child.group_frac[3] * h) == 40
