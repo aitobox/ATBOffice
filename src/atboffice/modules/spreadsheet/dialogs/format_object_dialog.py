@@ -228,11 +228,6 @@ class FormatObjectDialog(QDialog):
         rx, ry, _w, _h = self._frame()
         new_w = self.spin_width.value()
         new_h = self.spin_height.value()
-        if self.geometry is not None:
-            set_object_sheet_rect(self.obj, self.geometry, rx, ry, new_w, new_h)
-        else:
-            self.obj.abs_rect = (rx, ry, new_w, new_h)
-
         if self.radio_one_cell.isChecked():
             self.obj.anchor_type = AnchorType.ONE_CELL
         elif self.radio_absolute.isChecked():
@@ -241,6 +236,11 @@ class FormatObjectDialog(QDialog):
             self.obj.anchor_type = AnchorType.TWO_CELL
 
         self.obj.rotation = float(self.spin_rotation.value() % 360)
+        # The anchor depends on the rotation, so the frame goes in last.
+        if self.geometry is not None:
+            set_object_sheet_rect(self.obj, self.geometry, rx, ry, new_w, new_h)
+        else:
+            self.obj.abs_rect = (rx, ry, new_w, new_h)
 
         name = self.edit_alt.text().strip()
         if name:

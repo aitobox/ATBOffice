@@ -416,7 +416,7 @@ def _cropped_frame(sheet: Any, obj: Any, crop: tuple[float, ...]) -> dict[str, A
 
 
 def _anchors(obj: Any) -> dict[str, Any]:
-    names = ("from_point", "to_point", "abs_rect", "anchor_resolved")
+    names = ("from_point", "to_point", "abs_rect", "anchor_resolved", "xfrm_size")
     return {name: getattr(obj, name) for name in names}
 
 

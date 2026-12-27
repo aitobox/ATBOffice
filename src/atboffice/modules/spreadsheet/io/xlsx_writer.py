@@ -2408,7 +2408,9 @@ def _flip_xfrm(obj: Any) -> str:
         flips += ' flipV="1"'
     if not flips:
         return ""
-    return f'<a:xfrm{flips}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm>'
+    # The extent before the rotation tells the reader how the anchor's cells hold it.
+    cx, cy = (round(v * 9525) for v in (rot and getattr(obj, "xfrm_size", None)) or (0, 0))
+    return f'<a:xfrm{flips}><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
 
 
 def _object_link_xml(obj: Any, link_rids: dict[int, str] | None) -> str:

@@ -11,6 +11,7 @@ use them; :mod:`atboffice.modules.spreadsheet.views.object_layer` draws them
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -144,7 +145,8 @@ class FloatingObject:
     # Runs of text that differ in font, size or colour (models.shape_text); None when the
     # fields above describe all of the text.
     text_runs: dict[str, Any] | None = None
-    # Pre-rotation xfrm extent in pixels when twoCellAnchor stores the post-rotation AABB
+    # Extent of a rotated object before its rotation, in pixels (unrotated_size); None when
+    # its anchor is taken as that extent
     xfrm_size: tuple[float, float] | None = None
     # Form controls (#637): 0 unchecked, 1 checked, 2 mixed
     checked: int = 0
@@ -386,8 +388,71 @@ def anchor_point_xy(point: CellAnchorPoint, geometry: SheetGeometry) -> tuple[in
     )
 
 
+def frame_is_swapped(rotation: float) -> bool:
+    """Whether the cells of a two-cell anchor hold a turned object's frame on its side.
+
+    Excel anchors the unrotated frame up to 45 degrees either way from upright, and that
+    frame turned by 90 degrees about its centre from there on (#1113).
+    """
+    return 45.0 <= rotation % 180.0 < 135.0
+
+
+def _misfit(size: tuple[float, float], other: tuple[float, float]) -> float:
+    return abs(size[0] - other[0]) + abs(size[1] - other[1])
+
+
+def unrotated_size(obj: FloatingObject, w: int, h: int) -> tuple[int, int]:
+    """The size of ``obj`` before its rotation, when its anchor covers ``w`` x ``h`` pixels."""
+    if not obj.rotation or obj.xfrm_size is None:
+        return w, h
+    pw, ph = obj.xfrm_size
+    if pw <= 0 and ph <= 0:
+        return w, h
+    size = (float(w), float(h))
+    swapped = frame_is_swapped(obj.rotation)
+    if obj.anchor_type != AnchorType.TWO_CELL:
+        # Only a frame that came from two cells (editAs="oneCell") can be on its side.
+        swapped = swapped and _misfit(size, (ph, pw)) < _misfit(size, (pw, ph))
+        return (h, w) if swapped else (w, h)
+    cos_a = abs(math.cos(math.radians(obj.rotation)))
+    sin_a = abs(math.sin(math.radians(obj.rotation)))
+    bounds = (pw * cos_a + ph * sin_a, pw * sin_a + ph * cos_a)
+    stored = (ph, pw) if swapped else (pw, ph)
+    off = _misfit(size, bounds)
+    if off < _misfit(size, stored) and off <= 4 + 0.1 * (bounds[0] + bounds[1]):
+        # Some programs anchor the box around the turned object instead.
+        if pw <= 0:
+            return 0, max(1, round(w / sin_a if sin_a >= cos_a else h / cos_a))
+        if ph <= 0:
+            return max(1, round(h / sin_a if sin_a >= cos_a else w / cos_a)), 0
+        scale = min(w / bounds[0], h / bounds[1])
+        return max(1, round(pw * scale)), max(1, round(ph * scale))
+    if swapped:
+        w, h = h, w
+    return (0 if pw <= 0 else w), (0 if ph <= 0 else h)
+
+
+def _centred(x: int, y: int, w: int, h: int, new_w: int, new_h: int) -> tuple[int, int]:
+    """Top left of a ``new_w`` x ``new_h`` box with the centre of (x, y, w, h).
+
+    Rounds towards zero, so that swapping the sides twice ends where it began.
+    """
+    return x + int((w - new_w) / 2), y + int((h - new_h) / 2)
+
+
 def object_sheet_rect(obj: FloatingObject, geometry: SheetGeometry) -> tuple[int, int, int, int]:
-    """The object's frame (x, y, w, h) in sheet pixels, whatever its anchor type."""
+    """The object's frame (x, y, w, h) in sheet pixels, whatever its anchor type.
+
+    For a rotated object it is the frame before the rotation about its centre.
+    """
+    x, y, w, h = _anchor_sheet_rect(obj, geometry)
+    new_w, new_h = unrotated_size(obj, w, h)
+    if (new_w, new_h) == (w, h):
+        return x, y, w, h
+    return (*_centred(x, y, w, h, new_w, new_h), new_w, new_h)
+
+
+def _anchor_sheet_rect(obj: FloatingObject, geometry: SheetGeometry) -> tuple[int, int, int, int]:
     # An imported frame not resolved yet is still given by its two cells.
     if obj.anchor_type == AnchorType.ABSOLUTE and obj.anchor_resolved:
         x, y, w, h = obj.abs_rect
@@ -416,10 +481,23 @@ def set_object_sheet_rect(
     """Place the object at sheet pixels (x, y, w, h), keeping anchors and abs_rect in step.
 
     All three representations stay consistent, so changing the anchor type later
-    (Format Object > Properties) never moves the object.
+    (Format Object > Properties) never moves the object. For a rotated object the frame is
+    the one before its rotation, as :func:`object_sheet_rect` gives it.
     """
+    # A turned line keeps its side without extent, though its anchor covers a few pixels.
+    obj.xfrm_size = (float(max(0, int(w))), float(max(0, int(h)))) if obj.rotation else None
     x, y, w, h = max(0, int(x)), max(0, int(y)), max(4, int(w)), max(4, int(h))
+    if obj.rotation and obj.anchor_type == AnchorType.TWO_CELL and frame_is_swapped(obj.rotation):
+        x, y = _centred(x, y, w, h, h, w)
+        x, y, w, h = max(0, x), max(0, y), h, w
     obj.from_point = _sheet_point(geometry, x, y)
     obj.to_point = _sheet_point(geometry, x + w, y + h)
     obj.abs_rect = (x, y, w, h)
     obj.anchor_resolved = True
+
+
+def rotate_object(obj: FloatingObject, geometry: SheetGeometry, rotation: float) -> None:
+    """Turn the object to ``rotation`` degrees about its centre, its size unchanged."""
+    x, y, w, h = object_sheet_rect(obj, geometry)
+    obj.rotation = rotation % 360.0
+    set_object_sheet_rect(obj, geometry, x, y, w, h)

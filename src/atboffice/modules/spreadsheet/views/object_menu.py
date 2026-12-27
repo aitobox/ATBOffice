@@ -185,7 +185,7 @@ def edit_hyperlink(layer: SpreadsheetObjectLayer, obj: FloatingObject) -> bool:
 
 def object_image(layer: SpreadsheetObjectLayer, obj: FloatingObject) -> QImage:
     """``obj`` drawn on a transparent background, unrotated size plus room for its line."""
-    rect = layer.get_object_rect(obj)
+    rect = layer.object_frame(obj)
     pad = 2 + round(obj.line_width)
     image = QImage(
         (max(1, rect.width()) + 2 * pad) * _EXPORT_SCALE,

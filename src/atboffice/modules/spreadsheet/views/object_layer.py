@@ -16,7 +16,7 @@ import math
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QCoreApplication, QPoint, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -30,6 +30,7 @@ from PySide6.QtGui import (
     QPen,
     QPolygon,
     QTextCursor,
+    QTransform,
 )
 from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 
@@ -41,12 +42,16 @@ from atboffice.modules.spreadsheet.models.floating_object import (
     FloatingObject,
     anchor_point_xy,
     object_sheet_rect,  # noqa: F401  (re-exported)
+    rotate_object,
     set_object_sheet_rect,
+    unrotated_size,
 )
 from atboffice.modules.spreadsheet.models.shape_text import retext, text_lines
 from atboffice.modules.spreadsheet.views.object_interaction import (
     ObjectInteractionMixin,
+    resized_in_place,
     rotated_contains,
+    turned_point,
 )
 from atboffice.modules.spreadsheet.views.object_menu import build_object_menu
 from atboffice.modules.spreadsheet.views.object_painting import (
@@ -489,17 +494,19 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
         # 1. If an object is selected, test its handles first
         if self.selected_object is not None and not self.selected_object.hidden:
-            rect = self.get_object_rect(self.selected_object)
+            rect = self.object_frame(self.selected_object)
+            turn = self.selected_object.rotation
+            at = turned_point(rect, turn, x, y) if turn else pt
             handles = self._get_handles(rect)
             for handle_type, handle_rect in handles.items():
-                if handle_rect.contains(pt):
+                if handle_rect.contains(at):
                     return self.selected_object, handle_type
 
         # 2. Test object bodies in reverse Z-order (topmost painted object first)
         for obj in reversed(self.objects):
             if obj.hidden:
                 continue
-            rect = self.get_object_rect(obj)
+            rect = self.object_frame(obj)
             if rotated_contains(rect, obj.rotation, pt.x(), pt.y()):
                 return obj, HandleType.BODY
 
@@ -604,37 +611,16 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
     @staticmethod
     def _pre_rotation_rect(obj: FloatingObject, rect: QRect) -> QRect:
-        """Recover pre-rotation frame when a twoCellAnchor stores the post-rotation AABB."""
-        if not obj.rotation or obj.anchor_type != AnchorType.TWO_CELL or obj.xfrm_size is None:
+        """The frame ``obj`` has before its rotation, from the ``rect`` its anchor covers."""
+        w_pre, h_pre = unrotated_size(obj, rect.width(), rect.height())
+        if (w_pre, h_pre) == (rect.width(), rect.height()):
             return rect
-        pw, ph = obj.xfrm_size
-        if pw <= 0 and ph <= 0:
-            return rect
-        rad = math.radians(obj.rotation)
-        cos_a = abs(math.cos(rad))
-        sin_a = abs(math.sin(rad))
-        exp_w = pw * cos_a + ph * sin_a
-        exp_h = pw * sin_a + ph * cos_a
-        if exp_w <= 0 or exp_h <= 0:
-            return rect
-        if pw <= 0:
-            w_pre = 0
-            h_pre = max(1, round(rect.width() / sin_a if sin_a >= cos_a else rect.height() / cos_a))
-        elif ph <= 0:
-            h_pre = 0
-            w_pre = max(1, round(rect.height() / sin_a if sin_a >= cos_a else rect.width() / cos_a))
-        elif cos_a < 1e-3:
-            w_pre = max(1, rect.height())
-            h_pre = max(1, rect.width())
-        elif sin_a < 1e-3:
-            w_pre = max(1, rect.width())
-            h_pre = max(1, rect.height())
-        else:
-            scale = min(rect.width() / exp_w, rect.height() / exp_h)
-            w_pre = max(1, round(pw * scale))
-            h_pre = max(1, round(ph * scale))
         c = QRectF(rect).center()
         return QRect(round(c.x() - w_pre / 2.0), round(c.y() - h_pre / 2.0), w_pre, h_pre)
+
+    def object_frame(self, obj: FloatingObject) -> QRect:
+        """Like :meth:`get_object_rect`, but for a turned object the frame it had before."""
+        return self._pre_rotation_rect(obj, self.get_object_rect(obj))
 
     # Painting
     @guard_qt_event("spreadsheet_object_layer", "paint")
@@ -693,7 +679,15 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             # Draw selection adornments if an object is selected
             for sel in self.selected_objects:
                 if not sel.hidden:
-                    self._paint_selection(painter, self.get_object_rect(sel))
+                    frame = self.object_frame(sel)
+                    painter.save()
+                    if sel.rotation:
+                        c = QRectF(frame).center()
+                        painter.translate(c)
+                        painter.rotate(sel.rotation)
+                        painter.translate(-c)
+                    self._paint_selection(painter, frame)
+                    painter.restore()
             if self._insert_start is not None and self._insert_end is not None:
                 painter.setPen(QPen(QColor(33, 115, 70), 1.0, Qt.PenStyle.DashLine))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -935,7 +929,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     self.object_selected.emit(hit_obj)
                 self._drag_mode = handle
                 self._drag_start_pos = pos
-                self._drag_start_rect = self.get_object_rect(hit_obj)
+                self._drag_start_rect = self.object_frame(hit_obj)
                 self._drag_start_snapshot = copy.deepcopy(getattr(self.model, "drawings", []))
                 self.setFocus(Qt.FocusReason.MouseFocusReason)
                 event.accept()
@@ -985,11 +979,20 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 ang = math.degrees(math.atan2(pos.y() - c.y(), pos.x() - c.x())) + 90.0
                 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
                     ang = round(ang / 15.0) * 15.0  # Shift snaps to 15 degrees
-                self.selected_object.rotation = ang % 360.0
+                if self.model is not None:
+                    rotate_object(self.selected_object, self.model.geometry, ang)
+                else:
+                    self.selected_object.rotation = ang % 360.0
                 self.update()
                 self.object_modified.emit(self.selected_object)
                 event.accept()
                 return
+
+            turn = self.selected_object.rotation
+            if turn and self._drag_mode != HandleType.BODY:
+                # The handles of a turned object pull along its own sides.
+                back = QTransform().rotate(-turn).map(QPointF(dx, dy))
+                dx, dy = round(back.x()), round(back.y())
 
             new_x, new_y = orig.x(), orig.y()
             new_w, new_h = orig.width(), orig.height()
@@ -1025,6 +1028,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 new_h = max(10, orig.height() + dy)
 
             new_rect = QRect(int(new_x), int(new_y), int(new_w), int(new_h))
+            if turn and self._drag_mode != HandleType.BODY:
+                new_rect = resized_in_place(orig, new_rect, turn)
 
             # Viewport -> sheet pixels (ABSOLUTE objects store sheet pixels too).
             if self.model is not None:
