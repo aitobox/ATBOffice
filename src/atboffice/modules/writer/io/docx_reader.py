@@ -4413,6 +4413,55 @@ class DocxReader:
             r_pr=r_pr if r_pr is not None else _new_r_pr(),
         )
 
+    @staticmethod
+    def _share_out_pict(elem: ET.Element, owners: list[ET.Element], objects: list[Any]) -> None:
+        """Give each object of a ``w:pict`` with several of them markup of its own.
+
+        With the whole of it, every one of them would save all the others again (#1133).
+        """
+        places = [list(elem).index(o) if o.getparent() is elem else -1 for o in owners]
+        if -1 in places:
+            return
+        for k, (place, item) in enumerate(zip(places, objects, strict=True)):
+            own = copy.deepcopy(elem)
+            for i, child in enumerate(list(own)):
+                tag = _local_tag_str(child.tag)
+                if i != place and (i in places or (k and tag != "shapetype")):
+                    own.remove(child)
+            item.raw_xml = normalize_strict_namespaces(ET.tostring(own, encoding="unicode"))
+
+    def _vml_image(self, shape: ET.Element) -> tuple[str, str]:
+        """The part and the alternative text of the picture a VML shape shows."""
+        rels = self.cur_rels if self.cur_rels else self.rels
+        l_cache = _LOCAL_TAG_CACHE
+        image_part = ""
+        alt_text = ""
+        for child in shape.iter():
+            ctag = child.tag
+            c_tag = l_cache.get(ctag)
+            if c_tag is None:
+                c_tag = _local_tag_str(ctag)
+            if c_tag == "imagedata" or (child is shape and c_tag == "image"):
+                im_attrs = _local_attrs(child)
+                # r:id is usual; files converted from older Word formats carry
+                # the relationship in o:relid (or r:pict) instead.
+                r_id = next(
+                    (
+                        im_attrs[k]
+                        for k in ("id", "relid", "pict", "href")
+                        if im_attrs.get(k) in rels
+                    ),
+                    None,
+                )
+                if r_id and r_id in rels:
+                    rel = rels[r_id]
+                    t = rel.target.lstrip("/")
+                    if not t.startswith("word/") and not t.startswith("docProps/"):
+                        t = f"word/{t}"
+                    image_part = t
+                alt_text = im_attrs.get("title", "") or _get_attr(shape, "alt", "")
+        return image_part, alt_text
+
     def _parse_vml_pict(
         self,
         elem: ET.Element,
@@ -4428,48 +4477,25 @@ class DocxReader:
         fallback_w = float(dxa_orig) / 20.0 if dxa_orig and str(dxa_orig).isdigit() else 72.0
         fallback_h = float(dya_orig) / 20.0 if dya_orig and str(dya_orig).isdigit() else 72.0
         l_cache = _LOCAL_TAG_CACHE
-        nested: set[int] = set()  # elements already owned by a parsed shape's text box
+        # A group may define the types of its shapes, which are read together with it.
+        for shapetype in elem.iter(f"{{{NS_V}}}shapetype"):
+            self._vml_shapetypes[_get_attr(shapetype, "id") or ""] = shapetype
+        # What a parsed shape already owns: the shapes of a group, the content of a text box.
+        # The elements themselves, as lxml makes new objects for them on every walk (#1133).
+        nested: set[ET.Element] = set()
+        owners: list[ET.Element] = []  # the element of each object read, in order
         for shape in elem.iter():
-            if id(shape) in nested:
+            if shape in nested:
                 continue
             stag = shape.tag
             tag = l_cache.get(stag)
             if tag is None:
                 tag = _local_tag_str(stag)
-            if tag == "shapetype":
-                self._vml_shapetypes[_get_attr(shape, "id") or ""] = shape
-                continue
             if tag in _VML_SHAPE_TAGS:
                 style_str = _get_attr(shape, "style", "")
                 props = self._parse_vml_style(style_str)
 
-                image_part = ""
-                alt_text = ""
-                for child in shape.iter():
-                    ctag = child.tag
-                    c_tag = l_cache.get(ctag)
-                    if c_tag is None:
-                        c_tag = _local_tag_str(ctag)
-                    if c_tag == "imagedata" or (child is shape and tag == "image"):
-                        im_attrs = _local_attrs(child)
-                        # r:id is usual; files converted from older Word formats carry
-                        # the relationship in o:relid (or r:pict) instead.
-                        r_id = next(
-                            (
-                                im_attrs[k]
-                                for k in ("id", "relid", "pict", "href")
-                                if im_attrs.get(k) in rels
-                            ),
-                            None,
-                        )
-                        if r_id and r_id in rels:
-                            rel = rels[r_id]
-                            t = rel.target.lstrip("/")
-                            if not t.startswith("word/") and not t.startswith("docProps/"):
-                                t = f"word/{t}"
-                            image_part = t
-                        alt_text = im_attrs.get("title", "") or _get_attr(shape, "alt", "")
-
+                image_part, alt_text = self._vml_image(shape)
                 float_pr = None
                 if (
                     props.get("position") == "absolute"
@@ -4486,6 +4512,7 @@ class DocxReader:
                         self._collect_story_blocks,
                         _get_attr,
                         self._vml_shapetypes,
+                        lambda el: self._vml_image(el)[0],
                     )
                     vml_shape.float_pr = float_pr
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
@@ -4494,7 +4521,8 @@ class DocxReader:
                     if vml_shape.autofit == "shape":
                         self._fit_text_shapes.append(vml_shape)
                     runs.append(vml_shape)
-                    nested.update(id(d) for d in shape.iter() if d is not shape)
+                    owners.append(shape)
+                    nested.update(d for d in shape.iter() if d is not shape)
                     continue
 
                 pic = PictureItem(
@@ -4509,6 +4537,10 @@ class DocxReader:
                 )
                 pic.hidden = props.get("visibility") == "hidden"
                 runs.append(pic)
+                owners.append(shape)
+
+        if len(runs) - start_len > 1:
+            self._share_out_pict(elem, owners, runs[start_len:])
 
         # If no specific shape matched inside <w:pict>, retain the entire pict raw XML
         # in a fallback PictureItem

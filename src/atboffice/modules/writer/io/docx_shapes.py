@@ -647,10 +647,12 @@ def parse_vml_shape(
     collect: CollectBlocks,
     attr: Callable[[ET.Element, str], str | None],
     shapetypes: Mapping[str, ET.Element] | None = None,
+    image_of: ResolveBlip | None = None,
 ) -> ShapeItem:
     """Parse VML ``rect``/``roundrect``/``oval``/``shape``/``line``/``polyline``/``group``.
 
-    ``shapetypes`` are the ``v:shapetype`` elements read so far, by id.
+    ``shapetypes`` are the ``v:shapetype`` elements read so far, by id. ``image_of`` tells
+    the part of a picture in a group.
     """
     tag = local_name(shape.tag)
     css = _parse_vml_css(attr(shape, "style"))
@@ -678,14 +680,31 @@ def parse_vml_shape(
         )
         for child_el in shape:
             ctag = local_name(child_el.tag)
-            if ctag not in _VML_GEOMETRY or not is_vml_shape(child_el):
+            image_part = ""
+            if ctag == "image" or (ctag in _VML_GEOMETRY and not is_vml_shape(child_el)):
+                image_part = image_of(child_el) if image_of is not None else ""
+                if not image_part:
+                    continue
+            elif ctag not in _VML_GEOMETRY:
                 continue
             ccss = _parse_vml_css(attr(child_el, "style"))
             cx = _safe_float(ccss.get("left", "0").rstrip("ptpx"), 0.0)
             cy = _safe_float(ccss.get("top", "0").rstrip("ptpx"), 0.0)
             c_w = _safe_float(ccss.get("width", str(cw)).rstrip("ptpx"), cw) * sx
             c_h = _safe_float(ccss.get("height", str(ch)).rstrip("ptpx"), ch) * sy
-            sub = parse_vml_shape(child_el, max(1.0, c_w), max(1.0, c_h), collect, attr, shapetypes)
+            c_w, c_h = max(1.0, c_w), max(1.0, c_h)
+            if image_part:
+                sub = ShapeItem(
+                    name=attr(child_el, "id") or "",
+                    width=c_w,
+                    height=c_h,
+                    rotation=vml_rotation_deg(ccss.get("rotation")),
+                    fill=DmlFill(kind="none"),
+                    line=DmlLine(visible=False),
+                    image_part=image_part,
+                )
+            else:
+                sub = parse_vml_shape(child_el, c_w, c_h, collect, attr, shapetypes, image_of)
             group.children.append(ShapeChild(item=sub, x=(cx - ox) * sx, y=(cy - oy) * sy))
         return group
 
