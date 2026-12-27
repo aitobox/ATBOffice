@@ -1,4 +1,4 @@
-**Home** · [Download & Install](download.md) · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [6. Privacy Policy](privacy_policy.md)
+**Home** · [Download & Install](download.md) · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [AI & MCP](mcp.md) · [6. Privacy Policy](privacy_policy.md)
 
 ---
 
@@ -44,6 +44,7 @@ Not sure which button to click? Pick what you want to make:
 3. **[Ledger — Spreadsheets & Data](03-ledger-spreadsheet.md)** — Formulas, Smart Auto-Fill, charts, filters, PivotTables, and `.xlsx` / `.xls` support.
 4. **[Lectern — Build & Deliver Slides](04-lectern-presentations.md)** — Normal, Slide Sorter, and Notes views, design themes, animations, and full-screen Slide Show.
 5. **[Standout Features, Customization & Shortcuts](05-highlights-and-tips.md)** — Live themes and layouts, 9-language instant switching, 24-item Office Clipboard, AutoRecover, and keyboard cheat sheet.
+- **[AI Assistant & MCP Guide](mcp.md)** — Connect Claude Desktop, Cursor, Antigravity, or Claude Code to ATBOffice in headless batch or live UI co-editing mode.
 6. **[Privacy Policy](privacy_policy.md)** — How ATBOffice keeps your files, settings, and usage strictly on your device.
 
 ---
