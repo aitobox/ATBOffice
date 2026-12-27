@@ -405,6 +405,7 @@ class _PageStartState:
     block_idx: int = -1
     first_of_section: bool = False
     is_clean_block_boundary: bool = False
+    side_offset: int = 0
 
 
 def _collect_table_para_ids(table_layout: TableLayout, out: list[int]) -> None:
@@ -1815,8 +1816,12 @@ def _refresh_headers_footers_in_place(
 # ---------------------------------------------------------------------------
 
 
-def _first_page_side_offset(sect_list: list[dict[str, Any]]) -> int:
-    """1 when the first section starts on an even page but its first page number is odd."""
+def _first_page_numbering(sect_list: list[dict[str, Any]]) -> tuple[int, int]:
+    """The number of the first page, and 1 when it is a left-hand page with an odd number.
+
+    A first section that starts on an even page starts on page 2 unless it states a number
+    of its own (#1110).
+    """
     if not sect_list:
         return 0
     sect = sect_list[0].get("sect")
@@ -1861,14 +1866,21 @@ class _PaginationContext:
         self.current_page: Page | None = None
         self.current_region: PageRegion | None = None
         self.current_col_idx: int = 0
-        self.page_number: int = 1
-        # 1 when the document's first page is a left-hand page although its number is
-        # odd: Word lays the first page of a first section that starts on an even page
-        # out as a left page (mirrored margins, even header) without a blank page
-        # before it.
-        self.side_offset: int = _first_page_side_offset(self.sect_list)
+        # ``side_offset`` is 1 while left-hand pages have odd numbers: Word lays the first
+        # page of a first section that starts on an even page out as a left page (mirrored
+        # margins, even header) without a blank page before it, even when the section
+        # numbers it 1.
+        self.page_number: int
+        self.side_offset: int
+        self.page_number, self.side_offset = _first_page_numbering(self.sect_list)
         # Each entry: (b_idx, block, fragment, column_frame)
         self.keep_chain: list[tuple[int, Paragraph, PageFragment, ColumnFrame]] = []
+
+    def restart_numbering(self, start: int | None) -> None:
+        """Number the next page ``start``, if a section states one: its side follows from it."""
+        if start is not None:
+            self.page_number = start
+            self.side_offset = 0
 
     def current_column(self) -> ColumnFrame | None:
         if not self.current_region or not self.current_region.columns:
@@ -2135,6 +2147,7 @@ class _PaginationContext:
                 block_idx=-1,
                 first_of_section=first_of_section,
                 is_clean_block_boundary=False,
+                side_offset=self.side_offset,
             )
         )
         self.current_page = page
@@ -3687,8 +3700,6 @@ def _execute_single_pagination_pass(
             )
 
             if si == 0:
-                if start_num is not None:
-                    ctx.page_number = start_num
                 ctx.start_page(si, sect, first_of_section=True)
             else:
                 prev_sect = ctx.sect_list[si - 1]["sect"]
@@ -3714,8 +3725,7 @@ def _execute_single_pagination_pass(
                     if avail_h >= 20.0:
                         ctx.start_region(si, sect, top=bottom_y, height=avail_h)
                     else:
-                        if start_num is not None:
-                            ctx.page_number = start_num
+                        ctx.restart_numbering(start_num)
                         ctx.start_page(si, sect, first_of_section=True)
                 elif s_type == "nextColumn":
                     if ctx.current_region and ctx.current_col_idx + 1 < len(
@@ -3723,21 +3733,18 @@ def _execute_single_pagination_pass(
                     ):
                         ctx.current_col_idx += 1
                     else:
-                        if start_num is not None:
-                            ctx.page_number = start_num
+                        ctx.restart_numbering(start_num)
                         ctx.start_page(si, sect, first_of_section=True)
                 elif s_type in ("oddPage", "evenPage"):
-                    next_pno = ctx.page_number
+                    next_pno = ctx.page_number + ctx.side_offset
                     if s_type == "oddPage" and (next_pno % 2 == 0):
                         ctx.start_page(si - 1, prev_sect, first_of_section=False, is_blank=True)
                     elif s_type == "evenPage" and (next_pno % 2 != 0):
                         ctx.start_page(si - 1, prev_sect, first_of_section=False, is_blank=True)
-                    if start_num is not None:
-                        ctx.page_number = start_num
+                    ctx.restart_numbering(start_num)
                     ctx.start_page(si, sect, first_of_section=True)
                 else:  # "nextPage"
-                    if start_num is not None:
-                        ctx.page_number = start_num
+                    ctx.restart_numbering(start_num)
                     ctx.start_page(si, sect, first_of_section=True)
 
             from_idx = sec_info["from"]
@@ -3983,6 +3990,7 @@ def _try_incremental_pagination(
             reuse_hf_from_pages=prev_result.pages,
         )
         ctx.page_number = prev_result.pages[start_pg_idx].page_number
+        ctx.side_offset = start_state.side_offset
         ctx.start_page(si, sect, first_of_section=start_state.first_of_section)
 
         def _sync_fn(next_b_idx: int) -> int | None:
