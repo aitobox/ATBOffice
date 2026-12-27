@@ -14,6 +14,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from atboffice.modules.writer.layout.cell_direction import (
+    TurnedFrame,
+    is_turned,
+    shorten_turned,
+    turned_frame,
+    turned_margins,
+)
 from atboffice.modules.writer.layout.float_anchor import (
     anchor_place,
     anchor_places,
@@ -25,7 +32,11 @@ from atboffice.modules.writer.layout.portions import (
     layout_paragraph,
     spacing_between,
 )
-from atboffice.modules.writer.layout.table_autofit import columns_follow_text, fit_to_contents
+from atboffice.modules.writer.layout.table_autofit import (
+    columns_follow_text,
+    content_widths,
+    fit_to_contents,
+)
 from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box
 from atboffice.modules.writer.models.document import (
     Cell,
@@ -33,6 +44,7 @@ from atboffice.modules.writer.models.document import (
     Paragraph,
     Row,
     Table,
+    TextItem,
 )
 from atboffice.modules.writer.models.drawing import WrapMode
 from atboffice.modules.writer.models.properties import (
@@ -54,6 +66,8 @@ from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 _TEXT_WRAPS = (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH, WrapMode.TOP_BOTTOM)
 # Word sets no text beside an object where less than an inch is left (points).
 _MIN_WRAP_WIDTH = 72.0
+# Rows lower than this hold no line of text (points).
+_LOW_ROW = 12.0
 
 
 @dataclass
@@ -82,6 +96,18 @@ class CellLayout:
     mar_b: float = 0.0
     mar_l: float = 5.4
     mar_r: float = 5.4
+    # w:textDirection. When the text runs up or down the page, the margins, the offset, the
+    # content height and the blocks are those of the cell lying on its side (cell_direction.py).
+    text_direction: str | None = None
+    # (top, bottom, left border, right border) of each row a merged cell spans, in points
+    # from its top, when the rows differ in them; otherwise ``borders`` holds the sides (#1109).
+    side_borders: list[tuple[float, float, BorderProperties, BorderProperties]] = field(
+        default_factory=list
+    )
+    # The sides by row alone, until the row heights are known.
+    row_sides: list[tuple[BorderProperties, BorderProperties]] = field(default_factory=list)
+    # Empty, and its end mark takes no room (w:hideMark).
+    compact: bool = False
 
 
 def resolve_cell_borders(
@@ -129,6 +155,57 @@ def resolve_cell_borders(
         elif diag in cb:
             out[diag] = cb[diag]
     return out
+
+
+def _is_drawn(border: BorderProperties) -> bool:
+    return (border.val or "none") not in ("none", "nil", "hidden")
+
+
+def _hides_its_mark(cell: Cell) -> bool:
+    """Whether ``cell`` is empty and w:hideMark keeps its end mark from taking room (#1108)."""
+    if not cell.tc_pr.hide_mark or len(cell.blocks) != 1:
+        return False
+    para = cell.blocks[0]
+    if not isinstance(para, Paragraph) or para.p_pr.num is not None:
+        return False
+    return all(isinstance(item, TextItem) and not item.text for item in para.runs)
+
+
+def _merged_cell_sides(
+    table: Table,
+    style_props: dict[str, Any],
+    cells: list[list[CellMapEntry]],
+    entry: CellMapEntry,
+    num_rows: int,
+    num_cols: int,
+    borders: dict[str, BorderProperties],
+) -> list[tuple[BorderProperties, BorderProperties]]:
+    """Borders of a vertically merged cell, from the cells it is made of (#1109).
+
+    The last of them sets the bottom of ``borders``. Returns the left and right border of
+    every row, or nothing when they are the same all the way down. A cell that states no
+    side of its own goes on with the side of the first one.
+    """
+    first = entry.cell.tc_pr.borders or {}
+    sides = [(borders["left"], borders["right"])]
+    for r_idx in range(entry.row_idx + 1, entry.row_idx + entry.rowspan):
+        part = next(e for e in cells[r_idx] if e.col_idx == entry.col_idx)
+        own = part.cell.tc_pr.borders or {}
+        style = resolve_cell_style(table, style_props, r_idx, entry.col_idx, num_rows, num_cols)
+        resolved = resolve_cell_borders(
+            tbl_borders=style_props["borders"],
+            cell_borders={**{k: first[k] for k in ("left", "right") if k in first}, **own},
+            row_idx=r_idx,
+            col_idx=entry.col_idx,
+            rowspan=1,
+            span=entry.span,
+            num_rows=num_rows,
+            num_cols=num_cols,
+            cond_borders=style["borders"],
+        )
+        sides.append((resolved["left"], resolved["right"]))
+        borders["bottom"] = resolved["bottom"]
+    return sides if any(pair != sides[0] for pair in sides[1:]) else []
 
 
 @dataclass
@@ -525,6 +602,120 @@ def layout_table(
         )
 
 
+def _flow_cell_blocks(
+    cell: Cell,
+    inner_w: float,
+    mar_l: float,
+    mar_t: float,
+    cell_ctx: dict[str, Any],
+    doc: Document,
+    _depth: int,
+    para_layout_fn: Callable[..., ParagraphLayout] | None,
+) -> tuple[list[ParagraphLayout], list[ParagraphLayout | TableLayout], list[float], float]:
+    """Lay out what is in ``cell`` in lines of ``inner_w``.
+
+    Returns the paragraphs, all blocks, their tops below the margin, and where they end,
+    counted from the cell's top edge.
+    """
+    layout_p = para_layout_fn or layout_paragraph
+    p_layouts: list[ParagraphLayout] = []
+    items: list[ParagraphLayout | TableLayout] = []
+    item_tops: list[float] = []
+    cur_p_y = mar_t
+    float_bottom = 0.0
+    cell_floats: list[FloatBox] = []  # in points from the cell's top left corner
+    cell_blocks = cell.blocks
+    prev_pl: ParagraphLayout | None = None
+    for b_idx, block in enumerate(cell_blocks):
+        if isinstance(block, Paragraph):
+            playout = layout_p(
+                p=block,
+                container_width=inner_w,
+                section_props=doc.sect,
+                doc=doc,
+                table_context=cell_ctx,
+            )
+            # Word drops Auto spacing at the cell's edges, and adjacent paragraphs
+            # are separated by the larger of space after / space before.
+            sp_b = playout.space_before
+            sp_a = playout.space_after
+            if b_idx == 0 and playout.before_auto:
+                sp_b = 0.0
+            if b_idx == len(cell_blocks) - 1 and playout.after_auto:
+                sp_a = 0.0
+            if prev_pl is not None:
+                # prev_pl's effective space after is already counted below it
+                prev_a = prev_pl.effective_space_after
+                gap = spacing_between(prev_pl, playout, prev_after=prev_a, cur_before=sp_b)
+                if prev_pl.contextual and prev_pl.style_id == playout.style_id:
+                    cur_p_y -= prev_a
+                    prev_pl.effective_space_after = 0.0
+                    prev_a = 0.0
+                sp_b = max(0.0, gap - prev_a)
+            own_floats = _cell_float_boxes(
+                block, playout, (mar_l, inner_w), cur_p_y + sp_b, doc.sect
+            )
+            flat = playout
+            if own_floats or cell_floats:
+                if cell_floats and any(follows_text(fb.item) for fb in own_floats):
+                    # Objects of the paragraphs above move this anchor.
+                    flat = layout_p(
+                        p=block,
+                        container_width=inner_w,
+                        section_props=doc.sect,
+                        doc=doc,
+                        table_context=cell_ctx,
+                        float_boxes=cell_floats,
+                        y_offset=cur_p_y + sp_b,
+                        col_left=mar_l,
+                    )
+                    own_floats = _cell_float_boxes(
+                        block, flat, (mar_l, inner_w), cur_p_y + sp_b, doc.sect
+                    )
+                cell_floats.extend(own_floats)
+                playout = layout_p(
+                    p=block,
+                    container_width=inner_w,
+                    section_props=doc.sect,
+                    doc=doc,
+                    table_context=cell_ctx,
+                    float_boxes=cell_floats,
+                    y_offset=cur_p_y + sp_b,
+                    col_left=mar_l,
+                )
+            places = anchor_places(flat, playout, block)
+            if places:  # a paragraph with floating objects is never a cached one
+                playout.float_places = places
+            playout.effective_space_before = sp_b
+            playout.effective_space_after = sp_a
+            prev_pl = playout
+            p_layouts.append(playout)
+            items.append(playout)
+            item_tops.append(cur_p_y - mar_t)
+            float_bottom = max(
+                float_bottom, _wrapped_float_bottom(block, playout, cur_p_y, inner_w)
+            )
+            cur_p_y += (
+                playout.height + playout.effective_space_before + playout.effective_space_after
+            )
+        elif isinstance(block, Table) and _depth < _MAX_NESTING_DEPTH:
+            inner_tl = _layout_table_impl(
+                block,
+                inner_w,
+                doc,
+                _depth=_depth + 1,
+                para_layout_fn=para_layout_fn,
+            )
+            # Keep the nested table inside its cell: clamp its indent so the
+            # table never starts left of, or runs past, the cell's text box.
+            inner_tl.x = min(max(inner_tl.x, 0.0), max(0.0, inner_w - inner_tl.width))
+            items.append(inner_tl)
+            item_tops.append(cur_p_y - mar_t)
+            cur_p_y += inner_tl.height
+            prev_pl = None
+    return p_layouts, items, item_tops, max(cur_p_y, float_bottom)
+
+
 def _layout_table_impl(
     table: Table,
     container_width: float,
@@ -599,11 +790,10 @@ def _layout_table_impl(
     mar_t = float(cell_mar.get("t", 0.0))
     mar_b = float(cell_mar.get("b", 0.0))
     tbl_shd: ShadingProperties | None = style_props.get("shd")
-    layout_p = para_layout_fn or layout_paragraph
 
     # 1. Compute paragraph layouts and content height for each cell
     cell_layouts_grid: list[list[CellLayout | None]] = [[None] * num_cols for _ in range(num_rows)]
-    cell_content_heights: dict[int, float] = {}  # id(cell) -> height
+    turned_contexts: dict[int, dict[str, Any]] = {}  # id(cell) -> style context
 
     for r_idx, row in enumerate(table.rows):
         row_entries = m[r_idx]
@@ -647,106 +837,30 @@ def _layout_table_impl(
             if cell_bg:
                 cell_ctx["cell_bg"] = cell_bg
 
+            direction = entry.cell.tc_pr.text_direction
+            compact = entry.rowspan == 1 and _hides_its_mark(entry.cell)
             p_layouts: list[ParagraphLayout] = []
             items: list[ParagraphLayout | TableLayout] = []
             item_tops: list[float] = []
-            cur_p_y = c_mar_t
-            float_bottom = 0.0
-            cell_floats: list[FloatBox] = []  # in points from the cell's top left corner
-            cell_blocks = entry.cell.blocks
-            prev_pl: ParagraphLayout | None = None
-            for b_idx, block in enumerate(cell_blocks):
-                if isinstance(block, Paragraph):
-                    playout = layout_p(
-                        p=block,
-                        container_width=inner_w,
-                        section_props=doc.sect,
-                        doc=doc,
-                        table_context=cell_ctx,
-                    )
-                    # Word drops Auto spacing at the cell's edges, and adjacent paragraphs
-                    # are separated by the larger of space after / space before.
-                    sp_b = playout.space_before
-                    sp_a = playout.space_after
-                    if b_idx == 0 and playout.before_auto:
-                        sp_b = 0.0
-                    if b_idx == len(cell_blocks) - 1 and playout.after_auto:
-                        sp_a = 0.0
-                    if prev_pl is not None:
-                        # prev_pl's effective space after is already counted below it
-                        prev_a = prev_pl.effective_space_after
-                        gap = spacing_between(prev_pl, playout, prev_after=prev_a, cur_before=sp_b)
-                        if prev_pl.contextual and prev_pl.style_id == playout.style_id:
-                            cur_p_y -= prev_a
-                            prev_pl.effective_space_after = 0.0
-                            prev_a = 0.0
-                        sp_b = max(0.0, gap - prev_a)
-                    own_floats = _cell_float_boxes(
-                        block, playout, (c_mar_l, inner_w), cur_p_y + sp_b, doc.sect
-                    )
-                    flat = playout
-                    if own_floats or cell_floats:
-                        if cell_floats and any(follows_text(fb.item) for fb in own_floats):
-                            # Objects of the paragraphs above move this anchor.
-                            flat = layout_p(
-                                p=block,
-                                container_width=inner_w,
-                                section_props=doc.sect,
-                                doc=doc,
-                                table_context=cell_ctx,
-                                float_boxes=cell_floats,
-                                y_offset=cur_p_y + sp_b,
-                                col_left=c_mar_l,
-                            )
-                            own_floats = _cell_float_boxes(
-                                block, flat, (c_mar_l, inner_w), cur_p_y + sp_b, doc.sect
-                            )
-                        cell_floats.extend(own_floats)
-                        playout = layout_p(
-                            p=block,
-                            container_width=inner_w,
-                            section_props=doc.sect,
-                            doc=doc,
-                            table_context=cell_ctx,
-                            float_boxes=cell_floats,
-                            y_offset=cur_p_y + sp_b,
-                            col_left=c_mar_l,
-                        )
-                    places = anchor_places(flat, playout, block)
-                    if places:  # a paragraph with floating objects is never a cached one
-                        playout.float_places = places
-                    playout.effective_space_before = sp_b
-                    playout.effective_space_after = sp_a
-                    prev_pl = playout
-                    p_layouts.append(playout)
-                    items.append(playout)
-                    item_tops.append(cur_p_y - c_mar_t)
-                    float_bottom = max(
-                        float_bottom, _wrapped_float_bottom(block, playout, cur_p_y, inner_w)
-                    )
-                    cur_p_y += (
-                        playout.height
-                        + playout.effective_space_before
-                        + playout.effective_space_after
-                    )
-                elif isinstance(block, Table) and _depth < _MAX_NESTING_DEPTH:
-                    inner_tl = _layout_table_impl(
-                        block,
-                        inner_w,
-                        doc,
-                        _depth=_depth + 1,
-                        para_layout_fn=para_layout_fn,
-                    )
-                    # Keep the nested table inside its cell: clamp its indent so the
-                    # table never starts left of, or runs past, the cell's text box.
-                    inner_tl.x = min(max(inner_tl.x, 0.0), max(0.0, inner_w - inner_tl.width))
-                    items.append(inner_tl)
-                    item_tops.append(cur_p_y - c_mar_t)
-                    cur_p_y += inner_tl.height
-                    prev_pl = None
-
-            total_h = max(cur_p_y, float_bottom) + c_mar_b
-            cell_content_heights[id(entry.cell)] = total_h
+            if is_turned(direction):
+                # The lines are as long as the cell is tall, so they wait for the row heights.
+                # The row holds the longest word; merged cells take the height they get, as
+                # in Word.
+                total_h = 0.0
+                if compact:
+                    total_h = c_mar_t + c_mar_b
+                elif entry.rowspan == 1:
+                    longest, _line = content_widths(doc, entry.cell, cell_ctx)
+                    total_h = longest + c_mar_t + c_mar_b
+                c_mar_l, c_mar_t, c_mar_r, c_mar_b = turned_margins(
+                    direction, c_mar_l, c_mar_t, c_mar_r, c_mar_b
+                )
+                turned_contexts[id(entry.cell)] = cell_ctx
+            else:
+                p_layouts, items, item_tops, content_end = _flow_cell_blocks(
+                    entry.cell, inner_w, c_mar_l, c_mar_t, cell_ctx, doc, _depth, para_layout_fn
+                )
+                total_h = (c_mar_t if compact else content_end) + c_mar_b
 
             resolved_bds = resolve_cell_borders(
                 tbl_borders=style_props["borders"],
@@ -759,11 +873,17 @@ def _layout_table_impl(
                 num_cols=num_cols,
                 cond_borders=cs["borders"],
             )
+            row_sides: list[tuple[BorderProperties, BorderProperties]] = []
+            if entry.rowspan > 1:
+                row_sides = _merged_cell_sides(
+                    table, style_props, m, entry, num_rows, num_cols, resolved_bds
+                )
             if rtl:  # "left" is the side a row starts from
                 resolved_bds["left"], resolved_bds["right"] = (
                     resolved_bds["right"],
                     resolved_bds["left"],
                 )
+                row_sides = [(right, left) for left, right in row_sides]
 
             own_va = entry.cell.tc_pr.v_align or "top"
             if getattr(entry.cell.tc_pr, "v_align_explicit", False) or own_va != "top":
@@ -795,6 +915,9 @@ def _layout_table_impl(
                 mar_b=c_mar_b,
                 mar_l=c_mar_l,
                 mar_r=c_mar_r,
+                text_direction=direction,
+                row_sides=row_sides,
+                compact=compact,
             )
             cell_layouts_grid[r_idx][c0] = cl
 
@@ -818,6 +941,11 @@ def _layout_table_impl(
             rh = max(float(h), max_content)
         else:
             rh = max(max_content, 18.0)
+        if h is not None and h_rule != "exact" and single_row_cells and rh < _LOW_ROW:
+            if all(c.compact for c in single_row_cells):
+                # As low as the row may be, Word leaves room for the line above it.
+                tops = (c.borders.get("top") for c in single_row_cells)
+                rh += max((b.sz for b in tops if b is not None and _is_drawn(b)), default=0.0)
         row_heights[r_idx] = rh
 
     # Spanned cells height expansion
@@ -859,13 +987,34 @@ def _layout_table_impl(
             total_cell_h = sum(row_heights[r_idx : r_idx + entry.rowspan])
             cl.y = cur_y
             cl.height = total_cell_h
+            if cl.row_sides:
+                bottom = 0.0
+                for k, (left, right) in enumerate(cl.row_sides):
+                    top, bottom = bottom, bottom + row_heights[r_idx + k]
+                    cl.side_borders.append((top, bottom, left, right))
+            depth = total_cell_h  # the room v_align shares out
+            if is_turned(cl.text_direction):
+                depth = cl.width
+                cl.paragraphs_layout, cl.block_layouts, cl.block_tops, content_end = (
+                    _flow_cell_blocks(
+                        cl.cell,
+                        max(10.0, total_cell_h - cl.mar_l - cl.mar_r),
+                        cl.mar_l,
+                        cl.mar_t,
+                        turned_contexts[id(cl.cell)],
+                        doc,
+                        _depth,
+                        para_layout_fn,
+                    )
+                )
+                cl.content_height = content_end + cl.mar_b
 
             # Vertical Alignment
             valign = cl.v_align or "top"
-            if valign == "center" and total_cell_h > cl.content_height:
-                cl.content_offset_y = (total_cell_h - cl.content_height) / 2.0
-            elif valign == "bottom" and total_cell_h > cl.content_height:
-                cl.content_offset_y = total_cell_h - cl.content_height
+            if valign == "center" and depth > cl.content_height:
+                cl.content_offset_y = (depth - cl.content_height) / 2.0
+            elif valign == "bottom" and depth > cl.content_height:
+                cl.content_offset_y = depth - cl.content_height
             else:
                 cl.content_offset_y = 0.0
 
@@ -909,33 +1058,10 @@ def _shallow_reposition_row(
     """
     new_cells: list[CellLayout] = []
     for c in rl.cells:
-        ch = c.height
-        if max_bottom_y is not None and y + ch > max_bottom_y:
-            ch = max(rl.height, max_bottom_y - y)
-        new_cells.append(
-            CellLayout(
-                cell=c.cell,
-                col_idx=c.col_idx,
-                row_idx=c.row_idx,
-                x=c.x,
-                y=y,
-                width=c.width,
-                height=ch,
-                paragraphs_layout=c.paragraphs_layout,
-                block_layouts=c.block_layouts,
-                block_tops=c.block_tops,
-                block_indices=c.block_indices,
-                borders=c.borders,
-                shd=c.shd,
-                v_align=c.v_align,
-                content_offset_y=c.content_offset_y,
-                content_height=c.content_height,
-                mar_t=c.mar_t,
-                mar_b=c.mar_b,
-                mar_l=c.mar_l,
-                mar_r=c.mar_r,
-            )
-        )
+        moved = replace(c, y=y)
+        if max_bottom_y is not None and y + c.height > max_bottom_y:
+            shorten_turned(moved, max(rl.height, max_bottom_y - y))
+        new_cells.append(moved)
     return RowLayout(
         row=rl.row,
         row_idx=rl.row_idx,
@@ -1037,6 +1163,8 @@ def _row_can_mid_split(rl: RowLayout, g_end: int, cur_r: int) -> bool:
         return False
     # Only rows with multiple lines or blocks in at least one cell can split meaningfully.
     for cl in rl.cells:
+        if is_turned(cl.text_direction):
+            continue  # its lines run along the row, and stay on one page
         total_lines = 0
         for item in cl.block_layouts:
             if isinstance(item, ParagraphLayout):
@@ -1046,6 +1174,21 @@ def _row_can_mid_split(rl: RowLayout, g_end: int, cur_r: int) -> bool:
         if total_lines > 1:
             return True
     return False
+
+
+def _turned_length(cl: CellLayout) -> float:
+    """The height that the lines of a cell with turned text need, 0 for other cells (#1108)."""
+    if not is_turned(cl.text_direction):
+        return 0.0
+    ends = [0.0]
+    for item in cl.block_layouts:
+        if isinstance(item, ParagraphLayout):
+            for ln in item.lines:
+                start = 0.0 if ln.jc in ("center", "right") else ln.indent_left
+                ends.append(start + ln.width)
+        else:
+            ends.append(item.x + item.width)
+    return max(ends) + cl.mar_l + cl.mar_r
 
 
 def _split_row_for_height(
@@ -1066,8 +1209,19 @@ def _split_row_for_height(
     next_state: dict[int, tuple[int, int]] = {}
     built_cells: list[CellLayout] = []
     max_cell_h = 0.0
+    if start_cell_state is None:
+        # Turned text is not continued, so this part of the row has to be as tall as it is long.
+        longest = max((_turned_length(cl) for cl in rl.cells), default=0.0)
+        if longest > avail_height + 0.5 and not force_one_line:
+            return None, start_cell_state
+        max_cell_h = min(longest, avail_height)
 
     for cl in rl.cells:
+        if is_turned(cl.text_direction) and start_cell_state is None:
+            # Turned text stays on the page where its row begins.
+            next_state[cl.col_idx] = (-1, 0)
+            built_cells.append(replace(cl, y=y))
+            continue
         st = start_cell_state.get(cl.col_idx, (0, 0)) if start_cell_state is not None else (0, 0)
         if st == (-1, 0):
             next_state[cl.col_idx] = (-1, 0)
@@ -1093,6 +1247,7 @@ def _split_row_for_height(
                     mar_b=cl.mar_b,
                     mar_l=cl.mar_l,
                     mar_r=cl.mar_r,
+                    text_direction=cl.text_direction,
                 )
             )
             continue
@@ -1209,7 +1364,7 @@ def _split_row_for_height(
 
     slice_h = max(max_cell_h, 12.0)
     for bc in built_cells:
-        bc.height = slice_h
+        shorten_turned(bc, slice_h)
 
     return (
         RowLayout(
@@ -1425,7 +1580,7 @@ def split_table_for_page(
             rl = page_rows[idx]
             for cl in rl.cells:
                 if cl.y + cl.height > accum_h:
-                    cl.height = max(rl.height, accum_h - cl.y)
+                    shorten_turned(cl, max(rl.height, accum_h - cl.y))
 
     next_r = cur_r if (out_cell_state is not None or cur_r < num_rows) else None
     sliced = TableLayout(
@@ -1442,6 +1597,34 @@ def split_table_for_page(
     return sliced, next_r
 
 
+def turned_frames(tl: TableLayout, x: float, y: float) -> dict[int, TurnedFrame]:
+    """By paragraph id, the frames of the cells of a table at (``x``, ``y``) whose text runs
+    up or down the page (#1108)."""
+    out: dict[int, TurnedFrame] = {}
+    for rl in tl.rows:
+        for cl in rl.cells:
+            frame = turned_frame(cl, x, y)
+            if frame is not None:
+                out.update(dict.fromkeys(_paragraph_ids(cl.cell), frame))
+                continue
+            for item, item_top in zip(cl.block_layouts, cl.block_tops, strict=True):
+                if isinstance(item, TableLayout):
+                    left = x + cl.x + cl.mar_l + item.x
+                    top = y + cl.y + cl.content_offset_y + cl.mar_t + item_top
+                    out.update(turned_frames(item, left, top))
+    return out
+
+
+def _paragraph_ids(cell: Cell) -> Iterator[int]:
+    for block in cell.blocks:
+        if isinstance(block, Paragraph):
+            yield block.id
+        else:
+            for row in block.rows:
+                for inner in row.cells:
+                    yield from _paragraph_ids(inner)
+
+
 def iter_table_paragraphs(
     table_layout: TableLayout,
     origin_x: float,
@@ -1452,6 +1635,8 @@ def iter_table_paragraphs(
     Recurses into nested tables. ``top`` is the paragraph's first-line origin
     (after space-before) and ``inner_x`` the left edge of the cell's text box, both
     in the same coordinate space as ``origin_x`` / ``origin_y`` (the table's origin).
+    For a cell with turned text they are places in the cell lying on its side, which its
+    :func:`~atboffice.modules.writer.layout.cell_direction.turned_frame` puts on the page.
     """
     for para, playout, top, inner_x, _inner_w in iter_table_paragraph_cells(
         table_layout, origin_x, origin_y
@@ -1468,7 +1653,8 @@ def iter_table_paragraph_cells(
     for rl in table_layout.rows:
         for cl in rl.cells:
             inner_x = origin_x + cl.x + cl.mar_l
-            inner_w = max(0.0, cl.width - cl.mar_l - cl.mar_r)
+            length = cl.height if is_turned(cl.text_direction) else cl.width
+            inner_w = max(0.0, length - cl.mar_l - cl.mar_r)
             content_y = origin_y + cl.y + cl.content_offset_y + cl.mar_t
             if cl.block_indices is not None:
                 for item, item_top, b_idx in zip(cl.block_layouts, cl.block_tops, cl.block_indices):

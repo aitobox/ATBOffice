@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from atboffice.modules.writer.layout.cell_direction import is_turned
 from atboffice.modules.writer.layout.portions import PortionType, layout_paragraph
 from atboffice.modules.writer.models.document import Cell, Document, Table
 from atboffice.modules.writer.models.drawing import WrapMode
@@ -76,7 +77,7 @@ def _paragraph_widths(
     return narrow, max(narrow, wide)
 
 
-def _content_widths(
+def content_widths(
     doc: Document, cell: Cell, context: dict[str, Any] | None
 ) -> tuple[float, float]:
     """(narrowest, widest) text width ``cell`` can use: its longest word and longest line."""
@@ -94,6 +95,21 @@ def _content_widths(
     return narrow, wide
 
 
+def _lines_height(doc: Document, cell: Cell, context: dict[str, Any] | None) -> float:
+    """The width text that runs up or down takes, with every paragraph on one line (#1108)."""
+    return sum(
+        layout_paragraph(
+            p=block,
+            container_width=MAX_SIZE,
+            section_props=doc.sect,
+            doc=doc,
+            table_context=context,
+        ).height
+        for block in cell.blocks
+        if not isinstance(block, Table)
+    )
+
+
 def _column_needs(
     doc: Document, table: Table, context_of: CellContext | None
 ) -> tuple[list[float], list[float]]:
@@ -109,9 +125,11 @@ def _column_needs(
         if not len(cols):
             continue
         context = context_of(entry) if context_of is not None else None
-        for widths, need in zip(
-            (least, best), _content_widths(doc, entry.cell, context), strict=True
-        ):
+        if is_turned(entry.cell.tc_pr.text_direction):
+            needs = (_lines_height(doc, entry.cell, context),) * 2
+        else:
+            needs = content_widths(doc, entry.cell, context)
+        for widths, need in zip((least, best), needs, strict=True):
             lack = need + pad - sum(widths[c] for c in cols)
             if lack > 0:
                 for c in cols:

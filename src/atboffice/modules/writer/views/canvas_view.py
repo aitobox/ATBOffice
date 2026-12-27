@@ -83,6 +83,7 @@ from atboffice.modules.writer.views.caret_controller import (
     Selection,
 )
 from atboffice.modules.writer.views.float_reflow import FloatReflow
+from atboffice.modules.writer.views.table_caret import caret_frame
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.gc_pause import paused_gc
 
@@ -966,14 +967,27 @@ class WriterCanvasView(
         pt_y = self.px_to_pt(rel_y_px)
         return best_page, QPointF(pt_x, pt_y)
 
+    def caret_line(self, pos: DocPos) -> tuple[int, QPointF, QPointF]:
+        """The page of the caret at ``pos`` and the two ends of its line there, in points.
+
+        It stands upright, but lies in table cells whose text runs up or down (#1108).
+        """
+        page_idx, top, height = self.controller.pos_to_canvas(pos)
+        bottom = QPointF(top.x(), top.y() + height)
+        frame = caret_frame(self.controller, pos, page_idx)
+        if frame is None:
+            return page_idx, top, bottom
+        ends = (QPointF(*frame.to_page(p.x(), p.y())) for p in (top, bottom))
+        return page_idx, next(ends), next(ends)
+
     def scroll_to_caret(self) -> None:
         """Ensure caret is visible within the viewport."""
-        page_idx, pt_page, h_pt = self.controller.pos_to_canvas(self.controller.pos)
+        page_idx, start, end = self.caret_line(self.controller.pos)
         page_rect = self.page_rect_canvas(page_idx)
 
-        caret_canvas_x = page_rect.left() + self.pt_to_px(pt_page.x())
-        caret_canvas_y = page_rect.top() + self.pt_to_px(pt_page.y())
-        caret_canvas_h = self.pt_to_px(h_pt)
+        caret_canvas_x = page_rect.left() + self.pt_to_px(min(start.x(), end.x()))
+        caret_canvas_y = page_rect.top() + self.pt_to_px(min(start.y(), end.y()))
+        caret_canvas_h = self.pt_to_px(abs(end.y() - start.y()))
 
         vp_w = self.viewport().width()
         vp_h = self.viewport().height()

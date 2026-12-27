@@ -19,13 +19,14 @@ from PySide6.QtCore import QObject, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
 
 from atboffice.modules.writer.autocorrect import AutoCorrectEngine
+from atboffice.modules.writer.layout.cell_direction import TurnedFrame
 from atboffice.modules.writer.layout.pagination import (
     ColumnFrame,
     PageFragment,
     PaginationResult,
     paginate_document,
 )
-from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
+from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs, turned_frames
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
@@ -62,6 +63,7 @@ from atboffice.modules.writer.views.line_geometry import (
     layout_metrics_geometry,
 )
 from atboffice.modules.writer.views.table_caret import (
+    fragment_frames,
     in_floating_table,
     in_table,
     innermost_cell,
@@ -524,6 +526,10 @@ class CaretController(QObject):
             for line in frag.lines:
                 yield frag.paragraph, line, page.body_left + line.indent_left, top + line.top
 
+    def hf_frames(self, page: Any, hf: Any) -> dict[int, TurnedFrame]:
+        """The turned table cells of a page header or footer, by paragraph id."""
+        return fragment_frames(hf.fragments, page.body_left, hf.y)
+
     def note_story(self, pos: DocPos | None = None) -> Any | None:
         """The footnote story holding ``pos`` (default: the caret), else None (#519)."""
         inf = info(self.doc, (pos or self.pos).para_id)
@@ -577,13 +583,19 @@ class CaretController(QObject):
         return fallback
 
     def _lines_canvas_to_pos(
-        self, lines: Iterator[tuple[Paragraph, Any, float, float]], point_pt: QPointF
+        self,
+        lines: Iterator[tuple[Paragraph, Any, float, float]],
+        point_pt: QPointF,
+        frames: dict[int, TurnedFrame] | None = None,
     ) -> DocPos | None:
-        box = _closest_line(
-            [_LineBox(y, max(line.height, 14.0), x0, line, para) for para, line, x0, y in lines],
-            point_pt.x(),
-            point_pt.y(),
-        )
+        """The position under ``point_pt``; ``frames`` are those of the turned cells (#1108)."""
+        boxes = [_LineBox(y, max(line.height, 14.0), x0, line, para) for para, line, x0, y in lines]
+        if frames:
+            hit = next((f for f in frames.values() if f.holds(point_pt.x(), point_pt.y())), None)
+            boxes = [b for b in boxes if frames.get(b.para.id) == hit] or boxes
+            if hit is not None:
+                point_pt = QPointF(*hit.from_page(point_pt.x(), point_pt.y()))
+        box = _closest_line(boxes, point_pt.x(), point_pt.y())
         if box is None:
             return None
         if not box.line.portions:
@@ -833,7 +845,11 @@ class CaretController(QObject):
             and area.fragments
             and (point_pt.y() >= area.y or self.note_story() is not None)
         ):
-            found = self._lines_canvas_to_pos(self.footnote_lines(page), point_pt)
+            found = self._lines_canvas_to_pos(
+                self.footnote_lines(page),
+                point_pt,
+                fragment_frames(area.fragments, page.body_left, area.y),
+            )
             if found is not None:
                 return found
 
@@ -848,7 +864,9 @@ class CaretController(QObject):
             )
             hf = page.header if kind == "header" else page.footer
             if hf is not None and hf.story is not None:
-                found = self._lines_canvas_to_pos(self.hf_lines(page, hf), point_pt)
+                found = self._lines_canvas_to_pos(
+                    self.hf_lines(page, hf), point_pt, self.hf_frames(page, hf)
+                )
                 if found is not None:
                     self.hf_page = clamped_page
                     return found
@@ -930,6 +948,11 @@ class CaretController(QObject):
                 # closest line in it. Outside every cell all the lines count.
                 hit_cell = innermost_cell(tl, frag_x, frag_y, target_x, target_y)
                 cell_paras = paragraph_ids(hit_cell) if hit_cell is not None else set()
+                if hit_cell is not None:
+                    turned = turned_frames(tl, frag_x, frag_y)
+                    frame = next((turned[i] for i in cell_paras if i in turned), None)
+                    if frame is not None:
+                        target_x, target_y = frame.from_page(target_x, target_y)
                 table_lines: list[_LineBox] = []
                 for para, playout, p_top, cell_inner_x in iter_table_paragraphs(tl, frag_x, frag_y):
                     if cell_paras and para.id not in cell_paras:

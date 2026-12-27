@@ -27,6 +27,11 @@ from PySide6.QtGui import (
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml_painter import paint_blurred_path_effect
 from atboffice.modules.presentation.chart.painter import ChartPainter
+from atboffice.modules.writer.layout.cell_direction import (
+    TurnedFrame,
+    keeps_letters_upright,
+    turned_frame,
+)
 from atboffice.modules.writer.layout.pagination import (
     Page,
     PageFootnoteArea,
@@ -35,7 +40,11 @@ from atboffice.modules.writer.layout.pagination import (
 from atboffice.modules.writer.layout.portions import (
     PortionType,
 )
-from atboffice.modules.writer.layout.table_layout import TableLayout, iter_table_paragraphs
+from atboffice.modules.writer.layout.table_layout import (
+    TableLayout,
+    iter_table_paragraphs,
+    turned_frames,
+)
 from atboffice.modules.writer.layout.wrap import FloatBox
 from atboffice.modules.writer.models.document import (
     Paragraph,
@@ -65,6 +74,9 @@ HF_DIM_OPACITY = 0.5
 
 class CanvasObjectPaintMixin:
     """Paints pictures, charts, shapes, floating boxes, tables, comments, footnotes and headers."""
+
+    #: East Asian letters are drawn upright: the cell being painted has text that runs down.
+    _upright_cjk = False
 
     def _get_border_pen(self, bp: Any, zoom: float) -> QPen | None:
         """Resolve a QPen for a BorderProperties object under active zoom."""
@@ -574,9 +586,11 @@ class CanvasObjectPaintMixin:
                     elif frag.table_layout is not None:
                         tl = frag.table_layout
                         x0 = page.body_left + col.left + tl.x
+                        turned = turned_frames(tl, x0, frag_top)
                         for para, playout, p_top, _x in iter_table_paragraphs(tl, x0, frag_top):
                             first = playout.lines[0].top if playout.lines else 0.0
-                            out.append((para, p_top + first))
+                            frame = turned.get(para.id)
+                            out.append((para, p_top + first if frame is None else frame.y))
         return out
 
     def _paint_comments(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
@@ -822,6 +836,21 @@ class CanvasObjectPaintMixin:
                     check_spell=False,
                 )
 
+    def _turn_painter(self, painter: QPainter, origin: QPointF, frame: TurnedFrame) -> None:
+        """Turn ``painter`` so what is drawn in a lying cell lands in ``frame`` (#1108).
+
+        ``origin`` is where the page begins.
+        """
+        left = origin.x() + self.pt_to_px(frame.x)
+        top = origin.y() + self.pt_to_px(frame.y)
+        if frame.up:
+            painter.translate(left, top + self.pt_to_px(frame.height))
+            painter.rotate(-90.0)
+        else:
+            painter.translate(left + self.pt_to_px(frame.width), top)
+            painter.rotate(90.0)
+        painter.translate(-left, -top)
+
     def _paint_table_layout(
         self,
         painter: QPainter,
@@ -881,9 +910,16 @@ class CanvasObjectPaintMixin:
             cell_inner_x = frag_x + cl.x + mar_l
             content_y = frag_y + cl.y + cl.content_offset_y + mar_t
             clip_cell = getattr(rl.row.tr_pr, "h_rule", "auto") == "exact"
-            if clip_cell:
+            frame = turned_frame(cl, frag_x, frag_y)
+            if clip_cell or frame is not None:
                 painter.save()
                 painter.setClipRect(cell_rect, Qt.ClipOperation.IntersectClip)
+            if frame is not None:
+                self._turn_painter(painter, page_rect.topLeft(), frame)
+                # The cell lying on its side, for what is clipped to it.
+                cell_rect = QRectF(cell_rect.topLeft(), cell_rect.size().transposed())
+            was_upright = self._upright_cjk
+            self._upright_cjk = keeps_letters_upright(cl.text_direction)
 
             for item, item_top in zip(cl.block_layouts, cl.block_tops):
                 if isinstance(item, TableLayout):
@@ -907,7 +943,8 @@ class CanvasObjectPaintMixin:
                         check_spell=check_spell,
                     )
 
-            if clip_cell:
+            self._upright_cjk = was_upright
+            if clip_cell or frame is not None:
                 painter.restore()
 
         # Pass 3: Cell borders drawn on top of fills and text.
@@ -915,7 +952,7 @@ class CanvasObjectPaintMixin:
             bds = getattr(cl, "borders", {}) or {}
             has_explicit_borders = any(
                 getattr(b, "val", "none") not in ("none", "nil", "hidden", "", None)
-                for b in bds.values()
+                for b in (*bds.values(), *(b for seg in cl.side_borders for b in seg[2:]))
             )
             if has_explicit_borders:
                 top_p = self._get_border_pen(bds.get("top"), self._zoom)
@@ -932,20 +969,20 @@ class CanvasObjectPaintMixin:
                         QPointF(cell_rect.left(), cell_rect.bottom()),
                         QPointF(cell_rect.right(), cell_rect.bottom()),
                     )
-                left_p = self._get_border_pen(bds.get("left"), self._zoom)
-                if left_p:
-                    painter.setPen(left_p)
-                    painter.drawLine(
-                        QPointF(cell_rect.left(), cell_rect.top()),
-                        QPointF(cell_rect.left(), cell_rect.bottom()),
-                    )
-                right_p = self._get_border_pen(bds.get("right"), self._zoom)
-                if right_p:
-                    painter.setPen(right_p)
-                    painter.drawLine(
-                        QPointF(cell_rect.right(), cell_rect.top()),
-                        QPointF(cell_rect.right(), cell_rect.bottom()),
-                    )
+                # A merged cell may have other sides in each row it spans (#1109).
+                full = (0.0, cl.height, bds.get("left"), bds.get("right"))
+                for top, bottom, *sides in cl.side_borders or [full]:
+                    y1 = cell_rect.top() + self.pt_to_px(top)
+                    y2 = cell_rect.top() + self.pt_to_px(min(bottom, cl.height))
+                    if bottom >= cl.height:
+                        y2 = cell_rect.bottom()
+                    if y2 <= y1:
+                        continue
+                    for border, x in zip(sides, (cell_rect.left(), cell_rect.right()), strict=True):
+                        side_p = self._get_border_pen(border, self._zoom)
+                        if side_p:
+                            painter.setPen(side_p)
+                            painter.drawLine(QPointF(x, y1), QPointF(x, y2))
                 tl2br_p = self._get_border_pen(bds.get("tl2br"), self._zoom)
                 if tl2br_p:
                     painter.setPen(tl2br_p)
@@ -1030,7 +1067,10 @@ class CanvasObjectPaintMixin:
         hf_frame = self.controller.hf_frame(hf_story) if hf_story is not None else None
         if hf_frame is not None and hf_frame[0] == p_idx:
             self._paint_lines_selection(
-                painter, page_rect, self.controller.hf_lines(page, hf_frame[1])
+                painter,
+                page_rect,
+                self.controller.hf_lines(page, hf_frame[1]),
+                self.controller.hf_frames(page, hf_frame[1]),
             )
         owner = self.controller.drawing_owner()
         frame = self.controller.drawing_frame(owner) if owner is not None else None
@@ -1047,8 +1087,17 @@ class CanvasObjectPaintMixin:
         """Highlight the selected text inside the shape whose story is being edited."""
         self._paint_lines_selection(painter, page_rect, self.controller.drawing_lines(owner, fb))
 
-    def _paint_lines_selection(self, painter: QPainter, page_rect: QRectF, lines: Any) -> None:
-        """Highlight the selection over ``(paragraph, line, left, top)`` laid-out lines."""
+    def _paint_lines_selection(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        lines: Any,
+        frames: dict[int, TurnedFrame] | None = None,
+    ) -> None:
+        """Highlight the selection over ``(paragraph, line, left, top)`` laid-out lines.
+
+        ``frames`` are the turned table cells among them, by paragraph id.
+        """
         sel = self.controller.selection
         if sel.is_collapsed:
             return
@@ -1058,6 +1107,10 @@ class CanvasObjectPaintMixin:
         if not inf_s or not inf_e:
             return
         for para, line, x0, y in lines:
+            frame = (frames or {}).get(para.id)
+            if frame is not None:
+                painter.save()
+                self._turn_painter(painter, page_rect.topLeft(), frame)
             self._paint_para_selection_lines(
                 painter,
                 page_rect,
@@ -1071,6 +1124,8 @@ class CanvasObjectPaintMixin:
                 end.offset,
                 inf_s.get("story"),
             )
+            if frame is not None:
+                painter.restore()
 
 
 def stack_balloons(

@@ -14,8 +14,13 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from atboffice.modules.writer.layout.cell_direction import (
+    TurnedFrame,
+    is_turned,
+    turned_frame,
+)
 from atboffice.modules.writer.layout.portions import layout_paragraph
-from atboffice.modules.writer.layout.table_layout import CellLayout, TableLayout
+from atboffice.modules.writer.layout.table_layout import CellLayout, TableLayout, turned_frames
 from atboffice.modules.writer.models.document import Cell, Document, Paragraph, Table, info
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.table import cell_coords, table_map
@@ -62,13 +67,25 @@ def innermost_cell(tl: TableLayout, x: float, y: float, px: float, py: float) ->
             left, top = x + cl.x, y + cl.y
             if not (left <= px <= left + cl.width and top <= py <= top + cl.height):
                 continue
+            frame = turned_frame(cl, x, y)
+            in_x, in_y = (px, py) if frame is None else frame.from_page(px, py)
             for _para, item, ix, iy in _cell_items(cl, x, y):
                 if isinstance(item, TableLayout):
-                    inner = innermost_cell(item, ix, iy, px, py)
+                    inner = innermost_cell(item, ix, iy, in_x, in_y)
                     if inner is not None:
                         return inner
             return cl.cell
     return None
+
+
+def fragment_frames(fragments: Any, left: float, top: float) -> dict[int, TurnedFrame]:
+    """The :func:`turned_frames` of the tables among ``fragments``, laid out at a point."""
+    out: dict[int, TurnedFrame] = {}
+    for frag in fragments:
+        if frag.table_layout is not None:
+            tl = frag.table_layout
+            out.update(turned_frames(tl, left + tl.x, top + frag.top))
+    return out
 
 
 def paragraph_ids(cell: Cell) -> set[int]:
@@ -467,6 +484,40 @@ def in_floating_table(ctl: CaretController, pos: DocPos) -> bool:
 def line_edge(ctl: CaretController, page: int, y: float, end: bool) -> DocPos | None:
     """Home or End for the caret drawn on ``page`` at height ``y``; None outside the body."""
     return _Walker(ctl, 0.0, end).line_edge(ctl.pos, page, y, end)
+
+
+def caret_frame(ctl: CaretController, pos: DocPos, page_idx: int) -> TurnedFrame | None:
+    """The frame of the turned cell that holds ``pos``, drawn on ``page_idx``.
+
+    None for text that runs across the page. The caret moves through a turned cell as if it
+    lay on its side; the frame says where that is on the page (#1108).
+    """
+    inf = info(ctl.doc, pos.para_id)
+    if not (inf and inf["parents"]) or inf.get("owner") is not None:
+        return None
+    if not any(is_turned(parent["cell"].tc_pr.text_direction) for parent in inf["parents"]):
+        return None
+    pages = ctl.pagination.pages if ctl.pagination else []
+    if not 0 <= page_idx < len(pages):
+        return None
+    page = pages[page_idx]
+    if inf["story"] is ctl.doc.main:
+        areas = [
+            (col.fragments, page.body_left + col.left, page.body_top + col.top)
+            for region in page.regions
+            for col in region.columns
+        ]
+    else:
+        hf = ctl.hf_frame(inf["story"])
+        notes = page.footnote_area
+        areas = [(hf[1].fragments, page.body_left, hf[1].y)] if hf is not None else []
+        if hf is None and notes is not None:
+            areas = [(notes.fragments, page.body_left, notes.y)]
+    for fragments, left, top in areas:
+        frame = fragment_frames(fragments, left, top).get(pos.para_id)
+        if frame is not None:
+            return frame
+    return None
 
 
 def vertical_step(ctl: CaretController, page: int, y: float, x: float, down: bool) -> DocPos | None:

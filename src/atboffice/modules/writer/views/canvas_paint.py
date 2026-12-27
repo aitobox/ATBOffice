@@ -81,6 +81,7 @@ from atboffice.modules.writer.views.paragraph_frame import (
     paragraph_frame_ops,
     shadow_strips,
 )
+from atboffice.modules.writer.views.table_caret import caret_frame
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import (
     document_font_design,
@@ -153,6 +154,12 @@ class _QtRtlLine:
 
     def draw(self, painter: QPainter, pos: QPointF) -> None:
         self._line.draw(painter, pos)
+
+
+#: Han, kana and Hangul; the marks between them, such as brackets, turn with the line.
+_UPRIGHT_LETTER = re.compile(
+    "[\u2e80-\u2fdf\u3005-\u3007\u3041-\u3096\u30a1-\u30fa\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]"
+)
 
 
 class CanvasPaintMixin:
@@ -1187,6 +1194,21 @@ class CanvasPaintMixin:
                     painter.scale(h_scale, 1.0)
                     painter.drawText(QPointF(0.0, 0.0), po.text)
                     painter.restore()
+                elif self._upright_cjk and _UPRIGHT_LETTER.match(po.text):
+                    # Turned back about its middle, in a cell whose text runs down (#1108).
+                    painter.save()
+                    painter.translate(
+                        cur_px + adv_px / 2.0, po_base_px - (fm.ascent() - fm.descent()) / 2.0
+                    )
+                    painter.rotate(-90.0)
+                    painter.drawText(
+                        QPointF(
+                            -fm.horizontalAdvance(po.text) / 2.0,
+                            (fm.ascent() - fm.descent()) / 2.0,
+                        ),
+                        po.text,
+                    )
+                    painter.restore()
                 else:
                     painter.drawText(QPointF(cur_px, po_base_px), po.text)
                 if should_spell and not po.pieces and not isinstance(po.data, NoteRefItem):
@@ -1787,7 +1809,10 @@ class CanvasPaintMixin:
         order_e = inf_e["p"]._o if inf_e and "p" in inf_e else 0
         sel_story = inf_s.get("story") if inf_s else None
 
-        from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
+        from atboffice.modules.writer.layout.table_layout import (
+            iter_table_paragraphs,
+            turned_frames,
+        )
 
         for reg in page.regions:
             for col in reg.columns:
@@ -1797,9 +1822,14 @@ class CanvasPaintMixin:
                         if frag.table_layout is not None:
                             tl = frag.table_layout
                             frag_x = page.body_left + col.left + tl.x
+                            turned = turned_frames(tl, frag_x, frag_top)
                             for t_para, playout, p_top, cell_inner_x in iter_table_paragraphs(
                                 tl, frag_x, frag_top
                             ):
+                                frame = turned.get(t_para.id)
+                                if frame is not None:
+                                    painter.save()
+                                    self._turn_painter(painter, page_rect.topLeft(), frame)
                                 self._paint_para_selection_lines(
                                     painter,
                                     page_rect,
@@ -1813,6 +1843,8 @@ class CanvasPaintMixin:
                                     end.offset,
                                     sel_story,
                                 )
+                                if frame is not None:
+                                    painter.restore()
                         continue
                     self._paint_para_selection_lines(
                         painter,
@@ -1876,14 +1908,21 @@ class CanvasPaintMixin:
             except Exception:
                 continue
             page_rect = self.page_rect_canvas(page_idx)
+            frame = caret_frame(self.controller, DocPos(p.id, end), page_idx)
             x = page_rect.left() - scroll_x + self.pt_to_px(pt_page.x()) + 1
             y = page_rect.top() - scroll_y + self.pt_to_px(pt_page.y())
             h = max(6.0, self.pt_to_px(h_pt))
-            if y + h < 0 or y > vp_h:
+            if frame is None and (y + h < 0 or y > vp_h):
                 continue
             mark_font.setPixelSize(max(6, int(h * 0.8)))
             painter.setFont(mark_font)
+            if frame is not None:
+                painter.save()
+                origin = page_rect.topLeft() - QPointF(scroll_x, scroll_y)
+                self._turn_painter(painter, origin, frame)
             painter.drawText(QPointF(x, y + h * 0.8), "\u00b6")
+            if frame is not None:
+                painter.restore()
         painter.restore()
 
     def _paint_ime_preedit(self, painter: QPainter) -> None:
@@ -1905,6 +1944,9 @@ class CanvasPaintMixin:
         box_h = max(h, fm.height())
 
         painter.save()
+        frame = caret_frame(self.controller, self.controller.pos, page_idx)
+        if frame is not None:
+            self._turn_painter(painter, page_rect.topLeft() - QPointF(scroll_x, scroll_y), frame)
         painter.fillRect(QRectF(x, y, preedit_w + 2.0, box_h), COLOR_PAGE_PAPER)
         painter.setFont(font)
         painter.setPen(QColor(20, 20, 20))
@@ -1935,18 +1977,13 @@ class CanvasPaintMixin:
 
     def _paint_caret(self, painter: QPainter) -> None:
         """Render blinking caret at active position."""
-        page_idx, pt_page, h_pt = self.controller.pos_to_canvas(self.controller.pos)
+        page_idx, *ends = self.caret_line(self.controller.pos)
         page_rect = self.page_rect_canvas(page_idx)
-
-        scroll_x = self.horizontalScrollBar().value()
-        scroll_y = self.verticalScrollBar().value()
-
-        caret_vp_x = page_rect.left() - scroll_x + self.pt_to_px(pt_page.x())
-        caret_vp_y = page_rect.top() - scroll_y + self.pt_to_px(pt_page.y())
-        caret_vp_h = self.pt_to_px(h_pt)
+        origin = page_rect.topLeft() - QPointF(
+            self.horizontalScrollBar().value(), self.verticalScrollBar().value()
+        )
 
         painter.setPen(QPen(COLOR_CARET, 1.5))
         painter.drawLine(
-            QPointF(caret_vp_x, caret_vp_y),
-            QPointF(caret_vp_x, caret_vp_y + caret_vp_h),
+            *(origin + QPointF(self.pt_to_px(p.x()), self.pt_to_px(p.y())) for p in ends)
         )

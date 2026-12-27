@@ -735,7 +735,11 @@ class CanvasInputMixin:
             if hf is None or hf.story is None:
                 return False
         ctl.hf_page = page_idx
-        pos = ctl._lines_canvas_to_pos(ctl.hf_lines(page, hf), point_pt) if point_pt else None
+        pos = (
+            ctl._lines_canvas_to_pos(ctl.hf_lines(page, hf), point_pt, ctl.hf_frames(page, hf))
+            if point_pt
+            else None
+        )
         if pos is None:
             first = next((b for b in hf.story.blocks if isinstance(b, Paragraph)), None)
             if first is None:
@@ -1228,13 +1232,16 @@ class CanvasInputMixin:
 
     def _caret_viewport_rect(self) -> QRect:
         """Return caret (or IME preedit cursor) rect in viewport coordinates."""
-        page_idx, pt_page, h_pt = self.controller.pos_to_canvas(self.controller.pos)
+        page_idx, start, end = self.caret_line(self.controller.pos)
         page_rect = self.page_rect_canvas(page_idx)
         scroll_x = self.horizontalScrollBar().value()
         scroll_y = self.verticalScrollBar().value()
-        x = page_rect.left() - scroll_x + self.pt_to_px(pt_page.x())
-        y = page_rect.top() - scroll_y + self.pt_to_px(pt_page.y())
-        h = max(12.0, self.pt_to_px(h_pt))
+        x = page_rect.left() - scroll_x + self.pt_to_px(min(start.x(), end.x()))
+        y = page_rect.top() - scroll_y + self.pt_to_px(min(start.y(), end.y()))
+        if start.y() == end.y():  # the caret lies in a cell with turned text
+            width = max(12, int(round(self.pt_to_px(abs(end.x() - start.x())))))
+            return QRect(int(round(x)), int(round(y)), width, 2)
+        h = max(12.0, self.pt_to_px(end.y() - start.y()))
 
         preedit = getattr(self, "_ime_preedit", "")
         if preedit:
