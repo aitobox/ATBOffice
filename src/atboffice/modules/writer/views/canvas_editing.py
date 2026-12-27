@@ -57,6 +57,7 @@ from atboffice.modules.writer.models.revision import (
     reject_revision,
     toggle_tracking,
 )
+from atboffice.modules.writer.models.styles import resolve_p_props_readonly
 from atboffice.modules.writer.models.table import (
     cell_at,
     create_simple_table,
@@ -110,7 +111,8 @@ class CanvasEditingMixin:
         for p in self._get_selected_paragraphs():
             if p.p_pr is None:
                 p.p_pr = ParagraphProperties()
-            p.p_pr.jc = jc
+            if not p.p_pr.jc_explicit or resolve_p_props_readonly(self.doc, p).jc != jc:
+                p.p_pr.align(jc)
         self._on_formatting_applied()
 
     @_undoable("段落缩进")
@@ -464,6 +466,7 @@ class CanvasEditingMixin:
             if p.p_pr is not None:
                 p.p_pr.style = "Normal"
                 p.p_pr.jc = "left"
+                p.p_pr.jc_src = None
                 p.p_pr.num = None
             if p.r_pr is not None:
                 p.r_pr = RunProperties()

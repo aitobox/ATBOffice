@@ -1768,8 +1768,7 @@ class CanvasInputMixin:
         if p is None:
             return
         if "align" in props:
-            p.p_pr.jc = props["align"]
-            p.p_pr.jc_explicit = True
+            p.p_pr.align(props["align"])
         for key, attr in (
             ("ind_left", "left"),
             ("ind_right", "right"),

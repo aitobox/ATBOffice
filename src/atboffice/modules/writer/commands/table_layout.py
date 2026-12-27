@@ -243,8 +243,7 @@ def align_cells(session: DocumentSession, params: AlignCellsParams) -> dict[str,
             cell.tc_pr.v_align_explicit = True
             for block in cell.blocks:
                 if isinstance(block, Paragraph):
-                    block.p_pr.jc = params.horizontal
-                    block.p_pr.jc_explicit = True
+                    block.p_pr.align(params.horizontal)
 
     q.edit(mutate, "对齐方式")
     return {"cells": len(cells)}

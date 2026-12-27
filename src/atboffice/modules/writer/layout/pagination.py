@@ -1178,6 +1178,7 @@ def _p_pr_fp(p_pr: Any) -> Any:
         p_pr.style,
         p_pr.jc,
         p_pr.jc_explicit,
+        p_pr.jc_src,
         p_pr.keep_next,
         p_pr.keep_lines,
         p_pr.page_break_before,

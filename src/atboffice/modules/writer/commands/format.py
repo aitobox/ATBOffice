@@ -193,8 +193,7 @@ def apply_paragraph_format(p: Paragraph, params: ParagraphFormatParams) -> None:
         p.p_pr = ParagraphProperties()
     pp = p.p_pr
     if params.alignment is not None:
-        pp.jc = params.alignment
-        pp.jc_explicit = True
+        pp.align(params.alignment)
     if params.indent_left is not None:
         pp.ind.left = float(params.indent_left)
         pp.ind.left_explicit = True

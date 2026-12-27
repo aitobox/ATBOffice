@@ -18,6 +18,7 @@ from atboffice.modules.writer.models.properties import (
     RunProperties,
     SpacingProperties,
     TabStop,
+    jc_side,
 )
 
 
@@ -387,6 +388,7 @@ def _merge_p_props_into(
     if over.jc != "left" or over.jc_explicit:
         res.jc = over.jc
         res.jc_explicit = True
+        res.jc_src = over.jc_src
     if over.bidi is not None:
         res.bidi = over.bidi
     if over.adjust_right_ind is not None:
@@ -916,6 +918,16 @@ def _build_p_style_base(
     return base
 
 
+def _side_of_jc(p_pr: ParagraphProperties) -> str:
+    """The side merged properties align to, now that the direction is known (#1107)."""
+    if not p_pr.jc_explicit:
+        return "right" if p_pr.bidi else p_pr.jc
+    src = p_pr.jc_src
+    if src is None or src[0] != p_pr.jc:
+        return p_pr.jc
+    return jc_side(src[1], bool(p_pr.bidi)) or p_pr.jc
+
+
 def _resolve_p_props_impl(
     doc: Any,
     para: Any,
@@ -954,9 +966,7 @@ def _resolve_p_props_impl(
         and str(getattr(num, "id", "0")) not in ("0", "")
         and bool(getattr(doc, "numbering", None))
     )
-    needs_bidi_jc = bool(getattr(base, "bidi", False) and not getattr(base, "jc_explicit", False))
-
-    if readonly and from_cache and not has_direct and not has_num and not needs_bidi_jc:
+    if readonly and from_cache and not has_direct and not has_num and _side_of_jc(base) == base.jc:
         return base
 
     if from_cache:
@@ -969,8 +979,10 @@ def _resolve_p_props_impl(
     # Direct paragraph formatting
     if has_direct:
         _merge_p_props_into(base, direct)
-    if getattr(base, "bidi", False) and not getattr(base, "jc_explicit", False):
-        base.jc = "right"
+    side = _side_of_jc(base)
+    if side != base.jc:
+        base.jc = side
+        base.jc_src = None
     return base
 
 

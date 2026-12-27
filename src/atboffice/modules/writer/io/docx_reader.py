@@ -101,6 +101,7 @@ from atboffice.modules.writer.models.properties import (
     SpacingProperties,
     TableProperties,
     TabStop,
+    jc_side,
 )
 from atboffice.modules.writer.models.protection import PROTECTION
 from atboffice.modules.writer.models.styles import Style, builtin_styles
@@ -2787,8 +2788,8 @@ class DocxReader:
             elif tag in _KEPT_P_PR_TAGS:
                 kept = (*kept, _own_xml(child))
 
-        if bidi and raw_jc in ("start", "end"):
-            jc = "right" if raw_jc == "start" else "left"
+        if bidi and raw_jc is not None:
+            jc = jc_side(raw_jc, True) or jc
 
         p_pr = ParagraphProperties(
             style=style,
@@ -2813,7 +2814,7 @@ class DocxReader:
             shd=p_shd,
             adjust_right_ind=adjust_right_ind,
             jc_explicit=jc_explicit,
-            jc_src=(jc, raw_jc) if raw_jc is not None and (bidi or raw_jc != jc) else None,
+            jc_src=(jc, raw_jc) if raw_jc is not None else None,
             cnf=cnf,
             chg=chg,
         )
