@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Text in table cells can run up or down the page, with the caret, clicks and selection following it, and rows of empty cells are as low as in Word (#1108).
 - **Quire (word processor)**: Vertically merged cells show the borders of every row they span (#1109).
 - **Quire (word processor)**: A document that starts on an even page starts on page 2, without a blank page or swapped headers and footers later on (#1110).
+- **Quire, Ledger and Lectern**: Charts of Strict OOXML files show their own data instead of a sample chart (Epic #1111, #1112).
+- **Ledger (spreadsheets)**: Shapes and pictures turned by about 45 degrees or more keep their size, from the file, while they are turned and in the saved file. The handles of a turned object are at its own corners and sides (#1113).
+- **Ledger (spreadsheets)**: Colours some programs write with an alpha byte of 0 are no longer invisible, and "Shrink to fit" makes text smaller instead of cutting it off (#1114).
+- **Ledger (spreadsheets)**: Text that runs down is at the right edge of its cell unless aligned otherwise, and rotated text wraps and keeps its line breaks (#1115).
+- **Ledger (spreadsheets)**: The red mark of a comment is in the corner of a merged cell, any part of which shows the comment. Equations in shapes are drawn, and stay in the file when a drawing is changed (#1116).
 
 ## [1.6.0] - 2026-12-26
 

@@ -1,15 +1,15 @@
-# Epic #1105: Word vs. Quire, Round 11
+# Epic #1111: Excel vs. Ledger, Round 11
 
-**Branch:** `agent/epic-1105-word-craft-diff-r11` (base `main@75e88a4`)
+**Branch:** `agent/epic-1111-excel-craft-diff-r11` (base `main@6de874a`)
 
 One branch, one PR; issue-scoped commits. The audit reports the epic links to are not in the
 repository, so the issue bodies and their attachments are the specification. The paired
-`WINWORD.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
+`EXCEL.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1106 | colour of underlines | done |
-| 2 | #1107 | alignment of right-to-left paragraphs | done |
-| 3 | #1108 | table cells with text that runs up or down | done |
-| 4 | #1109 | borders of vertically merged cells | done |
-| 5 | #1110 | first section on an even page | done |
+| 1 | #1112 | charts of Strict OOXML workbooks | done |
+| 2 | #1113 | size of rotated objects anchored by two cells | done |
+| 3 | #1114 | `00RRGGBB` colours and shrink to fit | done |
+| 4 | #1115 | alignment and wrapping of rotated cell text | done |
+| 5 | #1116 | comment marks of merged cells, equations in shapes | done |
