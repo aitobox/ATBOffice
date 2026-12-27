@@ -87,8 +87,6 @@ class PageRuler(QWidget):
 
     def _span_of(self, r: int, c: int) -> tuple[int, int, int, int] | None:
         """:meth:`_active_span` for the page that holds the cell ``r, c``."""
-        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
-
         g = self.grid
         geo = g.geometry_mapper
         row_page = geo.rows.pages(max(r, geo.rows.starts[0]), max(r, geo.rows.starts[0]))
@@ -101,7 +99,7 @@ class PageRuler(QWidget):
             g.horizontalScrollBar().value(),
             g.verticalScrollBar().value(),
         )
-        m = get_print_setup(g.model).margins
+        m = g.page_layout_margins()
         if self.vertical:
             lo, hi, before, after = rect.top(), rect.bottom() + 1, m["top"], m["bottom"]
         else:

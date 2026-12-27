@@ -209,13 +209,14 @@ def _paint_header_footer(
                     theme_colors=theme_colors,
                 )
                 if setup.black_white:
-                    runs = [("".join(text for text, _ in runs), None)]
+                    runs = [run._replace(color=None) for run in runs]
                 draw_section(
                     painter,
                     rect.adjusted(0, 0, 0, more) if top else rect.adjusted(0, -more, 0, 0),
                     align,
                     runs,
                     QColor("#000000"),
+                    footer=not top,
                 )
     painter.restore()
 

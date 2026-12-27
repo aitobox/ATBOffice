@@ -422,6 +422,7 @@ def install_ledger_ribbon_commands(window: LedgerWindow) -> SideBySide:
         act.setMenu(save_and_send_menu(window))
     view = window.spreadsheet_view
     view.grid.view_mode_changed.connect(lambda *_: sync_ruler_action(window))
+    view.selection_changed.connect(lambda: sync_ruler_action(window))  # also on another sheet
     view.workbook_changed.connect(lambda *_: sync_background_action(window))
     view.workbook.active_sheet_changed.connect(lambda *_: sync_background_action(window))
     sync_ruler_action(window)

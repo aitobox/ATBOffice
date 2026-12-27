@@ -12,4 +12,4 @@ the attached screenshots.
 | 2 | #1151 | part names in another case | done |
 | 3 | #1152 | `c:idx` colours, axis number formats | done |
 | 4 | #1153 | row heights of formatted numbers | done |
-| 5 | #1154 | header and footer fonts, `showRuler`, `showWhiteSpace` | in progress |
+| 5 | #1154 | header and footer fonts, `showRuler`, `showWhiteSpace` | done |

@@ -195,9 +195,8 @@ class GridOverlayPaintMixin:
         self, rows: tuple[int, int], cols: tuple[int, int], scroll_x: int, scroll_y: int
     ) -> QRect:
         """Paper of the page holding ``rows`` x ``cols`` (end exclusive), margins included."""
-        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
-
-        m = get_print_setup(self.model).margins
+        m = self.page_layout_margins()
+        gutter = self.page_layout_gutter()
         geo = self.geometry_mapper
         left, right, top, bottom = (
             round(m[side] * 4 / 3) for side in ("left", "right", "top", "bottom")
@@ -206,9 +205,9 @@ class GridOverlayPaintMixin:
         y1, y2 = geo.row_pos(rows[0]), geo.row_end(rows[1] - 1)
         # The paper keeps its size when the cells do not fill it.
         if cols[1] < geo.max_cols:
-            x2 = max(x2, geo.col_pos(cols[1]) - left - right - self.PAGE_LAYOUT_GUTTER)
+            x2 = max(x2, geo.col_pos(cols[1]) - left - right - gutter)
         if rows[1] < geo.max_rows:
-            y2 = max(y2, geo.row_pos(rows[1]) - top - bottom - self.PAGE_LAYOUT_GUTTER)
+            y2 = max(y2, geo.row_pos(rows[1]) - top - bottom - gutter)
         return QRect(
             self.row_header_width + x1 - scroll_x - left,
             self.col_header_height + y1 - scroll_y - top,
@@ -340,11 +339,12 @@ class GridOverlayPaintMixin:
         painter.setClipRect(cell_clip)
         painter.fillRect(cell_clip, QColor(tokens.page_desk))
         painter.setPen(QPen(QColor(tokens.page_edge), 1))
-        blank = QColor(tokens.page_blank)
+        # Pages without margins form one sheet, which Excel shows white throughout.
+        white = QColor(Qt.GlobalColor.white)
+        blank = QColor(tokens.page_blank) if self.shows_white_space else white
         papers = [(r, blank) for r in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y)]
         papers += [
-            (rect, QColor(Qt.GlobalColor.white))
-            for rect, _n, _py, _px in self._page_layout_pages(scroll_x, scroll_y)
+            (rect, white) for rect, _n, _py, _px in self._page_layout_pages(scroll_x, scroll_y)
         ]
         for rect, color in papers:
             if rect.intersects(cell_clip):
@@ -365,7 +365,7 @@ class GridOverlayPaintMixin:
         setup = get_print_setup(self.model)
         theme = getattr(getattr(self, "workbook", None), "theme_colors", None)
         pages = self._page_layout_pages(scroll_x, scroll_y)
-        m = setup.margins
+        m = self.page_layout_margins()
         pt = 4 / 3
         font = with_glyph_fallbacks(QFont("Calibri"))
         font.setPointSizeF(11.0)
@@ -382,12 +382,12 @@ class GridOverlayPaintMixin:
         painter.setClipRect(cell_clip)
         painter.setFont(font)
         for rect, number, _py, _px in pages:
-            if not rect.intersects(cell_clip):
-                continue
+            if not self.shows_white_space or not rect.intersects(cell_clip):
+                continue  # a page without its margins has no room for header and footer
             inner = rect.adjusted(round(m["left"] * pt), 0, -round(m["right"] * pt), 0)
             header, footer = setup.header_footer_for(number)
-            top = rect.top() + round(m["header"] * pt)
-            bottom = rect.bottom() - round(m["footer"] * pt)
+            top = rect.top() + round(setup.margins["header"] * pt)
+            bottom = rect.bottom() - round(setup.margins["footer"] * pt)
             bands = (
                 (header, QRect(inner.left(), top, inner.width(), line_h), placeholders[0]),
                 (
@@ -413,7 +413,9 @@ class GridOverlayPaintMixin:
                         runs = header_footer.expand_runs(
                             section, number, len(pages), sheet_name, theme_colors=theme
                         )
-                        draw_section(painter, lines, align, runs, QColor(0, 0, 0))
+                        draw_section(
+                            painter, lines, align, runs, QColor(0, 0, 0), footer=band.top() != top
+                        )
         # A page with nothing on it asks for data where its first cell is (#990), in the
         # thin strokes Excel gives Chinese text beside a Latin default font (#1028).
         font.setPointSizeF(18.0)

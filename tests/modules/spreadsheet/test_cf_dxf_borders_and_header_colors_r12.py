@@ -143,22 +143,22 @@ def test_an_edit_elsewhere_leaves_formats_and_header_alone() -> None:
 def test_colour_codes_split_a_section_into_runs() -> None:
     theme = ["#FFFFFF", "#000000", "#EEEEEE", "#111111", "#B83D68", "#AC66BB"]
     section = 'a&K05+000b&&z&"Arial,Bold"&12 c&KFF0000&P/&N&K04+000'
-    assert expand_runs(section, 2, 9, theme_colors=theme) == [
+    runs = expand_runs(section, 2, 9, theme_colors=theme)
+    assert [(run.text, run.color) for run in runs] == [
         ("a", None),
-        ("b&z c", "#AC66BB"),
+        ("b&z", "#AC66BB"),
+        (" c", "#AC66BB"),  # in a font of its own (#1154)
         ("2/9", "#FF0000"),
     ]
-    joined = "".join(text for text, _ in expand_runs(section, 2, 9))
+    joined = "".join(run.text for run in runs)
     assert joined == expand(section, 2, 9)
 
 
 def test_tints_are_hundredths() -> None:
     theme = ["#FFFFFF", "#000000"]
-    assert expand_runs("&K01+050x", 1, 1, theme_colors=theme) in (
-        [("x", "#808080")],
-        [("x", "#7F7F7F")],
-    )
-    assert expand_runs("&K00-100x", 1, 1, theme_colors=theme) == [("x", "#000000")]
+    (half,) = expand_runs("&K01+050x", 1, 1, theme_colors=theme)
+    assert half.text == "x" and half.color in ("#808080", "#7F7F7F")
+    assert expand_runs("&K00-100x", 1, 1, theme_colors=theme)[0].color == "#000000"
     assert expand_runs("&K99+000x", 1, 1)[0][0] == "x"  # no such theme colour
 
 

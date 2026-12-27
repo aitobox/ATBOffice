@@ -581,6 +581,16 @@ class SheetViewState:
     # windowHeight>, in twips), or None when the file gives none.
     excel_window_pt: tuple[float, float] | None = None
 
+    @property
+    def show_ruler(self) -> bool:
+        """Whether Page Layout view shows the rulers (``showRuler``)."""
+        return self.source_attrs.get("showRuler") not in ("0", "false")
+
+    @property
+    def show_white_space(self) -> bool:
+        """Whether Page Layout view shows the page margins (``showWhiteSpace``)."""
+        return self.source_attrs.get("showWhiteSpace") not in ("0", "false")
+
     def active_cell_rc(self) -> tuple[int, int] | None:
         """Return the 0-based ``(row, col)`` of ``active_cell``, or None if unset/invalid."""
         p = parse_cell(self.active_cell) if self.active_cell else None
