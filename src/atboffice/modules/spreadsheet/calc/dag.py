@@ -1054,7 +1054,11 @@ class DependencyGraph:
             sh_name = getattr(sh, "name", "Sheet1")
             for (r, c), cell in list(getattr(sh, "cells", {}).items()):
                 formula = getattr(cell, "formula", None)
-                if not formula or _reads_other_workbook(cell):
+                if not formula:
+                    continue
+                if _reads_other_workbook(cell):
+                    if cell.value is None:
+                        cell.value = cell.cached_value
                     continue
                 try:
                     self.set_cell_formula(sh_name, r, c, formula)
@@ -1258,7 +1262,7 @@ class DependencyGraph:
             sh = workbook.get_sheet_by_name(sheet)
             cell = sh.get_cell(r, c) if sh is not None else None
             formula = getattr(cell, "formula", None)
-            if not formula:
+            if not formula or _reads_other_workbook(cell):
                 self.remove_cell(sheet, r, c)
                 continue
             try:
