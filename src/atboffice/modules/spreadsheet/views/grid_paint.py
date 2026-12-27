@@ -31,6 +31,7 @@ from PySide6.QtGui import (
 )
 
 from atboffice.drawing.dml_painter import build_gradient_brush
+from atboffice.drawing.locale_dates import display_format
 from atboffice.drawing.numfmt import FormatSegment, FormattedResult, format_value
 from atboffice.modules.spreadsheet.models.conditional_format import (
     RangeStats,
@@ -53,7 +54,6 @@ from atboffice.modules.spreadsheet.models.table_style import (
     table_style_at,
 )
 from atboffice.modules.spreadsheet.views.cf_icons import draw_icon, icon_size
-from atboffice.modules.spreadsheet.views.locale_dates import display_format
 from atboffice.utils.font_registry import worksheet_family
 
 if TYPE_CHECKING:

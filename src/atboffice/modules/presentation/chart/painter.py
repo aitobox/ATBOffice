@@ -22,6 +22,11 @@ from PySide6.QtGui import (
 from atboffice.drawing.dml_painter import build_gradient_brush
 from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
+from atboffice.modules.presentation.chart.date_labels import (
+    SIN_45,
+    draw_turned_dates,
+    turns_date_labels,
+)
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers import (
     draw_areas,
@@ -550,8 +555,16 @@ class ChartPainter:
             group_h = cat_fm.height() + 6.0  # one row per outer level of a multi-level axis
             bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
 
+            date_widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats or []]
+            turned = turns_date_labels(chart, date_widths, area.width() - left_margin)
+            if turned:  # the first label reaches out to the left
+                left_margin = max(left_margin, max(date_widths) * SIN_45)
             plot_rect = QRectF(
                 area.left() + left_margin,
+            if turned:
+                bottom_margin = min(
+                    (max(date_widths) + cat_fm.height()) * SIN_45 + 8.0, area.height() * 0.5
+                )
                 area.top(),
                 area.width() - left_margin,
                 area.height() - bottom_margin,
@@ -593,8 +606,11 @@ class ChartPainter:
             lbl_w = max(slot_w * step, max([*widths, 26.0]) if n_cats > 16 else 26.0)
             on_edges = line_on_edges(chart)
             for ci, cat in enumerate(chart.cats):
-                if ci % step != 0:
+                if turned or ci % step != 0:
                     continue
+            if turned:
+                painter.setPen(QPen(cat_lbl_col))
+                draw_turned_dates(painter, chart, plot_rect, cat_fm)
                 cx = plot_rect.left() + ci * slot_w
                 if on_edges:
                     cx = plot_rect.left() + ci * plot_rect.width() / max(1, n_cats - 1) - slot_w / 2

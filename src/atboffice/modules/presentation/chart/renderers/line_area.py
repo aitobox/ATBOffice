@@ -127,18 +127,26 @@ def draw_lines(
                 draw_label(painter, fmt, QPointF(pt.x(), pt.y() - 9), text)
 
 
+def _set_area_fill(painter: QPainter, s: SeriesData, col: QColor, outline: float) -> None:
+    """Brush and pen of an area; a see-through one has no outline, which would show."""
+    fill = QColor(col)
+    fill.setAlphaF(s.fill_alpha())
+    painter.setPen(QPen(col, outline) if fill.alphaF() >= 1.0 else QPen(Qt.PenStyle.NoPen))
+    painter.setBrush(QBrush(fill))
+
+
 def draw_areas(
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
     *,
-    solid: bool = False,
     inset: bool = False,
 ) -> None:
     """Render Standard, Stacked, and 100% Stacked Area charts.
 
-    In a combo chart areas are ``solid``, and ``inset`` where columns or lines have their
-    points: in the middle of each category instead of from edge to edge of the plot.
+    Areas are solid unless the file gives their fill an alpha. In a combo chart they are
+    ``inset`` where columns or lines have their points: in the middle of each category
+    instead of from edge to edge of the plot.
     """
     cats = chart.cats or [""]
     series = chart.series or []
@@ -194,9 +202,6 @@ def draw_areas(
         accum_y = [baseline_y] * n_cats
         for si, s in enumerate(series):
             col = get_series_color(s, si)
-            fill_col = QColor(col)
-            fill_col.setAlphaF(1.0 if solid else 0.75)
-
             new_y: list[float] = []
             for ci in range(n_cats):
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
@@ -213,17 +218,13 @@ def draw_areas(
                 path.lineTo(cat_x(ci), accum_y[ci])
             path.closeSubpath()
 
-            painter.setPen(QPen(col, 1.0))
-            painter.setBrush(QBrush(fill_col))
+            _set_area_fill(painter, s, col, 1.0)
             painter.drawPath(path)
 
             accum_y = new_y
     else:
         for si, s in enumerate(series):
             col = get_series_color(s, si)
-            fill_col = QColor(col)
-            fill_col.setAlphaF(1.0 if solid else 0.6)
-
             pts: list[QPointF] = []
             for ci in range(n_cats):
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
@@ -236,6 +237,5 @@ def draw_areas(
             path.lineTo(cat_x(n_cats - 1), baseline_y)
             path.closeSubpath()
 
-            painter.setPen(QPen(col, 1.5))
-            painter.setBrush(QBrush(fill_col))
+            _set_area_fill(painter, s, col, 1.5)
             painter.drawPath(path)

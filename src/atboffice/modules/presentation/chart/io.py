@@ -27,6 +27,7 @@ from atboffice.modules.presentation.chart.axis_xml import (
     axis_title_xml,
     x_axis_xml,
 )
+from atboffice.modules.presentation.chart.categories import read_categories
 from atboffice.modules.presentation.chart.combo_xml import (
     combo_plot_xml,
     group_kind,
@@ -220,7 +221,10 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         sp_pr = ""
         if s.color:
             hex_c = s.color.lstrip("#")
-            sp_pr = f'<c:spPr><a:solidFill><a:srgbClr val="{hex_c}"/></a:solidFill></c:spPr>'
+            clr = f'<a:srgbClr val="{hex_c}"/>'
+            if s.plot_kind().startswith("area") if kind == "combo" else kind.startswith("area"):
+                clr = _spec_color_xml(s.color, s.fill_alpha())
+            sp_pr = f"<c:spPr><a:solidFill>{clr}</a:solidFill></c:spPr>"
 
         if kind in ("pie", "doughnut") and s.expl:
             sp_pr += f'<c:explosion val="{round(s.expl)}"/>'
@@ -984,6 +988,7 @@ def parse_chart_xml(
     secondary: list[bool] = []
     shape_el = None
     cats: list[str] = []
+    dates = False
     cat_groups: list[list[tuple[int, str]]] = []
     series_list: list[SeriesData] = []
 
@@ -1064,13 +1069,10 @@ def parse_chart_xml(
                         except ValueError:
                             logger.debug("Ignoring malformed category level point", exc_info=True)
                     cat_groups.append(sorted(groups))
-                leaf_lvl = levels[0] if levels else None
-                cat_nodes = (
-                    leaf_lvl.findall("c:pt/c:v", ns)
-                    if leaf_lvl is not None
-                    else ser.findall(".//c:cat//c:pt//c:v", ns)
-                )
-                cats = [c.text or "" for c in cat_nodes]
+                if levels:
+                    cats = [v.text or "" for v in levels[0].findall("c:pt/c:v", ns)]
+                else:
+                    cats, dates = read_categories(ser, root, plot_elem, ns)
 
             # Values
             val_nodes = ser.findall(".//c:val//c:pt//c:v", ns)
@@ -1115,6 +1117,12 @@ def parse_chart_xml(
             d_lbls = ser.find("c:dLbls", ns)
             if d_lbls is None:
                 d_lbls = group.find("c:dLbls", ns)
+            fill_spec: dict[str, Any] | None = None
+            if (plot or kind).startswith("area") and ser_sp is not None:
+                # An area is solid unless its fill has an alpha of its own.
+                alpha = ser_sp.find("a:solidFill/*/a:alpha", ns)
+                if alpha is not None and (alpha.get("val") or "").isdigit():
+                    fill_spec = {"a": int(alpha.get("val", "100000")) / 100000}
             series_list.append(
                 SeriesData(
                     name=ser_name,
@@ -1122,6 +1130,7 @@ def parse_chart_xml(
                     color=col_hex,
                     xs=xs,
                     sizes=sizes,
+                    fill=fill_spec,
                     line=line_spec,
                     marker=marker_dict,
                     smooth=smooth,
@@ -1142,7 +1151,7 @@ def parse_chart_xml(
     # Major gridlines & axis/legend styling
     grid_y = bool(plot_elem.find(".//c:valAx//c:majorGridlines", ns) is not None)
     grid_x = False
-    ax_styles: dict[str, Any] = {}
+    ax_styles: dict[str, Any] = {"c": {"dates": True}} if dates else {}
     cat_ax_el = plot_elem.find("c:catAx", ns)
     if cat_ax_el is not None:
         orient = cat_ax_el.find("c:scaling/c:orientation", ns)

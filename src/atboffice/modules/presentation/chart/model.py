@@ -79,6 +79,11 @@ class SeriesData:
         "Pct", or "line"."""
         return self.plot or ("line" if self.secondary else "col")
 
+    def fill_alpha(self) -> float:
+        """Opacity the file gives the fill of an area series, 1.0 when it gives none."""
+        alpha = (self.fill or {}).get("a", 1.0)
+        return max(0.0, min(1.0, float(alpha))) if isinstance(alpha, (int, float)) else 1.0
+
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
             "name": self.name,
