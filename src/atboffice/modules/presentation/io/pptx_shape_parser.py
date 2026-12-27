@@ -185,6 +185,11 @@ def _normalize_smartart_layout(raw_id: str, get_layout_fn: Any) -> str:
     return raw_id
 
 
+#: Elements of ``p:nvPr`` that make a shape or picture a sound, and all that make it media.
+AUDIO_TAGS = ("audioFile", "audioCd", "wavAudioFile")
+MEDIA_TAGS = (*AUDIO_TAGS, "videoFile", "quickTimeFile")
+
+
 class PptxShapeParserMixin:
     """Reads shapes, pictures, frames, tables, groups, geometry, fills, lines and shadows."""
 
@@ -244,7 +249,12 @@ class PptxShapeParserMixin:
             )
         elif tag == "pic":
             return self._parse_pic_element(
-                elem, slide_path, rel_map, timing_map=timing_map, layout_info=layout_info
+                elem,
+                slide_path,
+                rel_map,
+                timing_map=timing_map,
+                layout_info=layout_info,
+                slide_clr_map_ovr=slide_clr_map_ovr,
             )
         elif tag == "graphicFrame":
             return self._parse_graphic_frame(
@@ -479,8 +489,12 @@ class PptxShapeParserMixin:
             clr_map_ovr=clr_map_ovr,
         )
 
-        shadow = self._parse_shadow(sp_pr)
-        glow = self._parse_glow(sp_pr)
+        shadow = self._parse_shadow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
+        glow = self._parse_glow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
         scene3d = self._parse_scene3d(
             sp_pr,
             theme_colors=theme_colors,
@@ -532,7 +546,8 @@ class PptxShapeParserMixin:
         if nv_pr is not None and rel_map is not None:
             for child in nv_pr:
                 ltag = _local_tag(child.tag)
-                if ltag in ("audioFile", "videoFile", "quickTimeFile", "audioCd"):
+                # A shape with an a:wavAudioFile stays a shape: as a picture it would lose its text.
+                if ltag in MEDIA_TAGS and ltag != "wavAudioFile":
                     m_rid = ""
                     for k, v in child.attrib.items():
                         if _local_tag(k) in ("link", "embed"):
@@ -553,7 +568,7 @@ class PptxShapeParserMixin:
                             if self.package.has_part(media_path)
                             else guess_media_content_type(media_path)
                         )
-                        is_aud = ltag in ("audioFile", "audioCd") or is_audio_extension(media_path)
+                        is_aud = ltag in AUDIO_TAGS or is_audio_extension(media_path)
                         pb = (timing_map or {}).get(shape_id, PlaybackSettings())
                         media_item = MediaItem(
                             media_type="audio" if is_aud else "video",
@@ -654,6 +669,7 @@ class PptxShapeParserMixin:
         rel_map: dict[str, Any],
         timing_map: dict[str, PlaybackSettings] | None = None,
         layout_info: LayoutInfo | None = None,
+        slide_clr_map_ovr: dict[str, str] | None = None,
     ) -> Shape:
         """Parse <p:pic> image or multimedia element."""
         nv_pic_pr = _get_child(elem, "nvPicPr")
@@ -725,14 +741,16 @@ class PptxShapeParserMixin:
             else:
                 poster_path = resolved_p
 
-        # 2. Check for media references in nvPr (videoFile, audioFile, quickTimeFile)
+        # 2. Check for media references in nvPr (MEDIA_TAGS)
         media_rel_id = ""
         media_tag_name = ""
+        embed_name = ""
         if nv_pr is not None:
             for child in nv_pr:
                 ltag = _local_tag(child.tag)
-                if ltag in ("videoFile", "audioFile", "quickTimeFile", "audioCd"):
+                if ltag in MEDIA_TAGS:
                     media_tag_name = ltag
+                    embed_name = _get_attr(child, "name", "") or ""
                     for k, v in child.attrib.items():
                         if _local_tag(k) in ("link", "embed"):
                             media_rel_id = v
@@ -776,7 +794,7 @@ class PptxShapeParserMixin:
                 else guess_media_content_type(resolved_m)
             )
             is_aud = (
-                media_tag_name in ("audioFile", "audioCd")
+                media_tag_name in AUDIO_TAGS
                 or is_audio_extension(resolved_m)
                 or m_rel.type == REL_AUDIO
             )
@@ -790,6 +808,7 @@ class PptxShapeParserMixin:
                 poster_bytes=poster_bytes,
                 playback=pb,
                 original_element=media_tag_name or "videoFile",
+                embed_name=embed_name,
             )
         elif poster_bytes:
             media_item = MediaItem(
@@ -804,8 +823,15 @@ class PptxShapeParserMixin:
             (t.line for t in templates if t.line and t.line.type != "none"), Line.none()
         )
         pic_line = self._parse_line(sp_pr, base_line=copy.deepcopy(inherited_line))
-        pic_shadow = self._parse_shadow(sp_pr)
-        pic_glow = self._parse_glow(sp_pr)
+        theme_colors, _fmt, clr_map, clr_map_ovr = self._resolve_theme_context(
+            layout_info, slide_clr_map_ovr
+        )
+        pic_shadow = self._parse_shadow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
+        pic_glow = self._parse_glow(
+            sp_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
         pic_geom, pic_adj, pic_custom = self._parse_geometry_with_adj(sp_pr)
         if placeholder is not None and not has_geometry(sp_pr):
             shaped = next((t for t in templates if t.geom), None)
@@ -955,7 +981,14 @@ class PptxShapeParserMixin:
                         from atboffice.modules.presentation.chart.io import parse_chart_xml
 
                         chart_bytes = self.package.read_part(chart_path)
+                        chart_rels = self.package.get_relationships(chart_path)
                         scheme = self._resolve_theme_context(layout_info, slide_clr_map_ovr)[0]
+                        # A theme override of the slide, then the chart's own over it
+                        for owner, rels in (
+                            (slide_path, rel_map.values()),
+                            (chart_path, chart_rels),
+                        ):
+                            scheme = self._overridden_scheme(owner, rels, scheme)
                         accents = (
                             [getattr(scheme, f"accent{i}") for i in range(1, 7)]
                             if scheme is not None
@@ -966,7 +999,6 @@ class PptxShapeParserMixin:
                         )
 
                         # Look for embedded workbook in chart rels
-                        chart_rels = self.package.get_relationships(chart_path)
                         for cr in chart_rels:
                             if (
                                 "spreadsheetml" in cr.type.lower()
@@ -2131,7 +2163,14 @@ class PptxShapeParserMixin:
 
         return res
 
-    def _parse_shadow(self, sp_pr: ET.Element | None) -> Shadow | None:
+    def _parse_shadow(
+        self,
+        sp_pr: ET.Element | None,
+        *,
+        theme_colors: ColorScheme | None = None,
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
+    ) -> Shadow | None:
         """Parse drop shadow from <a:effectLst>/<a:outerShdw>."""
         if sp_pr is None:
             return None
@@ -2146,7 +2185,7 @@ class PptxShapeParserMixin:
         dist = emu_to_pt(_get_attr(outer_shdw, "dist"), default=1.0)
         dir_raw = _get_attr(outer_shdw, "dir")
         angle = safe_float(dir_raw, 5400000.0) / 60000.0 if dir_raw is not None else 90.0
-        clr, alpha = self._extract_color_detail(outer_shdw)
+        clr, alpha = self._effect_color(outer_shdw, theme_colors, clr_map, clr_map_ovr)
         if not clr:
             clr = self._extract_color(outer_shdw) or "#000000"
         sx = safe_float(_get_attr(outer_shdw, "sx"), 100000.0) / 100000.0
@@ -2162,7 +2201,14 @@ class PptxShapeParserMixin:
             algn=_get_attr(outer_shdw, "algn") or "b",
         )
 
-    def _parse_glow(self, sp_pr: ET.Element | None) -> dict[str, Any] | None:
+    def _parse_glow(
+        self,
+        sp_pr: ET.Element | None,
+        *,
+        theme_colors: ColorScheme | None = None,
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
         """Parse <a:effectLst>/<a:glow>."""
         if sp_pr is None:
             return None
@@ -2173,7 +2219,7 @@ class PptxShapeParserMixin:
         if glow_el is None:
             return None
         rad = emu_to_pt(_get_attr(glow_el, "rad"), default=4.0)
-        clr, alpha = self._extract_color_detail(glow_el)
+        clr, alpha = self._effect_color(glow_el, theme_colors, clr_map, clr_map_ovr)
         if not clr:
             clr = self._extract_color(glow_el) or "#FFC000"
         return {"rad": rad, "color": clr, "alpha": alpha}

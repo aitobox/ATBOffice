@@ -169,8 +169,14 @@ PRESET_COLORS = {
 }
 
 
-def apply_color_mods(hex_color: str, mods: list[dict[str, Any]] | None) -> str:
-    """Apply DrawingML color transforms (lumMod, lumOff, tint, shade, etc.) to a hex color."""
+def apply_color_mods(
+    hex_color: str, mods: list[dict[str, Any]] | None, *, clamp_saturation: bool = True
+) -> str:
+    """Apply DrawingML color transforms (lumMod, lumOff, tint, shade, etc.) to a hex color.
+
+    PowerPoint lets ``satMod`` take a glow past full saturation and clips the channels
+    afterwards: FFC000 at 175% is FFF000. ``clamp_saturation`` off does the same.
+    """
     if not mods or not hex_color or not hex_color.startswith("#"):
         return hex_color
     hex_clean = hex_color.lstrip("#")
@@ -221,7 +227,7 @@ def apply_color_mods(hex_color: str, mods: list[dict[str, Any]] | None) -> str:
             elif name == "lum":
                 lum = max(0.0, min(1.0, v))
             elif name == "satMod":
-                s = max(0.0, min(1.0, s * v))
+                s = max(0.0, min(1.0, s * v) if clamp_saturation else s * v)
             elif name == "satOff":
                 s = max(0.0, min(1.0, s + v))
             elif name == "sat":

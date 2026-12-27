@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -243,6 +245,60 @@ class PptxThemeParserMixin:
             base = apply_color_mods(base, mods)
 
         return base, alpha
+
+    def _effect_color(
+        self,
+        effect: ET.Element,
+        theme_colors: ColorScheme | None,
+        clr_map: dict[str, str] | None,
+        clr_map_ovr: dict[str, str] | None,
+    ) -> tuple[str | None, float]:
+        """Colour and alpha of a shadow or glow.
+
+        A theme colour stays a slot with its transforms ("accent4|satMod=175000"), so the
+        saved file still follows the theme; any other colour is a hex string.
+        """
+        color, alpha = self._extract_color_detail(
+            effect, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
+        scheme = _get_child(effect, "schemeClr")
+        if scheme is None:
+            return color, alpha
+        slot, bar, mods = (self._extract_color(effect) or "").partition("|")
+        slot = (clr_map_ovr or {}).get(slot, slot)
+        slot = (clr_map or {}).get(slot, slot)
+        if any(_get_attr(m, "val") is None for m in scheme) or not hasattr(
+            ColorScheme, COLOR_SLOT_MAP.get(slot, slot)
+        ):
+            return color, alpha  # a transform without a value (a:gray) does not fit the slot form
+        return f"{slot}{bar}{mods}", alpha
+
+    def _overridden_scheme(
+        self, owner: str, rels: Iterable[Any], base: ColorScheme | None
+    ) -> ColorScheme | None:
+        """``base`` with the colours of the theme override that ``owner`` links to, if any."""
+        for rel in rels:
+            if rel.is_external or not rel.type.endswith("/themeOverride"):
+                continue
+            part = _resolve_path(owner, rel.target)
+            if not self.package.has_part(part):
+                continue
+            try:
+                scheme = _get_child(ET.fromstring(self.package.read_part(part)), "clrScheme")
+            except ET.ParseError:
+                logger.warning("Could not read the theme override %s", part, exc_info=True)
+                continue
+            if scheme is None:
+                continue
+            given = {_local_tag(slot.tag) for slot in scheme}
+            own = self._parse_color_scheme(scheme)
+            if base is None:
+                return own
+            return replace(
+                base,
+                **{f.name: getattr(own, f.name) for f in fields(ColorScheme) if f.name in given},
+            )
+        return base
 
     def _extract_color(self, parent: ET.Element | None) -> str | None:
         """Extract hex color string or theme color slot token from XML element."""

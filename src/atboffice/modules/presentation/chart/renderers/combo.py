@@ -126,9 +126,7 @@ def draw_combo(
                 if joined != (part is secondary, kind):
                     sub.drop_lines = sub.high_low_lines = sub.up_down_bars = False
                 if family == "area":
-                    draw_areas(
-                        painter, sub, plot_rect, solid=True, inset=not part.ax["v"]["midCat"]
-                    )
+                    draw_areas(painter, sub, plot_rect, inset=not part.ax["v"]["midCat"])
                 elif family == "col":
                     draw_columns(painter, sub, plot_rect, dep)
                 else:

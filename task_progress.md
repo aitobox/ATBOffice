@@ -1,16 +1,15 @@
-# Epic #1087: Word vs. Quire, Round 10
+# Epic #1098: PowerPoint vs. Lectern, Round 11
 
-**Branch:** `agent/epic-1087-word-craft-diff-r10` (base `main@39e3534`)
+**Branch:** `agent/epic-1098-powerpoint-craft-diff-r11` (base `main@96ce21e`)
 
 One branch, one PR; issue-scoped commits. The audit reports the epic links to are not in the
 repository, so the issue bodies and their attachments are the specification. The paired
-`WINWORD.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
+`POWERPNT.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1088 | right-to-left tables (`w:bidiVisual`) | done |
-| 2 | #1089 | note mark formats, marks before note text | done |
-| 3 | #1090 | lines between columns | done |
-| 4 | #1091 | shadows of paragraph boxes | done |
-| 5 | #1092 | Wingdings faces and hand | done |
-| 6 | #1093 | tiled "from center" page backgrounds | done |
+| 1 | #1099 | embedded WAV sounds (`a:wavAudioFile`) | done |
+| 2 | #1100 | theme colours of glows and shadows | done |
+| 3 | #1101 | theme overrides of charts | done |
+| 4 | #1102 | formatted categories, solid areas | done |
+| 5 | #1103 | radar charts | done |

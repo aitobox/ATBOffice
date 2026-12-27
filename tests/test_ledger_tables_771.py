@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QLocale
 
+from atboffice.drawing import locale_dates
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.models.color_utils import DEFAULT_THEME_COLORS
 from atboffice.modules.spreadsheet.models.pivot_view import (
@@ -31,7 +32,6 @@ from atboffice.modules.spreadsheet.models.table_style import (
     custom_table_style,
     table_style_at,
 )
-from atboffice.modules.spreadsheet.views import locale_dates
 
 CORPUS = Path("tests/docs/excel/xlsx")
 ACCENT1 = DEFAULT_THEME_COLORS[4]

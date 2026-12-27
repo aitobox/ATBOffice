@@ -97,7 +97,8 @@ class MediaItem:
     poster_path: str | None = None  # e.g. "ppt/media/image1.png"
     poster_bytes: bytes | None = None
     playback: PlaybackSettings = field(default_factory=PlaybackSettings)
-    original_element: str = "videoFile"  # "videoFile", "audioFile", "p14:media"
+    original_element: str = "videoFile"  # "videoFile", "audioFile", "wavAudioFile", "p14:media"
+    embed_name: str = ""  # the name an ``a:wavAudioFile`` gives its sound
 
     def __post_init__(self) -> None:
         if not self.content_type and self.media_path:
@@ -113,6 +114,15 @@ class MediaItem:
     @property
     def is_audio(self) -> bool:
         return self.media_type == "audio"
+
+    @property
+    def is_embedded_wav(self) -> bool:
+        """Whether the sound is saved as ``a:wavAudioFile``, as it was loaded."""
+        return (
+            self.is_audio
+            and self.original_element == "wavAudioFile"
+            and self.extension in ("wav", "wave")
+        )
 
     @property
     def extension(self) -> str:
@@ -134,6 +144,8 @@ class MediaItem:
         }
         if self.poster_path:
             d["posterPath"] = self.poster_path
+        if self.embed_name:
+            d["embedName"] = self.embed_name
         return d
 
     @classmethod
@@ -153,4 +165,5 @@ class MediaItem:
             poster_path=poster_path,
             playback=playback,
             original_element=orig_el,
+            embed_name=str(data.get("embedName", "") or ""),
         )

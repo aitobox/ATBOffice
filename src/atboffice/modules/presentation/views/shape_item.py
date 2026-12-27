@@ -52,7 +52,11 @@ from atboffice.drawing.scene3d import (
     paint_extrusion_walls,
     scene3d_transform,
 )
-from atboffice.modules.presentation.models.designs import contrast_ratio
+from atboffice.modules.presentation.models.designs import (
+    apply_color_mods,
+    contrast_ratio,
+    split_color_token,
+)
 from atboffice.modules.presentation.models.layouts import PROMPTS
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
@@ -713,7 +717,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             if shadow:
                 sh_dist = shadow.dist
                 sh_ang = math.radians(shadow.angle)
-                sh_col = self._resolve_color(shadow.color)
+                sh_col = self._effect_color(shadow.color)
                 sh_col.setAlphaF(max(0.0, min(1.0, float(shadow.alpha))))
                 paint_blurred_path_effect(
                     painter,
@@ -728,7 +732,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             glow = getattr(self.model, "glow", None)
             if isinstance(glow, dict):
                 g_rad = float(glow.get("rad", 4.0) or 4.0)
-                g_col = self._resolve_color(str(glow.get("color", "#FFC000")))
+                g_col = self._effect_color(str(glow.get("color", "#FFC000")))
                 g_col.setAlphaF(max(0.0, min(1.0, float(glow.get("alpha", 0.6)))))
                 paint_blurred_path_effect(
                     painter,
@@ -1006,6 +1010,14 @@ class ShapeGraphicsItem(QGraphicsObject):
             return None
         key = getattr(getattr(scene, "slide", None), "design_id", "")
         return designs.get(key) or next(iter(designs.values()))
+
+    def _effect_color(self, color: str) -> QColor:
+        """Colour of a shadow or glow, its transforms applied as PowerPoint does."""
+        slot, mods = split_color_token(color)
+        if not mods:
+            return self._resolve_color(color)
+        base = self._resolve_color(slot).name()
+        return QColor(apply_color_mods(base, mods, clamp_saturation=False))
 
     def _resolve_color(self, color_name: str | None) -> QColor:
         """Resolve color names or hex strings to QColor."""
@@ -1970,7 +1982,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                     )
                     sh_dist = kid_shadow.dist
                     sh_ang = math.radians(kid_shadow.angle)
-                    sh_col = self._resolve_color(kid_shadow.color)
+                    sh_col = self._effect_color(kid_shadow.color)
                     sh_col.setAlphaF(max(0.0, min(1.0, float(kid_shadow.alpha))))
                     eff_lw = max(
                         1.0, float(getattr(getattr(kid, "line", None), "width", 1.0) or 1.0)

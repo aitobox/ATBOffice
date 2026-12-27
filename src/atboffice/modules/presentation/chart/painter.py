@@ -22,6 +22,12 @@ from PySide6.QtGui import (
 from atboffice.drawing.dml_painter import build_gradient_brush
 from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
+from atboffice.modules.presentation.chart.date_labels import (
+    SIN_45,
+    draw_turned_dates,
+    turned_height,
+    turns_date_labels,
+)
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers import (
     draw_areas,
@@ -56,6 +62,7 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_surface,
 )
 from atboffice.modules.presentation.chart.renderers.line_area import line_marker, line_on_edges
+from atboffice.modules.presentation.chart.renderers.radar import radar_marker
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
     Projection,
@@ -273,6 +280,8 @@ class ChartPainter:
                     chart.kind == "combo" and s.plot_kind() == "line"
                 ):
                     legend_items.append((s_name, col, LINE_KEY + line_marker(chart, s)))
+                elif chart.kind in ("radar", "radarMarkers"):
+                    legend_items.append((s_name, col, LINE_KEY + radar_marker(chart, s)))
                 elif chart.kind == "scatter":
                     # A scatter legend shows the series' marker, as PowerPoint does.
                     legend_items.append((s_name, col, scatter_marker(s, si)))
@@ -361,7 +370,8 @@ class ChartPainter:
         elif kind in ("scatter", "bubble"):
             draw_scatter_bubble(painter, chart, plot_rect)
         elif kind in ("radar", "radarFilled", "radarMarkers"):
-            draw_radar(painter, chart, plot_rect)
+            dark = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
+            draw_radar(painter, chart, plot_rect, dark=dark)
         elif kind == "stock":
             draw_stock(painter, chart, plot_rect)
         elif kind == "surface":
@@ -547,8 +557,16 @@ class ChartPainter:
             # Measure left value label width
             max_lbl_w = max([fm.horizontalAdvance(format_val(t)) for t in ticks] + [24.0])
             left_margin = max_lbl_w + 6.0
+            date_widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats or []]
+            turned = turns_date_labels(
+                chart, date_widths, cat_fm, area.width() - left_margin, area.height()
+            )
+            if turned:  # the first label reaches out to the left
+                left_margin = max(left_margin, max(date_widths) * SIN_45)
             group_h = cat_fm.height() + 6.0  # one row per outer level of a multi-level axis
             bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
+            if turned:
+                bottom_margin = turned_height(date_widths, cat_fm)
 
             plot_rect = QRectF(
                 area.left() + left_margin,
@@ -592,8 +610,11 @@ class ChartPainter:
             step = _label_step(widths, slot_w) if n_cats > 16 else 1
             lbl_w = max(slot_w * step, max([*widths, 26.0]) if n_cats > 16 else 26.0)
             on_edges = line_on_edges(chart)
+            if turned:
+                painter.setPen(QPen(cat_lbl_col))
+                draw_turned_dates(painter, chart, plot_rect, cat_fm)
             for ci, cat in enumerate(chart.cats):
-                if ci % step != 0:
+                if turned or ci % step != 0:
                     continue
                 cx = plot_rect.left() + ci * slot_w
                 if on_edges:
