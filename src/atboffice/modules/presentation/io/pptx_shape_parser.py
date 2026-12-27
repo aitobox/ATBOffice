@@ -701,11 +701,14 @@ class PptxShapeParserMixin:
         pic_brightness = 0.0
         pic_contrast = 0.0
         pic_color_mode = "auto"
+        pic_bilevel_thresh = 0.5
         if blip is not None:
             if _get_child(blip, "grayscl") is not None:
                 pic_color_mode = "gray"
             elif _get_child(blip, "biLevel") is not None:
                 pic_color_mode = "bw"
+                thresh = safe_float(_get_attr(_get_child(blip, "biLevel"), "thresh"), 50000.0)
+                pic_bilevel_thresh = max(0.0, min(1.0, thresh / 100000.0))
             lum_el = _get_child(blip, "lum")
             if lum_el is not None:
                 b_raw = _get_attr(lum_el, "bright")
@@ -881,6 +884,7 @@ class PptxShapeParserMixin:
             brightness=pic_brightness,
             contrast=pic_contrast,
             color_mode=pic_color_mode,
+            bilevel_thresh=pic_bilevel_thresh,
             wordart=wordart_spec,
             placeholder=placeholder,
         )
@@ -1160,6 +1164,11 @@ class PptxShapeParserMixin:
                                 LoadWarning(scope="smartart", location=lo_path, message=str(exc))
                             )
 
+            from atboffice.modules.presentation.smartart.data_model import (
+                TREE_LAYOUTS,
+                outline_texts,
+                outline_tree,
+            )
             from atboffice.modules.presentation.smartart.engine import relayout
             from atboffice.modules.presentation.smartart.layouts import get_layout
 
@@ -1206,7 +1215,12 @@ class PptxShapeParserMixin:
                             )
                             dsp_kids = []
 
-            sa_items = [{"text": t} for t in diag_texts] if diag_texts else [{"text": "SmartArt"}]
+            sa_items: list[dict[str, Any]] = [{"text": t} for t in diag_texts]
+            if diag_layout in TREE_LAYOUTS and dm_xml_root is not None:
+                tree = outline_tree(dm_xml_root)
+                if outline_texts(tree):
+                    sa_items, diag_texts = tree, outline_texts(tree)
+            sa_items = sa_items or [{"text": "SmartArt"}]
             sa_obj: dict[str, Any] = {
                 "layout": diag_layout,
                 "items": sa_items,

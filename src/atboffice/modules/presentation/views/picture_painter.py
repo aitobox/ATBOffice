@@ -158,7 +158,7 @@ def shrunk_for(painter: QPainter, picture: QImage | QPixmap, target: QRectF) -> 
 
 
 _TRANSPARENT_CACHE: dict[tuple[int, str], QPixmap] = {}
-_ADJUSTED_CACHE: dict[tuple[int, float, float, str], QImage] = {}
+_ADJUSTED_CACHE: dict[tuple[int, float, float, str, float], QImage] = {}
 
 
 def apply_picture_adjustments(picture: QImage | QPixmap, shape: Shape) -> QImage | QPixmap:
@@ -173,7 +173,8 @@ def apply_picture_adjustments(picture: QImage | QPixmap, shape: Shape) -> QImage
     if abs(bright) < 1e-4 and abs(contrast) < 1e-4 and mode in ("auto", ""):
         return picture
 
-    key = (picture.cacheKey(), round(bright, 3), round(contrast, 3), mode)
+    thresh = float(getattr(shape, "bilevel_thresh", 0.5)) if mode == "bw" else 0.5
+    key = (picture.cacheKey(), round(bright, 3), round(contrast, 3), mode, thresh)
     cached = _ADJUSTED_CACHE.get(key)
     if cached is not None:
         return cached
@@ -198,8 +199,9 @@ def apply_picture_adjustments(picture: QImage | QPixmap, shape: Shape) -> QImage
         g_ch = buf[1::4]
         r_ch = buf[2::4]
         if mode == "bw":
+            cutoff = thresh * 255000.0
             gray = bytes(
-                255 if (299 * r + 587 * g + 114 * b) >= 128000 else 0
+                255 if (299 * r + 587 * g + 114 * b) >= cutoff else 0
                 for b, g, r in zip(b_ch, g_ch, r_ch)
             )
         else:

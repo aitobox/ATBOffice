@@ -20,10 +20,8 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QFont,
-    QGradient,
     QGuiApplication,
     QKeyEvent,
-    QLinearGradient,
     QPainter,
     QPen,
     QTextBlockFormat,
@@ -79,6 +77,7 @@ from atboffice.modules.presentation.views.text_effects import (
 )
 from atboffice.modules.presentation.views.text_picture_brush import (
     media_of,
+    text_gradient_brush,
     text_picture_brush,
 )
 from atboffice.modules.presentation.views.text_spacing import (
@@ -132,6 +131,7 @@ PROP_TEXT_OUTLINE = QTextFormat.Property.UserProperty + 40
 PROP_TEXT_EFFECTS = QTextFormat.Property.UserProperty + 44  # 41-43: text_underline
 PROP_BULLET_SOURCE = QTextFormat.Property.UserProperty + 46  # 45: text_effects
 PROP_TEXT_FONT_INHERITED = QTextFormat.Property.UserProperty + 47
+PROP_TEXT_SIZE_INHERITED = QTextFormat.Property.UserProperty + 49
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 PROP_TEXT_BOLD_OFF = QTextFormat.Property.UserProperty + 48
 
@@ -734,17 +734,6 @@ def solve_norm_autofit_scale(
     return final_scale, final_red
 
 
-def _text_gradient_brush(grad: dict[str, Any], color_resolver: Any) -> QLinearGradient:
-    """Build a brush for a run gradient fill, spread over each run's own box."""
-    ang = math.radians(float(grad.get("ang", 0.0) or 0.0))
-    dx, dy = math.cos(ang) * 0.5, math.sin(ang) * 0.5
-    brush = QLinearGradient(0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy)
-    brush.setCoordinateMode(QGradient.CoordinateMode.ObjectBoundingMode)
-    for pos, clr in grad.get("stops", []):
-        brush.setColorAt(max(0.0, min(1.0, float(pos))), color_resolver(str(clr)))
-    return brush
-
-
 def _apply_run_cap_and_grad(
     char_fmt: QTextCharFormat,
     run: TextRun,
@@ -760,7 +749,7 @@ def _apply_run_cap_and_grad(
     if run.cap:
         char_fmt.setProperty(PROP_TEXT_CAP, str(run.cap))
     if run.grad and not run.link:
-        char_fmt.setForeground(picture_brush(run) or _text_gradient_brush(run.grad, color_resolver))
+        char_fmt.setForeground(picture_brush(run) or text_gradient_brush(run.grad, color_resolver))
         char_fmt.setProperty(PROP_TEXT_GRAD, json.dumps(run.grad))
     if run.outline:
         width = pt_to_scene_pt(float(run.outline.get("w", 0.75)) * font_scale)
@@ -1724,6 +1713,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_FONT_EA, str(run.font_ea))
                 if run.font_inherited:
                     char_fmt.setProperty(PROP_TEXT_FONT_INHERITED, str(run.font_inherited))
+                if run.size_inherited is not None:
+                    char_fmt.setProperty(PROP_TEXT_SIZE_INHERITED, float(run.size_inherited))
                 if run.field:
                     char_fmt.setProperty(PROP_TEXT_FIELD, str(run.field))
                 if run.link:
@@ -1981,6 +1972,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             outline=_outline_from_prop(cf),
                             effects=_effects_from_prop(cf),
                             font_inherited=cf.property(PROP_TEXT_FONT_INHERITED) or None,
+                            size_inherited=cf.property(PROP_TEXT_SIZE_INHERITED) or None,
                         )
                     )
                 it += 1
@@ -2008,6 +2000,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             rtl_col=rtl_col,
             prompt_run=prompt_run,
             no_autofit=orig_tb.no_autofit if orig_tb else False,
+            warp=orig_tb.warp if orig_tb else None,
+            warp_adj=dict(orig_tb.warp_adj) if orig_tb else {},
+            from_wordart=orig_tb.from_wordart if orig_tb else False,
         )
         if orig_tb is not None and getattr(orig_tb, "_is_placeholder", False):
             setattr(tb_out, "_is_placeholder", True)

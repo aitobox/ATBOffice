@@ -1,15 +1,15 @@
-# Epic #1111: Excel vs. Ledger, Round 11
+# Epic #1118: PowerPoint vs. Lectern, Round 12
 
-**Branch:** `agent/epic-1111-excel-craft-diff-r11` (base `main@6de874a`)
+**Branch:** `agent/epic-1118-powerpoint-craft-diff-r12` (base `main@e9f354b`)
 
 One branch, one PR; issue-scoped commits. The audit reports the epic links to are not in the
 repository, so the issue bodies and their attachments are the specification. The paired
-`EXCEL.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
+`POWERPNT.EXE` scenarios cannot run here; renders are compared with the attached screenshots.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1112 | charts of Strict OOXML workbooks | done |
-| 2 | #1113 | size of rotated objects anchored by two cells | done |
-| 3 | #1114 | `00RRGGBB` colours and shrink to fit | done |
-| 4 | #1115 | alignment and wrapping of rotated cell text | done |
-| 5 | #1116 | comment marks of merged cells, equations in shapes | done |
+| 1 | #1119 | `fromWordArt` text, concentric arcs, gradient and outline | done |
+| 2 | #1120 | threshold of black and white pictures | done |
+| 3 | #1121 | levels, assistants and lines of organization charts | done |
+| 4 | #1122 | soft edges of shapes | done |
+| 5 | #1123 | width of glows | done |

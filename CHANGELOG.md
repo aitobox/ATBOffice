@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Colours some programs write with an alpha byte of 0 are no longer invisible, and "Shrink to fit" makes text smaller instead of cutting it off (#1114).
 - **Ledger (spreadsheets)**: Text that runs down is at the right edge of its cell unless aligned otherwise, and rotated text wraps and keeps its line breaks (#1115).
 - **Ledger (spreadsheets)**: The red mark of a comment is in the corner of a merged cell, any part of which shows the comment. Equations in shapes are drawn, and stay in the file when a drawing is changed (#1116).
+- **Lectern (presentations)**: WordArt sized to its shape keeps that size when saved instead of shrinking to 18 points, and arched text shows each line on its own arc, with its gradient and outline. Editing the text of such a shape no longer removes its "Transform" effect (Epic #1118, #1119).
+- **Lectern (presentations)**: Black and white pictures use and keep the threshold of the file; it was always 50% (#1120).
+- **Lectern (presentations)**: SmartArt organization charts show their levels and assistants as in PowerPoint, and the connector lines of SmartArt diagrams are drawn (#1121).
+- **Lectern (presentations)**: Shapes with soft edges fade out towards their edges (#1122).
+- **Lectern (presentations)**: Glows are as wide as in PowerPoint; they used to spread about three times as far (#1123).
 
 ## [1.6.0] - 2026-12-26
 

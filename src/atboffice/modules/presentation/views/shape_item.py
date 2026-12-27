@@ -39,7 +39,14 @@ from atboffice.drawing.dml_painter import (
     paint_dml_arrow_heads,
     stroke_dml_path,
 )
-from atboffice.drawing.effect_painter import Reflection, paint_reflection, reflection_of
+from atboffice.drawing.effect_painter import (
+    Reflection,
+    paint_glow,
+    paint_reflection,
+    paint_soft_edge_shape,
+    reflection_of,
+    soft_edge_of,
+)
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.drawing.preset_geometries.action_buttons import (
     ACTION_BUTTON_GEOMETRIES,
@@ -734,15 +741,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 g_rad = float(glow.get("rad", 4.0) or 4.0)
                 g_col = self._effect_color(str(glow.get("color", "#FFC000")))
                 g_col.setAlphaF(max(0.0, min(1.0, float(glow.get("alpha", 0.6)))))
-                paint_blurred_path_effect(
-                    painter,
-                    sh_path,
-                    g_col,
-                    g_rad,
-                    is_open=is_open,
-                    pen_width_px=eff_lw,
-                    expand_px=max(1.0, g_rad * 0.5),
-                )
+                paint_glow(painter, sh_path, g_col, g_rad, is_open=is_open, line_width=eff_lw)
 
         # 2. Main shape path
         path = geom_xf.map(
@@ -771,7 +770,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                         fill_obj = dataclasses.replace(fill_obj, color=lit.name())
             line_obj = getattr(self.model, "line", None)
             line_pen = self._build_line_pen(line_obj)
-            self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen)
+            self._paint_soft_body(painter, path, w, h, fill_obj, line_pen, self.model)
             if self.model.geom in ACTION_BUTTON_GEOMETRIES:
                 self._paint_action_button_icon(painter, w, h, geom_xf, fill_obj, line_pen)
             if (
@@ -789,7 +788,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         if reflection is not None and has_visible_body and not empty_ph:
 
             def mirrored(canvas: QPainter) -> None:
-                self._paint_fill_and_line(canvas, path, w, h, fill_obj, line_pen)
+                self._paint_soft_body(canvas, path, w, h, fill_obj, line_pen, self.model)
                 if line_obj is not None and (line_obj.head or line_obj.tail):
                     self._paint_line_ends(canvas, path, line_obj, line_pen)
                 text = self.model.text
@@ -949,6 +948,32 @@ class ShapeGraphicsItem(QGraphicsObject):
             if line_pen.style() != Qt.PenStyle.NoPen:
                 painter.strokePath(mapped, line_pen)
         painter.restore()
+
+    def _paint_soft_body(
+        self,
+        painter: QPainter,
+        path: QPainterPath,
+        w: float,
+        h: float,
+        fill_obj: Any,
+        line_pen: QPen,
+        shape: Shape,
+    ) -> None:
+        """Fill and stroke ``path``, faded towards its edges when ``shape`` has a soft edge."""
+        radius = soft_edge_of(shape.effects)
+        is_open = shape.is_connector or shape.geom in OPEN_GEOMETRIES
+        # A line would vanish, and a solid's sides lie outside its outline.
+        if radius is None or is_open or getattr(shape, "scene3d", None):
+            self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen, shape)
+            return
+        width = line_pen.widthF() if line_pen.style() != Qt.PenStyle.NoPen else 0.0
+        paint_soft_edge_shape(
+            painter,
+            path,
+            radius,
+            lambda canvas: self._paint_fill_and_line(canvas, path, w, h, fill_obj, line_pen, shape),
+            width,
+        )
 
     def _paint_fill_and_line(
         self,
@@ -2006,9 +2031,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                     self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill)
                 line_obj = getattr(kid, "line", None)
                 line_pen = self._build_line_pen(line_obj)
-                self._paint_fill_and_line(
-                    painter, path, kw, kh, kid_fill, line_pen, shape_model=kid
-                )
+                self._paint_soft_body(painter, path, kw, kh, kid_fill, line_pen, kid)
                 if (
                     line_obj is not None
                     and line_obj.type != "none"
@@ -2027,9 +2050,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                         line_pen: QPen = line_pen,
                         size: tuple[float, float] = (kw, kh),
                     ) -> None:
-                        self._paint_fill_and_line(
-                            canvas, path, *size, kid_fill, line_pen, shape_model=kid
-                        )
+                        self._paint_soft_body(canvas, path, *size, kid_fill, line_pen, kid)
 
                     center = QPointF(kw / 2.0, kh / 2.0)
                     self._paint_reflection(

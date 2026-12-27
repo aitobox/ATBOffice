@@ -70,19 +70,25 @@ def data_xml(
                 it_id = str(it.get("id", f"n{i}"))
                 raw_text = it.get("text", "")
                 kids = it.get("kids")
+                asst = bool(it.get("asst"))
             else:
                 it_id = str(getattr(it, "id", f"n{i}"))
                 raw_text = getattr(it, "text", "")
                 kids = getattr(it, "kids", None)
+                asst = bool(getattr(it, "asst", False))
             m_id = make_guid(f"{key}:{it_id}")
             cx_id = make_guid(f"{key}:{it_id}:cxn")
             par_id = make_guid(f"{key}:{it_id}:par")
             sib_id = make_guid(f"{key}:{it_id}:sib")
             text = html.escape(str(raw_text))
+            paras = "".join(
+                f'<a:p><a:r><a:rPr lang="en-US" dirty="0"/><a:t>{line}</a:t></a:r></a:p>'
+                for line in text.split("\n")
+            )
+            kind = ' type="asst"' if asst else ""
 
             t_elem = (
-                f"<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:r>"
-                f'<a:rPr lang="en-US" dirty="0"/><a:t>{text}</a:t></a:r></a:p></dgm:t>'
+                f"<dgm:t><a:bodyPr/><a:lstStyle/>{paras}</dgm:t>"
                 if text
                 else (
                     "<dgm:t><a:bodyPr/><a:lstStyle/><a:p>"
@@ -91,7 +97,8 @@ def data_xml(
             )
 
             pts.append(
-                f'<dgm:pt modelId="{m_id}"><dgm:prSet phldrT="[Text]"/><dgm:spPr/>{t_elem}</dgm:pt>'
+                f'<dgm:pt modelId="{m_id}"{kind}><dgm:prSet phldrT="[Text]"/>'
+                f"<dgm:spPr/>{t_elem}</dgm:pt>"
             )
             pts.append(
                 f'<dgm:pt modelId="{par_id}" type="parTrans" cxnId="{cx_id}">'

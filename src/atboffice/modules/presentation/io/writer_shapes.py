@@ -335,7 +335,8 @@ def picture_to_xml(
     bright = float(getattr(shape, "brightness", 0.0) or 0.0)
     contrast = float(getattr(shape, "contrast", 0.0) or 0.0)
     if mode in ("bw", "bi"):
-        blip_parts.append('<a:biLevel thresh="50000"/>')
+        thresh = max(0.0, min(1.0, float(shape.bilevel_thresh)))
+        blip_parts.append(f'<a:biLevel thresh="{round(thresh * 100000)}"/>')
     elif mode == "gray":
         blip_parts.append("<a:grayscl/>")
     if mode in ("washout", "wash") and abs(bright) < 1e-4 and abs(contrast) < 1e-4:

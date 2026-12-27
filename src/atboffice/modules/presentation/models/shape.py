@@ -337,6 +337,8 @@ class Shape:
     brightness: float = 0.0
     contrast: float = 0.0
     color_mode: str = "auto"
+    # a:biLevel thresh: the lightness (0 to 1) from which "bw" turns a pixel white.
+    bilevel_thresh: float = 0.5
     # WordArt inserted as a rendered picture: text/style/warp so it can be re-rendered
     wordart: dict[str, Any] | None = None
     # Embedded or linked file (OLE object) this picture stands for; see tools.embedded_objects.
@@ -500,6 +502,8 @@ class Shape:
             d["contrast"] = round(self.contrast, 3)
         if self.color_mode and self.color_mode != "auto":
             d["color_mode"] = self.color_mode
+        if self.bilevel_thresh != 0.5:
+            d["bilevel_thresh"] = self.bilevel_thresh
         if self.wordart:
             d["wordart"] = copy.deepcopy(self.wordart)
         if self.ole:
@@ -555,6 +559,7 @@ class Shape:
             brightness=float(data.get("brightness", 0.0) or 0.0),
             contrast=float(data.get("contrast", 0.0) or 0.0),
             color_mode=str(data.get("color_mode", "auto") or "auto"),
+            bilevel_thresh=float(data.get("bilevel_thresh", 0.5)),
             wordart=copy.deepcopy(data.get("wordart")),
             ole=dict(data["ole"]) if data.get("ole") else None,
             lock_aspect=(
