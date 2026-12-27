@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import pickle
+import re
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +101,7 @@ from atboffice.modules.writer.models.properties import (
     SpacingProperties,
     TableProperties,
     TabStop,
+    jc_side,
 )
 from atboffice.modules.writer.models.protection import PROTECTION
 from atboffice.modules.writer.models.styles import Style, builtin_styles
@@ -305,6 +307,8 @@ _W_ATTR_KEYS: dict[str, str] = {
 }
 _EMPTY_ATTRS: dict[str, str] = {}
 
+_HEX_RGB = re.compile(r"[0-9A-F]{6}")
+_U_COLOR_ATTRS = ("color", "themeColor", "themeTint", "themeShade")
 _JC_MAP: dict[str, str] = {
     "start": "left",
     "end": "right",
@@ -2784,8 +2788,8 @@ class DocxReader:
             elif tag in _KEPT_P_PR_TAGS:
                 kept = (*kept, _own_xml(child))
 
-        if bidi and raw_jc in ("start", "end"):
-            jc = "right" if raw_jc == "start" else "left"
+        if bidi and raw_jc is not None:
+            jc = jc_side(raw_jc, True) or jc
 
         p_pr = ParagraphProperties(
             style=style,
@@ -2810,11 +2814,28 @@ class DocxReader:
             shd=p_shd,
             adjust_right_ind=adjust_right_ind,
             jc_explicit=jc_explicit,
-            jc_src=(jc, raw_jc) if raw_jc is not None and (bidi or raw_jc != jc) else None,
+            jc_src=(jc, raw_jc) if raw_jc is not None else None,
             cnf=cnf,
             chg=chg,
         )
         return p_pr, r_pr_elem, sect_elem
+
+    def _read_underline_color(self, elem: ET.Element, d: dict[str, Any]) -> None:
+        """The colour of ``w:u``: its ``w:color``, or else its theme colour (#1106)."""
+        attrs = _local_attrs(elem)
+        written = attrs.get("color")
+        theme = attrs.get("themeColor")
+        if not written and not theme:
+            return
+        color = written.lstrip("#").upper() if written else ""
+        if not _HEX_RGB.fullmatch(color):
+            color = ""
+            base = self.theme_colors.get(_W_THEME_SLOTS.get(theme, theme)) if theme else None
+            if base:
+                color = _apply_theme_tint(base, attrs.get("themeTint"), attrs.get("themeShade"))
+        d["u_color"] = f"#{color}" if color else "auto"
+        source = tuple((k, v) for k, v in attrs.items() if k in _U_COLOR_ATTRS)
+        d["u_color_src"] = (d["u_color"], source)
 
     @staticmethod
     def _parse_run_border(elem: ET.Element) -> BorderProperties | None:
@@ -2987,6 +3008,7 @@ class DocxReader:
                 u_val = _get_w_attr(child, "val", _W_VAL, "single")
                 d["u"] = u_val if u_val != "none" else "none"
                 d["u_explicit"] = True
+                self._read_underline_color(child, d)
             elif tag == "kern":
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":

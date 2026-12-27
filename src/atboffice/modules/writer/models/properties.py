@@ -250,6 +250,18 @@ class RevisionStamp:
     move: bool = field(default=False, compare=False)
 
 
+def jc_side(written: str, bidi: bool) -> str | None:
+    """The side of the page a w:jc value means, None for one that names no side (#1107).
+
+    "left" is where the text starts, so it is the right side of a right-to-left paragraph.
+    """
+    if written in ("left", "start"):
+        return "right" if bidi else "left"
+    if written in ("right", "end"):
+        return "left" if bidi else "right"
+    return None
+
+
 @dataclass
 class ParagraphProperties:
     """Paragraph formatting and layout properties."""
@@ -292,15 +304,25 @@ class ParagraphProperties:
     widow_control_explicit: bool = field(default=False, repr=False)
     # Elements without a model (w:textDirection, w:suppressLineNumbers, ...), as XML (#1000)
     kept_xml: tuple[str, ...] = field(default=(), repr=False)
-    jc_explicit: bool = field(default=False, repr=False, compare=False)
-    # ``jc`` and the w:jc it was read from, for one that says it another way ("start" of a
-    # right-to-left paragraph). Written back while ``jc`` is unedited (#983).
-    jc_src: tuple[str, str] | None = field(default=None, repr=False, compare=False)
+    # These two take part in equality: aligning may change nothing else, and an edit that
+    # leaves the document equal has no undo step (#1107).
+    jc_explicit: bool = field(default=False, repr=False)
+    # ``jc`` and the w:jc it was read from, written back while ``jc`` is unedited (#983).
+    # ``jc`` is a side of the page, w:jc counts from where the text starts. The direction may
+    # be set in another place (a style) than the alignment, so ``jc`` is worked out again
+    # from the source once the two are merged (#1107).
+    jc_src: tuple[str, str] | None = field(default=None, repr=False)
     # w:cnfStyle attributes (paragraph, row and cell), kept for the round trip (#792)
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     chg: RevisionStamp | None = None
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
+
+    def align(self, jc: str) -> None:
+        """Align the paragraph itself, left and right being sides of the page (#1107)."""
+        self.jc = jc
+        self.jc_explicit = True
+        self.jc_src = None
 
     @property
     def style_id(self) -> str:
@@ -385,6 +407,12 @@ class RunProperties:
     # The w:color attributes of a theme colour or a written "auto", which overrides the style,
     # behind the colour they were read as. Written back while that is unedited (#983).
     color_src: tuple[str, tuple[tuple[str, str], ...]] | None = field(default=None, repr=False)
+    # w:u/@w:color as "#RRGGBB" or "auto", None = unset: the line takes the text colour. The
+    # source holds the attributes a theme colour was read from, as ``color_src`` (#1106).
+    u_color: str | None = None
+    u_color_src: tuple[str | None, tuple[tuple[str, str], ...]] | None = field(
+        default=None, repr=False
+    )
     # w:noProof, w:bCs and w:iCs, None = unset. Kept for the round trip (#983).
     no_proof: bool | None = None
     b_cs: bool | None = None

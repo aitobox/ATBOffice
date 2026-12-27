@@ -154,9 +154,10 @@ def apply_paragraph_changes(paras: list[Paragraph], baseline: Any, new: Any) -> 
     tabs = baseline.tabs != new.tabs
     for p in paras:
         for name in names:
-            setattr(p.p_pr, name, copy.deepcopy(getattr(new, name)))
             if name == "jc":
-                p.p_pr.jc_explicit = True
+                p.p_pr.align(new.jc)
+            else:
+                setattr(p.p_pr, name, copy.deepcopy(getattr(new, name)))
         if ind:
             if p.p_pr.ind is None:
                 p.p_pr.ind = IndentProperties()

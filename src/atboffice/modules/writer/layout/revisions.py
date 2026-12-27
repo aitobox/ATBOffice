@@ -129,8 +129,8 @@ def apply(doc: Any, item: Any, r_pr: Any) -> Any:
         if view == "original_markup":
             return dataclasses.replace(r_pr, strike=True, color=author_color(ins, doc))
         if getattr(ins, "move", False):
-            return dataclasses.replace(r_pr, u="double", color=MOVE_COLOR)
-        return dataclasses.replace(r_pr, u="single", color=author_color(ins, doc))
+            return dataclasses.replace(r_pr, u="double", u_color=None, color=MOVE_COLOR)
+        return dataclasses.replace(r_pr, u="single", u_color=None, color=author_color(ins, doc))
     if chg and settings.get("showFormatting", True) and view != "final_markup":
         # In Final Showing Markup the change is listed in a balloon and the text keeps
         # its own colour, as in Word 2010 (#758).

@@ -28,6 +28,7 @@ from atboffice.modules.writer.models.document import (
     TextItem,
 )
 from atboffice.modules.writer.models.properties import BorderProperties, ShadingProperties
+from atboffice.modules.writer.models.table import set_cell_borders
 from atboffice.modules.writer.views import canvas_object_commands, doc_actions, wrap_points
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
 from atboffice.ui.components.style_drops import (
@@ -503,9 +504,10 @@ class QuireToolbarCommands:
         border = self.border_pen()
 
         def mutate() -> None:
-            ctx["cell"].tc_pr.borders = {
-                side: copy.deepcopy(border) for side in ("top", "left", "bottom", "right")
-            }
+            sides = ("top", "left", "bottom", "right")
+            set_cell_borders(
+                ctx["tbl"], ctx["cell"], {side: copy.deepcopy(border) for side in sides}
+            )
 
         self._apply(mutate)
 

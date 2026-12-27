@@ -402,6 +402,27 @@ def delete_cols(table: Table, c0: int, c1: int) -> None:
     clean_merges(table)
 
 
+def set_cell_borders(table: Table, cell: Cell, borders: dict[str, BorderProperties]) -> None:
+    """Give ``cell`` its own ``borders``, all the way down when it is vertically merged.
+
+    The cells a merged cell goes on in set its sides there, and the last one its bottom
+    (#1109).
+    """
+    cell.tc_pr.borders = borders
+    cells = table_map(table)
+    entry = next((e for row in cells for e in row if e.cell is cell), None)
+    if entry is None:
+        return
+    for row in cells[entry.row_idx + 1 : entry.row_idx + entry.rowspan]:
+        for part in row:
+            if part.col_idx == entry.col_idx:
+                part.cell.tc_pr.borders = {
+                    side: copy.deepcopy(border)
+                    for side, border in borders.items()
+                    if side in ("left", "right", "bottom")
+                }
+
+
 def merge_cells(table: Table, r0: int, r1: int, c0: int, c1: int) -> Cell:
     """Merge cells within bounding box [r0..r1, c0..c1] respecting vMerge and gridSpan."""
     r0 = max(0, min(r0, len(table.rows) - 1))

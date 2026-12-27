@@ -124,16 +124,25 @@ def _inline_line_boxes(lines: Any, left: float, top: float, geom: Any, out: list
 def _fragment_inline_boxes(
     fragments: Any, left: float, top: float, geom: Any, out: list[Any]
 ) -> None:
-    from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
+    from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs, turned_frames
 
     for frag in fragments:
         if frag.table_layout is not None:
             tl = frag.table_layout
             # Inline pictures in table cells are objects too (#564).
-            for _para, playout, p_top, inner_x in iter_table_paragraphs(
+            turned = turned_frames(tl, left + tl.x, top + frag.top)
+            for para, playout, p_top, inner_x in iter_table_paragraphs(
                 tl, left + tl.x, top + frag.top
             ):
+                n = len(out)
                 _inline_line_boxes(playout.lines, inner_x, p_top, geom, out)
+                frame = turned.get(para.id)
+                for box in out[n:] if frame is not None else ():
+                    # The picture is drawn turned with its line (#1108).
+                    x1, y1 = frame.to_page(box.x, box.y)
+                    x2, y2 = frame.to_page(box.x + box.w, box.y + box.h)
+                    box.x, box.y = min(x1, x2), min(y1, y2)
+                    box.w, box.h = abs(x2 - x1), abs(y2 - y1)
             continue
         if frag.paragraph is None:
             continue
@@ -183,16 +192,19 @@ def _lines_contain(lines: Any, left: float, top: float, pt: QPointF) -> bool:
 
 def text_at(page: Any, pt: QPointF, hf_kind: str | None = None) -> bool:
     """True when ``pt`` lies on a laid-out line of text of the body (or edited header/footer)."""
-    from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
+    from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs, turned_frames
 
     def scan(fragments: Any, left: float, top: float) -> bool:
         for frag in fragments:
             if frag.table_layout is not None:
                 tl = frag.table_layout
-                for _p, playout, p_top, inner_x in iter_table_paragraphs(
+                turned = turned_frames(tl, left + tl.x, top + frag.top)
+                for para, playout, p_top, inner_x in iter_table_paragraphs(
                     tl, left + tl.x, top + frag.top
                 ):
-                    if _lines_contain(playout.lines, inner_x, p_top, pt):
+                    frame = turned.get(para.id)
+                    at = pt if frame is None else QPointF(*frame.from_page(pt.x(), pt.y()))
+                    if _lines_contain(playout.lines, inner_x, p_top, at):
                         return True
                 continue
             if frag.paragraph is not None and _lines_contain(frag.lines, left, top + frag.top, pt):

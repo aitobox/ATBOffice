@@ -90,7 +90,11 @@ from atboffice.modules.writer.models.properties import (
     pt_to_dxa,
 )
 from atboffice.modules.writer.models.protection import PROTECTION
-from atboffice.modules.writer.models.styles import Style, builtin_styles
+from atboffice.modules.writer.models.styles import (
+    Style,
+    builtin_styles,
+    resolve_p_props_readonly,
+)
 from atboffice.modules.writer.models.table_look import look_attrs
 from atboffice.modules.writer.models.text_effects import W14_ORDER
 from atboffice.modules.writer.models.text_links import saved_links
@@ -869,6 +873,12 @@ class DocxWriter:
 
         return p_elem
 
+    def _is_right_to_left(self, p_pr: ParagraphProperties, p: Paragraph | None) -> bool:
+        """The direction set in ``p_pr``, or else in the style of its paragraph ``p`` (#1107)."""
+        if p_pr.bidi is None and p is not None and p_pr is p.p_pr:
+            return bool(resolve_p_props_readonly(self.doc, p).bidi)
+        return bool(p_pr.bidi)
+
     def _populate_p_pr(
         self, p_pr_elem: ET.Element, p_pr: ParagraphProperties, p: Paragraph | None = None
     ) -> None:
@@ -1017,8 +1027,9 @@ class DocxWriter:
             jc = p_pr.jc
             if src and src[0] == jc:
                 jc = src[1]
-            elif p_pr.bidi:  # Word swaps left and right in a right-to-left paragraph
-                jc = {"left": "end", "right": "start"}.get(jc, jc)
+            elif jc in ("left", "right") and self._is_right_to_left(p_pr, p):
+                # Word swaps left and right in a right-to-left paragraph
+                jc = {"left": "end", "right": "start"}[jc]
             ET.SubElement(p_pr_elem, _w("jc")).set(_w("val"), jc)
 
         # Outline Level
@@ -1663,6 +1674,11 @@ class DocxWriter:
         if r_pr.u and (r_pr.u != "none" or r_pr.u_explicit):
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
             u_elem.set(_w("val"), r_pr.u)
+            if r_pr.u_color_src is not None and r_pr.u_color_src[0] == r_pr.u_color:
+                for name, value in r_pr.u_color_src[1]:
+                    u_elem.set(_w(name), value)
+            elif r_pr.u_color:
+                u_elem.set(_w("color"), _clean_hex(r_pr.u_color) or "auto")
 
         if r_pr.shd is not None:
             _write_shd(r_pr_elem, r_pr.shd)
