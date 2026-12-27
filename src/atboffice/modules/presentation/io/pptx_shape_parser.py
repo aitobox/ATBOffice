@@ -1546,6 +1546,15 @@ class PptxShapeParserMixin:
         kept = table_property_extras(tbl_pr)
         if kept:
             tbl_dict["pr"] = kept
+        shadow = self._parse_shadow(
+            tbl_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
+        if shadow is not None:
+            # For painting only: "pr" has the markup that is saved.
+            outer = _get_child(_get_child(tbl_pr, "effectLst"), "outerShdw")
+            shadow.blur = emu_to_pt(_get_attr(outer, "blurRad"), default=0.0)
+            shadow.dist = emu_to_pt(_get_attr(outer, "dist"), default=0.0)
+            tbl_dict["shadow"] = shadow.to_dict()
 
         tbl_grid = _get_child(tbl_elem, "tblGrid")
         if tbl_grid is not None:

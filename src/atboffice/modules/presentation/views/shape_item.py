@@ -66,7 +66,7 @@ from atboffice.modules.presentation.models.designs import (
     split_color_token,
 )
 from atboffice.modules.presentation.models.layouts import PROMPTS
-from atboffice.modules.presentation.models.shape import Shape
+from atboffice.modules.presentation.models.shape import Shadow, Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.models.theme_effects import theme_shadow
 from atboffice.modules.presentation.views.geometry_helper import (
@@ -83,6 +83,7 @@ from atboffice.modules.presentation.views.picture_painter import (
     paint_picture,
     picture_bytes,
 )
+from atboffice.modules.presentation.views.table_shadow import table_silhouette
 from atboffice.modules.presentation.views.text_warp import has_drawable_warp
 
 
@@ -559,6 +560,10 @@ class ShapeGraphicsItem(QGraphicsObject):
         right = max(self.model.w, self.model.w + ex) + pad
         bottom = max(self.model.h, self.model.h + ey) + pad
         rect = QRectF(left, top, right - left, bottom - top)
+        shadow = Shadow.from_dict((self.model.tbl or {}).get("shadow"))
+        if shadow is not None:
+            reach = shadow.dist + 2.0 * shadow.blur
+            rect.adjust(-reach, -reach, reach, reach)
         text = self.model.text
         if text is not None and text.scene3d and has_drawable_warp(text):
             solid = extruded_plane_bounds(self.model.w, self.model.h, text.scene3d)
@@ -1754,6 +1759,21 @@ class ShapeGraphicsItem(QGraphicsObject):
                     row_y[r_end] - row_y[r_idx],
                 )
                 placed.append((cell, rect))
+
+        shadow = Shadow.from_dict(tbl_data.get("shadow"))
+        if shadow is not None:
+            silhouette = table_silhouette(placed, styled)
+            color = self._effect_color(shadow.color)
+            color.setAlphaF(max(0.0, min(1.0, float(shadow.alpha))))
+            turn = math.radians(shadow.angle)
+            paint_blurred_path_effect(
+                painter,
+                silhouette,
+                color,
+                shadow.blur,
+                offset_x=math.cos(turn) * shadow.dist,
+                offset_y=math.sin(turn) * shadow.dist,
+            )
 
         # Pass 1: fills, so that no fill covers a neighbour's border
         for cell, cell_rect in placed:
