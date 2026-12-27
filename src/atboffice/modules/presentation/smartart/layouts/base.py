@@ -13,7 +13,7 @@ from atboffice.modules.presentation.smartart.item import SmartArtItem
 
 def lines_of(it: SmartArtItem, with_kids: bool = False) -> list[dict[str, Any]]:
     """Return text lines representation of an outline item."""
-    res = [{"t": it.text or "", "lvl": 0}]
+    res: list[dict[str, Any]] = [{"t": t, "lvl": 0} for t in (it.text or "").split("\n")]
     if with_kids and it.kids:
         res.extend([{"t": k.text or "", "lvl": 1} for k in it.kids])
     return res

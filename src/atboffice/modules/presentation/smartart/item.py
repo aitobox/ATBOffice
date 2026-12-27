@@ -28,15 +28,20 @@ class SmartArtItem:
     text: str = ""
     kids: list[SmartArtItem] = field(default_factory=list)
     fmt: dict[str, Any] = field(default_factory=dict)
+    # An assistant (dgm:pt type="asst"): stands beside the line down to its siblings.
+    asst: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize SmartArtItem to dictionary."""
-        return {
+        data = {
             "id": self.id,
             "text": self.text,
             "kids": [k.to_dict() if isinstance(k, SmartArtItem) else k for k in self.kids],
             "fmt": copy.deepcopy(self.fmt),
         }
+        if self.asst:
+            data["asst"] = True
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SmartArtItem:
@@ -47,6 +52,7 @@ class SmartArtItem:
             text=str(data.get("text", "")),
             kids=kids,
             fmt=copy.deepcopy(data.get("fmt", {})),
+            asst=bool(data.get("asst", False)),
         )
 
 

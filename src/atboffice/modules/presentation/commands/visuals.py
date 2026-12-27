@@ -180,6 +180,7 @@ def _items(nodes: list[Any], depth: int = 0) -> list[Any]:
                 id=new_id(),
                 text=str(node.get("text", "")),
                 kids=_items(list(node.get("kids") or []), depth + 1),
+                asst=bool(node.get("asst", False)),
             )
         )
     return items
@@ -196,7 +197,8 @@ class InsertSmartArtParams:
     """An IntelliArt diagram of ``layout`` (e.g. blockList, process, cycle, orgChart).
 
     ``nodes`` is a list of text or ``{"text": ..., "kids": [...]}``; blank
-    nodes for the layout are made when it is empty.
+    nodes for the layout are made when it is empty. ``"asst": true`` makes a
+    node of an orgChart an assistant.
     """
 
     slide: int

@@ -1164,6 +1164,11 @@ class PptxShapeParserMixin:
                                 LoadWarning(scope="smartart", location=lo_path, message=str(exc))
                             )
 
+            from atboffice.modules.presentation.smartart.data_model import (
+                TREE_LAYOUTS,
+                outline_texts,
+                outline_tree,
+            )
             from atboffice.modules.presentation.smartart.engine import relayout
             from atboffice.modules.presentation.smartart.layouts import get_layout
 
@@ -1210,7 +1215,12 @@ class PptxShapeParserMixin:
                             )
                             dsp_kids = []
 
-            sa_items = [{"text": t} for t in diag_texts] if diag_texts else [{"text": "SmartArt"}]
+            sa_items: list[dict[str, Any]] = [{"text": t} for t in diag_texts]
+            if diag_layout in TREE_LAYOUTS and dm_xml_root is not None:
+                tree = outline_tree(dm_xml_root)
+                if outline_texts(tree):
+                    sa_items, diag_texts = tree, outline_texts(tree)
+            sa_items = sa_items or [{"text": "SmartArt"}]
             sa_obj: dict[str, Any] = {
                 "layout": diag_layout,
                 "items": sa_items,

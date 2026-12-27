@@ -49,6 +49,7 @@ def _item_content(item: Any) -> Any:
         str(data.get("text", "")),
         data.get("fmt") or {},
         [_item_content(kid) for kid in data.get("kids") or []],
+        bool(data.get("asst")),
     ]
 
 

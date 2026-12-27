@@ -142,9 +142,18 @@ def mirror_shapes(shapes: list[dict[str, Any]], box: dict[str, float]) -> None:
         text_box = (s.get("text") or {}).get("box")
         if text_box:
             text_box["x"] = 2.0 * left + width - float(text_box["x"]) - float(text_box["w"])
-        s["flipH"] = not s.get("flipH", False)
+        if s.get("path"):  # its points are places on the slide, like the box
+            s["path"] = [[2.0 * left + width - px, py] for px, py in s["path"]]
+            s["x"] = min(px for px, _py in s["path"])
+        else:
+            s["flipH"] = not s.get("flipH", False)
         if s.get("rot"):
             s["rot"] = -float(s["rot"])
+
+
+def _path_commands(points: list[Any], left: float, top: float) -> list[list[Any]]:
+    """The corners of a connector line, in slide coordinates, as a path inside its own box."""
+    return [["L" if i else "M", x - left, y - top] for i, (x, y) in enumerate(points)]
 
 
 def relayout(group_shape: Shape, design: Any = None) -> None:
@@ -225,7 +234,13 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
         if geom == "path" and s.get("path"):
             custom_path = {
                 "paths": [
-                    {"w": s["w"], "h": s["h"], "cmds": s["path"], "fill": "none", "stroke": True}
+                    {
+                        "w": s["w"],
+                        "h": s["h"],
+                        "cmds": _path_commands(s["path"], s["x"], s["y"]),
+                        "fill": "none",
+                        "stroke": True,
+                    }
                 ]
             }
 
@@ -239,7 +254,10 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             if p_id and p_id in node_shape_ids:
                 cxn_start = {"id": node_shape_ids[p_id], "idx": 1 if s.get("across") else 2}
             if c_id and c_id in node_shape_ids:
-                cxn_end = {"id": node_shape_ids[c_id], "idx": 3 if s.get("across") else 0}
+                site = s.get("childSite", 3 if s.get("across") else 0)
+                if site in (1, 3) and "childSite" in s and sa.get("rtl"):
+                    site = 4 - site  # the diagram was mirrored after it was laid out
+                cxn_end = {"id": node_shape_ids[c_id], "idx": site}
 
         tb_obj: TextBody | None = None
         if s.get("text"):

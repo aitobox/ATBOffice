@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Hierarchy category layouts for SmartArt (orgChart, hierarchy, hHierarchy)."""
+"""Hierarchy category layouts for SmartArt (hierarchy, hHierarchy)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any
 
 from atboffice.modules.presentation.smartart.item import SmartArtItem
 from atboffice.modules.presentation.smartart.layouts.base import node_shape
+from atboffice.modules.presentation.smartart.layouts.org_chart_layout import make_org_chart
 
 
 def layout_tree(
@@ -157,11 +158,6 @@ def layout_tree(
     return out
 
 
-def make_org_chart(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
-    """Organization Chart."""
-    return layout_tree(items, box, {})
-
-
 def make_hierarchy(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
     """Vertical Straight-line Hierarchy."""
     return layout_tree(
@@ -178,3 +174,6 @@ def make_h_hierarchy(items: list[SmartArtItem], box: dict[str, float]) -> list[d
         box,
         {"across": True, "geom": "roundRect", "adj": [10000], "aspect": 0.5, "gapY": 0.35},
     )
+
+
+__all__ = ["layout_tree", "make_h_hierarchy", "make_hierarchy", "make_org_chart"]

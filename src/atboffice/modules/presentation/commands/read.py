@@ -81,6 +81,8 @@ def _nodes(items: list[Any]) -> list[dict[str, Any]]:
         kids = item.get("kids") or []
         if kids:
             node["kids"] = _nodes(kids)
+        if item.get("asst"):
+            node["asst"] = True
         out.append(node)
     return out
 
