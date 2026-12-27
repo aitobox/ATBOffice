@@ -8,6 +8,9 @@ from __future__ import annotations
 import html
 from typing import Any
 
+#: Text directions that stack upright letters, in columns from left to right or right to left.
+STACKED = ("wordArtVert", "wordArtVertRtl")
+
 
 def axis_bounds_xml(axis: dict[str, Any] | None) -> str:
     """``c:max`` and ``c:min`` of an axis that does not scale itself (inside ``c:scaling``)."""
@@ -50,7 +53,12 @@ def axis_title_xml(axis: dict[str, Any] | None, *, vertical: bool) -> str:
     bold = int(bool(props.get("b", True)))
     color = str(props.get("color") or "").lstrip("#")
     fill = f'<a:solidFill><a:srgbClr val="{color[:6]}"/></a:solidFill>' if color else ""
-    rot = ' rot="-5400000" vert="horz"' if vertical and not props.get("flat") else ""
+    if props.get("vert") in STACKED:
+        rot = f' rot="0" vert="{props["vert"]}"'
+    elif vertical:  # stated also when it is not turned: Office turns it otherwise
+        rot = f' rot="{0 if props.get("flat") else -5400000}" vert="horz"'
+    else:
+        rot = ""
     paragraphs = "".join(
         f'<a:p><a:pPr><a:defRPr{size} b="{bold}">{fill}</a:defRPr></a:pPr>'
         f'<a:r><a:rPr lang="en-US"{size} b="{bold}">{fill}</a:rPr>'

@@ -343,6 +343,17 @@ class WorkbookModel(QObject):
         if flag("calcCompleted", "1") and not due:
             self._stored_values = (self._sheet_signature(), symbol_signature(self))
 
+    def lacks_calc_engine(self) -> bool:
+        """Whether the ``.xlsx`` file just read does not say which engine calculated it.
+
+        Without ``<calcPr calcId>`` its results may be placeholders some other program
+        wrote, so Excel calculates such a file when it opens it (#1126).
+        """
+        calc = self.extra.get("calc_pr") or {}
+        if str(calc.get("calcId") or "").strip() or calc.get("calcMode") == "manual":
+            return False
+        return any(cell.formula for sh in self._sheets for cell in sh.cells.values())
+
     def _forget_graph(self) -> None:
         self._graph = self._graph_build = self._stored_values = self._cycle_scan = None
 

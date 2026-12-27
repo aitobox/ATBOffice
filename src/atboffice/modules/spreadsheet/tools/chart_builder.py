@@ -481,15 +481,17 @@ def refresh_chart_data(cdata: dict[str, Any], workbook: Any, default_sheet: Any)
     if not fresh["series"]:
         return False
     old = cdata.get("series") or []
-    refs = [
-        str(item.get("x_values") or "")
+    items = [
+        item
         for item in source.get("custom_series") or []
         if resolve_range(item.get("values", ""), workbook, default_sheet) is not None
     ]
+    refs = [str(item.get("x_values") or "") for item in items]
     new_series = []
     for i, ser in enumerate(fresh["series"]):
         merged = dict(old[i]) if i < len(old) else dict(ser)
-        merged["name"] = ser["name"]
+        if i >= len(old) or i >= len(items) or str(items[i].get("name") or "").strip():
+            merged["name"] = ser["name"]  # a series without a name keeps the one it shows
         merged["vals"] = ser["vals"]
         if "xs" in merged and i < len(refs):
             xs = x_numbers(refs[i], workbook, default_sheet)

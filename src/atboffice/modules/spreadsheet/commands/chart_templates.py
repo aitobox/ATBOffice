@@ -186,8 +186,10 @@ def with_look(data: dict[str, Any], look: dict[str, Any]) -> dict[str, Any]:
         else:
             out.pop(key, None)
     axes = copy.deepcopy(look.get("ax") or {})
+    if "s" in axes:  # the depth axis; a chart may have none of its own
+        axes["s"] = {k: v for k, v in (axes["s"] or {}).items() if k not in _AXIS_OWN}
     for key, old in (out.get("ax") or {}).items():
-        if key in ("c", "v") and isinstance(old, dict):
+        if (key in ("c", "v") or (key == "s" and key in axes)) and isinstance(old, dict):
             entry = {k: v for k, v in axes.get(key, {}).items() if k not in _AXIS_OWN}
             axes[key] = entry | {k: old[k] for k in _AXIS_OWN if k in old}
     out["ax"] = axes

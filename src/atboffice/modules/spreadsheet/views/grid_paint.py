@@ -617,12 +617,12 @@ class GridPaintMixin:
         )
 
         # Pass 3: Borders
-        for r, c, cell, merge, item_rect, _cf_res in items:
+        for r, c, cell, merge, item_rect, cf_res in items:
             ts = self._table_style_at(r, c)
-            if cell is None and merge is None and ts is None:
+            if cell is None and merge is None and ts is None and cf_res is None:
                 continue
             self._paint_cell_item_borders(
-                painter, cell, merge, item_rect, ts.borders if ts is not None else None
+                painter, cell, merge, item_rect, ts.borders if ts is not None else None, cf_res
             )
 
         painter.restore()
@@ -1472,8 +1472,12 @@ class GridPaintMixin:
         merge: tuple[int, int, int, int] | None,
         item_rect: QRect,
         table_borders: dict[str, BorderStyle] | None = None,
+        cf_res: Any = None,
     ) -> None:
-        """Paint cell or merged-block outer borders (table-style sides fill the gaps)."""
+        """Paint cell or merged-block outer borders (table-style sides fill the gaps).
+
+        A border of a conditional format replaces the one of the cell.
+        """
         b_top = cell.border_top if cell is not None else None
         b_bottom = cell.border_bottom if cell is not None else None
         b_left = cell.border_left if cell is not None else None
@@ -1495,6 +1499,12 @@ class GridPaintMixin:
             b_bottom = b_bottom or table_borders.get("b")
             b_left = b_left or table_borders.get("l")
             b_right = b_right or table_borders.get("r")
+
+        if cf_res is not None:
+            b_top = cf_res.border_top or b_top
+            b_bottom = cf_res.border_bottom or b_bottom
+            b_left = cf_res.border_left or b_left
+            b_right = cf_res.border_right or b_right
 
         diagonals = cell is not None and (cell.border_diag_up or cell.border_diag_down)
         if not any([b_top, b_bottom, b_left, b_right, diagonals]):

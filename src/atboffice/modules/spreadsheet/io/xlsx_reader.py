@@ -51,6 +51,7 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     read_hyperlink,
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
+from atboffice.modules.spreadsheet.io.xlsx_panes import active_selection, remember_panes
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
 from atboffice.modules.spreadsheet.io.xlsx_slicers import (
     SlicerInfo,
@@ -72,6 +73,7 @@ from atboffice.modules.spreadsheet.models.color_utils import (
     resolve_color_spec,
 )
 from atboffice.modules.spreadsheet.models.conditional_format import (
+    CF_BORDERS,
     CFVO,
     CFRule,
     ColorScaleRule,
@@ -1214,12 +1216,10 @@ def _parse_sheet_view_state(sv_el: ET.Element, sheet: SheetDataModel) -> None:
 
     # The selection belonging to the active pane wins; otherwise the last one.
     sels = _find_children(sv_el, "selection")
+    pane_el = _find_child(sv_el, "pane")
+    remember_panes(vs, pane_el, sels, _attr)
     if sels:
-        active_pane = _attr(_find_child(sv_el, "pane"), "activePane")
-        sel_el = next(
-            (el for el in sels if active_pane and _attr(el, "pane") == active_pane),
-            sels[-1],
-        )
+        sel_el = sels[active_selection(vs.source_selections, _attr(pane_el, "activePane"))]
         vs.active_cell = _attr(sel_el, "activeCell") or None
         vs.sqref = _attr(sel_el, "sqref") or vs.active_cell
 
@@ -2147,6 +2147,7 @@ def _parse_worksheet(
             fg_col_spec = None
             bold_val = None
             italic_val = None
+            cf_borders: dict[str, BorderStyle] = {}
             dxf_id_str = _attr(r_el, "dxfId")
             if dxf_id_str is not None:
                 try:
@@ -2159,6 +2160,11 @@ def _parse_worksheet(
                         fg_col_spec = dinfo.get("fg_color_spec")
                         bold_val = dinfo.get("bold")
                         italic_val = dinfo.get("italic")
+                        cf_borders = {
+                            f"border_{side}": border.clone()
+                            for side, border in dinfo.get("borders", {}).items()
+                            if f"border_{side}" in CF_BORDERS
+                        }
                 except ValueError:
                     logger.debug("Ignoring malformed differential format id", exc_info=True)
 
@@ -2238,6 +2244,7 @@ def _parse_worksheet(
                 fg_color_spec=fg_col_spec,
                 bold=bold_val,
                 italic=italic_val,
+                **cf_borders,
                 color_scale=scale_rule,
                 data_bar=bar_rule,
                 icon_set=icon_rule,
@@ -3334,5 +3341,15 @@ def read_xlsx(
     from atboffice.modules.spreadsheet.models.defined_names import apply_print_names
 
     apply_print_names(wb)
-    wb.adopt_stored_values()
+    if wb.lacks_calc_engine():
+        try:
+            wb.recalculate()
+        except Exception:  # the workbook still opens, with the results it stores
+            logger.exception("The workbook could not be calculated on opening")
+            wb.adopt_stored_values()
+        for sheet_model in wb:
+            sheet_model.dirty = False
+        wb.dirty = False
+    else:
+        wb.adopt_stored_values()
     return wb

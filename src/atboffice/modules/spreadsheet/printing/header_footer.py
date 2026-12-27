@@ -7,10 +7,21 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from collections.abc import Sequence
+
+from atboffice.modules.spreadsheet.models.color_utils import resolve_color_spec
+
+#: Text of a section and its ``#RRGGBB`` colour; None where the file states none.
+TextRun = tuple[str, str | None]
 
 # A colour is &K and RRGGBB, or a theme colour with its tint: &K05+000.
 _FONT_CODE = re.compile(
     r'&"[^"]*"|&\d{1,3}|&[Kk](?:\d{2}[+-]\d{3}|[0-9A-Fa-f]{6})?|&[BIUSEXYbiuseyx]'
+)
+
+# The codes that hide a "&K" of their own, or the colour code itself.
+_COLOR_CODE = re.compile(
+    r'&&|&"[^"]*"|&[Kk](?:(?P<theme>\d{2})(?P<tint>[+-]\d{3})|(?P<rgb>[0-9A-Fa-f]{6}))'
 )
 
 
@@ -75,6 +86,42 @@ def expand(
             result.append(out[i])
             i += 1
     return "".join(result)
+
+
+def expand_runs(
+    section: str,
+    page: int,
+    pages: int,
+    sheet_name: str = "",
+    file_name: str = "",
+    file_path: str = "",
+    now: _dt.datetime | None = None,
+    theme_colors: Sequence[str] | None = None,
+) -> list[TextRun]:
+    """:func:`expand` with the colour each piece of text has from the ``&K`` code before it."""
+    now = now or _dt.datetime.now()
+    section = normalize_field_codes(section)
+    runs: list[TextRun] = []
+    color: str | None = None
+    start = 0
+
+    def add(piece: str) -> None:
+        text = expand(piece, page, pages, sheet_name, file_name, file_path, now)
+        if text:
+            runs.append((text, color))
+
+    for m in _COLOR_CODE.finditer(section):
+        if m["rgb"] is None and m["theme"] is None:
+            continue
+        add(section[start : m.start()])
+        start = m.end()
+        if m["rgb"] is not None:
+            color = f"#{m['rgb'].upper()}"
+        else:
+            tint = max(-1.0, min(1.0, int(m["tint"]) / 100.0))  # in hundredths
+            color = resolve_color_spec({"theme": int(m["theme"]), "tint": tint}, theme_colors)
+    add(section[start:])
+    return runs
 
 
 def line_count(text: str) -> int:

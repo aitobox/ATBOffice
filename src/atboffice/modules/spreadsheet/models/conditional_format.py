@@ -16,7 +16,7 @@ from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.models.cf_formula import can_parse, eval_at, truthy
 
 if TYPE_CHECKING:
-    from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
+    from atboffice.modules.spreadsheet.models.sheet_model import BorderStyle, SheetDataModel
 
 
 class CFRuleType(StrEnum):
@@ -108,6 +108,10 @@ class DataBarRule:
 X14_ONLY_ICON_SETS = frozenset({"3Stars", "3Triangles", "5Boxes", "NoIcons"})
 
 
+#: The borders a rule can give a cell, as ``CFRule`` and ``CFResult`` call them.
+CF_BORDERS = ("border_left", "border_right", "border_top", "border_bottom")
+
+
 @dataclass
 class IconSetRule:
     """Icon set configuration (``<iconSet>`` / ``<x14:iconSet>``)."""
@@ -145,6 +149,10 @@ class CFRule:
     fg_color_spec: dict[str, Any] | None = None
     bold: bool | None = None
     italic: bool | None = None
+    border_top: BorderStyle | None = None
+    border_bottom: BorderStyle | None = None
+    border_left: BorderStyle | None = None
+    border_right: BorderStyle | None = None
 
     # Graphical rules
     color_scale: ColorScaleRule | None = None
@@ -177,6 +185,10 @@ class CFResult:
     fg_color: str | None = None
     bold: bool | None = None
     italic: bool | None = None
+    border_top: BorderStyle | None = None
+    border_bottom: BorderStyle | None = None
+    border_left: BorderStyle | None = None
+    border_right: BorderStyle | None = None
     data_bar: dict[str, Any] | None = None
     # {"set": name, "i": icon index, "n": icon count, "show_value": bool}
     icon: dict[str, Any] | None = None
@@ -728,6 +740,10 @@ def evaluate_cf_for_cell(
             if rule.italic is not None and result.italic is None:
                 result.italic = rule.italic
                 has_format = True
+            for side in CF_BORDERS:
+                if getattr(rule, side) is not None and getattr(result, side) is None:
+                    setattr(result, side, getattr(rule, side))
+                    has_format = True
 
             if rule.stop_if_true:
                 break

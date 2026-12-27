@@ -572,6 +572,9 @@ class SheetViewState:
     top_left_cell: str | None = None
     # <pane topLeftCell> of frozen panes: the first cell of the scrolling pane.
     pane_top_left_cell: str | None = None
+    # The attributes of the file's <pane> and <selection> elements, for saving them again.
+    source_pane: dict[str, str] = field(default_factory=dict)
+    source_selections: list[dict[str, str]] = field(default_factory=list)
     row_breaks: list[int] = field(default_factory=list)
     col_breaks: list[int] = field(default_factory=list)
     # Size in points of the workbook window Excel saved (<workbookView windowWidth
