@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire, Ledger and Lectern**: Radar charts label their value axis, keep category labels clear of the web, have solid rings, and show a line in the legend (#1103).
 - **Lectern (presentations)**: Undo takes back a command such as New Slide in one step; an extra "Edit" step used to come first (#1068).
 - **AI assistants (MCP)**: Saving a password-protected document from an assistant keeps it protected, and a document is found in its window even before the first command has run in it (#1067).
+- **Quire (word processor)**: Underlines with a colour of their own are drawn in it, and saving keeps the colour and its theme colour (Epic #1105, #1106).
+- **Quire (word processor)**: Right-to-left paragraphs are on the side Word puts them when the alignment and the direction come from different places, such as a style and the paragraph (#1107).
+- **Quire (word processor)**: Text in table cells can run up or down the page, with the caret, clicks and selection following it, and rows of empty cells are as low as in Word (#1108).
+- **Quire (word processor)**: Vertically merged cells show the borders of every row they span (#1109).
+- **Quire (word processor)**: A document that starts on an even page starts on page 2, without a blank page or swapped headers and footers later on (#1110).
 
 ## [1.6.0] - 2026-12-26
 
