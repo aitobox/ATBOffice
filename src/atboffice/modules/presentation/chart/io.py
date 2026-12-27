@@ -23,6 +23,7 @@ from atboffice.modules.presentation.chart.analysis_xml import (
     walls_xml,
 )
 from atboffice.modules.presentation.chart.axis_xml import (
+    STACKED,
     axis_bounds_xml,
     axis_title_xml,
     x_axis_xml,
@@ -345,6 +346,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     ser_ax = (
         f'<c:serAx><c:axId val="{ax3}"/><c:scaling><c:orientation val="minMax"/>'
         f'</c:scaling><c:delete val="{ser_del}"/><c:axPos val="b"/>'
+        f"{axis_title_xml(c.ax.get('s'), vertical=True)}"
         f'<c:tickLblPos val="nextTo"/><c:crossAx val="{ax2}"/>'
         f'<c:crosses val="autoZero"/></c:serAx>'
         if deep
@@ -1235,6 +1237,7 @@ def parse_chart_xml(
         if val_ln_spec is not None:
             ax_styles.setdefault("v", {})["line"] = val_ln_spec
     _read_tick_marks(plot_elem, ns, ax_styles, xy=kind in ("scatter", "bubble"))
+    _read_axis_text(plot_elem.find("c:serAx", ns), "s", ns, dml_theme, ax_styles)
     if any(secondary):
         look = _secondary_axis_look(
             secondary_value_axis(plot_elem, plot_groups, secondary), ns, dml_theme
@@ -1407,8 +1410,11 @@ def _read_axis_text(
     if next((r.get("cap") for r in rprs if r.get("cap") is not None), None) == "all":
         text = text.upper()
     body = next(iter(title.findall(".//a:bodyPr", ns)), None)
-    if body is not None and body.get("rot") == "0":
+    rot = body.get("rot") if body is not None else None
+    if rot == "0" or (key == "s" and rot is None):
         props["flat"] = True
+    if body is not None and body.get("vert") in STACKED:
+        props["vert"] = body.get("vert")  # upright letters, one below the other
     entry = ax_styles.setdefault(key, {})
     entry["title"] = text
     entry["titleTx"] = props
