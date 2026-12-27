@@ -13,8 +13,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
 
+from atboffice.drawing.scene3d import paint_extruded_text, turned_plane_transform
+from atboffice.drawing.scene3d_bevel import paint_bevel
 from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_lines
 from atboffice.modules.common.wordart_textpath import BOX_PRESETS, fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.text_picture_brush import (
@@ -99,6 +101,24 @@ def paint_warped_text(
         paths = [path]
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    scene3d = text_body.scene3d
+    if scene3d:
+        turn = turned_plane_transform(box.width(), box.height(), scene3d)
+        turn = QTransform.fromTranslate(-box.left(), -box.top()) * turn
+        turn *= QTransform.fromTranslate(box.left(), box.top())
+        contour = scene3d.get("contour_color")
+        side = scene3d.get("extrusion_color")
+        letters = QPainterPath()
+        for path in paths:
+            letters.addPath(path)
+        paint_extruded_text(
+            painter,
+            turn.map(letters),
+            scene3d,
+            color_resolver(str(side)) if side else color.darker(130),
+            color_resolver(str(contour)) if contour else None,
+        )
+        painter.setTransform(turn, True)
     picture = text_picture_brush(run.grad, media or {}, box)
     if picture is not None:
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
@@ -107,6 +127,8 @@ def paint_warped_text(
         brush = QBrush(text_gradient_brush(run.grad, color_resolver))
     for path in paths:  # a gradient runs over each line on its own, as in PowerPoint
         painter.fillPath(path, brush)
+        if scene3d:
+            paint_bevel(painter, path, scene3d, None if picture or run.grad else color)
         if run.outline:
             width = float(run.outline.get("w", 0.75))
             pen = QPen(color_resolver(str(run.outline.get("color"))), width)

@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Text outlines may be gradients, double and dashed, and leave the letters clear (#1135).
 - **Quire (word processor)**: Glows stay close to the letters, slanted text shadows are drawn, and text reflections fade as in Word. Glows of text in Ledger are tighter too (#1136).
 - **Quire (word processor)**: Double, triple, thick-thin and thin-thick borders of tables, paragraphs and pages are drawn as separate lines (#1137).
+- **Lectern (presentations)**: WordArt keeps its 3-D look when saved, and is drawn turned, extruded, outlined and bevelled. The "Curve" transforms have PowerPoint's curves, in Quire too (Epic #1140, #1141).
+- **Lectern (presentations)**: Text without a size of its own takes PowerPoint's default size and is saved without one, so it no longer shrinks. Vertical text with centred columns stands in the middle of its shape (#1142).
+- **Lectern (presentations)**: SmartArt Vertical Box Lists show bars on frames, and a Basic Block List shows its sub-items as bullets (#1143). The lowest boxes of an organization chart hang in a column (#1144).
+- **Quire, Ledger and Lectern**: The equal and not-equal shapes follow their adjustments (#1145), and clouds have PowerPoint's outline (#1147).
+- **Lectern (presentations)**: Tables show their outer shadow (#1146). Shapes with a bevel have lit rims, and text in a cloud wraps inside it (#1147).
 
 ## [1.6.0] - 2026-12-26
 

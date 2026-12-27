@@ -30,6 +30,10 @@ from atboffice.modules.presentation.smartart.layouts.list_layouts import (
 from atboffice.modules.presentation.smartart.layouts.matrix_layouts import (
     make_matrix,
 )
+from atboffice.modules.presentation.smartart.layouts.office_lists import (
+    make_bullet_blocks,
+    make_rule_list,
+)
 from atboffice.modules.presentation.smartart.layouts.process_layouts import (
     make_chevron,
     make_continuous_arrow,
@@ -280,6 +284,20 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "cat": "cycle",
         "desc": "Steps in a ring, each joined to the next by an arrow that points both ways.",
         "make": make_multidirectional_cycle,
+    },
+    {
+        "id": "bulletList",
+        "name": "Basic Block List",
+        "cat": "list",
+        "desc": "Blocks of equal size with all their sub-items as bullets inside.",
+        "make": make_bullet_blocks,
+    },
+    {
+        "id": "ruleList",
+        "name": "Vertical Box List",
+        "cat": "list",
+        "desc": "Bars one below the other, each on a frame that holds its sub-items.",
+        "make": make_rule_list,
     },
 ]
 

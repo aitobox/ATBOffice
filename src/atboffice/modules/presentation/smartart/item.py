@@ -30,6 +30,9 @@ class SmartArtItem:
     fmt: dict[str, Any] = field(default_factory=dict)
     # An assistant (dgm:pt type="asst"): stands beside the line down to its siblings.
     asst: bool = False
+    # How the boxes below it hang in an organization chart (dgm:hierBranch): "l", "r", "hang"
+    # or "std"; "" leaves it to the chart.
+    branch: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize SmartArtItem to dictionary."""
@@ -41,6 +44,8 @@ class SmartArtItem:
         }
         if self.asst:
             data["asst"] = True
+        if self.branch:
+            data["branch"] = self.branch
         return data
 
     @classmethod
@@ -53,6 +58,7 @@ class SmartArtItem:
             kids=kids,
             fmt=copy.deepcopy(data.get("fmt", {})),
             asst=bool(data.get("asst", False)),
+            branch=str(data.get("branch") or ""),
         )
 
 

@@ -334,6 +334,13 @@ def render_vertical_text(
     else:
         left = text_rect.x() + (avail_w - total)
 
+    top = text_rect.y()
+    if text_body.anchor_ctr and columns and not any(c.align == "dist" for c in columns):
+        # The text is as long as its longest column, and centred along the columns (#1142).
+        longest = max(c.start + c.length for c in columns)
+        top += (avail_h - longest) / 2.0
+        avail_h = longest
+
     painter.save()
     if text_body.wrap:
         painter.setClipRect(overflow_clip(text_rect))
@@ -344,7 +351,7 @@ def render_vertical_text(
         x = left + (total - offset - band if rtl else offset) + (band - col.width) / 2.0
         offset += band
         spare = avail_h - col.start - col.length
-        y = text_rect.y() + col.start
+        y = top + col.start
         spread = 0.0
         if col.align == "ctr":
             y += spare / 2.0

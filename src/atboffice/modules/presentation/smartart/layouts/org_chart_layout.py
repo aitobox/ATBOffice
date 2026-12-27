@@ -6,6 +6,10 @@
 Proportions are those of Office's ``orgChart1``: a box is half as high as wide, and boxes
 stand 0.21 of a width apart both ways. Branches are moved together until any two of their
 boxes in one row are that far apart, so a short branch may reach over a longer one.
+
+Below the top box, a box with nothing but single boxes under it has them in a column that
+hangs from a line along its left side (#1144). ``hierBranch`` can ask for a column on
+either side, on both, or for the usual row.
 """
 
 from __future__ import annotations
@@ -19,6 +23,9 @@ from atboffice.modules.presentation.smartart.layouts.base import node_shape
 _ASPECT = 0.5
 _GAP = 0.21
 _ROW = _ASPECT + _GAP
+# A hanging column: how far its boxes stand to the side of theirs, and where its line is.
+_HANG = 0.25
+_HANG_STEM = 0.4
 
 
 @dataclass
@@ -32,7 +39,8 @@ class _Placed:
 class _Link:
     parent: _Placed
     child: _Placed
-    side: int = 0  # of the parent's line an assistant stands on: -1 left, 1 right
+    side: int = 0  # of the parent's line the child stands on: -1 left, 1 right; 0 below it
+    stem: float = 0.0  # where that line is, from the middle of the parent
 
 
 @dataclass
@@ -77,23 +85,53 @@ def _side_by_side(branches: list[_Branch]) -> list[float]:
     return [move - middle for move in moves]
 
 
-def _branch(item: SmartArtItem) -> _Branch:
+def _arrangement(item: SmartArtItem, top: bool) -> str:
+    """The arrangement of the boxes under ``item``: "std", "l", "r" or "hang"."""
+    if item.branch:
+        return item.branch
+    alone = item.kids and not any(kid.asst or kid.kids for kid in item.kids)
+    return "r" if alone and not top else "std"
+
+
+def _hang(out: _Branch, below: list[_Branch], side: int) -> None:
+    """Put ``below`` in a column on one ``side`` of a line down from the box of ``out``."""
+    for kid in below:
+        out.links.append(_Link(out.root, kid.root, side, -side * _HANG_STEM))
+        # Whatever stands under a box of the column stays on its side of the line.
+        inner = min((side * edge for row in kid.rows for edge in row), default=0.0)
+        dx = side * max(_HANG, _GAP / 2.0 - _HANG_STEM - inner)
+        _add(out, kid, dx, len(out.rows))
+
+
+def _pairs(out: _Branch, kids: list[_Branch]) -> None:
+    """Put ``kids`` two and two on both sides of the line down from the box of ``out``."""
+    for index in range(0, len(kids), 2):
+        down = len(out.rows)
+        for side, kid in zip((-1, 1), kids[index : index + 2]):
+            if side < 0:
+                dx = -_GAP / 2.0 - max(right for _left, right in kid.rows)
+            else:
+                dx = _GAP / 2.0 - min(left for left, _right in kid.rows)
+            out.links.append(_Link(out.root, kid.root, side))
+            _add(out, kid, dx, down)
+        # Nothing else may stand on the line itself.
+        out.rows[down:] = [(min(left, 0.0), max(right, 0.0)) for left, right in out.rows[down:]]
+
+
+def _branch(item: SmartArtItem, top: bool = False) -> _Branch:
     out = _Branch([_Placed(item, 0.0, 0)])
     root = out.root
     helpers = [_branch(kid) for kid in item.kids if kid.asst]
     below = [_branch(kid) for kid in item.kids if not kid.asst]
     # Assistants come in pairs, one on each side of the line down to the other boxes.
-    for index in range(0, len(helpers), 2):
-        down = len(out.rows)
-        for side, helper in zip((-1, 1), helpers[index : index + 2]):
-            if side < 0:
-                dx = -_GAP / 2.0 - max(right for _left, right in helper.rows)
-            else:
-                dx = _GAP / 2.0 - min(left for left, _right in helper.rows)
-            out.links.append(_Link(root, helper.root, side))
-            _add(out, helper, dx, down)
-        # Nothing else may stand on the line itself.
-        out.rows[down:] = [(min(left, 0.0), max(right, 0.0)) for left, right in out.rows[down:]]
+    _pairs(out, helpers)
+    arrangement = _arrangement(item, top)
+    if arrangement == "hang":
+        _pairs(out, below)
+        return out
+    if arrangement in ("l", "r") and not helpers:
+        _hang(out, below, 1 if arrangement == "r" else -1)
+        return out
     down = len(out.rows)
     for dx, kid in zip(_side_by_side(below), below):
         out.links.append(_Link(root, kid.root))
@@ -105,7 +143,7 @@ def make_org_chart(items: list[SmartArtItem], box: dict[str, float]) -> list[dic
     """Organization Chart."""
     if not items:
         return []
-    branches = [_branch(item) for item in items]
+    branches = [_branch(item, top=True) for item in items]
     moves = _side_by_side(branches)
     chart = _Branch([], rows=[])
     for dx, branch in zip(moves, branches):
@@ -130,7 +168,8 @@ def make_org_chart(items: list[SmartArtItem], box: dict[str, float]) -> list[dic
         return shape
 
     def line(link: _Link) -> dict[str, Any]:
-        stem, start = x0 + link.parent.x * unit, top(link.parent) + _ASPECT * unit
+        stem = x0 + (link.parent.x + link.stem) * unit
+        start = top(link.parent) + _ASPECT * unit
         end_x, end_y = x0 + link.child.x * unit, top(link.child)
         if link.side:
             end_x -= link.side * unit / 2.0

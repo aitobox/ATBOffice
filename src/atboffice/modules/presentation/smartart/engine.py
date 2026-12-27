@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from atboffice.modules.presentation.models.shape import Fill, Line, Shape
@@ -270,16 +271,20 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             for ln in lines:
                 lvl = ln.get("lvl", 0)
                 bullet_info = BulletInfo(type="char", char="•") if lvl else BulletInfo(type="none")
+                size = float(ln.get("sz") or font_sz * ln.get("scale", 1.0))
                 run = Run(
-                    text=str(ln.get("t", "")), size=font_sz, color=text_color, font=sa.get("font")
+                    text=str(ln.get("t", "")),
+                    size=size,
+                    color=text_color,
+                    font=sa.get("font"),
+                    bold=bool(ln.get("b", False)),
+                    italic=bool(ln.get("i", False)),
                 )
-                paras.append(
-                    Paragraph(
-                        level=lvl,
-                        runs=[run],
-                        props={"algn": align_mode, "bu": bullet_info.to_dict()},
-                    )
-                )
+                props = {"algn": align_mode, "bu": bullet_info.to_dict()}
+                # A layout can give paragraph formatting, and lengths in font sizes.
+                props.update(copy.deepcopy(ln.get("pp") or {}))
+                props.update({k: v * size for k, v in (ln.get("em") or {}).items()})
+                paras.append(Paragraph(level=min(lvl, 8), runs=[run], props=props))
             margin_x, margin_y = text_info.get("margins", DEFAULT_MARGINS)
             inset_x, inset_y = font_sz * margin_x, font_sz * margin_y
             # The text stays in the part of the shape its size was fitted to.

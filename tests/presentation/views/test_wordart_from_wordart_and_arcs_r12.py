@@ -43,7 +43,7 @@ def test_ordinary_text_still_says_its_size() -> None:
             run.size_inherited = None
     xml = part(save(pres)).find(".//p:sp/p:txBody", NS)
     assert xml.find("a:bodyPr", NS).get("fromWordArt") is None
-    assert {r.get("sz") for r in xml.iterfind(".//a:rPr", NS)} == {"1800"}
+    assert {r.get("sz") for r in xml.iterfind(".//a:rPr", NS)} == {"1400"}
 
 
 def test_a_size_the_person_sets_is_saved() -> None:

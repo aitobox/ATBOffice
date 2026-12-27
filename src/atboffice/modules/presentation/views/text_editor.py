@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
 from atboffice.modules.presentation.models.designs import apply_color_mods, split_color_token
 from atboffice.modules.presentation.models.placeholder_resolver import evaluate_field_text
 from atboffice.modules.presentation.models.text import (
@@ -133,6 +134,7 @@ PROP_BULLET_SOURCE = QTextFormat.Property.UserProperty + 46  # 45: text_effects
 PROP_TEXT_FONT_INHERITED = QTextFormat.Property.UserProperty + 47
 PROP_TEXT_SIZE_INHERITED = QTextFormat.Property.UserProperty + 49
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
+PROP_TEXT_SIZE_SOURCE = QTextFormat.Property.UserProperty + 50
 PROP_TEXT_BOLD_OFF = QTextFormat.Property.UserProperty + 48
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -1017,6 +1019,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         # Connect contents change
         self.document().contentsChanged.connect(self._on_contents_changed)
 
+    def _text_frame(self, w: float, h: float) -> QRectF:
+        """The part of a ``w`` x ``h`` shape like this one that holds its text."""
+        return preset_text_rect(self.model.geom, w, h, self.model.flip_h, self.model.flip_v)
+
     def _sync_geometry_from_shape(self) -> None:
         """Update editor position and bounds matching shape insets and vertical anchor."""
         w = max(10.0, self.model.w)
@@ -1024,8 +1030,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         insets = self.model.text.insets if self.model.text else (7.2, 3.6, 7.2, 3.6)
         ins_l, ins_t, ins_r, ins_b = insets
 
-        avail_w = max(10.0, w - ins_l - ins_r)
-        avail_h = max(10.0, h - ins_t - ins_b)
+        frame = self._text_frame(w, h)
+        avail_w = max(10.0, frame.width() - ins_l - ins_r)
+        avail_h = max(10.0, frame.height() - ins_t - ins_b)
 
         doc = self.document()
         doc.setDocumentMargin(0.0)
@@ -1039,7 +1046,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         elif anchor == "b":
             dy = max(0.0, avail_h - doc_h)
 
-        self.setPos(ins_l, ins_t + dy)
+        self.setPos(frame.x() + ins_l, frame.y() + ins_t + dy)
         self.setTextWidth(avail_w)
 
     # ------------------------------------------------------------------
@@ -1715,6 +1722,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_FONT_INHERITED, str(run.font_inherited))
                 if run.size_inherited is not None:
                     char_fmt.setProperty(PROP_TEXT_SIZE_INHERITED, float(run.size_inherited))
+                    char_fmt.setProperty(PROP_TEXT_SIZE_SOURCE, run.size_source or "")
                 if run.field:
                     char_fmt.setProperty(PROP_TEXT_FIELD, str(run.field))
                 if run.link:
@@ -1973,6 +1981,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             effects=_effects_from_prop(cf),
                             font_inherited=cf.property(PROP_TEXT_FONT_INHERITED) or None,
                             size_inherited=cf.property(PROP_TEXT_SIZE_INHERITED) or None,
+                            size_source=cf.property(PROP_TEXT_SIZE_SOURCE) or None,
                         )
                     )
                 it += 1
@@ -2003,6 +2012,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             warp=orig_tb.warp if orig_tb else None,
             warp_adj=dict(orig_tb.warp_adj) if orig_tb else {},
             from_wordart=orig_tb.from_wordart if orig_tb else False,
+            scene3d=orig_tb.scene3d if orig_tb else None,
         )
         if orig_tb is not None and getattr(orig_tb, "_is_placeholder", False):
             setattr(tb_out, "_is_placeholder", True)
@@ -2542,13 +2552,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         insets = self.model.text.insets if self.model.text else (7.2, 3.6, 7.2, 3.6)
         ins_l, ins_t, ins_r, ins_b = insets
 
-        avail_h = max(10.0, self.model.h - ins_t - ins_b)
+        frame = self._text_frame(self.model.w, self.model.h)
+        avail_h = max(10.0, frame.height() - ins_t - ins_b)
         need_h = self.document().size().height()
 
         if af_mode == "norm":
             cur_scale = self.model.text.font_scale if self.model.text else 1.0
             cur_red = self.model.text.ln_spc_reduction if self.model.text else 0.0
-            avail_w = max(10.0, self.model.w - ins_l - ins_r)
+            avail_w = max(10.0, frame.width() - ins_l - ins_r)
             cur_tb = self.to_text_body()
             new_scale, new_red = solve_norm_autofit_scale(cur_tb, avail_w, avail_h)
             if new_scale >= 0.99 and need_h > avail_h:
@@ -2569,6 +2580,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 insets,
                 wrap=self.model.text.wrap if self.model.text else True,
             )
+            share = self._text_frame(1.0, 1.0)
+            new_w, new_h = new_w / share.width(), new_h / share.height()
             if abs(new_w - self.model.w) > 0.01 or abs(new_h - self.model.h) > 0.01:
                 self.model.w = new_w
                 self.model.h = new_h

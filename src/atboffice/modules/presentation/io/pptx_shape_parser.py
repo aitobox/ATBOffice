@@ -1066,6 +1066,13 @@ class PptxShapeParserMixin:
             for child in (graphic_data if graphic_data is not None else [])
         )
         if is_diagram:
+            from atboffice.modules.presentation.smartart.data_model import (
+                TREE_LAYOUTS,
+                linear_direction,
+                outline_texts,
+                outline_tree,
+            )
+
             rel_ids_elem = None
             if graphic_data is not None:
                 for child in graphic_data:
@@ -1158,20 +1165,18 @@ class PptxShapeParserMixin:
                             uid = lo_xml.attrib.get("uniqueId", "")
                             if uid:
                                 diag_layout = uid.split("/")[-1]
+                            if diag_layout == "list1" and linear_direction(lo_xml) == "fromT":
+                                diag_layout = "ruleList"
                             font_limits = _diagram_font_limits(lo_xml)
                         except Exception as exc:
                             self._warnings.append(
                                 LoadWarning(scope="smartart", location=lo_path, message=str(exc))
                             )
 
-            from atboffice.modules.presentation.smartart.data_model import (
-                TREE_LAYOUTS,
-                outline_texts,
-                outline_tree,
-            )
             from atboffice.modules.presentation.smartart.engine import relayout
             from atboffice.modules.presentation.smartart.layouts import get_layout
 
+            office_layout = diag_layout
             diag_layout = _normalize_smartart_layout(diag_layout, get_layout)
 
             dsp_kids: list[Shape] = []
@@ -1216,8 +1221,13 @@ class PptxShapeParserMixin:
                             dsp_kids = []
 
             sa_items: list[dict[str, Any]] = [{"text": t} for t in diag_texts]
-            if diag_layout in TREE_LAYOUTS and dm_xml_root is not None:
+            nested = office_layout == "default"  # its sub-items are bullets in the blocks
+            if (diag_layout in TREE_LAYOUTS or nested) and dm_xml_root is not None:
                 tree = outline_tree(dm_xml_root)
+                if nested and not any(item["kids"] for item in tree):
+                    tree = []
+                elif nested:
+                    diag_layout = "bulletList"
                 if outline_texts(tree):
                     sa_items, diag_texts = tree, outline_texts(tree)
             sa_items = sa_items or [{"text": "SmartArt"}]
@@ -1536,6 +1546,15 @@ class PptxShapeParserMixin:
         kept = table_property_extras(tbl_pr)
         if kept:
             tbl_dict["pr"] = kept
+        shadow = self._parse_shadow(
+            tbl_pr, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+        )
+        if shadow is not None:
+            # For painting only: "pr" has the markup that is saved.
+            outer = _get_child(_get_child(tbl_pr, "effectLst"), "outerShdw")
+            shadow.blur = emu_to_pt(_get_attr(outer, "blurRad"), default=0.0)
+            shadow.dist = emu_to_pt(_get_attr(outer, "dist"), default=0.0)
+            tbl_dict["shadow"] = shadow.to_dict()
 
         tbl_grid = _get_child(tbl_elem, "tblGrid")
         if tbl_grid is not None:
@@ -2245,13 +2264,18 @@ class PptxShapeParserMixin:
         theme_colors: ColorScheme | None = None,
         clr_map: dict[str, str] | None = None,
         clr_map_ovr: dict[str, str] | None = None,
+        keep_flat: bool = False,
     ) -> dict[str, Any] | None:
-        """Parse ``<a:scene3d>`` camera/lighting and ``<a:sp3d>`` extrusion properties."""
+        """Parse ``<a:scene3d>`` camera/lighting and ``<a:sp3d>`` extrusion properties.
+
+        ``keep_flat`` returns markup that changes nothing on screen as well, for saving.
+        """
         if sp_pr is None:
             return None
         s3d_el = _get_child(sp_pr, "scene3d")
         sp3d_el = _get_child(sp_pr, "sp3d")
-        if s3d_el is None and sp3d_el is None:
+        flat_el = _get_child(sp_pr, "flatTx") if keep_flat else None  # instead of an sp3d
+        if s3d_el is None and sp3d_el is None and flat_el is None:
             return None
 
         camera = "orthographicFront"
@@ -2283,7 +2307,16 @@ class PptxShapeParserMixin:
         z_pt = 0.0
         extrusion_color: str | None = None
         bevel_t: dict[str, Any] | None = None
+        contour_w = 0.0
+        contour_color: str | None = None
         if sp3d_el is not None:
+            contour_w = emu_to_pt(_get_attr(sp3d_el, "contourW"), default=0.0)
+            contour_color, _ = self._extract_color_detail(
+                _get_child(sp3d_el, "contourClr"),
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
             extrusion_h = emu_to_pt(_get_attr(sp3d_el, "extrusionH"), default=0.0)
             z_pt = emu_to_pt(_get_attr(sp3d_el, "z"), default=0.0)
             ext_clr_el = _get_child(sp3d_el, "extrusionClr")
@@ -2304,7 +2337,8 @@ class PptxShapeParserMixin:
                 }
 
         if (
-            extrusion_h <= 0.0
+            not keep_flat
+            and extrusion_h <= 0.0
             and abs(lat) < 1e-3
             and abs(lon) < 1e-3
             and abs(rev) < 1e-3
@@ -2325,6 +2359,9 @@ class PptxShapeParserMixin:
         }
         if extrusion_color:
             out["extrusion_color"] = extrusion_color
+        if contour_w > 0.0 and contour_color:
+            out["contour_w"] = contour_w
+            out["contour_color"] = contour_color
         if fov is not None:
             out["fov"] = fov
         if bevel_t is not None:
@@ -2332,7 +2369,7 @@ class PptxShapeParserMixin:
         # Written back as it was read: the model covers only part of the markup.
         out["xml"] = "".join(
             ET.tostring(el, encoding="unicode").strip()
-            for el in (s3d_el, sp3d_el)
+            for el in (s3d_el, sp3d_el, flat_el)
             if el is not None
         )
         return out

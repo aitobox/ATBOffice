@@ -53,19 +53,22 @@ from atboffice.drawing.preset_geometries.action_buttons import (
     action_button_icon,
     shade_color,
 )
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
 from atboffice.drawing.scene3d import (
+    extruded_plane_bounds,
     extrusion_vector,
     lit_front_color,
     paint_extrusion_walls,
     scene3d_transform,
 )
+from atboffice.drawing.scene3d_bevel import paint_bevel
 from atboffice.modules.presentation.models.designs import (
     apply_color_mods,
     contrast_ratio,
     split_color_token,
 )
 from atboffice.modules.presentation.models.layouts import PROMPTS
-from atboffice.modules.presentation.models.shape import Shape
+from atboffice.modules.presentation.models.shape import Shadow, Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.models.theme_effects import theme_shadow
 from atboffice.modules.presentation.views.geometry_helper import (
@@ -82,6 +85,8 @@ from atboffice.modules.presentation.views.picture_painter import (
     paint_picture,
     picture_bytes,
 )
+from atboffice.modules.presentation.views.table_shadow import table_silhouette
+from atboffice.modules.presentation.views.text_warp import has_drawable_warp
 
 
 def is_text_editable_shape(model: Any) -> bool:
@@ -557,6 +562,14 @@ class ShapeGraphicsItem(QGraphicsObject):
         right = max(self.model.w, self.model.w + ex) + pad
         bottom = max(self.model.h, self.model.h + ey) + pad
         rect = QRectF(left, top, right - left, bottom - top)
+        shadow = Shadow.from_dict((self.model.tbl or {}).get("shadow"))
+        if shadow is not None:
+            reach = shadow.dist + 2.0 * shadow.blur
+            rect.adjust(-reach, -reach, reach, reach)
+        text = self.model.text
+        if text is not None and text.scene3d and has_drawable_warp(text):
+            solid = extruded_plane_bounds(self.model.w, self.model.h, text.scene3d)
+            rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
         route = self._route_outside_box()
         return rect if route is None else rect.united(route.adjusted(-pad, -pad, pad, pad))
 
@@ -965,6 +978,8 @@ class ShapeGraphicsItem(QGraphicsObject):
         # A line would vanish, and a solid's sides lie outside its outline.
         if radius is None or is_open or getattr(shape, "scene3d", None):
             self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen, shape)
+            if not is_open:
+                self._paint_bevel(painter, path, fill_obj, line_pen, shape)
             return
         width = line_pen.widthF() if line_pen.style() != Qt.PenStyle.NoPen else 0.0
         paint_soft_edge_shape(
@@ -973,6 +988,27 @@ class ShapeGraphicsItem(QGraphicsObject):
             radius,
             lambda canvas: self._paint_fill_and_line(canvas, path, w, h, fill_obj, line_pen, shape),
             width,
+        )
+
+    def _paint_bevel(
+        self, painter: QPainter, path: QPainterPath, fill_obj: Any, line_pen: QPen, shape: Shape
+    ) -> None:
+        """Light the rim of a shape with an ``a:bevelT`` (#1147)."""
+        fill_type = getattr(fill_obj, "type", "none") if fill_obj is not None else "none"
+        if fill_type == "none":
+            return
+        fill = self._resolve_color(fill_obj.color) if fill_type == "solid" else None
+        if fill is not None and (fill.alpha() < 255 or getattr(fill_obj, "alpha", 1.0) < 1.0):
+            fill = None
+        stroked = line_pen.style() != Qt.PenStyle.NoPen
+        plain = line_pen.style() == Qt.PenStyle.SolidLine and line_pen.color().alpha() == 255
+        paint_bevel(
+            painter,
+            path,
+            getattr(shape, "scene3d", None),
+            fill,
+            line_pen.color() if stroked and plain else None,
+            line_pen.widthF() if stroked else 0.0,
         )
 
     def _paint_fill_and_line(
@@ -1202,9 +1238,13 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         insets = text_body.insets
         ins_l, ins_t, ins_r, ins_b = insets
-        avail_w = max(10.0, w - ins_l - ins_r)
-        avail_h = max(10.0, h - ins_t - ins_b)
-        text_rect = QRectF(ins_l, ins_t, avail_w, avail_h)
+        frame = preset_text_rect(self.model.geom, w, h, self.model.flip_h, self.model.flip_v)
+        text_rect = QRectF(
+            frame.x() + ins_l,
+            frame.y() + ins_t,
+            max(10.0, frame.width() - ins_l - ins_r),
+            max(10.0, frame.height() - ins_t - ins_b),
+        )
 
         scene = self.scene()
         slide_idx = 0
@@ -1749,6 +1789,21 @@ class ShapeGraphicsItem(QGraphicsObject):
                 )
                 placed.append((cell, rect))
 
+        shadow = Shadow.from_dict(tbl_data.get("shadow"))
+        if shadow is not None:
+            silhouette = table_silhouette(placed, styled)
+            color = self._effect_color(shadow.color)
+            color.setAlphaF(max(0.0, min(1.0, float(shadow.alpha))))
+            turn = math.radians(shadow.angle)
+            paint_blurred_path_effect(
+                painter,
+                silhouette,
+                color,
+                shadow.blur,
+                offset_x=math.cos(turn) * shadow.dist,
+                offset_y=math.sin(turn) * shadow.dist,
+            )
+
         # Pass 1: fills, so that no fill covers a neighbour's border
         for cell, cell_rect in placed:
             c_fill = cell.get("fill")
@@ -2063,11 +2118,12 @@ class ShapeGraphicsItem(QGraphicsObject):
                     )
 
                     ins_l, ins_t, ins_r, ins_b = kid.text.insets
+                    frame = preset_text_rect(kid.geom, kw, kh, kid.flip_h, kid.flip_v)
                     text_rect = QRectF(
-                        ins_l,
-                        ins_t,
-                        max(10.0, kw - ins_l - ins_r),
-                        max(10.0, kh - ins_t - ins_b),
+                        frame.x() + ins_l,
+                        frame.y() + ins_t,
+                        max(10.0, frame.width() - ins_l - ins_r),
+                        max(10.0, frame.height() - ins_t - ins_b),
                     )
                     ShapeTextEditorItem.render_static_text(
                         painter,

@@ -24,12 +24,14 @@ from atboffice.modules.presentation.io.xml_utils import (
     shadow_to_xml,
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
+from atboffice.modules.presentation.models.shape import PlaceholderInfo
 from atboffice.modules.presentation.models.text import (
     BulletInfo,
     Paragraph,
     TabStop,
     TextBody,
     TextRun,
+    inherited_size_source,
 )
 from atboffice.modules.writer.models.omml import NS_M, serialize_omml
 from atboffice.vfs import etree as ET
@@ -42,6 +44,9 @@ LINK_RESOLVER: ContextVar[Callable[[str], str] | None] = ContextVar(
 # On while a slide still on the layout it was loaded with is saved: runs leave out the font
 # they inherited from it (TextRun.font_inherited).
 FOLLOW_THEME_FONTS: ContextVar[bool] = ContextVar("pptx_follow_theme_fonts", default=False)
+# Whose styles the paragraph being written has (inherited_size_source), or "*" in WordArt text.
+# Runs leave out a size they inherited from the same ones (TextRun.size_inherited).
+SIZE_SOURCE: ContextVar[str | None] = ContextVar("pptx_size_source", default=None)
 # On while the ``mc:Choice`` branch of a shape with formulas is written.
 WRITE_MATH: ContextVar[bool] = ContextVar("pptx_write_math", default=False)
 
@@ -58,6 +63,16 @@ def _run_link(link: str) -> dict[str, Any]:
     return {"url": link, "kind": "external"}
 
 
+def _follows_inherited_size(run: TextRun | dict[str, Any]) -> bool:
+    if not isinstance(run, TextRun) or run.size != run.size_inherited:
+        return False
+    source = SIZE_SOURCE.get()
+    # WordArt text with a size would no longer fill its shape (#1119).
+    return source == "*" or (
+        FOLLOW_THEME_FONTS.get() and source is not None and source == run.size_source
+    )
+
+
 def run_props_to_xml(
     run: TextRun | dict[str, Any],
     tag: str = "a:rPr",
@@ -71,8 +86,7 @@ def run_props_to_xml(
     attrs: list[str] = [f'lang="{lang}"', 'dirty="0"']
 
     sz = run.size if isinstance(run, TextRun) else run.get("sz")
-    # A size WordArt text never had would keep it from filling its shape (#1119).
-    if sz and not (isinstance(run, TextRun) and sz == run.size_inherited):
+    if sz and not _follows_inherited_size(run):
         attrs.append(f'sz="{int(round(float(sz) * 100))}"')
 
     bold = run.bold if isinstance(run, TextRun) else run.get("b", False)
@@ -388,6 +402,7 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         inner += f"<a:normAutofit{attrs_str}/>"
     elif text_body.no_autofit:
         inner += "<a:noAutofit/>"
+    inner += (text_body.scene3d or {}).get("xml", "")
 
     return f"<a:bodyPr {' '.join(attrs)}>{inner}</a:bodyPr>"
 
@@ -397,14 +412,22 @@ def text_body_to_xml(
     design: DesignTemplate | None = None,
     tag: str = "p:txBody",
     lang: str = "en-US",
+    placeholder: PlaceholderInfo | None = None,
 ) -> str:
-    """Serialize complete TextBody model to XML element (<p:txBody>)."""
+    """Serialize complete TextBody model to XML element (<p:txBody>).
+
+    ``placeholder`` is that of the shape, whose styles the text inherits.
+    """
     if not text_body:
         return ""
     body_pr = body_properties_to_xml(text_body)
     lst_style = "<a:lstStyle/>"
-    paras = [
-        paragraph_to_xml(p, design=design, lang=lang)
-        for p in (text_body.paragraphs or [Paragraph()])
-    ]
+    paras: list[str] = []
+    for p in text_body.paragraphs or [Paragraph()]:
+        source = "*" if text_body.from_wordart else inherited_size_source(placeholder, p.level)
+        token = SIZE_SOURCE.set(source)
+        try:
+            paras.append(paragraph_to_xml(p, design=design, lang=lang))
+        finally:
+            SIZE_SOURCE.reset(token)
     return f"<{tag}>{body_pr}{lst_style}{''.join(paras)}</{tag}>"
