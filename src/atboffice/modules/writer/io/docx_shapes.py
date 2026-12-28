@@ -715,7 +715,7 @@ def parse_vml_shape(
     own_attr, attr = attr, vml_geometry.with_type(shapetype, attr)
     spt = preset_code(shape, shapetype, own_attr) if tag == "shape" else None
 
-    filled = (attr(shape, "filled") or ("f" if tag in ("line", "polyline") else "t")).lower() not in (
+    filled = (attr(shape, "filled") or ("f" if tag == "line" else "t")).lower() not in (
         "f",
         "false",
     )
