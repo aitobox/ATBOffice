@@ -644,6 +644,7 @@ class PptxReader(
 
         if not slide_clr_map_ovr and layout_info and layout_info.clr_map_ovr:
             slide_clr_map_ovr = dict(layout_info.clr_map_ovr)
+            slide._inherited_clr_map_ovr = dict(slide_clr_map_ovr)  # the layout's: not written back
         slide.clr_map_ovr = slide_clr_map_ovr
 
         if layout_info and layout_info.master:
