@@ -593,11 +593,12 @@ class EditorController(QObject):
         """
         cell = self.model.get_cell(self.active_row, self.active_col) or CellData()
         base = QFontMetricsF(self._editor_base_font)
-        room = rect.height() / zoom
+        place = self.viewport.cell_rect(self.active_row, self.active_col)
+        room = place.height()  # ``rect`` is rounded to whole pixels
         height = base.height() + (len(lines) - 1) * base.lineSpacing()
         if cell.wrap_text:
             # The editor does not wrap; its first line stays where the grid has it.
-            box = QRectF(0, 0, max(1.0, rect.width() / zoom - 6), 100_000)
+            box = QRectF(0, 0, max(1.0, place.width() - 6.0), 100_000)
             flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
             height = max(height, base.boundingRect(box, flags, "\n".join(lines)).height())
         align = cell.get_effective_align_v()
@@ -608,7 +609,8 @@ class EditorController(QObject):
         else:
             top = (room - height) / 2
         # Half a pixel goes down, as Qt centres painted text.
-        return math.floor((top + base.ascent()) * zoom + 0.5) - fm.ascent()
+        baseline = (place.y() + top + base.ascent()) * zoom - rect.y()
+        return math.floor(baseline + 0.5) - fm.ascent()
 
     def commit_and_move(self, dr: int, dc: int) -> None:
         """Commit current entry and move like Enter/Tab, cycling inside a selection."""
