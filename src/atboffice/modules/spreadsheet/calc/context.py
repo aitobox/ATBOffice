@@ -7,7 +7,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from atboffice.modules.spreadsheet.calc.lookup_columns import LookupColumns
 
 
 class Arr:
@@ -185,6 +188,8 @@ class EvalContext:
     vars: dict[str, Any] = field(default_factory=dict)
     workbook: Any | None = None
     visiting: set[tuple[str, int, int]] = field(default_factory=set)
+    # Set while a graph evaluates its cells, which tells it of every change.
+    lookup_columns: LookupColumns | None = None
 
     def with_vars(self, extra_vars: dict[str, Any]) -> EvalContext:
         """Create a child evaluation context with additional local variables."""
@@ -201,6 +206,7 @@ class EvalContext:
             vars=merged_vars,
             workbook=self.workbook,
             visiting=self.visiting,
+            lookup_columns=self.lookup_columns,
         )
 
     def get_cell_value(self, sheet: str, r: int, c: int) -> Any:
