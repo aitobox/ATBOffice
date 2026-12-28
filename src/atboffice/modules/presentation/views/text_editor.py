@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QGraphicsSceneDragDropEvent,
     QGraphicsTextItem,
     QMenu,
+    QStyle,
     QStyleOptionGraphicsItem,
 )
 
@@ -2693,7 +2694,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         """Paint editable text plus visual bullet/number prefixes in hanging margins."""
         if option is None:
             option = QStyleOptionGraphicsItem()
-        super().paint(painter, option, widget)
+        # Qt would draw its dashed focus rectangle round the lines of text; the shape's own
+        # frame shows what is being edited (#1171).
+        plain = QStyleOptionGraphicsItem(option)
+        plain.state &= ~(QStyle.StateFlag.State_HasFocus | QStyle.StateFlag.State_Selected)
+        super().paint(painter, plain, widget)
         doc = self.document()
         paint_custom_underlines(painter, doc)
         counters: dict[int, int] = {}

@@ -14,4 +14,4 @@ specification. The paired `POWERPNT.EXE` scenarios cannot run here.
 | 5 | #1168 | `textNoShape`, group precision | done |
 | 6 | #1169 | wireframe extrusion | done |
 | 7 | #1170 | `a:outerShdw` attributes | done |
-| 8 | #1171 | interactive CRUD checks | |
+| 8 | #1171 | interactive CRUD checks | done |
