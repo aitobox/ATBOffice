@@ -1752,7 +1752,7 @@ class GridViewport(
     def guard_cell(self, r: int, c: int) -> bool:
         """Warn and return True when (r, c) may not be edited."""
         if not self.cell_locked(r, c):
-            return False
+            return self.guard_pivot_table([(r, c, r, c)])
         return self.guard_protect(cell_edit=self.model.is_chartsheet)
 
     def select_at(self, r: int, c: int) -> None:
@@ -1835,6 +1835,22 @@ class GridViewport(
             QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), text)
         return True
 
+    def guard_pivot_table(self, rects: list[tuple[int, int, int, int]] | None = None) -> bool:
+        """Warn and return True when changing what ``rects`` hold would change a PivotTable.
+
+        ``rects`` are the selected ranges when None. Asked apart from :meth:`guard_protect`,
+        which also guards comments and objects: those may be edited over a PivotTable.
+        """
+        from atboffice.modules.spreadsheet.commands.protection import pivot_table_error
+
+        if rects is None:
+            rects = [(rg.min_r, rg.min_c, rg.max_r, rg.max_c) for rg in self.selection.ranges]
+        error = pivot_table_error(self.model, rects)
+        if error is None:
+            return False
+        QMessageBox.warning(self, safe_tr("Ledger"), error.message)
+        return True
+
     def refuse_typing(self, rects: list[tuple[int, int, int, int]] | None = None) -> bool:
         """:meth:`guard_protect` for one keystroke: a word typed gets one warning, not many.
 
@@ -1845,13 +1861,13 @@ class GridViewport(
 
         if rects is None:
             rects = [(rg.min_r, rg.min_c, rg.max_r, rg.max_c) for rg in self.selection.ranges]
-        if protection_error(self.model, None, rects) is None:
+        if protection_error(self.model, None, rects, contents=True) is None:
             self._refused_typing = None
             return False
         where = (id(self.model), self.selection.active_cell)
         last = self._refused_typing
         if last is None or last[0] != where or time.monotonic() - last[1] > TYPING_PAUSE_S:
-            if not self.guard_protect(cell_edit=True):
+            if not self.guard_protect(cell_edit=True) and not self.guard_pivot_table(rects):
                 return False  # the password of an edit range was given
         # Counted from here, so the time the warning stayed open is not a pause.
         self._refused_typing = (where, time.monotonic())

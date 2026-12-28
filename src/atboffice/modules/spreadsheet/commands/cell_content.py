@@ -188,7 +188,7 @@ def convert_chinese(session: DocumentSession, params: ConvertChineseParams) -> d
     if not changes:
         return {"sheet": sheet.name, "changed": 0}
     spots = [(r, c) for r, c, _value, _runs in changes]
-    check_sheet(sheet, rects=[(r, c, r, c) for r, c in spots])
+    check_sheet(sheet, rects=[(r, c, r, c) for r, c in spots], contents=True)
     rows, cols = [r for r, _c in spots], [c for _r, c in spots]
     scope = scope_of((min(rows), min(cols), max(rows), max(cols)))
     with led.undoable_edit("convert_chinese", sheet=sheet, scope=scope, label=safe_tr("简繁转换")):

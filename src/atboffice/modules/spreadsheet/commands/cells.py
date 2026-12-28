@@ -248,7 +248,7 @@ def _write(
 ) -> dict[str, Any]:
     led = ledger(session)
     sheet = cell_sheet_of(session, sheet_name)
-    check_sheet(sheet, rects=[rect])
+    check_sheet(sheet, rects=[rect], contents=True)
     r1, c1 = rect[0], rect[1]
     changed: list[tuple[int, int]] = []
     with led.undoable_edit(action, sheet=sheet, scope=scope_of(rect)) as target:
@@ -267,7 +267,12 @@ def clear(session: DocumentSession, params: ClearParams) -> dict[str, Any]:
     sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     what = params.what
-    check_sheet(sheet, "formatCells" if what == "formats" else None, rects=[rect])
+    check_sheet(
+        sheet,
+        "formatCells" if what == "formats" else None,
+        rects=[rect],
+        contents=what in ("contents", "all"),
+    )
     r1, c1, r2, c2 = rect
     keys = [key for key in cells_in(sheet, rect) if key in sheet.cells]
     with led.undoable_edit("clear", sheet=sheet, scope=scope_of(rect)) as target:
@@ -318,7 +323,7 @@ def fill_series(session: DocumentSession, params: FillSeriesParams) -> dict[str,
     sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     require_cells(rect)
-    check_sheet(sheet, rects=[rect])
+    check_sheet(sheet, rects=[rect], contents=True)
     r1, c1, r2, c2 = rect
     down = params.direction == "down"
     lines = range(c1, c2 + 1) if down else range(r1, r2 + 1)
@@ -358,7 +363,7 @@ def merge(session: DocumentSession, params: MergeParams) -> dict[str, Any]:
     sheet = cell_sheet_of(session, params.sheet)
     rect = parse_rect(params.range)
     require_cells(rect)
-    check_sheet(sheet, "formatCells", rects=[rect])
+    check_sheet(sheet, "formatCells", rects=[rect], contents=True)
     r1, c1, r2, c2 = rect
     if cell_count(rect) < 2:
         raise CommandError(ERROR_INVALID_PARAMS, "Merging needs at least two cells")

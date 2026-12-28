@@ -457,6 +457,7 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
         _shift_lines(sheet, op)
     _shift_drawings(sheet, op)
     _shift_pivot_views(sheet, op)
+    _shift_pivot_reports(sheet, op)
     sheet.dirty = True
 
 
@@ -574,6 +575,26 @@ def _shift_pivot_views(sheet: Any, op: _Op) -> None:
         kept.append(view)
     if hasattr(sheet, "pivot_views"):
         sheet.pivot_views = kept
+
+
+def _shift_pivot_reports(sheet: Any, op: _Op) -> None:
+    """A PivotTable made in Ledger moves with its cells and goes when they are all deleted.
+
+    One that is cut through covers what is left of it until its next refresh.
+    """
+    kept = []
+    for report in getattr(sheet, "pivot_reports", None) or []:
+        r1, c1, r2, c2 = report.bbox
+        rect = op.rect(report.bbox)
+        if rect is None:
+            continue
+        dr, dc = rect[0] - r1, rect[1] - c1
+        report.bbox = rect
+        if (dr or dc) and (rect[2] - r2, rect[3] - c2) == (dr, dc):
+            report.move_by(dr, dc)
+        kept.append(report)
+    if hasattr(sheet, "pivot_reports"):
+        sheet.pivot_reports = kept
 
 
 def _adjust_chart_sources(sheet: Any, fn: Callable[[str], str | None]) -> None:
