@@ -1437,6 +1437,8 @@ def _cf_rule_look(rule: Any) -> dict[str, Any]:
 
 def _x14_formula_rule_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
     """A ``<x14:cfRule>`` with formulas; it carries its look instead of pointing to a dxf."""
+    if rule.x14_source:
+        return str(rule.x14_source)
     attrs = f'type="{rule.type}" priority="{rule.priority}"'
     if rule.stop_if_true:
         attrs += ' stopIfTrue="1"'
@@ -1650,7 +1652,8 @@ def _serialize_conditional_formatting_blocks(
         x14_icon_formats.append((sqref, x14_entries))
         main_rules = []
         for rule in cf.rules:
-            if (missing := _cf_rule_missing_formula(rule)) is not None:
+            kept_as_is = bool(rule.x14 and rule.x14_source)
+            if not kept_as_is and (missing := _cf_rule_missing_formula(rule)) is not None:
                 # A malformed rule (``between`` with one bound) makes Excel repair the
                 # file, so it is not written (issue #778).
                 logger.warning(

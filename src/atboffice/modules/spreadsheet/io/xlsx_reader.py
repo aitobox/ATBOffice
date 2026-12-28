@@ -3097,6 +3097,7 @@ def _parse_x14_rule(
         priority=priority,
         stop_if_true=stop_if_true,
         x14=True,
+        x14_source=ET.tostring(r_el, encoding="unicode"),
         **look,
     )
 

@@ -188,3 +188,34 @@ def test_the_dialog_leaves_an_x14_rule_in_the_extension(qtbot) -> None:
     (rule,) = dialog.get_conditional_format().rules
     assert rule.x14
     assert (rule.formula, rule.bg_color) == (["Sheet2!$A$1"], GREEN)
+
+
+def test_untouched_x14_rules_keep_what_ledger_does_not_model() -> None:
+    look = (
+        '<x14:dxf><font><strike/><u/></font><fill><gradientFill degree="90">'
+        '<stop position="0"><color rgb="FFFFFFFF"/></stop>'
+        '<stop position="1"><color rgb="FF00B050"/></stop></gradientFill></fill></x14:dxf>'
+    )
+    rule = '<x14:cfRule type="expression" priority="1" id="{A}"><xm:f>Sheet2!$A$1=1</xm:f>'
+    data = _with_x14(f"{rule}{look}</x14:cfRule>")
+    book = read_xlsx(data)
+    _edit_formats(book)
+    (before,), (after,) = _x14_rules(data), _x14_rules(write_xlsx(book))
+    assert etree.tostring(after, method="c14n", exclusive=True) == etree.tostring(
+        before, method="c14n", exclusive=True
+    )
+
+
+def test_an_edited_x14_rule_is_written_as_edited(qtbot) -> None:
+    book = read_xlsx(FIXTURE)
+    formats = book.sheets[0].conditional_formats
+    at = next(i for i, cf in enumerate(formats) if cf.rules[0].x14)
+    dialog = ConditionalFormatDialog(
+        existing_cf=formats[at], sqref=formats[at].sqref, ranges=formats[at].ranges
+    )
+    qtbot.addWidget(dialog)
+    dialog.rows[0].bg_color = "#123456"
+    formats[at] = dialog.get_conditional_format()
+    _edit_formats(book)
+    again = read_xlsx(write_xlsx(book)).sheets[0].conditional_formats
+    assert [cf.rules[0].bg_color for cf in again if cf.rules[0].x14] == ["#123456", GREEN]

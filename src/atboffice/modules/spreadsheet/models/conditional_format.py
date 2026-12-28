@@ -144,6 +144,9 @@ class CFRule:
     # True when the rule was read from (and must be written to) the x14 extension, where
     # Excel 2010 keeps the rules that refer to other sheets (#1191)
     x14: bool = False
+    # The markup of an x14 rule in its file, which says more than the fields here (an
+    # underline, a gradient). It is written back as it is; whoever changes the rule clears it.
+    x14_source: str | None = field(default=None, compare=False, repr=False)
 
     # Formatting payload
     bg_color: str | None = None
