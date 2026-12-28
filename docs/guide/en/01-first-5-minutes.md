@@ -1,7 +1,3 @@
-[Home](index.md) · **1. First 5 Minutes** · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [6. Privacy Policy](privacy_policy.md)
-
----
-
 # Chapter 1: Your First 5 Minutes
 
 Never used ATBOffice before? Follow these five quick steps and you will feel right at home in under five minutes.
@@ -55,7 +51,11 @@ Can't remember where "Page Numbers", "Freeze Panes", or "Export to PDF" lives? D
 2. Type a plain word like `table`, `pdf`, `theme`, or `sort`.
 3. Click the matching result — or press `Enter` — to run the command right away.
 
-> **Tip:** Press **`F1`** anytime to open the built-in searchable **Help** window, completely offline.
+![Quire window close-up showing quick-access Save and Undo controls, Ribbon UI, and the top-right command search bar](images/showcase-quire-command-bar.jpg)
+*Quire in Apple Modern HIG + Ribbon mode: instant Save/Undo controls on the top left and `Alt+Q` command search on the top right.*
+
+> [!TIP]
+> Press **`F1`** anytime to open the built-in searchable **Help** window, completely offline.
 
 ---
 
@@ -78,7 +78,3 @@ Pick the app you want to explore first:
 - Want to write cleaner documents faster? Head to **[Chapter 2: Quire — Word Processor →](02-quire-writer.md)**
 - Want to crunch numbers and track budgets? Head to **[Chapter 3: Ledger — Spreadsheets →](03-ledger-spreadsheet.md)**
 - Want to build slides and run a presentation? Head to **[Chapter 4: Lectern — Presentations →](04-lectern-presentations.md)**
-
----
-
-[← Previous: Home](index.md) | [Back to Handbook Home](index.md) | [Next: 2. Quire — Word Processor →](02-quire-writer.md)

@@ -1,7 +1,3 @@
-[Home](index.md) · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · **6. Privacy Policy**
-
----
-
 # Privacy Policy
 
 **Last Updated:** December 10, 2026
@@ -38,8 +34,4 @@ This Privacy Policy is provided to clarify our data practices in accordance with
 
 ## Contact Us
 
-If you have any questions or concerns about this Privacy Policy or how ATBOffice handles your data, please contact us at [office@aitobox.com](mailto:office@aitobox.com) or visit the [ATBOffice GitHub Repository](https://github.com/aitobox/ATBOffice).
-
----
-
-[← Previous: 5. Highlights & Shortcuts](05-highlights-and-tips.md) | [Back to Handbook Home](index.md)
+If you have any questions or concerns about this Privacy Policy or how ATBOffice handles your data, please contact us at [aitobox@outlook.com](mailto:aitobox@outlook.com) or visit the [ATBOffice GitHub Repository](https://github.com/aitobox/ATBOffice).

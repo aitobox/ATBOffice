@@ -1,7 +1,3 @@
-[Home](index.md) · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · **5. Highlights & Shortcuts** · [6. Privacy Policy](privacy_policy.md)
-
----
-
 # Chapter 5: Standout Features, Customization & Shortcuts
 
 ATBOffice isn't just a replacement for bloated office suites — it packs thoughtful quality-of-life features that make everyday work noticeably faster and more pleasant.
@@ -11,6 +7,9 @@ ATBOffice isn't just a replacement for bloated office suites — it packs though
 ## 1. Your Interface, Your Rules (6 Palettes × 3 Layouts)
 
 Most office apps lock you into a single look. ATBOffice lets you **freely combine any of 6 color palettes with any of 3 UI layouts** — with **Live theme preview** updating every open window immediately.
+
+![Side-by-side comparison of Apple Modern HIG Ribbon and Classic Luna 2003 themes on the same Quire document](images/showcase-dual-era-ui.jpg)
+*Apple Modern HIG + Ribbon (left) meets Classic Luna 2003 (right) with crisp `@2x` HiDPI icons on the exact same document.*
 
 Open **Theme** in the Start Center (or **Tools → Theme...** in any editor):
 
@@ -85,6 +84,7 @@ Tired of copying one line, pasting it, and going back for the next? Open the **O
 
 ## 6. Beginner Keyboard Shortcut Cheat Sheet
 
+> [!NOTE]
 > **Mac vs. Windows/Linux:** On macOS, use **`Cmd`** where Windows and Linux use **`Ctrl`**.
 
 | Action | Windows / Linux | macOS |
@@ -102,7 +102,3 @@ Tired of copying one line, pasting it, and going back for the next? Open the **O
 | **Research / Thesaurus** | `Shift + F7` | `Shift + F7` |
 | **Open offline Help** | `F1` | `F1` |
 | **Start Slide Show** *(Lectern)* | `F5` | `F5` |
-
----
-
-[← Previous: 4. Lectern — Presentations](04-lectern-presentations.md) | [Back to Handbook Home](index.md) | [Next: 6. Privacy Policy →](privacy_policy.md)

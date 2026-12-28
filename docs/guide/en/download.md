@@ -1,7 +1,3 @@
-[Home](index.md) · **Download & Install** · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [AI & MCP](mcp.md) · [6. Privacy Policy](privacy_policy.md)
-
----
-
 # Download & Install ATBOffice
 
 Thank you for your interest in ATBOffice! ATBOffice is available as prebuilt native packages for **macOS** (`arm64` Apple Silicon), **Windows** (`x64`), and **Linux** (`x86_64` and `arm64` / `aarch64`), and can also run directly from **Python 3.12+ source** on any desktop platform. Choose the section below for your operating system.
@@ -72,6 +68,7 @@ Download the portable Windows archive from either channel below:
     ```powershell
     Get-FileHash .\ATBOffice-<version>-windows-x64.zip -Algorithm SHA256
     ```
+
   - If Windows SmartScreen displays *"Windows protected your PC"* on first launch, confirm the SHA-256 hash above, then click **More info → Run anyway**.
 - **Updates**: Supports **in-app updates** (**Check for Updates** in the Start Center or **Help → Check for Updates**, verified via SHA-256) when extracted in a user-writable folder.
 
@@ -193,6 +190,7 @@ If you prefer offline installation, cannot add external repositories, or do not 
      ```bash
      sha256sum -c ATBOffice-<version>-linux-x86_64.tar.gz.sha256
      ```
+
    - **Updates**: Portable `.AppImage` builds support **in-app updates** (**Check for Updates** in the Start Center or **Help → Check for Updates**, verified via SHA-256). `.deb`, `.rpm`, and AUR installs update cleanly through `apt`, `dnf`, `zypper`, or `yay` / `makepkg`, while portable `.tar.gz` archives update by extracting a newer release tarball.
 
 ---
@@ -249,7 +247,3 @@ All downloadable release packages across macOS, Windows, and Linux follow the un
 | `PKGBUILD`, `.SRCINFO` | Arch Linux | `x86_64` | AUR (`atboffice-bin`) / `makepkg` build recipe (uses `linux-x86_64.tar.gz`) |
 | `*.sha256`, `*.sig`, `checksums.txt`, `latest.json` | All | All | SHA-256 checksums, Ed25519 Linux signatures, and built-in updater manifest |
 | `Packages`, `Packages.gz`, `Release`, `Release.gpg`, `InRelease`, `atboffice.gpg`, `atboffice.asc` | Linux (APT / RPM) | `amd64`, `arm64` | GPG-signed flat APT repository metadata & public signing keys (used automatically by `apt` / `zypper`; manual downloaders can ignore these) |
-
----
-
-[← Back to Handbook Home](index.md) | [Next: 1. First 5 Minutes →](01-first-5-minutes.md)

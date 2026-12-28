@@ -1,131 +1,108 @@
-[Home](index.md) · [Download & Install](download.md) · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · **AI & MCP** · [6. Privacy Policy](privacy_policy.md)
-
----
-
 # Using ATBOffice with AI Assistants (MCP)
 
-ATBOffice includes a built-in **Model Context Protocol (MCP) Server** that lets external AI assistants — such as **Claude Desktop**, **Cursor**, **Antigravity**, and **Claude Code** — read, edit, format, and convert your local Office documents (`.docx`, `.xlsx`, `.pptx`, and more) directly on your machine.
+ATBOffice has a built-in local bridge called **MCP** (*Model Context Protocol*). Once you turn it on, AI apps you already use — such as **Claude Desktop**, **Cursor**, **Antigravity**, or **Claude Code** — can read, write, format, and export your Word (`.docx`), Excel (`.xlsx`), and PowerPoint (`.pptx`) files right on your computer, like a helpful coworker sitting next to you.
 
-Every AI edit flows through the **same Control layer and undo stack** as menu items and toolbar buttons:
-- **100% local & private** — your files stay on your computer, and the local server is off until you turn it on.
-- **Lossless compatibility** — saves run through ATBOffice's in-place OOXML writers so untouched parts of your files survive intact.
-- **Instant `Ctrl+Z` undo** — every AI edit is tagged (`origin: "agent"`) and lands directly in the document's undo history.
+- **Off until you turn it on** — nothing runs in the background unless you click **Start**.
+- **Watch every change live & undo anytime** — edits appear right on screen in **Quire**, **Ledger**, or **Lectern**, and pressing `Ctrl+Z` (`Cmd+Z` on macOS) undoes them just like your own typing.
+- **Nothing extra to install** — it is already built into the standard **macOS (DMG)**, **Windows**, and **Linux** downloads.
 
-> **Availability note:** The core MCP server (`atboffice-mcp`, loopback HTTP endpoint in **Options**, 11 generic tools, and 271 editor commands) is available today when installed with `pip install "atboffice[mcp]"`. Features marked *(Epic #1064)* — including the unified `atboffice --mcp` smart bridge, the dedicated **MCP Console** & history log viewer, 4 additional tools (`create_document`, `export_document`, `read_document_overview`, `get_runtime_status`), and bundled Nuitka release runtimes — are part of the [MCP Productization roadmap](https://github.com/aitobox/ATBOffice/issues/1064).
-
----
-
-## Two Operating Modes
-
-ATBOffice supports two complementary ways to work with AI assistants:
-
-| Mode | Best For | How It Works |
-|---|---|---|
-| **1. Headless Batch CLI** | Automated pipelines, bulk file processing, data extraction, format conversion | Your AI client spawns ATBOffice in headless stdio mode (`atboffice --mcp --headless` *(Epic #1064)* or `atboffice-mcp`) with no GUI windows, reading and writing files directly on disk. |
-| **2. Live UI Co-Editing** | Interactive "AI copilot" editing while you review a document on screen | Your AI client connects to your running ATBOffice desktop window. Edits repaint the canvas in real time in **Quire**, **Ledger**, or **Lectern**, and you can press `Ctrl+Z` at any time to undo them. |
-
-### Unified Smart Routing *(Epic #1064)*
-
-You only need to configure your AI client **once** with `atboffice --mcp`:
-- **Desktop GUI running with MCP enabled:** `atboffice --mcp` detects the active desktop session via a private (`0600`) runtime discovery file and transparently bridges stdio requests to your open windows (**Live UI mode**).
-- **No desktop MCP server running (or `--headless` passed):** `atboffice --mcp` automatically runs locally in **Headless Batch mode** without opening any windows.
+> [!NOTE]
+> The **Mac App Store** version runs inside Apple's App Sandbox and cannot include local MCP. On macOS, download the notarized direct DMG release from [Download & Install](download.md) to use this feature. *(If you run ATBOffice from Python source, install the optional extra once with `python -m pip install -e ".[mcp]"`.)*
 
 ---
 
-## Quick Start (GUI-First)
+## Two Everyday Ways to Use It
 
-Because ATBOffice is a desktop application first, you do not need to remember CLI flags or manually copy tokens to use Live UI mode.
+| Way | Best For | What You See |
+| :--- | :--- | :--- |
+| **1. Edit Together Live** *(Recommended for beginners)* | Polishing a document, adding a table, or styling slides while watching | Every change shows up right inside your open ATBOffice window — press `Ctrl+Z` / `Cmd+Z` if you don't like it. |
+| **2. Background Batch Work** | Converting a whole folder to PDF or summarizing several spreadsheets at once | Works quietly in the background without popping up windows, then saves the finished files. |
 
-### Starting & Stopping MCP in the App
-
-- **Current release (v1.6.0):**
-  1. Install the optional MCP runtime if running from source:
-     ```bash
-     pip install "atboffice[mcp]"
-     ```
-  2. Open **Tools → Options → General → AI Assistant (MCP)**.
-  3. Check **Allow AI assistants to edit open documents on this machine**, choose a port (default `7345`), and click **OK**.
-  4. Click **Copy connection info** to copy the endpoint URL and bearer token.
-- **MCP Console & Status Bar *(Epic #1064)*:**
-  - Click the **MCP status indicator** in the bottom-right status bar of **Start Center**, **Quire**, **Ledger**, or **Lectern** — or open **Tools → AI Assistant (MCP) Console...** — to launch the non-modal **MCP Console**.
-  - **Start / Stop MCP** with one click, toggle **Auto-start when ATBOffice launches**, and optionally enable **Restrict to currently open documents only**.
-  - Watch live traffic directly in the status bar:
-    - `○ MCP Stopped` — server is off.
-    - `● MCP Running (7345)` — listening locally, waiting for a client.
-    - `● MCP Connected (1)` — an AI client is connected.
-    - `● MCP: quire.format.run` — an AI tool or command is currently executing, followed briefly by completion latency (e.g. `✓ quire.format.run (15ms)`) or an error badge.
-  - Switch between three tabs inside the console:
-    1. **Communication Log** — live and historical call stream (loaded from rotating JSONL history, including past headless CLI runs), filterable by status, transport, or keyword, with redacted parameter/result inspection, log export, and a one-click **Undo this step** button for the latest AI edit.
-    2. **Client Setup** — auto-detects your installed ATBOffice binary path, generates ready-to-paste JSON snippets for **Claude Desktop**, **Cursor**, **Antigravity**, **Claude Code**, or **Streamable HTTP** (in either Smart Live or Pure Headless mode), and runs a local connection self-test.
-    3. **Open Sessions** — lists every open document session (windowed or headless), letting you focus an open window or open a headless session in a window (`show_document`).
-
-> **Mac App Store note:** Mac App Store builds run under Apple App Sandbox restrictions and disable local MCP services. To use MCP Live UI or CLI workflows on macOS, download the notarized direct DMG release from [Download & Install](download.md).
+You only need to set it up **once** using **Smart mode** — ATBOffice automatically picks the right one for you (edits your open windows when ATBOffice is running with MCP turned on, or handles files directly when it isn't).
 
 ---
 
-## Connecting External AI Clients
+## Step-by-Step Setup (3 Easy Steps)
 
-### Option A: Stdio Configuration *(Recommended — Works Across Clients)*
+You don't need to memorize commands or edit complicated settings from scratch — ATBOffice's built-in **MCP Console** generates the exact text to copy and paste.
 
-Add ATBOffice to your AI client's MCP server configuration file (for example, `claude_desktop_config.json`, Cursor's `.cursor/mcp.json`, Antigravity's MCP config, or Claude Code):
+### Step 1: Turn On the MCP Server in ATBOffice
 
-#### Current v1.6.0 (Headless `atboffice-mcp`)
+1. Open ATBOffice and click **Tools → AI Assistant (MCP) Console…** (or click the small **MCP** indicator in the bottom-right corner of any window).
+2. Click **Start MCP Server** in the top-right corner.
+3. Check the top-left status line — once you see the blue dot and `Listening on http://127.0.0.1:7345/mcp`, the server is ready.
+
+*(Tip: There are two optional checkboxes right below the status line.)*
+
+- **Start automatically with ATBOffice** — tick this if you use AI assistants often and don't want to click **Start** every time you open the app.
+- **Restrict to currently open documents only** — tick this for extra peace of mind. Your AI app will only be allowed to touch documents you already have open on screen, and cannot open, create, or overwrite any other files on your computer.
+
+---
+
+### Step 2: Connect Your AI App (Pick Method 1 or Method 2)
+
+Most people should use **Method 1**. Only use **Method 2** if your AI app specifically asks for a local web URL.
+
+#### Method 1: Standard App Setup *(Recommended — Works for Claude Desktop, Cursor, Antigravity & Claude Code)*
+
+1. In the **AI Assistant (MCP) Console**, click the **Client Setup** tab.
+2. In the **Client** dropdown, pick your AI app (for example, **Claude Desktop**).
+3. Keep the first option selected: **Smart mode: edit the documents open on screen, or work on files directly when ATBOffice is not running**.
+4. Click **Test Connection** at the bottom — confirm it says **`Connected. Tools available: 15`**.
+5. Click **Copy** at the bottom-left.
+6. Look at the line right above the text box — it tells you exactly which file to open (for example, on macOS for Claude Desktop: `~/Library/Application Support/Claude/claude_desktop_config.json`). Open that file in any text editor, paste the copied text inside, and save it.
+
+![ATBOffice AI Assistant (MCP) Console showing Claude Desktop stdio client setup](images/mcp-console-client-claude.png)
+*Follow the console top to bottom: confirm the blue `Listening on...` dot (1), select **Claude Desktop** and **Smart mode** (2), check **`Connected. Tools available: 15`** with **Test Connection** (3), then click **Copy** (4).*
+
+For reference, here is what the copied text looks like on macOS:
 
 ```json
 {
   "mcpServers": {
     "atboffice": {
-      "command": "atboffice-mcp",
-      "args": []
+      "command": "/Applications/ATBOffice.app/Contents/MacOS/atboffice_launcher",
+      "args": [
+        "--mcp"
+      ]
     }
   }
 }
 ```
 
-You can also pre-open documents on startup:
+And if you use **Claude Code**, you can add it with one line in your terminal:
 
 ```bash
-atboffice-mcp report.docx financials.xlsx
+claude mcp add --scope user atboffice -- /Applications/ATBOffice.app/Contents/MacOS/atboffice_launcher --mcp
 ```
 
-#### Unified Smart Entry (`atboffice --mcp`, *Epic #1064*)
+> [!TIP]
+> **Already have something in your config file?** Don't delete your other tools — just paste the `"atboffice": { ... }` block inside the existing `"mcpServers": { ... }` section (remember a comma `,` between entries). On **Windows**, the console fills in `atboffice.exe` automatically; on **Linux**, it fills in `atboffice`.
 
-- **Smart Live + Automatic Headless Fallback (default):**
-  ```json
-  {
-    "mcpServers": {
-      "atboffice": {
-        "command": "/Applications/ATBOffice.app/Contents/MacOS/ATBOffice",
-        "args": ["--mcp"]
-      }
-    }
-  }
-  ```
-- **Pure Headless Batch Mode (never bridges to GUI):**
-  ```json
-  {
-    "mcpServers": {
-      "atboffice-headless": {
-        "command": "/Applications/ATBOffice.app/Contents/MacOS/ATBOffice",
-        "args": ["--mcp", "--headless"]
-      }
-    }
-  }
-  ```
+> [!IMPORTANT]
+> **macOS executable path:** Clicking **Copy** in the console always fills in the right path automatically. If you ever type it by hand on macOS, always use `/Applications/ATBOffice.app/Contents/MacOS/atboffice_launcher` (the app's real `CFBundleExecutable`). Do **not** use `.../Contents/MacOS/ATBOffice` — on case-insensitive APFS, it resolves to the `../Resources/atboffice` data directory symlink and fails with `PermissionError: [Errno 13] Permission denied`.
 
-*(On Windows, use the path to `ATBOffice.exe` or `atboffice-mcp.exe`; on Linux or source installs, use `atboffice`. The **Client Setup** tab in the MCP Console fills in the exact executable path for your machine automatically.)*
+---
 
-### Option B: Direct Loopback Streamable HTTP
+#### Method 2: Local URL Setup (`Streamable HTTP`)
 
-For MCP clients that connect over Streamable HTTP directly to the running ATBOffice desktop app:
+Use this option **only** if your AI app asks for an HTTP URL and token instead of a desktop app command.
 
-- **Endpoint:** `http://127.0.0.1:7345/mcp` (or the port you configured)
-- **Header:** `Authorization: Bearer <per-run-token>`
+1. Keep the MCP server running (from Step 1).
+2. On the **Client Setup** tab, change the **Client** dropdown to **Streamable HTTP**.
+3. Click **Copy** and paste the settings into your AI app's HTTP MCP configuration.
+4. Click **Test Connection** to verify it reads **`Connected. Tools available: 15`**.
+
+![ATBOffice AI Assistant (MCP) Console showing Streamable HTTP client setup](images/mcp-console-client-http.png)
+*Choosing **Streamable HTTP** generates a local address (`http://127.0.0.1:7345/mcp`) and a one-time security token. Notice the reminder right above the box: **copy these settings again whenever you restart the MCP server**.*
+
+For reference, the generated configuration looks like this:
 
 ```json
 {
   "mcpServers": {
-    "atboffice-live": {
+    "atboffice": {
+      "type": "http",
       "url": "http://127.0.0.1:7345/mcp",
       "headers": {
         "Authorization": "Bearer <paste-token-from-ATBOffice>"
@@ -135,94 +112,132 @@ For MCP clients that connect over Streamable HTTP directly to the running ATBOff
 }
 ```
 
+Because ATBOffice creates a **brand-new security token every time the MCP server starts** for your safety, **Method 1** is much easier for everyday use (you never have to re-paste after restarting).
+
 ---
 
-## Tools, Resources & Command Discovery
+### Step 3: Restart Your AI App & Try Your First Request
 
-Instead of flooding an AI model's context window with 271 separate tool schemas, ATBOffice exposes a **small, generic tool surface**. An AI assistant discovers editor capabilities on demand:
+1. **Fully quit and reopen** your AI app (so it reads the new configuration file).
+2. Open any `.docx`, `.xlsx`, or `.pptx` file in ATBOffice.
+3. Send a simple message in your AI app to test it out — try one of these:
+
+- **Check the connection:** *"What documents do I currently have open in ATBOffice?"*
+- **Edit a report live (Quire):** *"In my open report, color the 3rd paragraph red and add a summary table at the end."*
+- **Convert files in the background:** *"Convert every `.docx` file in `/Users/me/Desktop/reports` to PDF."*
+
+> [!TIP]
+> Whenever you ask the AI to open, convert, or save a file that isn't already open, include the **full folder path** (for example, `/Users/me/Desktop/reports` on macOS or `C:\Users\me\Desktop\reports` on Windows), because your AI app may look in a different default folder than ATBOffice.
+
+---
+
+## How to Watch & Undo What the AI Does
+
+You are always in control of what happens to your documents:
+
+- **Bottom-right status bar** — glance at the corner of any ATBOffice window anytime:
+  - `MCP is off` — turned off (click to open the console).
+  - Running with port (e.g., `7345`) — on and waiting for your AI app.
+  - `AI assistant connected` — your AI app is connected.
+  - `AI assistant is editing` / `The AI assistant is running: <command>` — shows the exact action running right now.
+- **Undo like normal** — don't like what the AI changed? Just press **`Ctrl+Z`** (or **`Cmd+Z`** on macOS) right inside the document.
+- **Inside the MCP Console (3 tabs)**:
+  - **Communication Log** — a plain list of every action your AI took, with time and result. Click **Load History** to check earlier sessions (even background ones), or click **Undo This Step** to roll back the AI's latest edit with one click.
+  - **Client Setup** — come back here anytime to copy config snippets or click **Test Connection**.
+  - **Open Documents** — see every document the AI can access and jump straight to its window (or open a background file on screen).
+
+---
+
+## Your Safety & Privacy
+
+- **Off by default:** Nothing listens until you click **Start MCP Server**.
+- **This computer only:** The server only accepts connections from your own machine (`127.0.0.1`) with a fresh random security token generated every time it starts — other computers on your Wi-Fi cannot connect.
+- **Optional "open documents only" lock:** Tick **Restrict to currently open documents only** if you never want the AI opening, creating, or writing other files on disk.
+- **No accidental overwrites or lost drafts:** The AI cannot close a document with unsaved edits or replace an existing file unless explicitly told to, and password-protected files stay password-protected when saved.
+- **Private local log:** Action logs stay inside `~/.atboffice/logs/mcp-history.jsonl` (readable only by your account, capped at ~15 MB). Passwords and tokens are automatically scrubbed to `"***"`.
+- **No ATBOffice cloud:** ATBOffice itself sends zero data to the internet. Keep in mind that text your AI assistant reads is sent to that AI provider under its own privacy policy.
+
+---
+
+## Common Questions & Quick Fixes
+
+| Problem / Message | Simple Fix |
+| :--- | :--- |
+| `PermissionError: [Errno 13] Permission denied` on macOS | Your config points to `.../Contents/MacOS/ATBOffice` instead of the real launcher. Change `command` to `/Applications/ATBOffice.app/Contents/MacOS/atboffice_launcher` (or click **Copy** in **Client Setup**). |
+| AI says it can't see my open window | Make sure you clicked **Start MCP Server** in ATBOffice *before* connecting, then fully restart or reconnect your AI app. |
+| Streamable HTTP stopped working after restarting ATBOffice | The security token refreshes on every start. Click **Copy** again on the **Client Setup** tab and update your AI app — or switch to **Method 1** so you don't have to re-copy. |
+| `The ATBOffice desktop MCP server is no longer reachable` | ATBOffice was closed (or MCP was stopped) mid-chat. For safety, the AI stops instead of editing behind your back. Start MCP again and reconnect your AI app. |
+| `MCP did not start` / Port `7345` already in use | Another app is using port `7345`. Pick another number in the **Port** box (e.g., `7346`) and click **Start MCP Server** again. |
+| `permission_denied` | **Restrict to currently open documents only** is turned on. Open the file in ATBOffice first, or untick that checkbox. |
+| `file_exists` | The AI tried to overwrite an existing file. Ask it to use a new filename or explicitly confirm overwriting. |
+| `password_required` | The file is locked with a password. Open and unlock it in ATBOffice first (or give the AI the password to pass to `open_document`). |
+| `stale_revision` | You typed in the document at the same time as the AI. Simply ask the AI to re-read the document and try again. |
+| `no_gui` on `show_document` | The AI is running in background-only mode with no window. Launch the ATBOffice desktop app and turn on MCP first. |
+| `The MCP component is not installed` / `McpUnavailableError` | Only happens when running from Python source without the extra installed. Run `python -m pip install -e ".[mcp]"`. |
+| Still stuck? | Run `atboffice --mcp --log-level DEBUG` in a terminal to see detailed error messages. |
+
+---
+
+## Advanced Reference *(For Power Users & Developers)*
+
+Everything above is all you need for everyday use. This section lists technical details if you build scripts, automation pipelines, or custom MCP clients.
+
+### Pure Headless Mode & CLI Alias
+
+To guarantee an AI client never bridges to an open desktop window (for automated batch scripts), pass `--headless`:
+
+```json
+{
+  "mcpServers": {
+    "atboffice-headless": {
+      "command": "/Applications/ATBOffice.app/Contents/MacOS/atboffice_launcher",
+      "args": ["--mcp", "--headless"]
+    }
+  }
+}
+```
+
+You can also run the `atboffice-mcp` CLI alias directly and pre-open files on startup:
+
+```bash
+atboffice-mcp report.docx financials.xlsx
+```
+
+### Tools, Resources & Command Discovery
+
+Instead of loading 271 separate tool schemas into an AI model's context, ATBOffice exposes **15 generic tools** and **2 read-only resources**. An assistant discovers editor commands on demand:
 
 ```text
 open_document / list_sessions  →  list_commands  →  describe_command  →  execute_command
 ```
 
-Currently **271 Control-layer commands** are registered across the three editors (**Quire:** 94 · **Ledger:** 93 · **Lectern:** 84), covering text formatting, tables, styles, citations, formulas, charts, AutoFilter, slides, shapes, animations, and more.
-
-### Core Tools (Available Now)
+Currently **271 Control-layer commands** are registered across the three editors (**Quire:** 94 · **Ledger:** 93 · **Lectern:** 84).
 
 | Tool | Purpose |
-|---|---|
+| :--- | :--- |
 | `list_sessions` | List all open documents (headless or windowed) with `session_id`, `kind`, `path`, `revision`, `dirty`, `has_window`, and undo/redo state. |
-| `open_document` | Open a document from disk (with optional `password` and `read_only`). If the file is already open in a window, returns that live session. |
-| `show_document` | Attach a GUI window to an open headless session so you can watch and co-edit live. |
+| `open_document` | Open a document from disk (with optional `password` and `read_only`). Returns the live session if already open in a window. |
+| `create_document` | Create a blank `writer`, `spreadsheet`, or `presentation` document (optionally binding a save path or opening a window with `show=true`). |
+| `show_document` | Attach a GUI window to an open headless session for live viewing and co-editing. |
+| `read_document_overview` | Fetch a structural summary (headings/tables, sheets/used ranges, or slide titles/shapes) plus the current editor selection. |
 | `save_document` | Save a document to its current path or a new path (preserving encryption and unmodeled OOXML parts). |
-| `close_document` | Close a headless session. Refuses to close unsaved documents unless `discard=true`, and refuses to close windowed documents. |
-| `list_commands` | List available command names, optionally filtered by `session_id` or document `kind` (`writer`, `spreadsheet`, `presentation`). |
+| `export_document` | Convert or export an open session to PDF, PNG pages/slides, or any supported format (`.docx`, `.rtf`, `.html`, `.md`, `.txt`, `.xlsx`, `.csv`, `.tsv`, `.xml`, `.pptx`) without modifying the open document. |
+| `close_document` | Close a headless session (requires `discard=true` if unsaved; refuses to close windowed documents). |
+| `list_commands` | List available command names, optionally filtered by `session_id` or `kind` (`writer`, `spreadsheet`, `presentation`). |
 | `describe_command` | Return a command's description and parameter JSON Schema. |
-| `execute_command` | Run any registered editor command (`origin="agent"`). Accepts `expected_revision` to prevent overwriting concurrent user edits. |
-| `undo` / `redo` | Undo or redo `steps` actions in the document's shared history. |
+| `execute_command` | Run any registered editor command (`origin="agent"`), with optional `expected_revision` optimistic concurrency check. |
+| `undo` | Undo `steps` actions in the document's shared history. |
+| `redo` | Redo `steps` actions in the document's shared history. |
 | `history` | Inspect undo/redo stacks with each step's `origin` (`"ui"`, `"agent"`, or `"script"`). |
+| `get_runtime_status` | Report runtime mode (`live_gui` or `headless`), version, redacted listener state, and active policy settings. |
 
-### Extended Tools & Read-Only Resources *(Epic #1064)*
+| Read-Only Resource URI | Purpose |
+| :--- | :--- |
+| `atboffice://sessions` | Read-only JSON listing of open sessions. |
+| `atboffice://session/{session_id}/overview` | Read-only JSON structural overview for one session. |
 
-| Name | Type | Purpose |
-|---|---|---|
-| `create_document` | Tool | Create a blank `writer`, `spreadsheet`, or `presentation` document (optionally binding a save path or opening a window with `show=true`). |
-| `export_document` | Tool | Convert or export an open session to PDF, PNG pages/slides, or any supported format (`.docx`, `.rtf`, `.html`, `.md`, `.txt`, `.xlsx`, `.csv`, `.tsv`, `.xml`, `.pptx`). |
-| `read_document_overview` | Tool | Fetch a one-shot structural summary (headings/tables, sheets/used ranges, or slide titles/shapes) plus the current editor selection. |
-| `get_runtime_status` | Tool | Report whether the server is running in `live_gui` or `headless` mode, version, redacted listener state, and active policy settings. |
-| `atboffice://sessions` | Resource | Read-only JSON listing of open sessions. |
-| `atboffice://session/{session_id}/overview` | Resource | Read-only JSON structural overview for one session. |
+### Under the Hood Security Details
 
----
-
-## Example Workflows
-
-### 1. Live UI Copilot ("Highlight Paragraph 3 in Red & Insert a Summary Table")
-
-1. Open `Q4-Financial-Report.docx` in **Quire** and enable MCP in ATBOffice.
-2. In your AI assistant, ask: *"In my open financial report, highlight the 3rd paragraph in red and add a summary table at the end."*
-3. Behind the scenes, the assistant calls:
-   - `list_sessions()` → locates `Q4-Financial-Report.docx` (`has_window: true`, `revision: 0`).
-   - `execute_command(..., "quire.read.text")` → reads paragraph ranges.
-   - `execute_command(..., "quire.format.run", {"range": ..., "color": "#CC0000"}, expected_revision=0)` → colors paragraph 3 red.
-   - `execute_command(..., "quire.table.insert", ...)` and `execute_command(..., "quire.table.set_cells", ...)` → builds the summary table.
-4. Quire repaints immediately as each command runs. If you dislike a change, press **`Ctrl+Z`** (or **`Cmd+Z`** on macOS) — or click **Undo this step** in the MCP Console — to revert it cleanly.
-
-### 2. Headless Batch Processing & Conversion
-
-1. With your AI client configured for `atboffice-mcp` (or `atboffice --mcp --headless`), ask: *"Read all `.xlsx` files in `./reports/`, extract the totals from Sheet1, and generate a clean summary report."*
-2. ATBOffice processes every workbook offscreen without popping up windows, recalculates formulas automatically after edits, and saves lossless `.xlsx` / `.docx` / `.pptx` (or exports PDF/CSV/Markdown via `export_document` *(Epic #1064)*).
-
----
-
-## Security & Privacy Controls
-
-ATBOffice is designed to keep you in full control of local AI access:
-
-- **Opt-in only:** The in-app server is disabled by default and never listens until you explicitly enable it.
-- **Loopback only:** The server binds exclusively to `127.0.0.1` — other machines on your network cannot reach it.
-- **Per-run Bearer Token:** A fresh 32-byte cryptographically random token is generated on every start and verified with constant-time comparison (`secrets.compare_digest`); unauthenticated requests receive `401 Unauthorized`.
-- **Private local state (`0600`):** Runtime discovery files (`mcp-runtime.json`) and rotating history logs (`mcp-history.jsonl`) are created with owner-only permissions.
-- **Automatic credential redaction:** Keys matching `password`, `passcode`, `token`, `secret`, or `authorization` are scrubbed to `"***"` in logs, and large base64 payloads are truncated to byte-size summaries.
-- **Concurrent-edit safety:** Passing `expected_revision` causes `execute_command` to reject stale writes with `stale_revision` instead of silently clobbering edits you just typed.
-- **Disk safety guards:** Unsaved documents cannot be closed without `discard=true`, and saving/exporting over an unrelated existing file requires `overwrite=true` *(Epic #1064)*.
-- **Restrict to open documents *(Epic #1064)*:** Enable **Restrict to currently open documents only** in the MCP Console or Options to block live-GUI agents from opening new disk paths, creating files, saving elsewhere, or exporting to arbitrary paths (headless CLI batch runs remain unaffected).
-
----
-
-## Troubleshooting
-
-| Symptom / Error Code | Cause & Fix |
-|---|---|
-| `未安装 MCP 组件` / `McpUnavailableError` | The optional `mcp` SDK is not installed in your Python environment. Run `pip install "atboffice[mcp]"` (bundled automatically in desktop releases after Epic #1064). |
-| Port `7345` already in use | Another process is bound to that port. Pick a different port in **MCP Console** or **Options** (1024–65535) and restart the MCP server. |
-| `stale_revision` | You edited the document while the AI was preparing its command. The AI should re-read the document and retry with the latest `revision`. |
-| `password_required` | The file is encrypted. Pass `password` to `open_document`, or unlock and open it in the ATBOffice desktop window first. |
-| `no_gui` on `show_document` | The MCP server is running in pure headless mode with no desktop GUI. Launch the ATBOffice desktop app and enable Live UI MCP instead. |
-| `permission_denied` *(Epic #1064)* | **Restrict to currently open documents only** is enabled. Open the target document in ATBOffice first, or turn off that restriction in the MCP Console. |
-| `file_exists` *(Epic #1064)* | `save_document` or `export_document` refused to overwrite an existing file. Pass `overwrite=true` explicitly if overwriting is intended. |
-| Bridge error after closing ATBOffice *(Epic #1064)* | If you stop MCP or close ATBOffice mid-session, the stdio bridge returns an explicit disconnect error rather than silently switching to headless mode (preventing dual-write conflicts). Restart MCP and reconnect, or run with `--headless`. |
-
----
-
-Back to: **[Home](index.md)** · Related: **[Download & Install](download.md)** · **[Privacy Policy](privacy_policy.md)**
+- **Runtime discovery file:** `~/.atboffice/mcp-runtime.json` (`0600` owner-only permissions; deleted automatically when the desktop MCP server stops).
+- **Token verification:** Fresh 32-byte cryptographically random bearer token compared with constant-time `secrets.compare_digest`; unauthenticated requests receive `401 Unauthorized`.
+- **Log redaction:** Keys matching `password`, `passcode`, `token`, `secret`, or `authorization` are scrubbed to `"***"`, and large base64 payloads are summarized by byte size.

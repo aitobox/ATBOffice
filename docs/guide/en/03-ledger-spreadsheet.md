@@ -1,7 +1,3 @@
-[Home](index.md) · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · **3. Ledger** · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [6. Privacy Policy](privacy_policy.md)
-
----
-
 # Chapter 3: Ledger — Spreadsheets & Data
 
 **Ledger** is ATBOffice's spreadsheet editor — snappy, clear, and built for real-world numbers, whether you are balancing a household budget or checking a 60-month loan schedule.
@@ -26,6 +22,9 @@
 - **Cross-sheet calculations**: Reference totals from another tab (`=Summary!B4`) and Ledger updates dependent cells automatically whenever source numbers change.
 - **Smart Auto-Fill**: Drag the small handle at the bottom-right corner of a selected cell to continue dates, days of the week, numbered sequences, or copy formulas down a whole column in one swipe.
 - **In-cell rich text & formatting**: Highlight important totals with custom fonts, accounting/currency formats, percentages, and dates.
+
+![Ledger formula engine showcase displaying live reference shifting, F4 assist, and live charts](images/showcase-ledger-formulas.jpg)
+*Powered by 520+ formula functions with live reference shifting, `F4` reference-toggling assist, live charts, and worksheet protection.*
 
 ---
 
@@ -54,6 +53,5 @@ Find all of these in **Start Center → Template Gallery**:
 - **Finance & Billing**: *Loan Amortization Schedule*, *Personal Monthly Budget*, *Travel Expense Report*, *Sales Invoice*
 - **Work & Planning**: *Time Card*, *Project Task Tracker*, *Shopping List*, *Weekly schedule*
 
----
-
-[← Previous: 2. Quire — Word Processor](02-quire-writer.md) | [Back to Handbook Home](index.md) | [Next: 4. Lectern — Presentations →](04-lectern-presentations.md)
+![ATBOffice Start Center Template Gallery showing built-in Ledger spreadsheet templates](images/start-center-ledger-templates.jpg)
+*Browse Ledger templates directly in the Start Center Template Gallery — from blank workbooks to loan schedules, expense reports, monthly budgets, and task trackers.*
