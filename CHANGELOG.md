@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Charts (all editors)**: Series have the automatic colours of Office whatever their order in the file, and value axes show their numbers in the format of the chart, such as degrees, percent or currency (#1152).
 - **Ledger (spreadsheets)**: Rows with wrapped numbers are as high as the number shown needs, not up to three times as high (#1153).
 - **Ledger (spreadsheets)**: Headers and footers show and print their fonts, sizes, bold, italic, underline and strikethrough. Page Layout view hides the rulers and page margins where the file says so (#1154).
+- **Quire (word processor)**: Lines and polygons of older Word files (VML) are where the file puts them, with the text around them, and stay there when saved (Epic #1155, #1156). Polygons show their fill (#1157).
+- **Quire (word processor)**: The gutter of a right-to-left section is at the right (#1158).
+- **Quire (word processor)**: Distributed text spreads its letters over every line, the last one too (#1159).
+- **Quire (word processor)**: Automatic text turns white only on shading as dark as Word asks for; it stays black on medium colours (#1160).
 
 ## [1.7.0] - 2026-12-27
 
