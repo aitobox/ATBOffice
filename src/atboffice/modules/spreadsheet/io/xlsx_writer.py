@@ -999,6 +999,7 @@ class StyleManager:
         bg_color_spec: dict[str, Any] | None = None,
         fg_color_spec: dict[str, Any] | None = None,
         borders: dict[str, BorderStyle] | None = None,
+        number_format: str | None = None,
     ) -> int:
         """Register differential formatting record for conditional formatting."""
         dxf = {
@@ -1010,6 +1011,8 @@ class StyleManager:
             "italic": italic,
             "borders": borders,
         }
+        if number_format:
+            dxf["num_fmt"] = (self._get_or_add_num_fmt(number_format), number_format)
         self.dxfs.append(dxf)
         return len(self.dxfs) - 1
 
@@ -1072,6 +1075,9 @@ class StyleManager:
                 font_parts.append(col_xml)
         if font_parts:
             parts.append(f"<font>{''.join(font_parts)}</font>")
+        if num_fmt := d.get("num_fmt"):
+            fid, code = num_fmt
+            parts.append(f'<numFmt numFmtId="{fid}" formatCode="{_xml_escape(code)}"/>')
         if d.get("bg_color") or d.get("bg_color_spec"):
             fg_xml = _color_element(
                 "fgColor",
@@ -1597,7 +1603,7 @@ def _serialize_conditional_formatting_blocks(
                 parts.append(f'<cfRule type="colorScale" priority="{rule.priority}">')
                 parts.append("<colorScale>")
                 for cfvo in rule.color_scale.cfvos:
-                    v_attr = f' val="{cfvo.val}"' if cfvo.val is not None else ""
+                    v_attr = f' val="{_xml_escape(str(cfvo.val))}"' if cfvo.val is not None else ""
                     parts.append(f'<cfvo type="{cfvo.type}"{v_attr}/>')
                 color_specs = getattr(rule.color_scale, "color_specs", None) or []
                 for idx_col, col in enumerate(rule.color_scale.colors):
@@ -1621,7 +1627,7 @@ def _serialize_conditional_formatting_blocks(
                     f'maxLength="{int(db.max_len * 100)}"{show_attr}>'
                 )
                 for cfvo in db.cfvos:
-                    v_attr = f' val="{cfvo.val}"' if cfvo.val is not None else ""
+                    v_attr = f' val="{_xml_escape(str(cfvo.val))}"' if cfvo.val is not None else ""
                     kind = _X14_ENDS.get(cfvo.type, cfvo.type)
                     parts.append(f'<cfvo type="{kind}"{v_attr}/>')
                 col_xml = _color_element(
@@ -1654,6 +1660,7 @@ def _serialize_conditional_formatting_blocks(
                         for name in CF_BORDERS
                         if (border := getattr(rule, name, None)) is not None
                     },
+                    number_format=getattr(rule, "number_format", None),
                 )
                 r_attrs = [
                     f'type="{rule.type}"',

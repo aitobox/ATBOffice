@@ -471,7 +471,7 @@ class GridPaintMixin:
 
     def _paint_pane(self, painter: QPainter, *pane: Any) -> None:
         """Paint one pane; the rules of all its cells share their range statistics."""
-        self._cf_stats = RangeStats(self.model)
+        self._cf_stats = RangeStats(self.model, getattr(self, "workbook", None))
         try:
             self._paint_pane_content(painter, *pane)
         finally:
@@ -1077,8 +1077,12 @@ class GridPaintMixin:
         disp_val: Any,
         cell_fm: QFontMetricsF,
         col_w: int,
+        number_format: str | None = None,
     ) -> FormattedResult:
-        """Format a cell value for painting, applying General width fitting and #### overflow."""
+        """Format a cell value for painting, applying General width fitting and #### overflow.
+
+        ``number_format`` is that of a conditional format, used instead of the cell's.
+        """
         if cell.formula and getattr(self, "show_formulas", False):
             return format_value("=" + cell.formula.lstrip("="), "General")
         is_num = isinstance(disp_val, (int, float)) and not isinstance(disp_val, bool)
@@ -1090,7 +1094,7 @@ class GridPaintMixin:
             and not cell.shrink_to_fit
             and (cell.text_rotation or 0) == 0
         )
-        fmt_code = display_format(cell.format_code or "General")
+        fmt_code = display_format(number_format or cell.format_code or "General")
         if not fit_to_width:
             return format_value(disp_val, fmt_code)
 
@@ -1639,7 +1643,9 @@ class GridPaintMixin:
             vert_shift = full * (-0.33 if cell.vert_align == "superscript" else 0.25)
         cell_fm = self._fm(font)
 
-        fmt_res = self._format_cell_for_paint(cell, disp_val, cell_fm, col_w)
+        fmt_res = self._format_cell_for_paint(
+            cell, disp_val, cell_fm, col_w, cf_res.number_format if cf_res else None
+        )
         text = self._normalize_unwrapped_text(fmt_res.text, cell.wrap_text)
         if text != fmt_res.text:
             text_w = int(math.ceil(cell_fm.horizontalAdvance(text)))

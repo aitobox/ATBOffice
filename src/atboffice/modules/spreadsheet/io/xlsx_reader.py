@@ -1094,6 +1094,9 @@ def _parse_styles(
     if dxfs_el is not None:
         for dxf_el in _find_children(dxfs_el, "dxf"):
             d_info: dict[str, Any] = {}
+            nf_el = _find_child(dxf_el, "numFmt")
+            if nf_el is not None and (code := _attr(nf_el, "formatCode")):
+                d_info["number_format"] = code
             f_el = _find_child(dxf_el, "font")
             if f_el is not None:
                 b_el = _find_child(f_el, "b")
@@ -2179,6 +2182,7 @@ def _parse_worksheet(
             fg_col_spec = None
             bold_val = None
             italic_val = None
+            number_format = None
             cf_borders: dict[str, BorderStyle] = {}
             dxf_id_str = _attr(r_el, "dxfId")
             if dxf_id_str is not None:
@@ -2192,6 +2196,7 @@ def _parse_worksheet(
                         fg_col_spec = dinfo.get("fg_color_spec")
                         bold_val = dinfo.get("bold")
                         italic_val = dinfo.get("italic")
+                        number_format = dinfo.get("number_format")
                         cf_borders = {
                             f"border_{side}": border.clone()
                             for side, border in dinfo.get("borders", {}).items()
@@ -2276,6 +2281,7 @@ def _parse_worksheet(
                 fg_color_spec=fg_col_spec,
                 bold=bold_val,
                 italic=italic_val,
+                number_format=number_format,
                 **cf_borders,
                 color_scale=scale_rule,
                 data_bar=bar_rule,

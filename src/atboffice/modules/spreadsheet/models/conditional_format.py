@@ -153,6 +153,7 @@ class CFRule:
     border_bottom: BorderStyle | None = None
     border_left: BorderStyle | None = None
     border_right: BorderStyle | None = None
+    number_format: str | None = None
 
     # Graphical rules
     color_scale: ColorScaleRule | None = None
@@ -189,6 +190,7 @@ class CFResult:
     border_bottom: BorderStyle | None = None
     border_left: BorderStyle | None = None
     border_right: BorderStyle | None = None
+    number_format: str | None = None
     data_bar: dict[str, Any] | None = None
     # {"set": name, "i": icon index, "n": icon count, "show_value": bool}
     icon: dict[str, Any] | None = None
@@ -256,11 +258,13 @@ class RangeStats:
     """What rules need to know about all of their cells, worked out once (#1008).
 
     Made for one pass over a sheet that does not change meanwhile, such as painting it. The
-    results belong to the ranges and rules of the sheet, which outlive the pass.
+    results belong to the ranges and rules of the sheet, which outlive the pass. Limits
+    given by a formula can use the defined names, tables and other sheets of ``workbook``.
     """
 
-    def __init__(self, sheet: SheetDataModel) -> None:
+    def __init__(self, sheet: SheetDataModel, workbook: Any = None) -> None:
         self.sheet = sheet
+        self.workbook = workbook
         self._kept: dict[tuple[Any, ...], Any] = {}
 
     def _once(self, key: tuple[Any, ...], work: Callable[[], Any]) -> Any:
@@ -295,7 +299,27 @@ class RangeStats:
         )
 
     def threshold(self, cfvo: CFVO, ranges: list[tuple[int, int, int, int]]) -> float:
-        return _cfvo_value(cfvo, self.sorted_numbers(ranges))
+        return self._once(
+            ("threshold", cfvo.type, str(cfvo.val), *ranges),
+            lambda: _cfvo_value(self._resolved(cfvo, ranges), self.sorted_numbers(ranges)),
+        )
+
+    def _resolved(self, cfvo: CFVO, ranges: list[tuple[int, int, int, int]]) -> CFVO:
+        """``cfvo`` with a formula (``$A$1``, a defined name) evaluated at the anchor cell."""
+        if cfvo.val is None or cfvo.type in ("min", "max"):
+            return cfvo
+        try:
+            float(cfvo.val)
+            return cfvo
+        except (ValueError, TypeError):
+            pass  # Not a constant: evaluate it as a formula below.
+        text = str(cfvo.val)
+        if not can_parse(text):
+            return cfvo
+        anchor = _anchor(ranges)
+        v = eval_at(self.sheet, text, anchor, anchor[0], anchor[1], workbook=self.workbook)
+        num = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+        return CFVO(type=cfvo.type, val=num, gte=cfvo.gte)
 
 
 def _cfvo_value(cfvo: CFVO, sorted_nums: list[float]) -> float:
@@ -545,29 +569,8 @@ def _rule_matches(
     return False
 
 
-def _resolve_cfvo(
-    cfvo: CFVO, sheet: SheetDataModel, ranges: list[tuple[int, int, int, int]]
-) -> CFVO:
-    """Evaluate a formula-valued threshold (e.g. ``$A$1``) at the anchor cell."""
-    if cfvo.val is None or cfvo.type in ("min", "max"):
-        return cfvo
-    try:
-        float(cfvo.val)
-        return cfvo
-    except (ValueError, TypeError):
-        pass  # Not a constant: evaluate it as a formula below.
-    text = str(cfvo.val)
-    if not can_parse(text):
-        return cfvo
-    anchor = _anchor(ranges)
-    v = eval_at(sheet, text, anchor, anchor[0], anchor[1])
-    num = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
-    return CFVO(type=cfvo.type, val=num, gte=cfvo.gte)
-
-
 def _icon_for_value(
     ic: IconSetRule,
-    sheet: SheetDataModel,
     ranges: list[tuple[int, int, int, int]],
     val: Any,
     stats: RangeStats,
@@ -581,7 +584,7 @@ def _icon_for_value(
         return None
     if not stats.numbers(ranges):
         return None
-    th = [stats.threshold(_resolve_cfvo(cfvo, sheet, ranges), ranges) for cfvo in ic.cfvos]
+    th = [stats.threshold(cfvo, ranges) for cfvo in ic.cfvos]
     idx = 0
     for k in range(len(th) - 1, 0, -1):
         gte = getattr(ic.cfvos[k], "gte", True)
@@ -718,7 +721,7 @@ def evaluate_cf_for_cell(
         # 3. Icon Set Rule
         if rule.type == CFRuleType.ICON_SET.value or rule.icon_set is not None:
             if rule.icon_set is not None and result.icon is None:
-                icon = _icon_for_value(rule.icon_set, sheet, cf.ranges, val, stats)
+                icon = _icon_for_value(rule.icon_set, cf.ranges, val, stats)
                 if icon is not None:
                     result.icon = icon
                     has_format = True
@@ -739,6 +742,9 @@ def evaluate_cf_for_cell(
                 has_format = True
             if rule.italic is not None and result.italic is None:
                 result.italic = rule.italic
+                has_format = True
+            if rule.number_format is not None and result.number_format is None:
+                result.number_format = rule.number_format
                 has_format = True
             for side in CF_BORDERS:
                 if getattr(rule, side) is not None and getattr(result, side) is None:

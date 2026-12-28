@@ -10,7 +10,7 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 | 1 | #1181 | recalculation freeze with shared ranges | done, see note |
 | 2 | #1182 | vertical alignment of the in-cell editor | done |
 | 3 | #1183 | row style of new cells, selection without an active cell | done |
-| 4 | #1184 | data bar limits by formula, number format of a rule | open |
+| 4 | #1184 | data bar limits by formula, number format of a rule | done |
 | 5 | #1185 | value axis on top, number format of data labels | open |
 | 6 | #1186 | cropped pictures | open |
 | 7 | #1187 | CRUD worker of the office diff | open |
