@@ -2203,6 +2203,15 @@ def _hex6(color: str | None, default: str) -> str:
     return clean[:6]
 
 
+def _src_rect_xml(obj: Any) -> str:
+    """``<a:srcRect>`` of a picture that is saved whole and shown cropped."""
+    crop = getattr(obj, "source_crop", None)
+    if crop is None:
+        return ""
+    sides = zip("ltrb", (round(side * 100000) for side in crop), strict=True)
+    return f"<a:srcRect{''.join(f' {name}="{side}"' for name, side in sides if side)}/>"
+
+
 def _drawing_fill_xml(obj: Any, image_rids: dict[int, str] | None = None) -> str:
     """spPr fill for a floating object (solid, none, gradient, pattern or blip)."""
     fill_type = getattr(obj, "fill_type", "solid")
@@ -2479,7 +2488,7 @@ def _object_xml(
         nv_pic_pr = f"<xdr:nvPicPr>{c_nv_pr}<xdr:cNvPicPr>{locks}</xdr:cNvPicPr></xdr:nvPicPr>"
         blip_fill = (
             f"<xdr:blipFill>"
-            f'<a:blip xmlns:r="{NS_R}" r:embed="{img_rid}"/>'
+            f'<a:blip xmlns:r="{NS_R}" r:embed="{img_rid}"/>{_src_rect_xml(obj)}'
             f"<a:stretch><a:fillRect/></a:stretch>"
             f"</xdr:blipFill>"
         )

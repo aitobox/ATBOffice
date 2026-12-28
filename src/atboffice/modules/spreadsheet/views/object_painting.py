@@ -198,7 +198,10 @@ def paint_image(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
 
     WMF and EMF clip art, which Qt cannot load, is played through the metafile renderer.
     """
-    from atboffice.modules.presentation.views.picture_painter import decode_picture_bytes
+    from atboffice.modules.presentation.views.picture_painter import (
+        decode_picture_bytes,
+        picture_target_rect,
+    )
 
     img = decode_picture_bytes(bytes(obj.image_data)) if obj.image_data else None
     if img is not None:
@@ -207,7 +210,20 @@ def paint_image(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
         paint_outer_effects(painter, obj, outline)
         if obj.flip_h or obj.flip_v:
             img = img.mirrored(obj.flip_h, obj.flip_v)
-        painter.drawImage(QRectF(rect), img)
+        if (crop := obj.source_crop) is not None:
+            left, top, right, bottom = crop
+            if obj.flip_h:
+                left, right = right, left
+            if obj.flip_v:
+                top, bottom = bottom, top
+            sides = {"l": left, "t": top, "r": right, "b": bottom}
+            whole = picture_target_rect(sides, rect.width(), rect.height())
+            painter.save()
+            painter.setClipRect(QRectF(rect), Qt.ClipOperation.IntersectClip)
+            painter.drawImage(whole.translated(rect.x(), rect.y()), img)
+            painter.restore()
+        else:
+            painter.drawImage(QRectF(rect), img)
         if obj.line_visible:
             painter.save()
             painter.setBrush(Qt.BrushStyle.NoBrush)
