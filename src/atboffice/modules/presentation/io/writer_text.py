@@ -395,6 +395,8 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         inner += (
             f'<a:prstTxWarp prst="{escape_xml(str(warp))}"><a:avLst>{gds}</a:avLst></a:prstTxWarp>'
         )
+    elif text_body.says_no_warp:
+        inner += '<a:prstTxWarp prst="textNoShape"><a:avLst/></a:prstTxWarp>'
     if text_body.autofit == "shape":
         inner += "<a:spAutoFit/>"
     elif text_body.autofit == "norm":

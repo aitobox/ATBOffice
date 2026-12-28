@@ -956,6 +956,7 @@ class PptxTextParserMixin:
         rtl_col = False
         warp: str | None = None
         warp_adj: dict[str, float] = {}
+        says_no_warp = False
         has_explicit_cols = False
         from_wordart = False
         scene3d: dict[str, Any] | None = None
@@ -1016,7 +1017,8 @@ class PptxTextParserMixin:
             warp_el = _get_child(body_pr, "prstTxWarp")
             if warp_el is not None:
                 prst = _get_attr(warp_el, "prst")
-                if prst and prst != "textNoShape":
+                says_no_warp = prst == "textNoShape"
+                if prst and not says_no_warp:
                     warp = prst
                     av_lst = _get_child(warp_el, "avLst")
                     for gd in _get_children(av_lst, "gd") if av_lst is not None else []:
@@ -1105,6 +1107,7 @@ class PptxTextParserMixin:
             has_explicit_cols=has_explicit_cols,
             warp=warp,
             warp_adj=warp_adj,
+            says_no_warp=says_no_warp,
             from_wordart=from_wordart,
             scene3d=scene3d,
             vert=vert,

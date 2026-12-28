@@ -526,6 +526,8 @@ class TextBody:
     # a:prstTxWarp: preset name ("textArchUp", ...) and its guide values.
     warp: str | None = None
     warp_adj: dict[str, float] = field(default_factory=dict)
+    # The file says prstTxWarp "textNoShape": no warp, kept for saving (#1168).
+    says_no_warp: bool = False
     # a:bodyPr fromWordArt: text without a size of its own fills the shape.
     from_wordart: bool = False
     # a:bodyPr a:scene3d and a:sp3d, the 3-D look of the text itself: as Shape.scene3d.
@@ -619,6 +621,8 @@ class TextBody:
             d["warp"] = self.warp
             if self.warp_adj:
                 d["warpAdj"] = dict(self.warp_adj)
+        elif self.says_no_warp:
+            d["noWarp"] = True
         if self.from_wordart:
             d["fromWordArt"] = True
         if self.scene3d:
@@ -656,6 +660,7 @@ class TextBody:
             has_explicit_cols=bool(data.get("explicitCols", False)),
             warp=data.get("warp") or None,
             warp_adj={str(k): float(v) for k, v in (data.get("warpAdj") or {}).items()},
+            says_no_warp=bool(data.get("noWarp", False)),
             from_wordart=bool(data.get("fromWordArt", False)),
             scene3d=dict(data["scene3d"]) if isinstance(data.get("scene3d"), dict) else None,
         )

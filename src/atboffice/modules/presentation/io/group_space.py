@@ -8,6 +8,10 @@ keeps them in the child space of their group, which is stretched over the group'
 Office does not shear a turned member of a group stretched unevenly: its box stays a box,
 centred where the group puts its centre, and one lying on its side (turned by 45 to 135
 degrees) takes the horizontal stretch for its height and the vertical one for its width.
+
+The model keeps hundredths of a point. A child space may be a few hundred EMUs across and
+stretched a thousandfold (#1168), so members are placed from their unrounded boxes, and a
+box that differs from the one in the file by no more than that rounding is written as it was.
 """
 
 from __future__ import annotations
@@ -51,6 +55,20 @@ class Stretch:
         return cx - w * across / 2.0, cy - h * down / 2.0, w * across, h * down
 
 
+#: Half a hundredth of a point: what rounding a box to the model's grain can change.
+_GRAIN = 0.0051
+
+
+def _is_near(a: Box, b: Box, room: float) -> bool:
+    return all(abs(p - q) <= room for p, q in zip(a, b, strict=True))
+
+
+def note_file_box(shape: Any, box: Box | None) -> None:
+    """Keep the unrounded ``box`` that ``shape`` was read from, if it is still there."""
+    if box is not None and _is_near(box, (shape.x, shape.y, shape.w, shape.h), _GRAIN):
+        shape.src_box = shape._exact_box = box
+
+
 def place_member(shape: Any, stretch: Stretch) -> None:
     """Move a loaded group member from the child space of its group onto the slide.
 
@@ -58,8 +76,12 @@ def place_member(shape: Any, stretch: Stretch) -> None:
     its box. Mapping only the box left them at the wrong place (#724).
     """
     old: Box = (shape.x, shape.y, shape.w, shape.h)
+    exact: Box | None = getattr(shape, "_exact_box", None)
+    if exact is not None and _is_near(exact, old, _GRAIN):  # not mirrored since
+        old = exact
     new = stretch.box(old, shape.rot)
     shape.x, shape.y, shape.w, shape.h = (round(value, 2) for value in new)
+    shape._exact_box = new
     kids = getattr(shape, "kids", None)
     if not kids:
         return
@@ -82,9 +104,13 @@ def written_box(shape: Any, turned: bool = True) -> Box:
     """
     box: Box = (shape.x, shape.y, shape.w, shape.h)
     stretch = _CHILD_SPACE.get()
-    if stretch is None:
-        return box
-    return stretch.box(box, float(getattr(shape, "rot", 0.0) or 0.0) if turned else 0.0)
+    scale = 1.0
+    if stretch is not None:
+        box = stretch.box(box, float(getattr(shape, "rot", 0.0) or 0.0) if turned else 0.0)
+        scale = max(abs(stretch.sx), abs(stretch.sy))
+    kept: Box | None = getattr(shape, "src_box", None)
+    # The box and its group's place and size are each rounded.
+    return kept if kept is not None and _is_near(kept, box, 3 * _GRAIN * scale + 1e-4) else box
 
 
 def child_space(group: Any) -> Box:

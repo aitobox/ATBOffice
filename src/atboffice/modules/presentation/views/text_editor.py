@@ -2078,6 +2078,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             no_autofit=orig_tb.no_autofit if orig_tb else False,
             warp=orig_tb.warp if orig_tb else None,
             warp_adj=dict(orig_tb.warp_adj) if orig_tb else {},
+            says_no_warp=orig_tb.says_no_warp if orig_tb else False,
             from_wordart=orig_tb.from_wordart if orig_tb else False,
             scene3d=orig_tb.scene3d if orig_tb else None,
         )

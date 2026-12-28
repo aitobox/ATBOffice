@@ -11,7 +11,7 @@ specification. The paired `POWERPNT.EXE` scenarios cannot run here.
 | 2 | #1165 | background scheme colours | done |
 | 3 | #1166 | bullet colour, empty paragraphs | done |
 | 4 | #1167 | `a:bodyPr rot`, `vert270` | done |
-| 5 | #1168 | `textNoShape`, group precision | |
+| 5 | #1168 | `textNoShape`, group precision | done |
 | 6 | #1169 | wireframe extrusion | |
 | 7 | #1170 | `a:outerShdw` attributes | |
 | 8 | #1171 | interactive CRUD checks | |

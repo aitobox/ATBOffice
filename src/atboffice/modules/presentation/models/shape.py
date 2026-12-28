@@ -315,6 +315,11 @@ class Shape:
     # The a:chOff/a:chExt a group was loaded with (x, y, width, height), when it is not the
     # group's own box; ``kids`` are always in slide coordinates. See io.group_space.
     child_space: tuple[float, float, float, float] | None = None
+    # The box a group, or a member of one, had in its file, in the child space it was in:
+    # unrounded points. Saved again while the shape is still there (io.group_space).
+    src_box: tuple[float, float, float, float] | None = field(
+        default=None, repr=False, compare=False
+    )
     media: str | None = None
     media_item: MediaItem | None = None
     crop: dict[str, float] | None = None
@@ -468,6 +473,8 @@ class Shape:
             d["kids"] = [k.to_dict() for k in self.kids]
             if self.child_space is not None:
                 d["child_space"] = list(self.child_space)
+        if self.src_box is not None:
+            d["src_box"] = list(self.src_box)
         if self.media:
             d["media"] = self.media
         if self.media_item:
@@ -537,6 +544,11 @@ class Shape:
             text=TextBody.from_dict(data.get("tx")) if "tx" in data else None,
             adj=dict(data.get("adj")) if data.get("adj") else None,
             kids=[cls.from_dict(k) for k in data.get("kids", [])],
+            src_box=(
+                tuple(float(v) for v in data["src_box"])  # type: ignore[arg-type]
+                if data.get("src_box")
+                else None
+            ),
             child_space=(
                 tuple(float(v) for v in data["child_space"])  # type: ignore[arg-type]
                 if data.get("child_space")
