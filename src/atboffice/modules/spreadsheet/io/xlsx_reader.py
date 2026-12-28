@@ -77,6 +77,7 @@ from atboffice.modules.spreadsheet.models.color_utils import (
 from atboffice.modules.spreadsheet.models.conditional_format import (
     CF_BORDERS,
     CFVO,
+    X14_FORMULA_RULE_TYPES,
     CFRule,
     ColorScaleRule,
     ConditionalFormat,
@@ -806,6 +807,56 @@ def _norm_hex(col: str | None) -> str | None:
     return normalize_hex_color(col)
 
 
+def _parse_dxf(
+    dxf_el: ET.Element, active_theme: Sequence[str] | None, active_palette: Sequence[str] | None
+) -> dict[str, Any]:
+    """What a ``<dxf>`` (or the ``<x14:dxf>`` inside a rule) changes about a cell."""
+    d_info: dict[str, Any] = {}
+    nf_el = _find_child(dxf_el, "numFmt")
+    if nf_el is not None and (code := _attr(nf_el, "formatCode")):
+        d_info["number_format"] = code
+    f_el = _find_child(dxf_el, "font")
+    if f_el is not None:
+        b_el = _find_child(f_el, "b")
+        if b_el is not None:
+            val = _attr(b_el, "val")
+            d_info["bold"] = val is None or val in ("1", "true")
+        i_el = _find_child(f_el, "i")
+        if i_el is not None:
+            val = _attr(i_el, "val")
+            d_info["italic"] = val is None or val in ("1", "true")
+        c_el = _find_child(f_el, "color")
+        if c_el is not None:
+            fg_hex, fg_spec = _parse_color_and_spec(c_el, active_theme, active_palette)
+            d_info["fg_color"] = fg_hex
+            d_info["fg_color_spec"] = fg_spec
+    fill_el = _find_child(dxf_el, "fill")
+    if fill_el is not None:
+        pf = _find_child(fill_el, "patternFill")
+        if pf is not None:
+            fg_hex, fg_spec = _parse_color_and_spec(
+                _find_child(pf, "fgColor"), active_theme, active_palette
+            )
+            bg_hex, bg_spec = _parse_color_and_spec(
+                _find_child(pf, "bgColor"), active_theme, active_palette
+            )
+            d_info["bg_color"] = fg_hex if fg_spec is not None else bg_hex
+            d_info["bg_color_spec"] = fg_spec if fg_spec is not None else bg_spec
+            pt = _attr(pf, "patternType")
+            if pt:
+                d_info["pattern_type"] = pt
+    border_el = _find_child(dxf_el, "border")
+    if border_el is not None:
+        d_borders: dict[str, BorderStyle] = {}
+        for side in ("left", "right", "top", "bottom", "horizontal", "vertical"):
+            bs = _parse_border_side(_find_child(border_el, side), active_theme, active_palette)
+            if bs is not None:
+                d_borders[side] = bs
+        if d_borders:
+            d_info["borders"] = d_borders
+    return d_info
+
+
 def _parse_styles(
     zip_file: zipfile.ZipFile,
     styles_path: str,
@@ -1093,52 +1144,7 @@ def _parse_styles(
     dxfs_el = _find_child(root, "dxfs")
     if dxfs_el is not None:
         for dxf_el in _find_children(dxfs_el, "dxf"):
-            d_info: dict[str, Any] = {}
-            nf_el = _find_child(dxf_el, "numFmt")
-            if nf_el is not None and (code := _attr(nf_el, "formatCode")):
-                d_info["number_format"] = code
-            f_el = _find_child(dxf_el, "font")
-            if f_el is not None:
-                b_el = _find_child(f_el, "b")
-                if b_el is not None:
-                    val = _attr(b_el, "val")
-                    d_info["bold"] = val is None or val in ("1", "true")
-                i_el = _find_child(f_el, "i")
-                if i_el is not None:
-                    val = _attr(i_el, "val")
-                    d_info["italic"] = val is None or val in ("1", "true")
-                c_el = _find_child(f_el, "color")
-                if c_el is not None:
-                    fg_hex, fg_spec = _parse_color_and_spec(c_el, active_theme, active_palette)
-                    d_info["fg_color"] = fg_hex
-                    d_info["fg_color_spec"] = fg_spec
-            fill_el = _find_child(dxf_el, "fill")
-            if fill_el is not None:
-                pf = _find_child(fill_el, "patternFill")
-                if pf is not None:
-                    fg_hex, fg_spec = _parse_color_and_spec(
-                        _find_child(pf, "fgColor"), active_theme, active_palette
-                    )
-                    bg_hex, bg_spec = _parse_color_and_spec(
-                        _find_child(pf, "bgColor"), active_theme, active_palette
-                    )
-                    d_info["bg_color"] = fg_hex if fg_spec is not None else bg_hex
-                    d_info["bg_color_spec"] = fg_spec if fg_spec is not None else bg_spec
-                    pt = _attr(pf, "patternType")
-                    if pt:
-                        d_info["pattern_type"] = pt
-            border_el = _find_child(dxf_el, "border")
-            if border_el is not None:
-                d_borders: dict[str, BorderStyle] = {}
-                for side in ("left", "right", "top", "bottom", "horizontal", "vertical"):
-                    bs = _parse_border_side(
-                        _find_child(border_el, side), active_theme, active_palette
-                    )
-                    if bs is not None:
-                        d_borders[side] = bs
-                if d_borders:
-                    d_info["borders"] = d_borders
-            deltas.dxfs.append(d_info)
+            deltas.dxfs.append(_parse_dxf(dxf_el, active_theme, active_palette))
 
     # 7. Custom table styles (<tableStyles>)
     deltas.table_styles = parse_table_styles(root)
@@ -2175,33 +2181,13 @@ def _parse_worksheet(
                 f.text.strip() for f in _find_children(r_el, "formula") if f.text is not None
             ]
 
-            # Formatting from dxf
-            bg_col = None
-            fg_col = None
-            bg_col_spec = None
-            fg_col_spec = None
-            bold_val = None
-            italic_val = None
-            number_format = None
-            cf_borders: dict[str, BorderStyle] = {}
+            look: dict[str, Any] = {}
             dxf_id_str = _attr(r_el, "dxfId")
             if dxf_id_str is not None:
                 try:
                     dxf_id = int(dxf_id_str)
                     if 0 <= dxf_id < len(dxfs):
-                        dinfo = dxfs[dxf_id]
-                        bg_col = _norm_hex(dinfo.get("bg_color"))
-                        fg_col = _norm_hex(dinfo.get("fg_color"))
-                        bg_col_spec = dinfo.get("bg_color_spec")
-                        fg_col_spec = dinfo.get("fg_color_spec")
-                        bold_val = dinfo.get("bold")
-                        italic_val = dinfo.get("italic")
-                        number_format = dinfo.get("number_format")
-                        cf_borders = {
-                            f"border_{side}": border.clone()
-                            for side, border in dinfo.get("borders", {}).items()
-                            if f"border_{side}" in CF_BORDERS
-                        }
+                        look = _cf_look(dxfs[dxf_id])
                 except ValueError:
                     logger.debug("Ignoring malformed differential format id", exc_info=True)
 
@@ -2275,14 +2261,7 @@ def _parse_worksheet(
                 text=text_val,
                 priority=priority,
                 stop_if_true=stop_if_true,
-                bg_color=bg_col,
-                fg_color=fg_col,
-                bg_color_spec=bg_col_spec,
-                fg_color_spec=fg_col_spec,
-                bold=bold_val,
-                italic=italic_val,
-                number_format=number_format,
-                **cf_borders,
+                **look,
                 color_scale=scale_rule,
                 data_bar=bar_rule,
                 icon_set=icon_rule,
@@ -2298,11 +2277,11 @@ def _parse_worksheet(
         cf = ConditionalFormat(sqref=sqref, ranges=ranges, rules=rules)
         sheet.add_conditional_format(cf)
 
-    # 4b. x14 extension rules (icon sets with custom icons / 2009 icon sets)
+    # 4b. x14 extension rules (2009 icon sets, rules that refer to other sheets)
     sheet.sparklines = _parse_sparklines(root, theme_colors, palette)
     if sheet.sparklines:
         sheet.extra["sparklines_loaded"] = sparklines.to_xml(sheet.sparklines)
-    for cf in _parse_x14_icon_set_formats(root):
+    for cf in _parse_x14_formats(root, theme_colors, palette):
         sheet.add_conditional_format(cf)
 
     # 5. Data Validations (<dataValidations>)
@@ -3043,8 +3022,30 @@ def _child_text(el: ET.Element, tag: str) -> str:
     return (found.text or "").strip() if found is not None else ""
 
 
-def _parse_x14_icon_set_formats(root: ET.Element) -> list[ConditionalFormat]:
-    """Read icon-set rules stored only in the worksheet x14 ``extLst``."""
+def _cf_look(dinfo: dict[str, Any]) -> dict[str, Any]:
+    """The ``CFRule`` fields for the look a differential format gives a cell."""
+    look: dict[str, Any] = {
+        "bg_color": _norm_hex(dinfo.get("bg_color")),
+        "fg_color": _norm_hex(dinfo.get("fg_color")),
+    }
+    for name in ("bg_color_spec", "fg_color_spec", "bold", "italic", "number_format"):
+        look[name] = dinfo.get(name)
+    for side, border in dinfo.get("borders", {}).items():
+        if f"border_{side}" in CF_BORDERS:
+            look[f"border_{side}"] = border.clone()
+    return look
+
+
+def _parse_x14_formats(
+    root: ET.Element,
+    theme_colors: Sequence[str] | None = None,
+    palette: Sequence[str] | None = None,
+) -> list[ConditionalFormat]:
+    """Read the rules stored only in the worksheet x14 ``extLst``.
+
+    Those are icon sets and the rules whose formula refers to another sheet (#1191). The
+    data bars there belong to a rule of the main part, and other kinds are only preserved.
+    """
     out: list[ConditionalFormat] = []
     ext_lst = _find_child(root, "extLst")
     for ext_el in _find_children(ext_lst, "ext"):
@@ -3059,28 +3060,45 @@ def _parse_x14_icon_set_formats(root: ET.Element) -> list[ConditionalFormat]:
                         ranges.append((rg["r1"], rg["c1"], rg["r2"], rg["c2"]))
                 if not ranges:
                     continue
-                rules: list[CFRule] = []
-                for r_el in _find_children(cf_el, "cfRule"):
-                    if _attr(r_el, "type") != "iconSet":
-                        continue  # x14 data bars and others are not handled here
-                    icon_rule = _parse_icon_set(_find_child(r_el, "iconSet"), x14=True)
-                    if icon_rule is None:
-                        continue
-                    try:
-                        priority = int(_attr(r_el, "priority", "1") or 1)
-                    except ValueError:
-                        priority = 1
-                    rules.append(
-                        CFRule(
-                            type="iconSet",
-                            priority=priority,
-                            stop_if_true=_attr(r_el, "stopIfTrue") in ("1", "true"),
-                            icon_set=icon_rule,
-                        )
-                    )
+                parsed = (
+                    _parse_x14_rule(r_el, theme_colors, palette)
+                    for r_el in _find_children(cf_el, "cfRule")
+                )
+                rules = [rule for rule in parsed if rule is not None]
                 if rules:
                     out.append(ConditionalFormat(sqref=sqref, ranges=ranges, rules=rules))
     return out
+
+
+def _parse_x14_rule(
+    r_el: ET.Element, theme_colors: Sequence[str] | None, palette: Sequence[str] | None
+) -> CFRule | None:
+    """One ``<x14:cfRule>``; None for the kinds that are not handled here."""
+    kind = _attr(r_el, "type") or ""
+    try:
+        priority = int(_attr(r_el, "priority", "1") or 1)
+    except ValueError:
+        priority = 1
+    stop_if_true = _attr(r_el, "stopIfTrue") in ("1", "true")
+    if kind == "iconSet":
+        icon_rule = _parse_icon_set(_find_child(r_el, "iconSet"), x14=True)
+        if icon_rule is None:
+            return None
+        return CFRule(type=kind, priority=priority, stop_if_true=stop_if_true, icon_set=icon_rule)
+    if kind not in X14_FORMULA_RULE_TYPES:
+        return None
+    dxf_el = _find_child(r_el, "dxf")
+    look = _cf_look(_parse_dxf(dxf_el, theme_colors, palette)) if dxf_el is not None else {}
+    return CFRule(
+        type=kind,
+        operator=_attr(r_el, "operator"),
+        formula=[f.text.strip() for f in _find_children(r_el, "f") if f.text is not None],
+        text=_attr(r_el, "text"),
+        priority=priority,
+        stop_if_true=stop_if_true,
+        x14=True,
+        **look,
+    )
 
 
 @paused_gc()
