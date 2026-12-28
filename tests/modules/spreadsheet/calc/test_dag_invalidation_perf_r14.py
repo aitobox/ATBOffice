@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import random
 import time
+from pathlib import Path
 
 import pytest
 
@@ -14,9 +15,14 @@ from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.dag import CellAddress, CellRange, DependencyGraph
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate
 from atboffice.modules.spreadsheet.calc.lookup_columns import LookupColumns
+from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 
 S = "S"
+SAMPLE = (
+    Path(__file__).parents[3]
+    / "docs/excel/craft/poi__08f75ac60a35__StructuredRefs-lots-with-lookups.xlsx"
+)
 
 
 def _random_graph(rng: random.Random) -> tuple[DependencyGraph, dict]:
@@ -153,6 +159,25 @@ def test_whole_column_lookups_of_volatile_cells_do_not_freeze():
     assert time.process_time() - started < 10
     assert sheet.get_cell(10, 5).value == "name 20"
     assert str(sheet.get_cell(1499, 5).value) == "#N/A"
+
+
+def test_an_edit_of_the_sample_is_quick_and_changes_no_result():
+    """The workbook of the issue took some 40 minutes; Excel's results are stored in it."""
+    wb = read_xlsx(SAMPLE)
+    results = {
+        (sheet.name, at): cell.value
+        for sheet in wb.sheets
+        for at, cell in sheet.cells.items()
+        if cell.formula
+    }
+    sheet = wb.sheets[0]
+    sheet.set_cell_value(0, 25, 5)
+    started = time.process_time()
+    wb.recalculate_cells(sheet.name, [(0, 25)])
+    assert time.process_time() - started < 20  # below 1 s, but machines differ
+    assert len(results) == 7274
+    for (name, at), value in results.items():
+        assert wb.get_sheet_by_name(name).get_cell(*at).value == pytest.approx(value)
 
 
 def test_a_changed_key_is_found_by_the_next_lookup():

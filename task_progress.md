@@ -13,7 +13,7 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 | 4 | #1184 | data bar limits by formula, number format of a rule | done |
 | 5 | #1185 | value axis on top, number format of data labels | done |
 | 6 | #1186 | cropped pictures | done |
-| 7 | #1187 | CRUD worker of the office diff | open |
+| 7 | #1187 | CRUD worker of the office diff | done |
 
 Note on #1181: the graph was half of the freeze. `VLOOKUP` over whole columns read a million
 rows for each key it did not find, so large tables are now searched by the cells they hold.
