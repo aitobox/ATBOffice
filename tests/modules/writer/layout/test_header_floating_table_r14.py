@@ -160,3 +160,16 @@ def test_table_higher_than_the_page_stays_in_the_text() -> None:
     page = paginate_document(doc).pages[0]
     assert page.header.fragments[0].top == 0.0
     assert page.header.height > page.height
+
+
+@pytest.mark.parametrize("beside", [-20.0, 0.0, 22.0])
+@pytest.mark.parametrize("kind", ["header", "footer"])
+def test_frame_around_the_page_does_not_drive_the_body_away(kind: str, beside: float) -> None:
+    tblp = {"vertAnchor": "page", "horzAnchor": "margin", "tblpX": "1", "tblpY": "400"}
+    sect = Document().sect
+    table = _table(tblp, rows=1, width=sect.pg_w - sect.ml - sect.mr - beside)
+    table.rows[0].tr_pr.h, table.rows[0].tr_pr.h_rule = 700.0, "exact"
+    (page,) = paginate_document(_doc(kind, table, Paragraph(), body=5)).pages
+    assert len(_body_lines(page)) == 5
+    assert page.body_top == pytest.approx(page.section.mt)
+    assert _hf_table(page, kind)[1] == pytest.approx(20.0)

@@ -101,3 +101,29 @@ def test_table_on_the_page_that_is_pushed_leaves_the_text_alone() -> None:
     assert second.y >= first.y + first.h
     lines = _lines(page)
     assert 0 < lines["two"][1] - lines["one"][1] < 20.0
+
+
+def test_text_moves_as_far_as_the_table_not_to_its_top() -> None:
+    first = _floating(0, 6000, anchor="page", overlap=None)
+    second = _floating(0, 4000, overlap="never")  # 200 pt below its paragraph
+    doc = Document()
+    doc.main.blocks = [first, second, Paragraph(runs=[TextItem("two")])]
+    reindex(doc)
+    (page,) = paginate_document(doc).pages
+    one, two = page.table_wrap_boxes
+    assert two.y == pytest.approx(one.y + one.h)
+    assert _lines(page)["two"][1] == pytest.approx(two.y - 200.0, abs=0.5)
+
+
+def test_text_stays_on_the_page_when_the_pushed_table_does_not_fit() -> None:
+    doc = Document()
+    first = _floating(0, 13600, anchor="page")  # near the bottom margin
+    doc.main.blocks = [
+        first,
+        *(Paragraph(runs=[TextItem(f"line {i}")]) for i in range(40)),
+        _floating(0, 1, overlap="never"),
+        Paragraph(runs=[TextItem("two")]),
+    ]
+    reindex(doc)
+    pages = paginate_document(doc).pages
+    assert "two" in _lines(pages[0])

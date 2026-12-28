@@ -354,16 +354,19 @@ def _place_floating_table(
                 continue  # this table, or one whose anchor comes later
             if other.x < fb.x + fb.w and fb.x < other.x + other.w and other.y < fb.y + fb.h:
                 fb.y = max(fb.y, other.y + other.h + other.dist.bottom)
-    pushed = fb.y > wanted_y
+    pushed = fb.y - wanted_y
     fb.table = t_layout.table
     if early is not None:
         early.wanted[id(fb.table)] = fb
     if given is not None:  # the text is set around it already: it stays where it was put
         fb = given
-    if to_text and pushed:
+    if to_text and pushed > 0.0 and fb.y + fb.h <= origin_y + col.height:
         # Its paragraph comes along when another table pushes it down, and starts beside it
-        # as in Word (#1178).
-        col.used_height = max(col.used_height, min(fb.y - origin_y, col.height))
+        # as in Word (#1178). It stays when the table does not fit there any more.
+        below = wanted_y - (origin_y + col.used_height)
+        # Less than a line below its paragraph (Word writes 1 twip for 0) is beside it: the
+        # text starts at the top of the table, clear of the one that pushed.
+        col.used_height += pushed + (below if 0.0 < below < 12.0 else 0.0)
     if not col.fragments:
         ctx.mark_page_first_block(b_idx, is_clean=False)
     placed = dataclasses.replace(t_layout, x=fb.x - origin_x, y=0.0)
@@ -894,6 +897,22 @@ def _place_in_turned_cell(box: FloatBox, frame: TurnedFrame) -> None:
     box.x, box.y = x, y
 
 
+def _covers_body(
+    fb: FloatBox, sect: SectionProperties, body_left: float, body_width: float
+) -> bool:
+    """Whether ``fb``, a table of a header or footer, leaves too little room for the body.
+
+    Such a table is a frame or a form the text is written into: set around it, the text
+    would find no place on any page (#1177).
+    """
+    beside = max(fb.x - body_left, body_left + body_width - fb.x - fb.w)
+    if beside >= 72.0:  # an inch, in which most words fit
+        return False
+    top, bottom = abs(sect.mt), sect.pg_h - abs(sect.mb)
+    covered = min(bottom, fb.y + fb.h) - max(top, fb.y)
+    return covered > (bottom - top) / 2.0
+
+
 def layout_hf_story(
     doc: Document,
     story: Story | None,
@@ -975,7 +994,10 @@ def layout_hf_story(
                 t_layout = dataclasses.replace(t_layout, x=fb.x - body_left, y=0.0)
                 frag = PageFragment(top=cur_y, height=fb.h, table_layout=t_layout)
                 table_boxes.append((frag, fb))
-                if kind == "header" or tblp.get("vertAnchor") == "text":
+                on_page = kind == "header" or tblp.get("vertAnchor") != "text"
+                if on_page and _covers_body(fb, sect, body_left, body_width):
+                    fb.wrap_mode = WrapMode.IN_FRONT
+                elif kind == "header" or not on_page:
                     wrap_boxes.append(fb)
             else:
                 if table_w != body_width:
@@ -1111,11 +1133,12 @@ def layout_hf_story(
 
     gutter_l, gutter_r = sect.gutter_sides()
     # Floats inside header/footer tables: letterhead logos (#564).
+    floating = {id(frag) for frag, _fb in table_boxes}
     for frag, t_layout in pending_tables:
         hf_floats.extend(
             table_float_boxes(
                 t_layout,
-                sect.ml + gutter_l + t_layout.x,
+                (body_left if id(frag) in floating else sect.ml + gutter_l) + t_layout.x,
                 actual_y + frag.top,
                 sect,
                 (sect.ml + gutter_l, sect.mr + gutter_r, sect.mt, sect.mb),
