@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 from atboffice.modules.presentation.io.pptx_reader import read_pptx
@@ -64,3 +65,23 @@ def edited(ending: str) -> tuple[ET.Element, ET.Element, bytes]:
     data = save(pres)
     assert names(fixture(ending)) <= names(data)
     return part(fixture(ending)), part(data), data
+
+
+def with_parts(source: bytes | Path, changes: dict[str, Callable[[bytes], bytes]]) -> bytes:
+    """The deck with some parts changed; each change must change something."""
+    out = io.BytesIO()
+    left = set(changes)
+    with (
+        zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source) as src,
+        zipfile.ZipFile(out, "w") as dst,
+    ):
+        for name in src.namelist():
+            data = src.read(name)
+            if name in changes:
+                new = changes[name](data)
+                assert new != data, name
+                left.discard(name)
+                data = new
+            dst.writestr(name, data)
+    assert not left, left
+    return out.getvalue()

@@ -16,9 +16,10 @@ from typing import Any
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
+from atboffice.drawing.scene3d import is_wireframe
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
-from atboffice.modules.presentation.io.group_space import Stretch, place_member
+from atboffice.modules.presentation.io.group_space import Stretch, note_file_box, place_member
 from atboffice.modules.presentation.io.pptx_common import (
     EMUS_PER_PT,
     NS_R,
@@ -42,6 +43,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
+from atboffice.modules.presentation.io.pptx_text_parser import _settle_bullet_color
 from atboffice.modules.presentation.io.source_cells import (
     frame_extensions,
     note_cell,
@@ -54,6 +56,7 @@ from atboffice.modules.presentation.io.source_objects import (
     object_elements,
     vml_picture_rid,
 )
+from atboffice.modules.presentation.io.source_shadow import shadow_source
 from atboffice.modules.presentation.io.table_row_heights import (
     grow_frame_to_fit_rows,
     grow_rows_to_fit_text,
@@ -1567,6 +1570,8 @@ class PptxShapeParserMixin:
             for tc_elem in _get_children(tr_elem, "tc"):
                 tx_body = _get_child(tc_elem, "txBody")
                 cell_text = self._parse_text_body(tx_body) if tx_body is not None else TextBody()
+                for para in cell_text.paragraphs:
+                    _settle_bullet_color(para.props)
                 tc_pr = _get_child(tc_elem, "tcPr")
                 if _get_attr(tc_pr, "anchor") in ("ctr", "b"):
                     cell_text.anchor = _get_attr(tc_pr, "anchor")
@@ -1693,16 +1698,13 @@ class PptxShapeParserMixin:
             _exact_pt(_get_attr(ch_ext, "cx"), w) if ch_ext is not None else w,
             _exact_pt(_get_attr(ch_ext, "cy"), h) if ch_ext is not None else h,
         )
-        if min(child_box[2:]) < 1.0:
-            # Tiny spaces must be rounded as their members are, or the two no longer agree.
-            child_box = tuple(round(value, 2) for value in child_box)  # type: ignore[assignment]
-        stretch = Stretch.between(child_box, (x, y, w, h))
-        # Kept for saving when it is not simply the group's own box. A mirrored group is
+        stretch = Stretch.between(child_box, _file_box(elem) or (x, y, w, h))
+        # Kept for saving when it is not exactly the group's own box. A mirrored group is
         # written with its members mirrored, so its child space would not fit them.
         keeps_space = (
             min(w, h, child_box[2], child_box[3]) > 0.001
             and not (grp_flip_h or grp_flip_v)
-            and any(abs(a - b) > 0.006 for a, b in zip(child_box, (x, y, w, h), strict=True))
+            and child_box != (x, y, w, h)
         )
 
         kids: list[Shape] = []
@@ -1718,13 +1720,14 @@ class PptxShapeParserMixin:
                     group_fill=grp_fill,
                 )
                 if kid_shape:
+                    note_file_box(kid_shape, _file_box(child))
                     if ch_off is not None or ch_ext is not None:
                         place_member(kid_shape, stretch)
                     if grp_flip_h or grp_flip_v:
                         _mirror_in_group(kid_shape, x, y, w, h, grp_flip_h, grp_flip_v)
                     kids.append(kid_shape)
 
-        return Shape(
+        group = Shape(
             id=grp_id or "grp_1",
             type="group",
             name=grp_name or "Group",
@@ -1737,6 +1740,8 @@ class PptxShapeParserMixin:
             kids=kids,
             child_space=child_box if keeps_space else None,
         )
+        note_file_box(group, _file_box(elem))
+        return group
 
     def _parse_transform(
         self, sp_pr: ET.Element | None
@@ -2223,7 +2228,7 @@ class PptxShapeParserMixin:
             clr = self._extract_color(outer_shdw) or "#000000"
         sx = safe_float(_get_attr(outer_shdw, "sx"), 100000.0) / 100000.0
         sy = safe_float(_get_attr(outer_shdw, "sy"), 100000.0) / 100000.0
-        return Shadow(
+        shadow = Shadow(
             blur=blur,
             dist=dist,
             alpha=alpha if clr else 0.28,
@@ -2233,6 +2238,8 @@ class PptxShapeParserMixin:
             sy=sy,
             algn=_get_attr(outer_shdw, "algn") or "b",
         )
+        shadow.src = shadow_source(outer_shdw.attrib, shadow)
+        return shadow
 
     def _parse_glow(
         self,
@@ -2309,7 +2316,9 @@ class PptxShapeParserMixin:
         bevel_t: dict[str, Any] | None = None
         contour_w = 0.0
         contour_color: str | None = None
+        material: str | None = None
         if sp3d_el is not None:
+            material = _get_attr(sp3d_el, "prstMaterial")
             contour_w = emu_to_pt(_get_attr(sp3d_el, "contourW"), default=0.0)
             contour_color, _ = self._extract_color_detail(
                 _get_child(sp3d_el, "contourClr"),
@@ -2344,6 +2353,7 @@ class PptxShapeParserMixin:
             and abs(rev) < 1e-3
             and camera == "orthographicFront"
             and bevel_t is None
+            and not is_wireframe({"material": material})
         ):
             return None
 
@@ -2357,6 +2367,8 @@ class PptxShapeParserMixin:
             "extrusion_h": extrusion_h,
             "z": z_pt,
         }
+        if material:
+            out["material"] = material
         if extrusion_color:
             out["extrusion_color"] = extrusion_color
         if contour_w > 0.0 and contour_color:
@@ -2379,6 +2391,29 @@ def _exact_pt(emu: Any, default: float) -> float:
     """EMUs in points, not rounded: small errors in a child space are stretched with it."""
     value = safe_float(emu, math.nan)
     return value / EMUS_PER_PT if math.isfinite(value) else default
+
+
+def _file_box(elem: ET.Element) -> tuple[float, float, float, float] | None:
+    """The box in the ``xfrm`` of a shape, frame or group, in unrounded points."""
+    if _local_tag(elem.tag) == "AlternateContent":
+        branch = mce.select_branch(elem)
+        if branch is None or len(branch) != 1:
+            return None
+        elem = branch[0]
+    holder = next((c for c in elem if _local_tag(c.tag) in ("spPr", "grpSpPr", "xfrm")), None)
+    if holder is None:
+        return None
+    xfrm = holder if _local_tag(holder.tag) == "xfrm" else _get_child(holder, "xfrm")
+    off, ext = (_get_child(xfrm, tag) for tag in ("off", "ext"))
+    if off is None or ext is None:
+        return None
+    box = (
+        _exact_pt(_get_attr(off, "x"), math.nan),
+        _exact_pt(_get_attr(off, "y"), math.nan),
+        _exact_pt(_get_attr(ext, "cx"), math.nan),
+        _exact_pt(_get_attr(ext, "cy"), math.nan),
+    )
+    return box if all(math.isfinite(value) for value in box) else None
 
 
 def _blip_opacity(blip: ET.Element | None) -> float:

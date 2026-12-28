@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Iterable
 from dataclasses import fields, replace
@@ -375,11 +376,17 @@ class PptxThemeParserMixin:
         part_path: str = "",
         rel_map: dict[str, Any] | None = None,
         theme_path: str = "",
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
     ) -> Fill | None:
         """Read a ``<p:bg>``: its own ``p:bgPr`` fill or a ``p:bgRef`` theme fill.
 
         ``bgRef idx`` 1001 and up names an entry of the theme's ``bgFillStyleLst``
         (1..999 one of ``fillStyleLst``); its colour child stands in for ``phClr``.
+
+        ``clr_map`` and ``clr_map_ovr`` say which theme slot ``bg1`` is (#1165). A plain
+        scheme colour stays a token: the painter maps it, with the override of the slide
+        that shows it.
         """
         if bg_elem is None:
             return None
@@ -387,11 +394,8 @@ class PptxThemeParserMixin:
         if bg_pr is not None:
             # Gradient stops are resolved here, so they need this master's theme;
             # without it accent1 would come from the app's default palette.
-            return self._parse_fill(  # type: ignore[attr-defined]
-                bg_pr,
-                theme_colors=self._get_theme_colors(theme_path),
-                part_path=part_path,
-                rel_map=rel_map,
+            return self._parse_background_fill(
+                bg_pr, None, theme_path, part_path, rel_map, clr_map, clr_map_ovr
             )
         bg_ref = _get_child(bg_elem, "bgRef")
         if bg_ref is None:
@@ -401,18 +405,83 @@ class PptxThemeParserMixin:
         except ValueError:
             idx = 0
         ph_clr, alpha = self._extract_color_detail(bg_ref, keep_scheme=True)
+        if ph_clr and ph_clr.startswith("#"):
+            # A transform on the scheme colour was applied: it needs this theme and its maps.
+            ph_clr, alpha = self._extract_color_detail(
+                bg_ref,
+                theme_colors=self._get_theme_colors(theme_path),
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
         if idx <= 0:
             return Fill.solid(ph_clr, alpha) if ph_clr else None
         fmt = self._get_theme_fmt(theme_path)
         styles = fmt.get("bgFills", []) if idx >= 1001 else fmt.get("fills", [])
         pos = idx - 1001 if idx >= 1001 else idx - 1
         if 0 <= pos < len(styles):
-            parsed = self._parse_fill(  # type: ignore[attr-defined]
-                styles[pos], ph_clr=ph_clr, part_path=part_path, rel_map=rel_map
+            parsed = self._parse_background_fill(
+                styles[pos], ph_clr, theme_path, part_path, rel_map, clr_map, clr_map_ovr
             )
             if parsed.type != "none" or not ph_clr:
                 return parsed
         return Fill.solid(ph_clr, alpha) if ph_clr else None
+
+    def _parse_background_fill(
+        self,
+        elem: ET.Element,
+        ph_clr: str | None,
+        theme_path: str,
+        part_path: str,
+        rel_map: dict[str, Any] | None,
+        clr_map: dict[str, str] | None,
+        clr_map_ovr: dict[str, str] | None,
+    ) -> Fill:
+        """The fill of a background, with a plain scheme colour kept as its unmapped token."""
+
+        def parse(**maps: Any) -> Fill:
+            return self._parse_fill(  # type: ignore[attr-defined, no-any-return]
+                elem,
+                ph_clr=ph_clr,
+                theme_colors=self._get_theme_colors(theme_path),
+                part_path=part_path,
+                rel_map=rel_map,
+                **maps,
+            )
+
+        fill = parse(clr_map=clr_map, clr_map_ovr=clr_map_ovr)
+        if fill.type == "solid" and not (fill.color or "").startswith("#"):
+            return parse()
+        return fill
+
+    def _inherited_background(
+        self, layout_info: LayoutInfo | None, clr_map_ovr: dict[str, str] | None
+    ) -> Fill | None:
+        """The background a slide without one of its own shows: its layout's or its master's.
+
+        Gradient and pattern colours were resolved with the maps of the part that has them,
+        so a slide with a colour mapping of its own reads them again.
+        """
+        master = layout_info.master if layout_info else None
+        if layout_info and layout_info.bg:
+            fill, part = layout_info.bg, layout_info.layout_path
+        elif master and master.bg:
+            fill, part = master.bg, master.master_path
+        else:
+            return None
+        if clr_map_ovr and master and fill.type != "img":
+            c_sld = _get_child(ET.fromstring(self.package.read_part(part)), "cSld")
+            fill = (
+                self._parse_background(
+                    _get_child(c_sld, "bg") if c_sld is not None else None,
+                    part,
+                    {r.id: r for r in self.package.get_relationships(part)},
+                    master.theme_path,
+                    clr_map=master.clr_map,
+                    clr_map_ovr=clr_map_ovr,
+                )
+                or fill
+            )
+        return copy.deepcopy(fill)
 
     def _resolve_theme_context(
         self,

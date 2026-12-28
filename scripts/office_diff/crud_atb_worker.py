@@ -93,7 +93,7 @@ def main() -> int:
 
     # Isolate QSettings inside a temporary directory before creating QApplication.
     import PySide6.QtCore as _qtcore
-    from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSettings, Qt
+    from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QRectF, QSettings, Qt
     from PySide6.QtGui import QInputMethodEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
@@ -380,6 +380,15 @@ def main() -> int:
             view = ws.canvas_view
             return view.mapFromScene(item.sceneBoundingRect()).boundingRect()
 
+        def _ppt_body_vp_rect(ws: Any, item: Any) -> QRect:
+            """The shape's own box, without the room its item keeps for handles.
+
+            The selection frame runs along its edge, so an inset crop leaves the frame out and
+            keeps the text, which must not move when it is edited (#1171).
+            """
+            box = QRectF(0.0, 0.0, float(item.model.w), float(item.model.h))
+            return ws.canvas_view.mapFromScene(item.mapRectToScene(box)).boundingRect()
+
         def _ppt_enter_edit(ws: Any, item: Any) -> bool:
             view = ws.canvas_view
             vp = view.viewport()
@@ -408,7 +417,7 @@ def main() -> int:
                     step_rec["error"] = f"gui_hit_failed:{err}"
                     step_rec["edit_mode_entered"] = False
                     return
-                rect = _ppt_item_vp_rect(ws, item)
+                rect = _ppt_body_vp_rect(ws, item)
                 idle_full = _grab_canvas(
                     win, app_key, shots_dir / f"step_{k:02d}_edit_idle_atb.png"
                 )
@@ -584,6 +593,10 @@ def main() -> int:
 
             if op == "add_slide":
                 before_cnt = len(win.presentation.slides)
+                if "after_slide" in step:
+                    # A new slide goes after the current one, as in PowerPoint.
+                    ws.set_current_slide_index(int(step["after_slide"]))
+                    drain_event_loop(4)
                 _trigger_action(win, "newSlide")
                 drain_event_loop(5)
                 after_cnt = len(win.presentation.slides)

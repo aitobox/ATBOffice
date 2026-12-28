@@ -100,23 +100,24 @@
     "steps": [
       {
         "step_id": "add-slide",
-        "op": "add_slide"
+        "op": "add_slide",
+        "after_slide": 0
       },
       {
         "step_id": "add-box-on-new-slide",
         "op": "add_textbox",
-        "slide": 3,
+        "slide": 1,
         "x": 60,
         "y": 60,
         "w": 220,
         "h": 44,
-        "shape_name": "SLIDE4_BOX",
+        "shape_name": "NEW_SLIDE_BOX",
         "text": "New Slide Box"
       },
       {
         "step_id": "delete-added-slide",
         "op": "delete_slide",
-        "slide": 3
+        "slide": 1
       },
       {
         "step_id": "undo-delete-slide",

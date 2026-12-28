@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: The gutter of a right-to-left section is at the right (#1158).
 - **Quire (word processor)**: Distributed text spreads its letters over every line, the last one too (#1159).
 - **Quire (word processor)**: Automatic text turns white only on shading as dark as Word asks for; it stays black on medium colours (#1160).
+- **Lectern (presentations)**: A slide with colours mapped its own way, such as a black slide in a white presentation, keeps them when saved (Epic #1163, #1164). Backgrounds with a gradient use the colours the slide master assigns (#1165).
+- **Lectern (presentations)**: Bullets have the colour the file gives them, and an empty paragraph shows no bullet (#1166).
+- **Lectern (presentations)**: Text that is turned inside its shape is shown and saved that way, and text in a right triangle stays inside it (#1167).
+- **Lectern (presentations)**: Shapes in a group keep their exact place and size when saved, also in groups with very small inner coordinates (#1168).
+- **Lectern (presentations)**: 3-D shapes with a wireframe material show only their edges (#1169).
+- **Lectern (presentations)**: Shadows keep their skew, alignment and other settings when the slide is saved (#1170).
+- **Lectern (presentations)**: The text being edited no longer has a second dashed frame around its lines (#1171).
 
 ## [1.7.0] - 2026-12-27
 

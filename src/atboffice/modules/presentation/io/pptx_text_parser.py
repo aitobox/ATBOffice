@@ -72,6 +72,22 @@ def _bullet_char(p_pr: Any, bu_char: Any) -> str:
     return char
 
 
+def _settle_bullet_color(props: dict[str, Any], *levels: dict[str, Any]) -> None:
+    """Give a paragraph's bullet its colour (#1166).
+
+    The colour is inherited apart from the bullet: the paragraph's own ``buClr`` comes first,
+    then that of the first of ``levels`` that has one. An empty one is ``a:buClrTx``: the
+    bullet looks like the text.
+    """
+    color = next((lv["buClr"] for lv in (props, *levels) if "buClr" in lv), "")
+    props.pop("buClr", None)
+    bullet = props.get("bu")
+    if isinstance(bullet, dict) and bullet.get("t", "none") != "none":
+        bullet.pop("c", None)
+        if color:
+            bullet["c"] = color
+
+
 _TAB_UNITS_PT = {"mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72.0, "pt": 1.0, "pc": 12.0, "pi": 12.0}
 
 
@@ -184,6 +200,13 @@ _OTHER_STYLE_PLACEHOLDERS = frozenset({"dt", "ftr", "sldNum", "hdr"})
 class PptxTextParserMixin:
     """Reads text, masters and layouts, and applies placeholder text inheritance."""
 
+    def _bullet_color(self, p_pr: ET.Element) -> str | None:
+        """``a:buClr`` as a colour, "" for ``a:buClrTx``, None when neither is there."""
+        color = self._extract_color(_get_child(p_pr, "buClr"))
+        if color:
+            return str(color)
+        return "" if _get_child(p_pr, "buClrTx") is not None else None
+
     def _parse_style_levels(self, style_elem: ET.Element | None) -> dict[int, dict[str, Any]]:
         """Parse paragraph and run styles for levels 1..9 from a txStyles or lstStyle element."""
         levels: dict[int, dict[str, Any]] = {}
@@ -256,6 +279,11 @@ class PptxTextParserMixin:
                 props["bu"] = bu_d
             elif _get_child(lvl_elem, "buNone") is not None:
                 props["bu"] = {"t": "none"}
+            bu_color = self._bullet_color(lvl_elem)
+            if bu_color is not None:
+                props["buClr"] = bu_color
+                if bu_color and props.get("bu", {}).get("t", "none") != "none":
+                    props["bu"]["c"] = bu_color
 
             def_r_pr = _get_child(lvl_elem, "defRPr")
             if def_r_pr is not None:
@@ -407,7 +435,7 @@ class PptxTextParserMixin:
             m_bg: Fill | None = None
             if c_sld is not None:
                 m_bg = self._parse_background(
-                    _get_child(c_sld, "bg"), master_path, m_rel_map, t_path
+                    _get_child(c_sld, "bg"), master_path, m_rel_map, t_path, clr_map=m_clr_map
                 )
 
             tx_styles = _get_child(m_xml, "txStyles")
@@ -479,18 +507,6 @@ class PptxTextParserMixin:
                             if sh:
                                 l_decos.append(sh)
 
-            l_bg: Fill | None = None
-            if c_sld is not None:
-                l_bg = self._parse_background(
-                    _get_child(c_sld, "bg"),
-                    layout_path,
-                    l_rel_map,
-                    master_info.theme_path if master_info else "",
-                )
-
-            show_master = _get_attr(l_xml, "showMasterSp") != "0"
-            l_type = _get_attr(l_xml, "type", "") or ""
-
             clr_map_ovr_elem = _get_child(l_xml, "clrMapOvr")
             l_clr_map_ovr: dict[str, str] = {}
             if clr_map_ovr_elem is not None:
@@ -513,6 +529,20 @@ class PptxTextParserMixin:
                         v = _get_attr(ovr_el, k)
                         if v:
                             l_clr_map_ovr[k] = v
+
+            l_bg: Fill | None = None
+            if c_sld is not None:
+                l_bg = self._parse_background(
+                    _get_child(c_sld, "bg"),
+                    layout_path,
+                    l_rel_map,
+                    master_info.theme_path if master_info else "",
+                    clr_map=master_info.clr_map if master_info else None,
+                    clr_map_ovr=l_clr_map_ovr,
+                )
+
+            show_master = _get_attr(l_xml, "showMasterSp") != "0"
+            l_type = _get_attr(l_xml, "type", "") or ""
 
             info = LayoutInfo(
                 layout_path=layout_path,
@@ -653,6 +683,11 @@ class PptxTextParserMixin:
         ):
             text_body.vert = None  # the default; only worth keeping against a vertical layout
 
+        if text_body.body_rot is None:
+            text_body.body_rot = next(
+                (tb.body_rot for tb in (lp_tb, mp_tb) if tb and tb.body_rot is not None), None
+            )
+
         if text_body.wrap:
             if lp_tb and not lp_tb.wrap:
                 text_body.wrap = False
@@ -701,6 +736,7 @@ class PptxTextParserMixin:
                     p.props["bu"] = copy.deepcopy(mp_props["bu"])
                 elif "bu" in lvl_style:
                     p.props["bu"] = copy.deepcopy(lvl_style["bu"])
+            _settle_bullet_color(p.props, lp_props, mp_props, lvl_style)
 
             # Left margin and indent
             if "marL" not in p.props:
@@ -868,6 +904,7 @@ class PptxTextParserMixin:
             ):
                 if k not in p.props and k in base_s:
                     p.props[k] = copy.deepcopy(base_s[k])
+            _settle_bullet_color(p.props, base_s)
 
             for r in p.runs:
                 if r.size is None:
@@ -919,10 +956,12 @@ class PptxTextParserMixin:
         rtl_col = False
         warp: str | None = None
         warp_adj: dict[str, float] = {}
+        says_no_warp = False
         has_explicit_cols = False
         from_wordart = False
         scene3d: dict[str, Any] | None = None
         vert: str | None = None
+        body_rot: float | None = None
         if body_pr is not None:
             l_ins = emu_to_pt(_get_attr(body_pr, "lIns"), default=7.2)
             t_ins = emu_to_pt(_get_attr(body_pr, "tIns"), default=3.6)
@@ -952,6 +991,10 @@ class PptxTextParserMixin:
             if vert_val:
                 vert = vert_val
 
+            rot_val = safe_float(_get_attr(body_pr, "rot"), math.nan)
+            if math.isfinite(rot_val):
+                body_rot = rot_val / 60000.0
+
             num_col_attr = _get_attr(body_pr, "numCol")
             if num_col_attr:
                 has_explicit_cols = True
@@ -974,7 +1017,8 @@ class PptxTextParserMixin:
             warp_el = _get_child(body_pr, "prstTxWarp")
             if warp_el is not None:
                 prst = _get_attr(warp_el, "prst")
-                if prst and prst != "textNoShape":
+                says_no_warp = prst == "textNoShape"
+                if prst and not says_no_warp:
                     warp = prst
                     av_lst = _get_child(warp_el, "avLst")
                     for gd in _get_children(av_lst, "gd") if av_lst is not None else []:
@@ -1021,7 +1065,16 @@ class PptxTextParserMixin:
                 lvl_style = lst_styles.get(p.level) or lst_styles.get(0) or {}
                 if "rtl" in lvl_style:
                     p.props.setdefault("rtl", lvl_style["rtl"])
-                for k in ("algn", "marL", "indent", "bu", "lnSpc", "spcBef", "spcAft"):
+                for k in (
+                    "algn",
+                    "marL",
+                    "indent",
+                    "bu",
+                    "buClr",
+                    "lnSpc",
+                    "spcBef",
+                    "spcAft",
+                ):
                     if k not in p.props and k in lvl_style:
                         p.props[k] = copy.deepcopy(lvl_style[k])
                 for r in p.runs:
@@ -1054,9 +1107,11 @@ class PptxTextParserMixin:
             has_explicit_cols=has_explicit_cols,
             warp=warp,
             warp_adj=warp_adj,
+            says_no_warp=says_no_warp,
             from_wordart=from_wordart,
             scene3d=scene3d,
             vert=vert,
+            body_rot=body_rot,
         )
 
     def _parse_paragraph(
@@ -1079,6 +1134,7 @@ class PptxTextParserMixin:
         spc_bef = None
         spc_aft = None
         rtl_val: bool | None = None
+        bu_color: str | None = None
 
         if p_pr is not None:
             lvl_val = _get_attr(p_pr, "lvl")
@@ -1135,6 +1191,8 @@ class PptxTextParserMixin:
                 except (TypeError, ValueError):
                     start = 1
                 bullet = BulletInfo(type="auto", char="1.", scheme=scheme, start=start)
+            bu_color = self._bullet_color(p_pr)
+            bullet.color = bu_color or None
             bullet.src = bullet_source(p_pr, bullet.type, bullet.char)
 
             p_def_r_pr = _get_child(p_pr, "defRPr")
@@ -1262,6 +1320,8 @@ class PptxTextParserMixin:
             props["spcAft"] = spc_aft
         if bullet and bullet.type != "none":
             props["bu"] = bullet.to_dict()
+        if bu_color is not None:
+            props["buClr"] = bu_color  # until _settle_bullet_color knows the inherited ones
 
         end_props: dict[str, Any] = {}
         end_sz = _get_attr(_get_child(p_elem, "endParaRPr"), "sz")

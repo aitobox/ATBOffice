@@ -1,15 +1,17 @@
-# Epic #1155: Word vs. Quire, Round 13
+# Epic #1163: PowerPoint vs. Lectern, Round 14
 
-**Branch:** `agent/epic-1155-word-craft-diff-r13` (base `main@fc7f675`)
+**Branch:** `agent/epic-1163-powerpoint-craft-diff-r14` (base `main@24f1e90`)
 
-One branch, one PR; issue-scoped commits. The issue bodies and their attachments are the
-specification. The paired `WINWORD.EXE` scenarios cannot run here; renders are compared with
-the attached screenshots.
+One branch, one PR; issue-scoped commits. The issue bodies and the decks they link are the
+specification. The paired `POWERPNT.EXE` scenarios cannot run here.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1156 | VML line and polyline positions | done |
-| 2 | #1157 | default fill of VML polylines | done |
-| 3 | #1158 | `w:rtlGutter` | done |
-| 4 | #1159 | distributed alignment | done |
-| 5 | #1160 | automatic text on dark shading | done |
+| 1 | #1164 | `p:clrMapOvr` on save | done |
+| 2 | #1165 | background scheme colours | done |
+| 3 | #1166 | bullet colour, empty paragraphs | done |
+| 4 | #1167 | `a:bodyPr rot`, `vert270` | done |
+| 5 | #1168 | `textNoShape`, group precision | done |
+| 6 | #1169 | wireframe extrusion | done |
+| 7 | #1170 | `a:outerShdw` attributes | done |
+| 8 | #1171 | interactive CRUD checks | done |

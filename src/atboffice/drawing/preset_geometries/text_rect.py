@@ -12,6 +12,7 @@ _CLOUD = (2977 / 21600, 3262 / 21600, 17087 / 21600, 17337 / 21600)
 _TEXT_RECTS: dict[str, tuple[float, float, float, float]] = {
     "cloud": _CLOUD,
     "cloudCallout": _CLOUD,
+    "rtTriangle": (1 / 12, 7 / 12, 7 / 12, 11 / 12),
 }
 
 

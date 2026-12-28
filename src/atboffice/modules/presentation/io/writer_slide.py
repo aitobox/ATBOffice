@@ -51,6 +51,34 @@ def slide_bg_to_xml(
     return f"<p:bg><p:bgPr>{fill_to_xml(bg, design, embed or None)}<a:effectLst/></p:bgPr></p:bg>"
 
 
+#: ``a:overrideClrMapping`` needs all twelve attributes; these stand in for missing ones.
+_CLR_MAP_DEFAULTS = {
+    "bg1": "lt1",
+    "tx1": "dk1",
+    "bg2": "lt2",
+    "tx2": "dk2",
+    **{slot: slot for slot in (*(f"accent{n}" for n in range(1, 7)), "hlink", "folHlink")},
+}
+_CLR_MAP_SLOTS = frozenset(_CLR_MAP_DEFAULTS.values())
+
+
+def clr_map_ovr_to_xml(slide: Slide, design: DesignTemplate | None, keeps_layout: bool) -> str:
+    """``<p:clrMapOvr>``: the slide's own colour mapping, or the master's when it has none.
+
+    A mapping the slide only took from its layout on load stays with the layout while the
+    slide is still on it (``keeps_layout``).
+    """
+    own = slide.clr_map_ovr
+    if not own or (keeps_layout and own == getattr(slide, "_inherited_clr_map_ovr", None)):
+        return "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
+    base = {**_CLR_MAP_DEFAULTS, **(design.clr_map if design is not None else {})}
+    attrs = []
+    for name, default in _CLR_MAP_DEFAULTS.items():
+        slot = next((s for s in (own.get(name), base[name]) if s in _CLR_MAP_SLOTS), default)
+        attrs.append(f'{name}="{slot}"')
+    return f"<p:clrMapOvr><a:overrideClrMapping {' '.join(attrs)}/></p:clrMapOvr>"
+
+
 def slide_to_xml(
     slide: Slide,
     design: DesignTemplate | None = None,
@@ -62,8 +90,8 @@ def slide_to_xml(
 ) -> str:
     """Serialize Slide model into a complete PresentationML <p:sld> XML document.
 
-    ``follow_theme_fonts`` leaves out the fonts runs inherited on load; it needs the slide to
-    keep the layout it was loaded with.
+    ``follow_theme_fonts`` leaves out the fonts and the colour mapping inherited on load; it
+    needs the slide to keep the layout it was loaded with.
     """
     next_id_val = 2
     resolved_ids: dict[str, str] = {}
@@ -117,7 +145,7 @@ def slide_to_xml(
     c_sld = (
         f"<p:cSld>{slide_bg_to_xml(slide, design, media_resolver)}{sp_tree}{controls_xml}</p:cSld>"
     )
-    clr_map = "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
+    clr_map = clr_map_ovr_to_xml(slide, design, keeps_layout=follow_theme_fonts)
     trans_xml = transition_to_xml(slide.transition, media_resolver)
     timing_xml = timing_to_xml(slide, resolved_ids, frozenset(_SP_ID.findall(shapes_xml)))
     hf_ext = hf_ext_to_xml(getattr(slide, "hf", None))

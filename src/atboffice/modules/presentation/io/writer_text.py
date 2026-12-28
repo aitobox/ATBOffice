@@ -13,7 +13,7 @@ from typing import Any
 
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
-from atboffice.modules.presentation.io.source_bullets import kept_bullet
+from atboffice.modules.presentation.io.source_bullets import keeps_text_color, kept_bullet
 from atboffice.modules.presentation.io.text_picture_fill import text_picture_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
@@ -207,6 +207,8 @@ def bullet_to_xml(
     if b_type == "none":
         return xml + "<a:buNone/>"
     b_src = bullet.src if isinstance(bullet, BulletInfo) else bullet.get("src")
+    if not b_clr and keeps_text_color(b_src, b_type, b_char):
+        xml += "<a:buClrTx/>"
     kept = kept_bullet(b_src, b_type, b_char)
     if b_type == "char" and kept is not None:
         font_xml, raw_char = kept
@@ -356,7 +358,10 @@ def body_properties_to_xml(text_body: TextBody) -> str:
     wrap_str = "square" if text_body.wrap else "none"
     anchor_str = text_body.anchor or "t"
 
-    attrs = [
+    attrs = []
+    if text_body.body_rot is not None:
+        attrs.append(f'rot="{int(round(text_body.body_rot * 60000))}"')
+    attrs += [
         f'wrap="{wrap_str}"',
         f'lIns="{l_ins}"',
         f'tIns="{t_ins}"',
@@ -390,6 +395,8 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         inner += (
             f'<a:prstTxWarp prst="{escape_xml(str(warp))}"><a:avLst>{gds}</a:avLst></a:prstTxWarp>'
         )
+    elif text_body.says_no_warp:
+        inner += '<a:prstTxWarp prst="textNoShape"><a:avLst/></a:prstTxWarp>'
     if text_body.autofit == "shape":
         inner += "<a:spAutoFit/>"
     elif text_body.autofit == "norm":

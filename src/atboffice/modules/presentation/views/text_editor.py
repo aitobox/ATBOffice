@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QGraphicsSceneDragDropEvent,
     QGraphicsTextItem,
     QMenu,
+    QStyle,
     QStyleOptionGraphicsItem,
 )
 
@@ -169,7 +170,7 @@ def _run_shadow_key(run: Any) -> Any:
     fx = getattr(run, "shadow_fx", None)
     if fx is None:
         return None
-    return tuple(sorted((k, str(v)) for k, v in fx.to_dict().items()))
+    return tuple(sorted((k, str(v)) for k, v in fx.to_dict().items() if k != "src"))
 
 
 def _shadow_ink(fx: Any, color_resolver: Any) -> QColor:
@@ -371,6 +372,24 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
     return results
 
 
+def drawn_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, str]]:
+    """``compute_paragraph_prefixes`` without those of empty paragraphs.
+
+    PowerPoint draws no bullet or number there (#1166); an empty paragraph still counts.
+    """
+    return [
+        found if any(run.text or run.field for run in para.runs) else ("none", "")
+        for para, found in zip(paragraphs, compute_paragraph_prefixes(paragraphs), strict=True)
+    ]
+
+
+def bullet_color(para: Paragraph) -> str | None:
+    """The colour a paragraph's bullet has of its own (``a:buClr``), or None."""
+    bullet = para.props.get("bu")
+    color = bullet.get("c") if isinstance(bullet, dict) else None
+    return str(color) if color else None
+
+
 STANDARD_FONT_SIZES = [
     8.0,
     9.0,
@@ -516,6 +535,23 @@ def fit_single_line_heights(doc: QTextDocument, paragraphs: list[Paragraph]) -> 
         block = block.next()
 
 
+def centered_block_shift(doc: QTextDocument, width: float) -> float:
+    """How far to move the lines of ``doc`` along themselves for ``anchorCtr`` (#1167).
+
+    The text is as wide as its longest line, and that block is centred in ``width``.
+    """
+    doc.size()  # lays the document out, so that its lines can be read
+    left, right = math.inf, -math.inf
+    block = doc.begin()
+    while block.isValid():
+        layout = block.layout()
+        for i in range(layout.lineCount()):
+            ink = layout.lineAt(i).naturalTextRect().translated(layout.position())
+            left, right = min(left, ink.left()), max(right, ink.right())
+        block = block.next()
+    return (width - (right - left)) / 2.0 - left if left < right else 0.0
+
+
 def measure_text_body_height(
     text_body: TextBody,
     avail_w: float,
@@ -544,7 +580,7 @@ def measure_text_body_height(
     cursor.beginEditBlock()
 
     paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
-    prefixes = compute_paragraph_prefixes(paragraphs)
+    prefixes = drawn_paragraph_prefixes(paragraphs)
     bullets: dict[int, int] = {}
     for p_idx, para in enumerate(paragraphs):
         if p_idx > 0:
@@ -1061,9 +1097,30 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         slide_index: int = 0,
         presentation: Any = None,
         autofit_cache_host: Any = None,
+        turn: float = 0.0,
     ) -> None:
-        """Render formatted multiline text for static canvas painting."""
+        """Render formatted multiline text for static canvas painting.
+
+        ``turn`` degrees turn the text, laid out for ``text_rect``, about the centre of it.
+        """
         if not text_body or text_body.is_empty():
+            return
+        if turn:
+            center = text_rect.center()
+            painter.save()
+            painter.translate(center)
+            painter.rotate(turn)
+            painter.translate(-center)
+            ShapeTextEditorItem.render_static_text(
+                painter,
+                text_body,
+                text_rect,
+                color_resolver,
+                slide_index,
+                presentation,
+                autofit_cache_host,
+            )
+            painter.restore()
             return
 
         app = QApplication.instance()
@@ -1156,7 +1213,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         cursor.beginEditBlock()
 
         paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
-        prefixes = compute_paragraph_prefixes(paragraphs)
+        prefixes = drawn_paragraph_prefixes(paragraphs)
         # One layer per distinct a:outerShdw: each holds the whole text laid out the same way,
         # with only that shadow's runs inked, and is painted offset (and blurred) under the text.
         shadow_layers: dict[Any, tuple[Any, QTextDocument, QTextCursor]] = {}
@@ -1361,7 +1418,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 display_text = evaluate_field_text(run, slide_index, presentation)
                 tag_text_effects(char_fmt, run.effects)
-                cursor.insertText(prefix + display_text, char_fmt)
+                own_color = bullet_color(para) if prefix else None
+                if own_color:
+                    prefix_fmt = QTextCharFormat(char_fmt)
+                    prefix_fmt.setForeground(color_resolver(own_color))
+                    cursor.insertText(prefix, prefix_fmt)
+                    cursor.insertText(display_text, char_fmt)
+                else:
+                    cursor.insertText(prefix + display_text, char_fmt)
                 run_key = _run_shadow_key(run) if getattr(run, "shadow", False) else None
                 for key, (fx, _ldoc, layer_cursor) in shadow_layers.items():
                     shd_fmt = QTextCharFormat(char_fmt)
@@ -1402,6 +1466,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             x_shift += ink_pad
 
         glows = has_text_effects(doc)
+        along = 0.0
+        if rotated_vert and text_body.anchor_ctr and text_body.wrap:
+            along = centered_block_shift(doc, layout_w)
 
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
@@ -1421,7 +1488,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     dy = max(0.0, (layout_h - doc_h) / 2.0)
                 elif text_body.anchor == "b":
                     dy = max(0.0, layout_h - doc_h)
-                painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
+                painter.translate(-layout_w / 2.0 + along, -layout_h / 2.0 + dy)
                 draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
                 if effects:
                     paint_text_effects(painter, target_doc, color_resolver)
@@ -2001,6 +2068,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             insets=insets,
             paragraphs=paragraphs,
             vert=vert,
+            body_rot=orig_tb.body_rot if orig_tb else None,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_reduction,
             has_explicit_font_scale=has_explicit_fs,
@@ -2011,6 +2079,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             no_autofit=orig_tb.no_autofit if orig_tb else False,
             warp=orig_tb.warp if orig_tb else None,
             warp_adj=dict(orig_tb.warp_adj) if orig_tb else {},
+            says_no_warp=orig_tb.says_no_warp if orig_tb else False,
             from_wordart=orig_tb.from_wordart if orig_tb else False,
             scene3d=orig_tb.scene3d if orig_tb else None,
         )
@@ -2625,7 +2694,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         """Paint editable text plus visual bullet/number prefixes in hanging margins."""
         if option is None:
             option = QStyleOptionGraphicsItem()
-        super().paint(painter, option, widget)
+        # Qt would draw its dashed focus rectangle round the lines of text; the shape's own
+        # frame shows what is being edited (#1171).
+        plain = QStyleOptionGraphicsItem(option)
+        plain.state &= ~(QStyle.StateFlag.State_HasFocus | QStyle.StateFlag.State_Selected)
+        super().paint(painter, plain, widget)
         doc = self.document()
         paint_custom_underlines(painter, doc)
         counters: dict[int, int] = {}
@@ -2679,7 +2752,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     cf = it.fragment().charFormat() if not it.atEnd() else block.charFormat()
                     font = cf.font()
                     bu_clr = bf.property(PROP_BULLET_COLOR)
-                    color = resolve_color(str(bu_clr)) if bu_clr else cf.foreground().color()
+                    # The slide's own resolver knows its theme
+                    themed = getattr(self.shape_item, "_resolve_color", resolve_color)
+                    color = themed(str(bu_clr)) if bu_clr else cf.foreground().color()
                     painter.save()
                     painter.setFont(font)
                     painter.setPen(color)

@@ -33,6 +33,11 @@ _OBLIQUE_DIRS: dict[str, tuple[float, float]] = {
     "legacyPerspectiveBottomRight": (0.7071, 0.7071),
 }
 
+_WIREFRAMES = frozenset({"legacyWireframe", "wireframe"})
+# How far an ``oblique...`` camera shows the depth of a solid, against a ``legacyOblique...``
+# one: an estimate, as there is no measured picture of these.
+_OBLIQUE_DEPTH = 0.6
+
 _LIGHT_DIRS: dict[str, tuple[float, float]] = {
     "t": (-0.25, -0.97),
     "tl": (-0.7071, -0.7071),
@@ -68,6 +73,11 @@ _PERSPECTIVE_TURNS: dict[str, tuple[float, float, float]] = {
 }
 
 _DEFAULT_FOV = 45.0
+
+
+def is_wireframe(scene3d: dict[str, Any] | None) -> bool:
+    """True for a solid that shows only its edges (``a:sp3d prstMaterial``, #1169)."""
+    return bool(scene3d) and (scene3d or {}).get("material") in _WIREFRAMES
 
 
 def camera_turn(scene3d: dict[str, Any]) -> tuple[float, float, float]:
@@ -180,6 +190,11 @@ def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
         scale = ext_h * 0.75
         return ux * scale, uy * scale
 
+    if is_wireframe(scene3d) and camera.startswith("oblique"):
+        ux, uy = _OBLIQUE_DIRS.get(f"legacyO{camera[1:]}", (0.0, 0.0))
+        scale = ext_h * 0.75 * _OBLIQUE_DEPTH
+        return ux * scale, uy * scale
+
     if camera.startswith("isometric"):
         low = camera.lower()
         ux = -0.6 if "left" in low else (0.6 if "right" in low else 0.0)
@@ -203,6 +218,64 @@ def extruded_plane_bounds(w: float, h: float, scene3d: dict[str, Any]) -> QRectF
     margin = float(scene3d.get("contour_w", 0.0) or 0.0)
     both = front.united(front.translated(*extrusion_vector(scene3d)))
     return both.adjusted(-margin, -margin, margin, margin)
+
+
+#: Outlines that turn by less than this at a point, in degrees, are curves without an edge.
+_EDGE_TURN = 20.0
+
+
+def _edge_points(outline: QPolygonF, ex: float, ey: float) -> list[QPointF]:
+    """Where a closed outline has an edge that runs back along ``(ex, ey)``.
+
+    These are its corners, and the outermost points of its curves seen along the extrusion.
+    """
+    points: list[QPointF] = []
+    for pt in outline:
+        if not points or math.hypot(pt.x() - points[-1].x(), pt.y() - points[-1].y()) > 1e-3:
+            points.append(pt)
+    if (
+        len(points) > 1
+        and math.hypot(points[0].x() - points[-1].x(), points[0].y() - points[-1].y()) <= 1e-3
+    ):
+        points.pop()
+    if len(points) < 3:
+        return points
+    found = []
+    for i, pt in enumerate(points):
+        before, after = points[i - 1], points[(i + 1) % len(points)]
+        turn = math.degrees(
+            math.atan2(after.y() - pt.y(), after.x() - pt.x())
+            - math.atan2(pt.y() - before.y(), pt.x() - before.x())
+        )
+        if abs((turn + 180.0) % 360.0 - 180.0) > _EDGE_TURN:
+            found.append(pt)
+
+    def across(pt: QPointF) -> float:
+        return pt.x() * ey - pt.y() * ex
+
+    for outermost in (min(points, key=across), max(points, key=across)):
+        if outermost not in found:
+            found.append(outermost)
+    return found
+
+
+def paint_wireframe(
+    painter: QPainter, front_path: QPainterPath, scene3d: dict[str, Any], pen: QPen
+) -> None:
+    """Draw a solid by its edges: the front, the back and the lines between them."""
+    ex, ey = extrusion_vector(scene3d)
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(pen)
+    if math.hypot(ex, ey) >= 0.5:
+        painter.drawPath(front_path.translated(ex, ey))
+        for scaled in front_path.toSubpathPolygons(QTransform.fromScale(4.0, 4.0)):
+            outline = QPolygonF([QPointF(pt.x() * 0.25, pt.y() * 0.25) for pt in scaled])
+            for pt in _edge_points(outline, ex, ey):
+                painter.drawLine(pt, QPointF(pt.x() + ex, pt.y() + ey))
+    painter.drawPath(front_path)
+    painter.restore()
 
 
 def _polygon_signed_area(poly: QPolygonF) -> float:

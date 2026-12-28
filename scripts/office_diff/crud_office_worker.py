@@ -269,8 +269,12 @@ def main() -> int:
                     if app_key == "powerpoint":
                         slide_i = int(step.get("slide", 0)) + 1
                         if op == "add_slide":
-                            doc.Slides.Add(doc.Slides.Count + 1, 12)
-                            doc.Windows(1).View.GotoSlide(doc.Slides.Count)
+                            new_i = int(doc.Slides.Count) + 1
+                            if "after_slide" in step:
+                                # 0-based index of the slide before the new one
+                                new_i = max(1, min(int(step["after_slide"]) + 2, new_i))
+                            doc.Slides.Add(new_i, 12)
+                            doc.Windows(1).View.GotoSlide(new_i)
                         elif op == "delete_slide":
                             del_i = min(slide_i, int(doc.Slides.Count))
                             if del_i >= 1:
