@@ -683,6 +683,11 @@ class PptxTextParserMixin:
         ):
             text_body.vert = None  # the default; only worth keeping against a vertical layout
 
+        if text_body.body_rot is None:
+            text_body.body_rot = next(
+                (tb.body_rot for tb in (lp_tb, mp_tb) if tb and tb.body_rot is not None), None
+            )
+
         if text_body.wrap:
             if lp_tb and not lp_tb.wrap:
                 text_body.wrap = False
@@ -955,6 +960,7 @@ class PptxTextParserMixin:
         from_wordart = False
         scene3d: dict[str, Any] | None = None
         vert: str | None = None
+        body_rot: float | None = None
         if body_pr is not None:
             l_ins = emu_to_pt(_get_attr(body_pr, "lIns"), default=7.2)
             t_ins = emu_to_pt(_get_attr(body_pr, "tIns"), default=3.6)
@@ -983,6 +989,10 @@ class PptxTextParserMixin:
             vert_val = _get_attr(body_pr, "vert")
             if vert_val:
                 vert = vert_val
+
+            rot_val = safe_float(_get_attr(body_pr, "rot"), math.nan)
+            if math.isfinite(rot_val):
+                body_rot = rot_val / 60000.0
 
             num_col_attr = _get_attr(body_pr, "numCol")
             if num_col_attr:
@@ -1098,6 +1108,7 @@ class PptxTextParserMixin:
             from_wordart=from_wordart,
             scene3d=scene3d,
             vert=vert,
+            body_rot=body_rot,
         )
 
     def _parse_paragraph(

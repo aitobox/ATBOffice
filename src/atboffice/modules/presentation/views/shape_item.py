@@ -1268,6 +1268,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             slide_index=slide_idx,
             presentation=pres,
             autofit_cache_host=self if use_autofit_cache else None,
+            turn=text_body.turn_in_shape(self.model.flip_v),
         )
 
     def retranslate_ui(self) -> None:
@@ -2133,6 +2134,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                         slide_index=slide_idx,
                         presentation=pres,
                         autofit_cache_host=kid,
+                        turn=kid.text.turn_in_shape(kid.flip_v),
                     )
 
             painter.restore()

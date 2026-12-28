@@ -358,7 +358,10 @@ def body_properties_to_xml(text_body: TextBody) -> str:
     wrap_str = "square" if text_body.wrap else "none"
     anchor_str = text_body.anchor or "t"
 
-    attrs = [
+    attrs = []
+    if text_body.body_rot is not None:
+        attrs.append(f'rot="{int(round(text_body.body_rot * 60000))}"')
+    attrs += [
         f'wrap="{wrap_str}"',
         f'lIns="{l_ins}"',
         f'tIns="{t_ins}"',

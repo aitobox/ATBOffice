@@ -506,6 +506,8 @@ class TextBody:
     # a:bodyPr vert: "eaVert", "vert", "vert270", "wordArtVert", ...; None is horizontal.
     # "horz" is kept only where it overrides a vertical layout.
     vert: str | None = None
+    # a:bodyPr rot: degrees the text is turned against its shape, clockwise; None when unset.
+    body_rot: float | None = None
     font_scale: float = 1.0  # Dynamic font scale factor (AutoFit)
     ln_spc_reduction: float = 0.0  # Line spacing reduction factor (AutoFit)
     has_explicit_font_scale: bool = False
@@ -532,6 +534,17 @@ class TextBody:
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
     prompt_run: TextRun | None = field(default=None, repr=False, compare=False)
+
+    def turn_in_shape(self, flip_v: bool = False) -> float:
+        """Degrees to turn the text by when it is painted into its shape (#1167).
+
+        A vertical flip turns the text half round in PowerPoint. Files that keep it upright
+        say ``rot="10800000"``, so the two are taken together. Without a rotation of its own
+        the text is painted level.
+        """
+        if not self.body_rot:
+            return 0.0
+        return (self.body_rot + (180.0 if flip_v else 0.0)) % 360.0
 
     @property
     def columns(self) -> int:
@@ -592,6 +605,8 @@ class TextBody:
             d["lnSpcReduction"] = self.ln_spc_reduction
         if self.vert:
             d["vert"] = self.vert
+        if self.body_rot is not None:
+            d["bodyRot"] = self.body_rot
         if self.cols > 1:
             d["cols"] = self.cols
         if self.col_gap > 0.001:
@@ -630,6 +645,7 @@ class TextBody:
             insets=(float(ins[0]), float(ins[1]), float(ins[2]), float(ins[3])),
             paragraphs=[Paragraph.from_dict(p) for p in data.get("ps", [])],
             vert=data.get("vert"),
+            body_rot=float(data["bodyRot"]) if data.get("bodyRot") is not None else None,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_red,
             has_explicit_font_scale=has_explicit_fs,

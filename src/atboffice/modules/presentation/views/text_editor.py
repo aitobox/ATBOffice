@@ -534,6 +534,23 @@ def fit_single_line_heights(doc: QTextDocument, paragraphs: list[Paragraph]) -> 
         block = block.next()
 
 
+def centered_block_shift(doc: QTextDocument, width: float) -> float:
+    """How far to move the lines of ``doc`` along themselves for ``anchorCtr`` (#1167).
+
+    The text is as wide as its longest line, and that block is centred in ``width``.
+    """
+    doc.size()  # lays the document out, so that its lines can be read
+    left, right = math.inf, -math.inf
+    block = doc.begin()
+    while block.isValid():
+        layout = block.layout()
+        for i in range(layout.lineCount()):
+            ink = layout.lineAt(i).naturalTextRect().translated(layout.position())
+            left, right = min(left, ink.left()), max(right, ink.right())
+        block = block.next()
+    return (width - (right - left)) / 2.0 - left if left < right else 0.0
+
+
 def measure_text_body_height(
     text_body: TextBody,
     avail_w: float,
@@ -1079,9 +1096,30 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         slide_index: int = 0,
         presentation: Any = None,
         autofit_cache_host: Any = None,
+        turn: float = 0.0,
     ) -> None:
-        """Render formatted multiline text for static canvas painting."""
+        """Render formatted multiline text for static canvas painting.
+
+        ``turn`` degrees turn the text, laid out for ``text_rect``, about the centre of it.
+        """
         if not text_body or text_body.is_empty():
+            return
+        if turn:
+            center = text_rect.center()
+            painter.save()
+            painter.translate(center)
+            painter.rotate(turn)
+            painter.translate(-center)
+            ShapeTextEditorItem.render_static_text(
+                painter,
+                text_body,
+                text_rect,
+                color_resolver,
+                slide_index,
+                presentation,
+                autofit_cache_host,
+            )
+            painter.restore()
             return
 
         app = QApplication.instance()
@@ -1427,6 +1465,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             x_shift += ink_pad
 
         glows = has_text_effects(doc)
+        along = 0.0
+        if rotated_vert and text_body.anchor_ctr and text_body.wrap:
+            along = centered_block_shift(doc, layout_w)
 
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
@@ -1446,7 +1487,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     dy = max(0.0, (layout_h - doc_h) / 2.0)
                 elif text_body.anchor == "b":
                     dy = max(0.0, layout_h - doc_h)
-                painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
+                painter.translate(-layout_w / 2.0 + along, -layout_h / 2.0 + dy)
                 draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
                 if effects:
                     paint_text_effects(painter, target_doc, color_resolver)
@@ -2026,6 +2067,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             insets=insets,
             paragraphs=paragraphs,
             vert=vert,
+            body_rot=orig_tb.body_rot if orig_tb else None,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_reduction,
             has_explicit_font_scale=has_explicit_fs,
