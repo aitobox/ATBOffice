@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import copy
 import datetime
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Any
 
 from atboffice.modules.writer.models.document import (
     CommentRangeEnd,
@@ -16,8 +18,10 @@ from atboffice.modules.writer.models.document import (
     Document,
     MoveRangeItem,
     Paragraph,
+    Row,
     RunItem,
     Story,
+    Table,
     TextItem,
     all_stories,
     ilen,
@@ -29,6 +33,7 @@ from atboffice.modules.writer.models.document import (
     split_at,
 )
 from atboffice.modules.writer.models.properties import RevisionStamp, RunProperties
+from atboffice.modules.writer.models.table import blocks_holding, delete_rows
 
 # ---------------------------------------------------------------------------
 # Author Colors (Deterministic Palette matching Word / Quire .vibeoffice)
@@ -63,12 +68,15 @@ def author_color(name: str | None) -> str:
 class RevisionItem:
     """A single revision entry in story order."""
 
-    type: str  # "ins", "del", "chg", "pchg", "mins", "mdel"
+    type: str  # "ins", "del", "chg", "pchg", "mins", "mdel", "rins", "rdel"
     stamp: RevisionStamp
     para: Paragraph
     start: int
     end: int
     text: str = ""
+    # Of a table row added or removed as a whole ("rins", "rdel"); ``para`` is its first one.
+    table: Table | None = None
+    row: Row | None = None
 
 
 class Comment:
@@ -194,8 +202,10 @@ def list_revisions(doc: Document, story: Story | None = None) -> list[RevisionIt
 def _story_revisions(st: Story) -> list[RevisionItem]:
     """The tracked changes of ``st``, whose document has just been indexed."""
     out: list[RevisionItem] = []
+    rows = _row_revisions(st)
 
     for p in st.paras:
+        out.extend(rows.get(p.id, ()))
         o = 0
         cur: RevisionItem | None = None
         for it in p.runs:
@@ -264,6 +274,45 @@ def _story_revisions(st: Story) -> list[RevisionItem]:
     return out
 
 
+def _marked_rows(blocks: list[Any]) -> Iterator[tuple[Table, Row]]:
+    """The table rows below ``blocks`` that a tracked change added or removed."""
+    for block in blocks:
+        if isinstance(block, Table):
+            for row in block.rows:
+                if row.tr_pr.ins is not None or row.tr_pr.del_rev is not None:
+                    yield block, row
+                for cell in row.cells:
+                    yield from _marked_rows(cell.blocks)
+
+
+def _first_para(blocks: list[Any]) -> Paragraph | None:
+    for block in blocks:
+        if isinstance(block, Paragraph):
+            return block
+        if isinstance(block, Table):
+            for row in block.rows:
+                for cell in row.cells:
+                    found = _first_para(cell.blocks)
+                    if found is not None:
+                        return found
+    return None
+
+
+def _row_revisions(st: Story) -> dict[int, list[RevisionItem]]:
+    """The tracked rows of ``st`` by the id of the first paragraph in the row (#1174)."""
+    out: dict[int, list[RevisionItem]] = {}
+    for table, row in _marked_rows(st.blocks):
+        para = next((p for p in (_first_para(c.blocks) for c in row.cells) if p), None)
+        if para is None:
+            continue
+        for kind, stamp in (("rins", row.tr_pr.ins), ("rdel", row.tr_pr.del_rev)):
+            if stamp is not None:
+                out.setdefault(para.id, []).append(
+                    RevisionItem(kind, stamp, para, start=0, end=0, table=table, row=row)
+                )
+    return out
+
+
 def has_revisions(doc: Document) -> bool:
     """True when any story holds a tracked insertion, deletion or formatting change."""
     for st in all_stories(doc):
@@ -274,6 +323,8 @@ def has_revisions(doc: Document) -> bool:
                 rp = getattr(it, "r_pr", None)
                 if rp is not None and (rp.ins or rp.del_rev or rp.chg):
                     return True
+        if next(_marked_rows(st.blocks), None) is not None:
+            return True
     return False
 
 
@@ -399,7 +450,47 @@ def resolve_revision(doc: Document, r: RevisionItem, accept: bool) -> None:
         _drop_empty_move_ranges(doc)
 
 
+def _resolve_row(doc: Document, r: RevisionItem, accept: bool) -> None:
+    """Accept or reject the insertion or deletion of a whole table row (#1174)."""
+    table, row = r.table, r.row
+    if table is None or row is None:
+        return
+    index = next((i for i, other in enumerate(table.rows) if other is row), None)
+    if index is None:
+        return  # the row went with another change
+    if (r.type == "rdel") != accept:  # the row stays
+        if r.type == "rins":
+            row.tr_pr.ins = None
+        else:
+            row.tr_pr.del_rev = None
+        return
+    if len(table.rows) > 1:
+        delete_rows(table, index, index)
+    else:
+        blocks = blocks_holding(doc, table)
+        if blocks is None:
+            return
+        at = next(i for i, block in enumerate(blocks) if block is table)
+        del blocks[at]
+        if not blocks or not isinstance(blocks[-1], Paragraph):
+            blocks.append(Paragraph())  # a story or cell ends with a paragraph
+    doc._idx_dirty = True
+
+
+def _resolve_all(doc: Document, revs: list[RevisionItem], accept: bool) -> None:
+    """Resolve ``revs`` from the end to the beginning, so that their offsets remain valid."""
+    # A row goes after the changes inside it: what is left of it may move to the row below.
+    revs.sort(key=lambda r: (r.para._o, r.start, r.row is None), reverse=True)
+    for r in revs:
+        _resolve(doc, r, accept)
+    if any(r.stamp.move for r in revs):
+        _drop_empty_move_ranges(doc)
+
+
 def _resolve(doc: Document, r: RevisionItem, accept: bool) -> None:
+    if r.row is not None:
+        _resolve_row(doc, r, accept)
+        return
     p = r.para
 
     if r.type == "pchg":
@@ -478,12 +569,7 @@ def accept_all_revisions(doc: Document, story: Story | None = None) -> int:
     """Accept all tracked revisions in story or document; return count resolved."""
     revs = list_revisions(doc, story)
     count = len(revs)
-    # Process from bottom/end to beginning so offsets remain valid
-    revs.sort(key=lambda r: (r.para._o, r.start), reverse=True)
-    for r in revs:
-        _resolve(doc, r, accept=True)
-    if any(r.stamp.move for r in revs):
-        _drop_empty_move_ranges(doc)
+    _resolve_all(doc, revs, accept=True)
     return count
 
 
@@ -491,11 +577,7 @@ def reject_all_revisions(doc: Document, story: Story | None = None) -> int:
     """Reject all tracked revisions in story or document; return count resolved."""
     revs = list_revisions(doc, story)
     count = len(revs)
-    revs.sort(key=lambda r: (r.para._o, r.start), reverse=True)
-    for r in revs:
-        _resolve(doc, r, accept=False)
-    if any(r.stamp.move for r in revs):
-        _drop_empty_move_ranges(doc)
+    _resolve_all(doc, revs, accept=False)
     return count
 
 

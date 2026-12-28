@@ -1006,6 +1006,19 @@ def parse_doc_grid(attrs: dict[str, str]) -> DocGridProperties:
     )
 
 
+def _row_revision(elem: ET.Element) -> RevisionStamp:
+    """The stamp of a table row's ``w:ins`` or ``w:del`` (#1174)."""
+    attrs = _local_attrs(elem)
+    try:
+        number = int(attrs.get("id") or 0)
+    except ValueError:
+        logger.debug("Ignoring malformed table row revision id", exc_info=True)
+        number = 0
+    return RevisionStamp(
+        id=number, author=attrs.get("author") or "Author", date=attrs.get("date") or ""
+    )
+
+
 def _parse_tbl_width(raw_w: str | None, w_type: str) -> float:
     """Parse OOXML w:tblW / w:tcW value respecting type ('pct' vs 'dxa'/'auto').
 
@@ -3384,6 +3397,10 @@ class DocxReader:
                         w_attrs = _local_attrs(child)
                         tr_pr.w_after_type = w_attrs.get("type", "dxa")
                         tr_pr.w_after = _parse_tbl_width(w_attrs.get("w"), tr_pr.w_after_type)
+                    elif local == "ins":
+                        tr_pr.ins = _row_revision(child)
+                    elif local == "del":
+                        tr_pr.del_rev = _row_revision(child)
                 if h_elem is not None:
                     h_attrs = _local_attrs(h_elem)
                     h_val = h_attrs.get("val")

@@ -506,7 +506,7 @@ class ReviewPane(QWidget):
         if selected_author:
             revs = [r for r in revs if r.stamp.author == selected_author]
         if not self._filter_ins_del:
-            revs = [r for r in revs if r.type not in ("ins", "del", "mins", "mdel")]
+            revs = [r for r in revs if r.type in ("chg", "pchg")]
         if not self._filter_formatting:
             revs = [r for r in revs if r.type not in ("chg", "pchg")]
 
@@ -530,6 +530,8 @@ class ReviewPane(QWidget):
             "pchg": safe_tr("Paragraph formatting"),
             "mins": safe_tr("Inserted"),
             "mdel": safe_tr("Deleted"),
+            "rins": safe_tr("已插入行"),
+            "rdel": safe_tr("已删除行"),
         }
 
         # Empty state

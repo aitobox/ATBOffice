@@ -820,7 +820,9 @@ class CanvasEditingMixin:
     def accept_current_revision(self, all_revisions: bool = False) -> None:
         """Accept revision at current position or all revisions."""
         if all_revisions:
+            order = self._caret_order()
             accept_all_revisions(self.doc)
+            self._keep_caret(order)
         else:
             self._resolve_revision_at_caret(accept=True)
         self._on_formatting_applied()
@@ -829,10 +831,34 @@ class CanvasEditingMixin:
     def reject_current_revision(self, all_revisions: bool = False) -> None:
         """Reject revision at current position or all revisions."""
         if all_revisions:
+            order = self._caret_order()
             reject_all_revisions(self.doc)
+            self._keep_caret(order)
         else:
             self._resolve_revision_at_caret(accept=False)
         self._on_formatting_applied()
+
+    def _caret_order(self) -> int:
+        """Where the caret's paragraph is in the reading order of its story."""
+        inf = info(self.doc, self.controller.pos.para_id)
+        return int(inf["p"]._o) if inf else 0
+
+    def _keep_caret(self, order: int) -> None:
+        """Move a caret whose paragraph went with a table row to the one now at ``order``."""
+        reindex(self.doc)
+        sel = self.controller.selection
+        ends = (self.controller.pos, sel.anchor, sel.focus)
+        paras = self.doc.main.paras
+        if paras and not all(info(self.doc, pos.para_id) for pos in ends):
+            self.controller.pos = DocPos(paras[min(order, len(paras) - 1)].id, 0)
+            self.controller.selection = Selection(self.controller.pos, self.controller.pos)
+
+    def resolve_revision(self, rev: Any, accept: bool) -> bool:
+        """Accept or reject ``rev``, a change the Reviewing Pane lists."""
+        order = self._caret_order()
+        (accept_revision if accept else reject_revision)(self.doc, rev)
+        self._keep_caret(order)
+        return True
 
     def _resolve_revision_at_caret(self, accept: bool) -> bool:
         """Accept / reject the revision at (else after) the caret or selection start (#518)."""
@@ -845,8 +871,7 @@ class CanvasEditingMixin:
         rev = revision_near(self.doc, para, start.offset)
         if rev is None:
             return False
-        (accept_revision if accept else reject_revision)(self.doc, rev)
-        reindex(self.doc)
+        self.resolve_revision(rev, accept)
         target = rev.para if info(self.doc, rev.para) else para
         if info(self.doc, target):
             off = min(rev.start, plen(target))

@@ -1348,7 +1348,9 @@ def _table_fp(table: Table, _depth: int = 0) -> Any:
                     tuple(blk_fps),
                 )
             )
-        row_fps.append((tr.h, tr.h_rule, tr.tbl_header, tr.cant_split, tuple(cell_fps)))
+        # A tracked deletion tints the row, so a layout kept from before shows it wrong (#1174).
+        deleted = tr.del_rev is not None
+        row_fps.append((tr.h, tr.h_rule, tr.tbl_header, tr.cant_split, deleted, tuple(cell_fps)))
     return (
         tpr.style,
         tpr.jc,

@@ -669,6 +669,9 @@ class RowProperties:
     w_before_type: str = "dxa"
     w_after: float | None = None
     w_after_type: str = "dxa"
+    # w:ins / w:del of the row itself: Track Changes added or removed the row (#1174)
+    ins: RevisionStamp | None = None
+    del_rev: RevisionStamp | None = None
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)

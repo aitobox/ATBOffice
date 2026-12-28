@@ -213,6 +213,13 @@ def clean_merges(table: Table) -> None:
                     entry.cell.tc_pr.v_merge = None
 
 
+def _new_row_props(row: Row) -> RowProperties:
+    """Properties for a new row like ``row``, without its tracked insertion or deletion."""
+    tr_pr = copy.deepcopy(row.tr_pr)
+    tr_pr.ins = tr_pr.del_rev = None
+    return tr_pr
+
+
 def insert_rows(
     table: Table,
     row_idx: int,
@@ -255,7 +262,7 @@ def insert_rows(
             p = Paragraph(runs=[TextItem()])
             new_cells.append(Cell(tc_pr=tc_pr, blocks=[p]))
 
-        tr_pr = copy.deepcopy(ref_row.tr_pr)
+        tr_pr = _new_row_props(ref_row)
         if not above or row_idx > 0:
             tr_pr.tbl_header = False
         new_rows.append(Row(tr_pr=tr_pr, cells=new_cells))
@@ -671,7 +678,7 @@ def split_cell_rows(table: Table, cell: Cell, num_rows: int = 2) -> list[Cell]:
                         blocks=[Paragraph(runs=[TextItem()])],
                     )
                 )
-        tr_pr = copy.deepcopy(ref_row.tr_pr)
+        tr_pr = _new_row_props(ref_row)
         tr_pr.tbl_header = False
         new_rows.append(Row(tr_pr=tr_pr, cells=new_cells))
 
