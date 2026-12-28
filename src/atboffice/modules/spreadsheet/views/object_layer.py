@@ -795,10 +795,16 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             try:
                 from atboffice.modules.presentation.chart.model import ChartData
                 from atboffice.modules.presentation.chart.painter import ChartPainter
+                from atboffice.modules.spreadsheet.tools.chart_builder import with_cell_formats
 
                 if obj.chart_data:
                     cdata = (
-                        ChartData.from_dict(obj.chart_data)
+                        with_cell_formats(
+                            ChartData.from_dict(obj.chart_data),
+                            obj.chart_data.get("source"),
+                            self._workbook(),
+                            self.model,
+                        )
                         if isinstance(obj.chart_data, dict)
                         else obj.chart_data
                     )

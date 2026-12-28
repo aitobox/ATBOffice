@@ -6,14 +6,23 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, Final
 
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeyEvent, QPalette, QTextCursor
+from PySide6.QtCore import QMargins, QObject, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QFontMetricsF,
+    QKeyEvent,
+    QPalette,
+    QTextCursor,
+)
 from PySide6.QtWidgets import QFrame, QLabel, QListWidget, QPlainTextEdit, QWidget
 
 from atboffice.core.i18n import safe_tr
@@ -75,6 +84,10 @@ HIGHLIGHT_PALETTE: Final[list[QColor]] = [
 ]
 
 
+# Width of the frame around the in-cell editor.
+_EDITOR_BORDER: Final[int] = 2
+
+
 class InCellEditor(QPlainTextEdit):
     """Floating multiline editor overlaying the active grid cell.
 
@@ -100,11 +113,7 @@ class InCellEditor(QPlainTextEdit):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setTabChangesFocus(False)
         self.document().setDocumentMargin(1)
-        c = current_ui_colors(self)
-        self.setStyleSheet(
-            f"QPlainTextEdit {{ border: 2px solid {c.accent}; background: {c.base}; "
-            "padding: 0px; }"
-        )
+        self.set_colors(None, None)
         self._align = Qt.AlignmentFlag.AlignLeft
         self.textChanged.connect(lambda: self.text_changed.emit(self.text()))
 
@@ -162,6 +171,30 @@ class InCellEditor(QPlainTextEdit):
         opt = self.document().defaultTextOption()
         opt.setAlignment(align)
         self.document().setDefaultTextOption(opt)
+
+    def set_colors(self, fill: str | None, text: str | None) -> None:
+        """The cell's colours; those of the window where it has neither."""
+        c = current_ui_colors(self)
+        style = f"border: 2px solid {c.accent}; background: {c.base}; padding: 0px;"
+        if fill or text:
+            # As the grid paints a cell: black on white where nothing else is given.
+            paper = QColor(fill or Qt.GlobalColor.white).name()
+            ink = QColor(text or Qt.GlobalColor.black).name()
+            style = (
+                f"border: 2px solid {c.accent}; background: {paper}; color: {ink}; padding: 0px;"
+            )
+        self.setStyleSheet(f"QPlainTextEdit {{ {style} }}")
+
+    def place_text(self, top: int) -> None:
+        """Start the first line ``top`` pixels below the upper edge of the editor.
+
+        A plain text editor has no vertical alignment of its own, only margins around
+        its viewport.
+        """
+        above = _EDITOR_BORDER + round(self.document().documentMargin())
+        margins = QMargins(0, max(0, top - above), 0, 0)
+        if margins != self.viewportMargins():
+            self.setViewportMargins(margins)
 
     def line_count(self) -> int:
         return self.text().count("\n") + 1
@@ -498,6 +531,18 @@ class EditorController(QObject):
             else:
                 align = Qt.AlignmentFlag.AlignLeft
         self.in_cell_editor.setAlignment(align)
+        self.in_cell_editor.set_colors(*self._cell_colors(source))
+
+    def _cell_colors(self, cell: CellData) -> tuple[str | None, str | None]:
+        """Fill and text colour the grid shows, those of rules and table styles included."""
+        r, c = self.active_row, self.active_col
+        overlay = getattr(self.viewport, "_cell_format_overlay", None)
+        shown = overlay(r, c, self.model.get_cell(r, c)) if overlay is not None else None
+        fill = (shown.bg_color if shown else None) or cell.bg_color
+        text = (shown.fg_color if shown else None) or cell.fg_color
+        if not fill and text and QColor(text).lightness() > 170:
+            return None, None  # made for a pattern or gradient, unreadable on plain paper
+        return fill, text
 
     def reposition_editor(self) -> None:
         """Position and size in-cell editor over active cell in viewport coordinates.
@@ -534,6 +579,38 @@ class EditorController(QObject):
         h = max(rect.height(), round(20 * zoom), len(lines) * fm.lineSpacing() + 8)
 
         self.in_cell_editor.setGeometry(rect.x(), rect.y(), w, h)
+        top = self._text_top(rect, fm, lines, zoom)
+        if len(lines) > 1:
+            # Room for every line inside the border, or the editor scrolls the first away.
+            top = min(top, h - len(lines) * fm.lineSpacing() - 2 * _EDITOR_BORDER)
+        self.in_cell_editor.place_text(top)
+
+    def _text_top(self, rect: QRect, fm: QFontMetrics, lines: list[str], zoom: float) -> int:
+        """Where the first line starts below the cell's top edge, as the grid paints it.
+
+        The grid lays the text out unzoomed and scales it, which differs by a pixel or two
+        from a zoomed font; so the baselines are matched.
+        """
+        cell = self.model.get_cell(self.active_row, self.active_col) or CellData()
+        base = QFontMetricsF(self._editor_base_font)
+        place = self.viewport.cell_rect(self.active_row, self.active_col)
+        room = place.height()  # ``rect`` is rounded to whole pixels
+        height = base.height() + (len(lines) - 1) * base.lineSpacing()
+        if cell.wrap_text:
+            # The editor does not wrap; its first line stays where the grid has it.
+            box = QRectF(0, 0, max(1.0, place.width() - 6.0), 100_000)
+            flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
+            height = max(height, base.boundingRect(box, flags, "\n".join(lines)).height())
+        align = cell.get_effective_align_v()
+        if align == "top":
+            top = max(0.0, min(2.0, room - height))
+        elif align == "bottom" and room > 26:
+            top = room - height
+        else:
+            top = (room - height) / 2
+        # Half a pixel goes down, as Qt centres painted text.
+        baseline = (place.y() + top + base.ascent()) * zoom - rect.y()
+        return math.floor(baseline + 0.5) - fm.ascent()
 
     def commit_and_move(self, dr: int, dc: int) -> None:
         """Commit current entry and move like Enter/Tab, cycling inside a selection."""

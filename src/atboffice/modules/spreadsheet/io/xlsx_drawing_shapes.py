@@ -17,6 +17,7 @@ from typing import Any
 
 from atboffice.drawing.dml import (
     DmlFill,
+    _pct,
     child,
     children,
     first_color,
@@ -286,6 +287,17 @@ def _picture_mime(part: str, data: bytes) -> str:
     return "image/png"
 
 
+def _source_crop(blip_fill: ET.Element | None) -> tuple[float, float, float, float] | None:
+    """The fractions ``a:srcRect`` cuts from the sides of a picture, or None without any."""
+    rect = child(blip_fill, "srcRect")
+    if rect is None:
+        return None
+    left, top, right, bottom = (_pct(rect, side) for side in ("l", "t", "r", "b"))
+    if not any((left, top, right, bottom)) or left + right >= 1.0 or top + bottom >= 1.0:
+        return None  # nothing is cut, or nothing would be left
+    return left, top, right, bottom
+
+
 def _parse_pic(el: ET.Element, ctx: DrawingContext) -> FloatingObject:
     obj_id, name, c_nv_pic = _nv_props(el, "Picture")
     pic_locks = child(c_nv_pic, "picLocks")
@@ -310,6 +322,8 @@ def _parse_pic(el: ET.Element, ctx: DrawingContext) -> FloatingObject:
         fill_type="none",
         lock_aspect=_bool_attr(pic_locks, "noChangeAspect"),
     )
+    if crop := _source_crop(child(el, "blipFill")):
+        obj.image_adjust["crop"] = crop
     _apply_line(obj, child(el, "spPr"), None, ctx)
     eff = parse_effect_lst(child(el, "spPr"), ctx.theme, theme_fmt=ctx.theme_fmt)
     if eff is not None:
@@ -850,6 +864,7 @@ def drawings_signature(
             values.append(_freeze(v))
         data = getattr(obj, "image_data", None)
         values.append(hash(data) if data else None)
+        values.append(getattr(obj, "source_crop", None))
         values.append(_chart_look(getattr(obj, "chart_data", None)))
         values.append(drawings_signature(getattr(obj, "children", None)))
         out.append(tuple(values))

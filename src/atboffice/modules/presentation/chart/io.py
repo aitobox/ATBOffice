@@ -325,9 +325,10 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     grid_xml = "<c:majorGridlines/>" if c.grid_y else ""
     # Points on the edges of the plot: areas and scatters unless the file says otherwise.
     mid_cat = (c.ax.get("v") or {}).get("midCat", kind.startswith(("area", "scatter", "bubble")))
+    val_pos = "t" if is_bar and (c.ax.get("v") or {}).get("pos") == "t" else "l"
     val_ax = (
         f'<c:valAx><c:axId val="{ax2}"/><c:scaling><c:orientation val="minMax"/>'
-        f'{v_bounds}</c:scaling><c:delete val="{val_del}"/><c:axPos val="l"/>{grid_xml}'
+        f'{v_bounds}</c:scaling><c:delete val="{val_del}"/><c:axPos val="{val_pos}"/>{grid_xml}'
         f"{axis_title_xml(c.ax.get('v'), vertical=not is_bar)}"
         f"{value_format_xml(c.ax.get('v'))}"
         f'<c:majorTickMark val="out"/><c:minorTickMark val="none"/>'
@@ -1196,7 +1197,13 @@ def parse_chart_xml(
                     secondary=is_secondary,
                     plot=stored_plot(plot, is_secondary) if plot else "",
                     point_colors=parse_point_colors(ser, ns, color_of),
-                    lbl=parse_labels(d_lbls, ns, color_of, lbl_color),
+                    lbl=parse_labels(
+                        d_lbls,
+                        ns,
+                        color_of,
+                        lbl_color,
+                        ser.find("c:yVal" if ser.find("c:val", ns) is None else "c:val", ns),
+                    ),
                 )
             )
 
@@ -1500,6 +1507,11 @@ def _read_tick_marks(
         pos = pos_el.get("val", "l") if pos_el is not None else "l"
         key = "c" if tag != "valAx" or (xy and pos in ("b", "t")) else "v"
         hidden = ax_el.find("c:delete", ns)
+        crosses = ax_el.find("c:crosses", ns)
+        # Crossing at the last of reversed categories puts it at the bottom again.
+        at_end = crosses is not None and crosses.get("val") == "max"
+        if key == "v" and key not in seen and pos == "t" and not at_end:
+            ax_styles.setdefault(key, {})["pos"] = pos  # above the bars, not below them
         # The first axis of each kind is the primary one; a secondary one is often hidden.
         if key not in seen and hidden is not None and hidden.get("val", "1") in ("1", "true"):
             ax_styles.setdefault(key, {})["delete"] = True

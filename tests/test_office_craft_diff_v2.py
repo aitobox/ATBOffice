@@ -25,6 +25,10 @@ from atboffice.modules.presentation.models.slide import Slide
 from atboffice.modules.presentation.models.text import TextBody
 from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
 from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
+from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
+from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
+from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
+from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from scripts.office_diff.interactive_crud import load_crud_scenarios
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -56,7 +60,9 @@ def _deck(path: Path, slides: int) -> Path:
     return path
 
 
-def _run(tmp_path: Path, deck: Path, steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _run(
+    tmp_path: Path, deck: Path, steps: list[dict[str, Any]], app: str = "powerpoint"
+) -> list[dict[str, Any]]:
     spec = {
         "work_copy": str(deck),
         "saves_dir": str(tmp_path / "saves"),
@@ -66,7 +72,7 @@ def _run(tmp_path: Path, deck: Path, steps: list[dict[str, Any]]) -> list[dict[s
     (tmp_path / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
     out = tmp_path / "out.json"
     done = subprocess.run(
-        [sys.executable, str(WORKER), "--app", "powerpoint"]
+        [sys.executable, str(WORKER), "--app", app]
         + ["--spec", str(tmp_path / "spec.json"), "--out", str(out)],
         cwd=REPO_ROOT,
         env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
@@ -153,3 +159,60 @@ def test_the_editor_has_no_focus_rectangle(qapp, state: str) -> None:
         assert bool(option.state & flag) == (flag != QStyle.StateFlag.State_None)
         images.append(image)
     assert images[0] == images[1]
+
+
+def _tall_book(path: Path) -> Path:
+    """The cells of the Ledger scenarios: A24 is a number at the bottom of a tall row."""
+    wb = WorkbookModel(sheets=[SheetDataModel(name=n) for n in ("Munka1", "Present planner")])
+    sheet = wb.sheets[0]
+    sheet.set_cell_value(23, 0, 1)
+    sheet.set_cell_value(1, 0, "Second")
+    sheet.set_cell_value(2, 0, "Third")
+    sheet.geometry.set_row_height(23, 38)
+    path.write_bytes(write_xlsx(wb))
+    return path
+
+
+@pytest.mark.parametrize(
+    "scenario_id",
+    [
+        "xl-crud-01-cell-edit-mode-and-formula",
+        "xl-crud-02-row-insert-delete",
+        "xl-crud-03-comment-and-sheet",
+    ],
+)
+def test_every_step_of_the_ledger_scenarios_works(tmp_path: Path, scenario_id: str) -> None:
+    (scenario,) = load_crud_scenarios("excel", scenario_id=scenario_id)
+    steps = scenario["steps"]
+    records = _run(tmp_path, _tall_book(tmp_path / "work.xlsx"), steps, app="excel")
+    assert [(r["ok"], r["error"]) for r in records] == [(True, "")] * len(steps)
+
+    def saved(k: int) -> WorkbookModel:
+        return read_xlsx(tmp_path / "saves" / f"step_{k:02d}_atb.xlsx")
+
+    if scenario_id.startswith("xl-crud-01"):
+        assert saved(3).sheets[0].get_cell_value(0, 26) == 84
+        assert [saved(k).sheets[0].get_cell_value(0, 25) for k in (5, 6, 7)] == [None, 42, None]
+    elif scenario_id.startswith("xl-crud-02"):
+        column = [[saved(k).sheets[0].get_cell_value(r, 0) for r in (1, 2)] for k in (2, 3, 4, 5)]
+        assert column == [
+            [None, "Second"],
+            ["InsertedRow", "Second"],
+            ["Second", "Third"],
+            ["InsertedRow", "Second"],
+        ]
+    else:
+        comments = saved(1).get_sheet_by_name("Present planner").comments
+        assert comments[(0, 25)].text == "CRUD comment"
+        assert [len(saved(k).sheets) for k in (1, 2, 3)] == [2, 3, 2]
+
+
+def test_an_edited_cell_differs_only_at_its_caret(tmp_path: Path) -> None:
+    step = {"step_id": "e", "op": "click_edit_cell", "locator": {"sheet": "Munka1", "cell": "A24"}}
+    (record,) = _run(tmp_path, _tall_book(tmp_path / "work.xlsx"), [step], app="excel")
+    assert record["ok"] and record["edit_mode_entered"]
+    idle, changed = _changed(tmp_path)
+    # Neither the focus frame nor the number is among what changes: the caret is behind it.
+    assert len(changed) < 0.03 * idle.width() * idle.height()
+    assert all(x > 0.8 * idle.width() for x, _y in changed)
+    assert all(y > 0.3 * idle.height() for _x, y in changed)

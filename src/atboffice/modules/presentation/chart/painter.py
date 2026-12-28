@@ -508,19 +508,20 @@ class ChartPainter:
             # Left margin for category names
             max_cat_w = max([cat_fm.horizontalAdvance(c) for c in cats] + [20.0])
             left_margin = min(max_cat_w + 8.0, area.width() * 0.35)
-            bottom_margin = fm.height() + 8.0
+            val_margin = fm.height() + 8.0
+            on_top = v_ax.get("pos") == "t" and not is_3d_bar(chart)
 
             plot_rect = QRectF(
                 area.left() + left_margin,
-                area.top(),
+                area.top() + (val_margin if on_top else 0.0),
                 area.width() - left_margin,
-                area.height() - bottom_margin,
+                area.height() - val_margin,
             )
             plot_rect, dep = cls._fit_depth(chart, plot_rect, horizontal=True)
             if chart.plot_bg:
                 painter.fillRect(plot_rect, _fill_brush_for_spec(chart.plot_bg, plot_rect))
 
-            # Draw value gridlines & ticks on bottom
+            # Draw value gridlines, and tick labels below or above the bars
             ticks = sc["ticks"]
             min_v, max_v = sc["min"], sc["max"]
             v_range = max_v - min_v if max_v != min_v else 1.0
@@ -531,6 +532,8 @@ class ChartPainter:
             texts = ["" if hide_val else value_text(t, v_ax, percent=is_pct) for t in ticks]
             lbl_w = max([fm.horizontalAdvance(t) + 4.0 for t in texts] + [40.0])
             lbl_step = _tick_label_step(v_ax, texts, fm, plot_rect.width())
+            lbl_y = plot_rect.top() - 2 - val_margin if on_top else plot_rect.bottom() + 2
+            lbl_side = Qt.AlignmentFlag.AlignBottom if on_top else Qt.AlignmentFlag.AlignTop
             for i, tick in enumerate(ticks):
                 ratio = (tick - min_v) / v_range
                 x = plot_rect.left() + ratio * plot_rect.width()
@@ -540,8 +543,8 @@ class ChartPainter:
 
                 painter.setPen(QPen(val_lbl_col))
                 painter.drawText(
-                    QRectF(x - lbl_w / 2.0, plot_rect.bottom() + 2, lbl_w, bottom_margin),
-                    int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
+                    QRectF(x - lbl_w / 2.0, lbl_y, lbl_w, val_margin),
+                    int(Qt.AlignmentFlag.AlignHCenter | lbl_side),
                     "" if i % lbl_step else texts[i],
                 )
 
@@ -560,7 +563,10 @@ class ChartPainter:
             # Axis lines
             painter.setPen(QPen(axis_line_col, 1.0))
             painter.drawLine(plot_rect.topLeft(), plot_rect.bottomLeft())
-            painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
+            if on_top:
+                painter.drawLine(plot_rect.topLeft(), plot_rect.topRight())
+            else:
+                painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
             return plot_rect, dep
         else:
             sc = scale(

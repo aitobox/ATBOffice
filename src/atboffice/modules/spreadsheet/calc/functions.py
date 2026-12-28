@@ -35,6 +35,7 @@ from atboffice.modules.spreadsheet.calc.errors import (
 from atboffice.modules.spreadsheet.calc.financial import FINANCIAL_FUNCTIONS
 from atboffice.modules.spreadsheet.calc.fn_dynamic import DYNAMIC_FUNCTIONS
 from atboffice.modules.spreadsheet.calc.fn_stat import STATISTICAL_FUNCTIONS
+from atboffice.modules.spreadsheet.calc.lookup_columns import key_column, rows_to_search
 
 FUNCTION_REGISTRY: dict[str, Callable[..., Any]] = {}
 
@@ -795,10 +796,13 @@ def fn_vlookup(
         approx = bool(b)
 
     found_row = -1
+    keys = key_column(table, ctx)
     if not approx:
         # Exact match
         pred = build_criteria_matcher(lookup_val, ctx, typed=False)
-        for r in range(table.rows):
+        if keys is not None:
+            found_row = keys.first_match(pred)
+        for r in rows_to_search(table) if keys is None else ():
             key = get_table_cell(table, r, 0)
             if pred(key):
                 found_row = r
@@ -807,8 +811,11 @@ def fn_vlookup(
         # Approximate match (assumes table column 1 sorted ascending). Like Excel's
         # binary search, keys of another type (a text header over numbers) are passed by.
         kind = _lookup_kind(lookup_val)
-        for r in range(table.rows):
-            key = get_table_cell(table, r, 0)
+        for r, key in (
+            keys.held
+            if keys is not None
+            else ((r, get_table_cell(table, r, 0)) for r in rows_to_search(table))
+        ):
             if key is None or _lookup_kind(key) != kind:
                 continue
             cmp = lookup_compare(key, lookup_val)

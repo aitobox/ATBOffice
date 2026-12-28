@@ -35,9 +35,8 @@ def read_value_format(
     node = axis.find("c:numFmt", ns)
     own = node is not None and node.get("sourceLinked") in ("0", "false")
     code = str(node.get("formatCode") or "") if node is not None else ""
-    if not code and not own and points is not None:
-        for cache in ("c:numRef/c:numCache", "c:numLit"):
-            code = code or points.findtext(f"{cache}/c:formatCode", "", ns) or ""
+    if not code and not own:
+        code = stored_format(points, ns)
     if not code or code.lower() == "general":
         return {}
     look: dict[str, Any] = {"fmt": code}
@@ -46,6 +45,30 @@ def read_value_format(
     if date1904:
         look["date1904"] = True
     return look
+
+
+def stored_format(points: Any, ns: dict[str, str]) -> str:
+    """The format of the cells that a ``c:val``, ``c:yVal`` or ``c:xVal`` keeps with its numbers."""
+    code = ""
+    if points is not None:
+        for cache in ("c:numRef/c:numCache", "c:numLit"):
+            code = code or points.findtext(f"{cache}/c:formatCode", "", ns) or ""
+    return code
+
+
+def read_label_format(d_lbls: Any, points: Any, ns: dict[str, str]) -> dict[str, Any]:
+    """The number format of ``c:dLbls`` or ``c:dLbl``, as :func:`read_value_format` gives it.
+
+    ``points`` holds the numbers of the series; labels show the format of its cells unless
+    they state one of their own, which may be "General".
+    """
+    node = d_lbls.find("c:numFmt", ns)
+    code = str(node.get("formatCode") or "") if node is not None else ""
+    if code and node.get("sourceLinked") in ("0", "false"):
+        return {"fmt": code, "fmtOwn": True}
+    stored = stored_format(points, ns)
+    code = stored if stored and stored.lower() != "general" else code
+    return {"fmt": code} if code and code.lower() != "general" else {}
 
 
 def value_text(value: float, axis: dict[str, Any] | None, *, percent: bool = False) -> str:

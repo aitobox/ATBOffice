@@ -957,7 +957,8 @@ def main() -> int:
                     win, app_key, shots_dir / f"step_{k:02d}_edit_idle_atb.png"
                 )
                 idle_crop = shots_dir / f"step_{k:02d}_edit_crop_idle.png"
-                _crop_inset(idle_full, cell_rect, inset=1, out_png=idle_crop)
+                # The focus frame of the editor is 2 px wide: only what is inside is compared.
+                _crop_inset(idle_full, cell_rect, inset=3, out_png=idle_crop)
 
                 QTest.mouseDClick(
                     sv.grid.viewport(), Qt.MouseButton.LeftButton, pos=cell_rect.center()
@@ -982,7 +983,7 @@ def main() -> int:
                     win, app_key, shots_dir / f"step_{k:02d}_edit_mode_atb.png"
                 )
                 active_crop = shots_dir / f"step_{k:02d}_edit_crop_active.png"
-                _crop_inset(active_full, cell_rect, inset=1, out_png=active_crop)
+                _crop_inset(active_full, cell_rect, inset=3, out_png=active_crop)
                 step_rec["edit_crop_idle_png"] = str(idle_crop)
                 step_rec["edit_crop_active_png"] = str(active_crop)
                 ec.cancel()
@@ -1019,7 +1020,7 @@ def main() -> int:
 
             if op in ("insert_row", "delete_row"):
                 _xl_select_cell(step)
-                act = "insert_rows" if op == "insert_row" else "delete_rows"
+                act = "insertRows" if op == "insert_row" else "deleteRows"
                 step_rec["ok"] = _trigger_action(win, act)
                 drain_event_loop(4)
                 return
@@ -1034,15 +1035,15 @@ def main() -> int:
                 return
 
             if op == "add_comment":
-                _xl_select_cell(step)
+                r, c, ref = _xl_select_cell(step)
                 ctext = str(step.get("text", "ATB CRUD comment"))
-                with _patch_dialog_exec(
-                    CommentDialog,
-                    lambda d: d.text_edit.setPlainText(ctext) if hasattr(d, "text_edit") else None,
-                ):
-                    _trigger_action(win, "insert_comment")
+                with _patch_dialog_exec(CommentDialog, lambda d: d.edit_text.setPlainText(ctext)):
+                    _trigger_action(win, "insertComment")
                 drain_event_loop(4)
-                step_rec["ok"] = True
+                comment = sv.model.comments.get((r, c))
+                step_rec["ok"] = comment is not None and comment.text == ctext
+                if not step_rec["ok"]:
+                    step_rec["error"] = f"add_comment_failed:{ref}"
                 return
 
             if op == "add_sheet":
@@ -1058,7 +1059,7 @@ def main() -> int:
                     step_rec["error"] = "cannot_delete_last_sheet"
                     return
                 idx = before_s - 1
-                sv.workbook.delete_sheet(idx)
+                sv.workbook.remove_sheet(idx)
                 drain_event_loop(4)
                 step_rec["ok"] = len(sv.workbook.sheets) == before_s - 1
                 return

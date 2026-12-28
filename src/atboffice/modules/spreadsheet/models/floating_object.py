@@ -159,7 +159,8 @@ class FloatingObject:
     # edit: {"xml", "part": its drawing part, "rids": relationships of that part it needs}
     frame: dict[str, Any] | None = None
     # Picture adjustments made here: the picture before them, and what is applied to it
-    # ("brightness", "contrast", "recolor", "effect"). A save keeps only the result.
+    # ("brightness", "contrast", "recolor", "effect", "crop"). A save keeps only the result.
+    # The crop of a file (a:srcRect) is here too, but not cut out yet: see ``source_crop``.
     image_original: bytes | None = None
     image_adjust: dict[str, Any] = field(default_factory=dict)
     # Hidden in the Selection pane: kept in the file, not drawn, clicked or printed
@@ -171,6 +172,19 @@ class FloatingObject:
     # False until the layer has derived abs_rect from from/to cells (twoCellAnchor
     # with editAs="oneCell"/"absolute"); the layer caches the result in abs_rect.
     anchor_resolved: bool = True
+
+    @property
+    def source_crop(self) -> tuple[float, float, float, float] | None:
+        """The fractions (left, top, right, bottom) of ``image_data`` that are not shown.
+
+        None when nothing is left to cut: a crop made here is applied to ``image_data``, and
+        ``image_original`` keeps the whole picture. Negative ones leave room at that side.
+        """
+        crop = self.image_adjust.get("crop")
+        if not crop or self.image_original is not None or not any(crop):
+            return None
+        left, top, right, bottom = (float(side) for side in crop)
+        return left, top, right, bottom
 
     def clone(self) -> FloatingObject:
         """Create a deep copy of this floating object."""

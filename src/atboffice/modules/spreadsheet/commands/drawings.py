@@ -551,8 +551,14 @@ def compress_picture(session: DocumentSession, params: CompressPictureParams) ->
     values: dict[int, dict[str, Any]] = {}
     for obj in pictures:
         _x, _y, w, h = object_sheet_rect(obj, sheet.geometry)
+        crop = obj.source_crop
+        cut = None
+        if crop is not None and params.delete_cropped and min(crop) >= 0:
+            cut = dict(zip("ltrb", crop, strict=True))
+        elif crop is not None:  # the whole picture stays, larger than its frame
+            w, h = w / (1 - crop[0] - crop[2]), h / (1 - crop[1] - crop[3])
         try:
-            smaller = compress(obj.image_data, w * 0.75, h * 0.75, params.ppi, None)
+            smaller = compress(obj.image_data, w * 0.75, h * 0.75, params.ppi, cut)
         except ValueError:
             if params.object_id is None:
                 continue  # leave a picture that cannot be decoded, such as an EMF
@@ -564,7 +570,9 @@ def compress_picture(session: DocumentSession, params: CompressPictureParams) ->
             "image_data": data,
             "image_mime": "image/jpeg" if ext == "jpg" else "image/png",
         }
-        if params.delete_cropped:  # what compressing leaves out is gone, as in Excel
+        if params.delete_cropped and (
+            crop is None or cut
+        ):  # what compressing leaves out is gone, as in Excel
             values[obj.id] |= {"image_original": None, "image_adjust": {}}
     if values:
         record_all(session, sheet, "压缩图片", values)

@@ -18,6 +18,7 @@ from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPen
 
 from atboffice.modules.presentation.chart.axis_xml import STACKED
 from atboffice.modules.presentation.chart.renderers.common import chart_font, resolve_color
+from atboffice.modules.presentation.chart.renderers.three_d import is_3d_bar
 
 _GAP = 4.0
 #: From one stacked letter to the next, and from column to column, in heights of the font
@@ -109,6 +110,7 @@ def draw_axis_titles(painter: QPainter, chart: Any, area: QRectF, default_color:
         return area
     rest = QRectF(area)
     side, below = ("c", "v") if chart.kind in _HORIZONTAL else ("v", "c")
+    on_top = below == "v" and (chart.ax.get("v") or {}).get("pos") == "t" and not is_3d_bar(chart)
     titles: dict[str, _Title] = {}
     for key in (below, side, "s"):
         axis = chart.ax.get(key) or {}
@@ -117,7 +119,9 @@ def draw_axis_titles(painter: QPainter, chart: Any, area: QRectF, default_color:
         base_size = float(chart.fsz or 10.0)
         title = _layout(axis, base_size, side=key != below, room=rest.height())
         left = QRectF(rest)
-        if key == below:
+        if key == below and on_top:
+            left.setTop(rest.top() + title.height + _GAP)
+        elif key == below:
             left.setBottom(rest.bottom() - title.height - _GAP)
         elif key == side:
             left.setLeft(rest.left() + title.width + _GAP)
@@ -133,7 +137,8 @@ def draw_axis_titles(painter: QPainter, chart: Any, area: QRectF, default_color:
         painter.save()
         painter.setPen(QPen(resolve_color(title.color or default_color, default_color)))
         if key == below:
-            box = QRectF(rest.left(), area.bottom() - title.height, rest.width(), title.height)
+            y = area.top() if on_top else area.bottom() - title.height
+            box = QRectF(rest.left(), y, rest.width(), title.height)
         else:
             top = rest.center().y() - title.height / 2.0
             x = area.left()

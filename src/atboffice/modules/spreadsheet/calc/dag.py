@@ -105,18 +105,26 @@ class CellRange:
         )
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class RangeEntry:
-    """Bucket entry recording a dependent cell for a rectangular range."""
+    """One rectangular range and every formula cell that reads it.
+
+    Formulas that read the same range share its entry, so looking for the readers of a
+    cell takes time by the number of different ranges, not by the number of formulas.
+    """
 
     sheet: str
     r1: int
     c1: int
     r2: int
     c2: int
-    dependent: CellAddress
-    dead: bool = False
-    soft: bool = False  # orders and dirties the dependent, but never closes a cycle
+    hard: set[CellAddress] = field(default_factory=set)
+    # These are dirtied by and evaluated after the range, but never close a cycle.
+    soft: set[CellAddress] = field(default_factory=set)
+
+    @property
+    def key(self) -> tuple[int, int, int, int]:
+        return self.r1, self.c1, self.r2, self.c2
 
 
 @dataclass(slots=True)
@@ -471,6 +479,9 @@ def _components(
     return out
 
 
+# A range on some sheet: first row, first column, last row, last column.
+_Box = tuple[int, int, int, int]
+
 # Up to this many changed cells are looked up one by one; more are joined into columns.
 _FEW_CHANGES = 64
 
@@ -529,11 +540,12 @@ class DependencyGraph:
         # Formula cell -> direct cell precedents (for fast topological sort)
         self._direct_precedents: dict[CellAddress, set[CellAddress]] = {}
 
-        # Column buckets per sheet: sheet -> col -> list[RangeEntry]
-        self._col_buckets: dict[str, dict[int, list[RangeEntry]]] = {}
+        # Column buckets per sheet: sheet -> col -> range -> its entry. A range over
+        # several columns has the same entry in the bucket of each.
+        self._col_buckets: dict[str, dict[int, dict[_Box, RangeEntry]]] = {}
 
-        # Wide range buckets per sheet (width > 24 cols): sheet -> list[RangeEntry]
-        self._wide_buckets: dict[str, list[RangeEntry]] = {}
+        # Wide range buckets per sheet (width > 24 cols): sheet -> range -> its entry
+        self._wide_buckets: dict[str, dict[_Box, RangeEntry]] = {}
 
         # Volatile cells set
         self._volatile_cells: set[CellAddress] = set()
@@ -557,8 +569,6 @@ class DependencyGraph:
         self._resolver: SymbolResolver | None = None
         self._sheet_names: dict[str, str] = {}
         self._symbol_signature: tuple[Any, ...] | None = None
-
-        self._garbage_count = 0
 
         # Kept when the graph is cleared: what a formula's text says does not change.
         self._templates = _TemplateCache()
@@ -648,28 +658,22 @@ class DependencyGraph:
 
     def _add_range(self, addr: CellAddress, ref: CellRange, soft: bool = False) -> None:
         """Index ``addr`` as a reader of every cell in ``ref``."""
-        entry = RangeEntry(
-            sheet=ref.sheet,
-            r1=ref.r1,
-            c1=ref.c1,
-            r2=ref.r2,
-            c2=ref.c2,
-            dependent=addr,
-            soft=soft,
-        )
+        key = (ref.r1, ref.c1, ref.r2, ref.c2)
+        buckets = self._buckets_of(ref)
+        entry = buckets[0].get(key) if buckets else None
+        if entry is None:
+            entry = RangeEntry(ref.sheet, *key)
+            for bucket in buckets:
+                bucket[key] = entry
+        (entry.soft if soft else entry.hard).add(addr)
         self._node_range_entries[addr].append(entry)
-        width = ref.c2 - ref.c1
-        if width > 24:
-            if ref.sheet not in self._wide_buckets:
-                self._wide_buckets[ref.sheet] = []
-            self._wide_buckets[ref.sheet].append(entry)
-        else:
-            if ref.sheet not in self._col_buckets:
-                self._col_buckets[ref.sheet] = {}
-            for col in range(ref.c1, ref.c2 + 1):
-                if col not in self._col_buckets[ref.sheet]:
-                    self._col_buckets[ref.sheet][col] = []
-                self._col_buckets[ref.sheet][col].append(entry)
+
+    def _buckets_of(self, ref: CellRange | RangeEntry) -> list[dict[_Box, RangeEntry]]:
+        """The buckets a range is listed in; they are made when missing."""
+        if ref.c2 - ref.c1 > 24:
+            return [self._wide_buckets.setdefault(ref.sheet, {})]
+        columns = self._col_buckets.setdefault(ref.sheet, {})
+        return [columns.setdefault(col, {}) for col in range(ref.c1, ref.c2 + 1)]
 
     def remove_cell(self, sheet: str, r: int, c: int) -> None:
         """Remove a formula cell and unregister all its dependencies."""
@@ -693,13 +697,13 @@ class DependencyGraph:
 
         self._direct_precedents.pop(addr, None)
 
-        # Mark range entries as dead
-        entries = self._node_range_entries.pop(addr, [])
-        for entry in entries:
-            entry.dead = True
-        self._garbage_count += len(entries)
-        if self._garbage_count > 50000:
-            self._compact()
+        # Leave the ranges, and drop those that nothing reads any more
+        for entry in self._node_range_entries.pop(addr, []):
+            entry.hard.discard(addr)
+            entry.soft.discard(addr)
+            if not entry.hard and not entry.soft:
+                for bucket in self._buckets_of(entry):
+                    bucket.pop(entry.key, None)
 
     def clear(self) -> None:
         """Clear the entire dependency graph."""
@@ -715,20 +719,17 @@ class DependencyGraph:
         self._array_cells.clear()
         self._unparseable.clear()
         self._node_range_entries.clear()
-        self._garbage_count = 0
 
-    def _compact(self) -> None:
-        """Prune dead range entries from column and wide buckets."""
-        for sheet, col_map in self._col_buckets.items():
-            for col, entries in list(col_map.items()):
-                alive = [e for e in entries if not e.dead]
-                if alive:
-                    col_map[col] = alive
-                else:
-                    del col_map[col]
-        for sheet, entries in list(self._wide_buckets.items()):
-            self._wide_buckets[sheet] = [e for e in entries if not e.dead]
-        self._garbage_count = 0
+    def _entries_at(self, sheet: str, r: int, c: int) -> Iterator[RangeEntry]:
+        """The ranges, read by some formula, that contain the given coordinate."""
+        columns = self._col_buckets.get(sheet)
+        if columns:
+            for entry in columns.get(c, {}).values():
+                if entry.r1 <= r <= entry.r2:
+                    yield entry
+        for entry in self._wide_buckets.get(sheet, {}).values():
+            if entry.r1 <= r <= entry.r2 and entry.c1 <= c <= entry.c2:
+                yield entry
 
     def get_dependents(self, sheet: str, r: int, c: int, *, soft: bool = True) -> set[CellAddress]:
         """Query all formula cells that depend on the given coordinate.
@@ -743,24 +744,11 @@ class DependencyGraph:
         if addr in self._cell_dependents:
             dependents.update(self._cell_dependents[addr])
 
-        # Column bucket range dependents
-        if sheet in self._col_buckets:
-            col_list = self._col_buckets[sheet].get(c)
-            if col_list:
-                for entry in col_list:
-                    if not entry.dead and entry.r1 <= r <= entry.r2 and (soft or not entry.soft):
-                        dependents.add(entry.dependent)
-
-        # Wide bucket range dependents
-        if sheet in self._wide_buckets:
-            for entry in self._wide_buckets[sheet]:
-                if (
-                    not entry.dead
-                    and entry.r1 <= r <= entry.r2
-                    and entry.c1 <= c <= entry.c2
-                    and (soft or not entry.soft)
-                ):
-                    dependents.add(entry.dependent)
+        # Range dependents
+        for entry in self._entries_at(sheet, r, c):
+            dependents |= entry.hard
+            if soft:
+                dependents |= entry.soft
 
         return dependents
 
@@ -785,23 +773,19 @@ class DependencyGraph:
                 if addr.sheet == sheet and r1 <= addr.r <= r2 and c1 <= addr.c <= c2:
                     dependents.update(deps)
 
-        # Range entries that overlap the range in at least one cell.
-        col_map = self._col_buckets.get(sheet)
-        if col_map:
-            for col, entries in col_map.items():
-                if c1 <= col <= c2:
-                    for entry in entries:
-                        if not entry.dead and entry.r1 <= r2 and r1 <= entry.r2:
-                            dependents.add(entry.dependent)
-        for entry in self._wide_buckets.get(sheet, ()):
-            if (
-                not entry.dead
-                and entry.r1 <= r2
-                and r1 <= entry.r2
-                and entry.c1 <= c2
-                and c1 <= entry.c2
-            ):
-                dependents.add(entry.dependent)
+        # Ranges that overlap the range in at least one cell.
+        overlapping: set[RangeEntry] = set()
+        for col, entries in self._col_buckets.get(sheet, {}).items():
+            if c1 <= col <= c2:
+                overlapping.update(e for e in entries.values() if e.r1 <= r2 and r1 <= e.r2)
+        overlapping.update(
+            e
+            for e in self._wide_buckets.get(sheet, {}).values()
+            if e.r1 <= r2 and r1 <= e.r2 and e.c1 <= c2 and c1 <= e.c2
+        )
+        for entry in overlapping:
+            dependents |= entry.hard
+            dependents |= entry.soft
         return dependents
 
     def get_precedents(self, sheet: str, r: int, c: int) -> set[CellAddress | CellRange]:
@@ -866,11 +850,20 @@ class DependencyGraph:
         for v in self._volatile_cells:
             push(v)
 
-        # BFS propagate downstream
+        # BFS propagate downstream. The readers of a range are the same whichever of its
+        # cells changed, so each range is followed once.
+        followed: set[RangeEntry] = set()
         while queue:
             node = queue.popleft()
-            for dep in self.get_dependents(node.sheet, node.r, node.c):
+            for dep in self._cell_dependents.get(node, ()):
                 push(dep)
+            for entry in self._entries_at(node.sheet, node.r, node.c):
+                if entry not in followed:
+                    followed.add(entry)
+                    for dep in entry.hard:
+                        push(dep)
+                    for dep in entry.soft:
+                        push(dep)
 
         return sorted(dirty, key=lambda a: (a.sheet, a.r, a.c))
 
@@ -893,6 +886,27 @@ class DependencyGraph:
         circular_cells: set[CellAddress] = set()
         stack: list[CellAddress] = []
         on_stack: dict[CellAddress, int] = {}  # node -> its index in ``stack``
+        # Ranges whose readers are all BLACK: going through them again finds nothing.
+        explored: set[RangeEntry] = set()
+
+        def dependents_of(node: CellAddress) -> Iterator[CellAddress]:
+            """The dependents of ``node``, each once, without those of explored ranges."""
+            direct = tuple(self._cell_dependents.get(node, ()))
+            entries = [e for e in self._entries_at(node.sheet, node.r, node.c) if e.hard]
+            yield from direct
+            seen = set(direct)
+            for entry in entries:
+                if entry in explored:
+                    continue
+                open_path = False
+                for dep in tuple(entry.hard):
+                    # A reader on the path of the search is not BLACK when this ends.
+                    open_path = open_path or colors.get(dep) == Color.GRAY
+                    if dep not in seen:
+                        seen.add(dep)
+                        yield dep
+                if not open_path:
+                    explored.add(entry)
 
         # Depth-first search along downstream dependents within the target set
         # (A depends on B means the edge B -> A; a back edge closes a cycle). It is
@@ -904,7 +918,7 @@ class DependencyGraph:
             colors[root] = Color.GRAY
             on_stack[root] = 0
             stack.append(root)
-            frames = [(root, iter(self.get_dependents(root.sheet, root.r, root.c, soft=False)))]
+            frames = [(root, dependents_of(root))]
             while frames:
                 u, deps = frames[-1]
                 descended = False
@@ -926,8 +940,7 @@ class DependencyGraph:
                         colors[v] = Color.GRAY
                         on_stack[v] = len(stack)
                         stack.append(v)
-                        deps_of_v = self.get_dependents(v.sheet, v.r, v.c, soft=False)
-                        frames.append((v, iter(deps_of_v)))
+                        frames.append((v, dependents_of(v)))
                         descended = True
                         break
                 if not descended:
@@ -953,26 +966,51 @@ class DependencyGraph:
 
         dirty_set = set(dirty_nodes)
 
-        # Precedents map within dirty set: node -> set of dirty precedents
-        in_degree: dict[CellAddress, int] = {node: 0 for node in dirty_nodes}
-        dependents_map: dict[CellAddress, list[CellAddress]] = {node: [] for node in dirty_nodes}
-
+        # What each node waits for: dirty cells it reads by themselves, and ranges with
+        # dirty cells. A range stands between its cells and its readers as a node of its
+        # own, as thousands of each would otherwise be millions of pairs.
+        in_degree: dict[CellAddress | RangeEntry, int] = {node: 0 for node in dirty_nodes}
+        dependents_map: dict[
+            CellAddress | RangeEntry, list[CellAddress] | list[CellAddress | RangeEntry]
+        ] = {}
+        readers_of: dict[RangeEntry, list[CellAddress]] = {}
         for node in dirty_nodes:
-            deps = self.get_dependents(node.sheet, node.r, node.c)
-            for dep in deps:
-                if dep in dirty_set and dep != node:
-                    dependents_map[node].append(dep)
-                    in_degree[dep] += 1
+            after: set[CellAddress | RangeEntry] = {
+                dep for dep in self._cell_dependents.get(node, ()) if dep in dirty_set
+            }
+            for entry in self._entries_at(node.sheet, node.r, node.c):
+                readers = readers_of.get(entry)
+                if readers is None:
+                    readers = [dep for dep in entry.hard | entry.soft if dep in dirty_set]
+                    readers_of[entry] = readers
+                    if not self._reads_itself(entry, readers):
+                        in_degree[entry] = 0
+                        dependents_map[entry] = readers
+                        for dep in readers:
+                            in_degree[dep] += 1
+                if entry in in_degree:
+                    after.add(entry)
+                else:
+                    after.update(readers)
+            after.discard(node)  # a cell inside a range it reads does not wait for itself
+            dependents_map[node] = list(after)
+            for dep in after:
+                in_degree[dep] += 1
 
         # Queue nodes with in_degree == 0
-        queue: deque[CellAddress] = deque([node for node in dirty_nodes if in_degree[node] == 0])
         # Deterministic initial sort
-        queue = deque(sorted(queue, key=lambda a: (a.sheet, a.r, a.c)))
+        queue: deque[CellAddress | RangeEntry] = deque(
+            sorted(
+                (node for node in dirty_nodes if in_degree[node] == 0),
+                key=lambda a: (a.sheet, a.r, a.c),
+            )
+        )
 
         order: list[CellAddress] = []
         while queue:
             u = queue.popleft()
-            order.append(u)
+            if isinstance(u, CellAddress):
+                order.append(u)
             for v in dependents_map[u]:
                 in_degree[v] -= 1
                 if in_degree[v] == 0:
@@ -987,10 +1025,27 @@ class DependencyGraph:
                 (node for node in dirty_nodes if node not in ordered),
                 key=lambda a: (a.sheet, a.r, a.c),
             )
-            for group in _components(remaining, dependents_map):
+            waiting = set(remaining)
+            edges = {
+                node: [
+                    dep
+                    for dep in self.get_dependents(node.sheet, node.r, node.c)
+                    if dep in waiting and dep != node
+                ]
+                for node in remaining
+            }
+            for group in _components(remaining, edges):
                 order.extend(group if len(group) == 1 else self._hard_order(group))
 
         return order
+
+    @staticmethod
+    def _reads_itself(entry: RangeEntry, readers: list[CellAddress]) -> bool:
+        """Whether a cell of the range is itself among ``readers``."""
+        return any(
+            entry.r1 <= a.r <= entry.r2 and entry.c1 <= a.c <= entry.c2 and a.sheet == entry.sheet
+            for a in readers
+        )
 
     def _hard_order(self, group: list[CellAddress]) -> list[CellAddress]:
         """The nodes of a cycle, by the references written in their formulas alone."""
@@ -1164,6 +1219,17 @@ class DependencyGraph:
         self, eval_order: list[CellAddress], workbook: Any, ctx: Any, apply_spill: Any
     ) -> bool:
         """Evaluate cells in order; returns True when any dynamic-array spill changed."""
+        from atboffice.modules.spreadsheet.calc.lookup_columns import LookupColumns
+
+        ctx.lookup_columns = LookupColumns()
+        try:
+            return self._evaluate_cells(eval_order, workbook, ctx, apply_spill)
+        finally:
+            ctx.lookup_columns = None  # nothing tells it of changes from here on
+
+    def _evaluate_cells(
+        self, eval_order: list[CellAddress], workbook: Any, ctx: Any, apply_spill: Any
+    ) -> bool:
         from atboffice.modules.spreadsheet.calc.errors import SPILL, VALUE, is_error
         from atboffice.modules.spreadsheet.calc.evaluator import evaluate
         from atboffice.modules.spreadsheet.calc.grid_spill import spills
@@ -1200,6 +1266,9 @@ class DependencyGraph:
                         if cell.value is None or cell.value == "":
                             cell.cached_value = None  # must not stand in for an empty result
                         spill_moved = spill_moved or moved
+                        if moved:
+                            ctx.lookup_columns.clear()
+                    ctx.lookup_columns.forget(getattr(sh, "cells", None), addr.c)
 
         return spill_moved
 
