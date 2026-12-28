@@ -9,7 +9,7 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 |---|---|---|---|
 | 1 | #1190 | no edits inside a PivotTable | done |
 | 2 | #1191 | x14 conditional formats | done |
-| 3 | #1192 | previews of embedded OLE objects | open |
+| 3 | #1192 | previews of embedded OLE objects | done |
 | 4 | #1193 | chart legend clipping, bar category labels | open |
 | 5 | #1194 | offsets of line chart data labels | open |
 | 6 | #1195 | captions of form controls | open |

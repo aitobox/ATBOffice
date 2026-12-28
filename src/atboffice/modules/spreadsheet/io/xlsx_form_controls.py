@@ -9,12 +9,16 @@ Excel draws these from the VML ``x:ClientData`` (``ObjectType`` Button / Checkbo
 Radio / Label / GBox) or from the ActiveX part's properties; the DrawingML copy in
 ``xl/drawings`` is hidden. The controls are read for display only: the original VML,
 ``ctrlProps`` and ``activeX`` parts stay in the package and are written back as read.
+
+Embedded and linked OLE objects are shown the same way, by the preview picture of their
+VML shape (#1192).
 """
 
 from __future__ import annotations
 
 import html
 import logging
+import mimetypes
 import posixpath
 import re
 import zipfile
@@ -283,10 +287,54 @@ def _activex_controls(
     return out
 
 
+def _ole_shape_ids(sheet_root: Any) -> set[int]:
+    """The ids of the VML shapes that show the sheet's OLE objects."""
+    return {
+        int(shape_id)
+        for el in sheet_root.iter()
+        if isinstance(el.tag, str)
+        and el.tag.rsplit("}", 1)[-1] == "oleObject"
+        and (shape_id := el.get("shapeId") or "").isdigit()
+    }
+
+
+def _vml_color(raw: str, default: str) -> str:
+    """A VML colour: ``#rrggbb`` or a system name, either with a palette index behind it."""
+    m = re.match(r"#[0-9a-fA-F]{6}\b", raw)
+    if m:
+        return m.group(0).upper()
+    return {"window": "#FFFFFF", "windowtext": "#000000"}.get(raw.split(" ")[0].lower(), default)
+
+
+def _ole_preview(
+    zip_file: zipfile.ZipFile, attrs: str, body: str, vml_rels: dict[str, tuple[str, str]]
+) -> dict[str, Any] | None:
+    """The picture, fill and frame of an OLE object's shape, or None without a picture.
+
+    The picture frame shape type has neither fill nor outline, so both are stated.
+    """
+    image = re.search(r"<v:imagedata\b[^>]*>", body, re.IGNORECASE)
+    rel = vml_rels.get(_xml_attr(image.group(0), "o:relid")) if image else None
+    if rel is None or rel[1] not in zip_file.namelist():
+        return None
+    if re.search(r"visibility\s*:\s*hidden", _xml_attr(attrs, "style"), re.IGNORECASE):
+        return None
+    filled = _xml_attr(attrs, "filled").lower() in ("t", "true")
+    return {
+        "image_data": zip_file.read(rel[1]),
+        "image_mime": mimetypes.guess_type(rel[1])[0] or "image/x-emf",
+        "fill_type": "solid" if filled else "none",
+        "fill_color": _vml_color(_xml_attr(attrs, "fillcolor"), "#FFFFFF"),
+        "line_visible": _xml_attr(attrs, "stroked").lower() in ("t", "true"),
+        "line_color": _vml_color(_xml_attr(attrs, "strokecolor"), "#000000"),
+        "line_width": _px(_xml_attr(attrs, "strokeweight")) or 1.0,
+    }
+
+
 def parse_form_controls(
     zip_file: zipfile.ZipFile, sheet_path: str, sheet_root: Any
 ) -> list[FloatingObject]:
-    """The form controls drawn on the worksheet at ``sheet_path``, in z order."""
+    """The form controls and OLE previews on the worksheet at ``sheet_path``, in z order."""
     sheet_rels = _rels(zip_file, sheet_path)
     vml_ids = [rid for rid, (kind, _t) in sheet_rels.items() if kind == "vmlDrawing"]
     notes_id = notes_rel_id(zip_file.read(sheet_path), vml_ids) if vml_ids else None
@@ -299,6 +347,8 @@ def parse_form_controls(
     except KeyError:
         return []
     activex = _activex_controls(zip_file, sheet_root, sheet_rels)
+    ole_ids = _ole_shape_ids(sheet_root)
+    vml_rels = _rels(zip_file, vml_path) if ole_ids else {}
 
     controls: list[FloatingObject] = []
     for m in _SHAPE_RE.finditer(vml):
@@ -317,10 +367,16 @@ def parse_form_controls(
             spid = re.search(r'o:spid="_x0000_s(\d+)"', attrs) or re.search(
                 r'\bid="_x0000_s(\d+)"', attrs
             )
-            info = activex.get(int(spid.group(1))) if spid else None
-            if info is None:
+            shape_id = int(spid.group(1)) if spid else None
+            if shape_id in activex:
+                kind, value, text = activex[shape_id]
+            elif shape_id in ole_ids:
+                preview = _ole_preview(zip_file, attrs, body, vml_rels)
+                if preview is None:
+                    continue
+                kind, text, style = "image", "", preview
+            else:
                 continue
-            kind, value, text = info
         else:
             continue
         anchor = _anchor(_tag(body, "Anchor"))

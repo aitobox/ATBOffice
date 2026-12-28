@@ -671,6 +671,10 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     painter.setClipRect(self._object_clip(ctrl, cells))
                     if ctrl.kind == "line":  # a VML line, not a control (#880)
                         self._paint_object(painter, ctrl, rect)
+                    elif ctrl.kind == "image":  # the preview of an OLE object (#1192)
+                        if ctrl.fill_type != "none":
+                            painter.fillRect(rect, fill_brush(ctrl, QRectF(rect)))
+                        self._paint_object(painter, ctrl, rect)
                     else:
                         paint_form_control(painter, ctrl, rect)
             painter.setClipRect(cells)
