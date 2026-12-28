@@ -376,7 +376,7 @@ class ChartPainter:
         elif kind in ("bar", "barStacked", "barPct") and not perspective_bars:
             draw_bars(painter, chart, plot_rect, dep)
         elif kind in ("line", "lineMarkers", "lineStacked"):
-            draw_lines(painter, chart, plot_rect)
+            draw_lines(painter, chart, plot_rect, bounds)
         elif kind in ("area", "areaStacked", "areaPct"):
             draw_areas(painter, chart, plot_rect)
         elif kind in ("pie", "doughnut"):
@@ -391,7 +391,7 @@ class ChartPainter:
         elif kind == "surface":
             draw_surface(painter, chart, plot_rect)
         elif kind == "combo":
-            draw_combo(painter, primary, secondary, plot_rect, dep)
+            draw_combo(painter, primary, secondary, plot_rect, dep, bounds)
         draw_analysis(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)

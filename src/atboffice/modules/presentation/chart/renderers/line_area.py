@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 
@@ -15,6 +17,8 @@ from atboffice.modules.presentation.chart.renderers.common import (
     draw_label,
     draw_marker,
     get_series_color,
+    label_font,
+    label_size,
     label_text,
     smooth_path,
 )
@@ -36,12 +40,50 @@ def line_marker(chart: ChartData, s: SeriesData) -> str:
     return str(own or ("circle" if chart.kind == "lineMarkers" else "none"))
 
 
+#: Pixels from a point to the side of a label left or right of it, as in Excel.
+_LABEL_REACH = 9.0
+
+
+def _label_center(
+    fmt: dict[str, Any], pt: QPointF, size: tuple[float, float], bounds: QRectF
+) -> QPointF:
+    """Where the label of the point at ``pt`` goes: beside it, or where a person moved it.
+
+    ``dx`` and ``dy`` are shares of the chart, ``bounds``. They count from the place the
+    label would have, which Office takes to be right of the point unless the file says
+    otherwise (#1194).
+    """
+    w, h = size
+    move = QPointF(
+        float(fmt.get("dx") or 0.0) * bounds.width(), float(fmt.get("dy") or 0.0) * bounds.height()
+    )
+    if fmt.get("edge"):
+        return bounds.topLeft() + move + QPointF(w / 2.0, h / 2.0)
+    side, above = w / 2.0 + _LABEL_REACH, max(9.0, h / 2.0 + 1.0)
+    places = {
+        "l": QPointF(-side, 0.0),
+        "r": QPointF(side, 0.0),
+        "t": QPointF(0.0, -above),
+        "b": QPointF(0.0, above),
+        "ctr": QPointF(0.0, 0.0),
+    }
+    pos = str(fmt.get("pos") or "")
+    if move.isNull():
+        return pt + places.get(pos, QPointF(0.0, -9.0))
+    center = pt + places.get(pos, places["r"]) + move
+    # Office does not let a moved label leave the chart.
+    x = max(bounds.left() + w / 2.0, min(center.x(), bounds.right() - w / 2.0))
+    y = max(bounds.top() + h / 2.0, min(center.y(), bounds.bottom() - h / 2.0))
+    return QPointF(x, y)
+
+
 def draw_lines(
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
+    bounds: QRectF | None = None,
 ) -> None:
-    """Render Line and Line with Markers charts."""
+    """Render Line and Line with Markers charts; ``bounds`` is the whole chart's frame."""
     cats = chart.cats or [""]
     series = chart.series or []
     n_cats = len(cats)
@@ -124,7 +166,8 @@ def draw_lines(
             fmt = label_for(chart, s, ci)
             if fmt is not None:
                 text = label_text(chart, s, ci, s.vals[ci], kind=fmt.get("kind"))
-                draw_label(painter, fmt, QPointF(pt.x(), pt.y() - 9), text)
+                size = label_size(label_font(painter, fmt), text.split("\n"))
+                draw_label(painter, fmt, _label_center(fmt, pt, size, bounds or plot_rect), text)
 
 
 def _set_area_fill(painter: QPainter, s: SeriesData, col: QColor, outline: float) -> None:
