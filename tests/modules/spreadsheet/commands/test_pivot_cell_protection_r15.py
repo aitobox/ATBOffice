@@ -20,6 +20,7 @@ from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
 from atboffice.modules.spreadsheet.models.pivot_model import PivotConfig, build_pivot_table
 from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
 from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
+from atboffice.modules.spreadsheet.view import SpreadsheetView
 from atboffice.modules.spreadsheet.views.grid_viewport import GridViewport
 from tests.spreadsheet.ledger_command_helpers import Book
 
@@ -188,8 +189,6 @@ def test_grid_refuses_the_same_edits(grid: GridViewport, warnings: list[str]) ->
 
 
 def test_typing_warns_once_and_opens_no_editor(book: Book, qtbot, warnings: list[str]) -> None:
-    from atboffice.modules.spreadsheet.view import SpreadsheetView
-
     book.workbook.set_active_sheet(book.sheet("Data"))
     view = SpreadsheetView(book.workbook)
     qtbot.addWidget(view)
@@ -217,3 +216,62 @@ def test_an_object_over_the_table_can_be_deleted(grid: GridViewport, warnings: l
     grid.clear_contents()
     assert grid.object_layer.deleted and not warnings
     grid.object_layer = None
+
+
+def test_typing_beside_the_table_is_free_when_the_selection_crosses_it(
+    book: Book, qtbot, warnings: list[str]
+) -> None:
+    book.workbook.set_active_sheet(book.sheet("Data"))
+    view = SpreadsheetView(book.workbook)
+    qtbot.addWidget(view)
+    view.selection.select_cell(3, 0)
+    view.selection.extend_to(3, 8)
+    QTest.keyClick(view.grid, Qt.Key.Key_1)
+    assert view.editor_controller.is_active and not warnings
+    # Ctrl+Enter would enter it in every selected cell, those of the table too.
+    before = _values(view.model)
+    assert not view.editor_controller.commit_fill()
+    view.editor_controller.in_cell_editor.setText("=1")
+    assert not view.editor_controller.commit_array()
+    assert warnings == [PIVOT_TABLE_MESSAGE] * 2
+    assert {k: v for k, v in _values(view.model).items() if k[1] in (4, 5)} == {
+        k: v for k, v in before.items() if k[1] in (4, 5)
+    }
+
+
+def test_a_fill_may_read_the_table(grid: GridViewport, warnings: list[str]) -> None:
+    grid.selection.select_cell(7, 5)  # below the grand total
+    assert grid.fill_down()
+    assert grid.model.get_cell_value(7, 5) == 35
+    grid.selection.select_cell(6, 6)  # right of it
+    assert grid.fill_right()
+    assert grid.model.get_cell_value(6, 6) == 35
+    assert not warnings
+
+
+def test_a_fill_that_shrinks_into_the_table_is_refused(
+    grid: GridViewport, warnings: list[str]
+) -> None:
+    src, dest = SelectionRange(5, 5, 8, 5), SelectionRange(5, 5, 5, 5)
+    assert grid.guard_pivot_fill(src, dest)
+    assert not grid.guard_pivot_fill(SelectionRange(6, 5, 8, 5), SelectionRange(6, 5, 6, 5))
+    assert warnings == [PIVOT_TABLE_MESSAGE]
+
+
+def test_converting_a_sheet_leaves_the_table_alone(book: Book) -> None:
+    sheet = book.sheet("Data")
+    sheet.set_cell_value(4, 4, "东区")
+    sheet.set_cell_value(9, 0, "东区")
+    book.ok("ledger.text.convert_chinese", sheet="Data", to="traditional")
+    assert (book.value("A10", "Data"), book.value("E5", "Data")) == ("東區", "东区")
+    book.error("ledger.text.convert_chinese", sheet="Data", to="traditional", range="E5")
+
+
+def test_tracked_changes_can_be_rejected_after_a_refresh() -> None:
+    book = _made()
+    book.ok("ledger.changes.track", on=True)
+    book.ok("ledger.cell.set_values", range="B2", values=[[100]])
+    book.ok("ledger.data.refresh_all")
+    assert book.value("F7") == 125
+    book.ok("ledger.changes.reject")
+    assert (book.value("B2"), book.value("F7")) == (10, 35)

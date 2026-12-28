@@ -94,6 +94,17 @@ _RECORDER = SpreadsheetDiffRecorder()
 TYPING_PAUSE_S = 2.0
 
 
+def _outside(a: SelectionRange, b: SelectionRange) -> list[tuple[int, int, int, int]]:
+    """The parts of ``a`` above, below, left and right of ``b``."""
+    parts = [
+        (a.min_r, a.min_c, min(a.max_r, b.min_r - 1), a.max_c),
+        (max(a.min_r, b.max_r + 1), a.min_c, a.max_r, a.max_c),
+        (a.min_r, a.min_c, a.max_r, min(a.max_c, b.min_c - 1)),
+        (a.min_r, max(a.min_c, b.max_c + 1), a.max_r, a.max_c),
+    ]
+    return [p for p in parts if p[0] <= p[2] and p[1] <= p[3]]
+
+
 class GridViewport(
     GridOverlayPaintMixin,
     GridPaintMixin,
@@ -1851,23 +1862,42 @@ class GridViewport(
         QMessageBox.warning(self, safe_tr("Ledger"), error.message)
         return True
 
+    def guard_pivot_fill(self, src: SelectionRange, dest: SelectionRange) -> bool:
+        """:meth:`guard_pivot_table` for a fill from ``src`` over ``dest``.
+
+        A fill writes what it adds to ``src``, and clears what it takes away; a table that
+        is only read may be the source.
+        """
+        rects = _outside(dest, src) + _outside(src, dest)
+        return bool(rects) and self.guard_pivot_table(rects)
+
     def refuse_typing(self, rects: list[tuple[int, int, int, int]] | None = None) -> bool:
         """:meth:`guard_protect` for one keystroke: a word typed gets one warning, not many.
 
         Keystrokes that follow a refused one in the same cell without a pause are
         refused silently. ``rects`` are the cells typed into (the selection when None).
         """
-        from atboffice.modules.spreadsheet.commands.protection import protection_error
+        from atboffice.modules.spreadsheet.commands.protection import (
+            pivot_table_error,
+            protection_error,
+        )
 
+        typed = rects
         if rects is None:
             rects = [(rg.min_r, rg.min_c, rg.max_r, rg.max_c) for rg in self.selection.ranges]
-        if protection_error(self.model, None, rects, contents=True) is None:
+        if typed is None:
+            # Protection asks about all of the selection, a PivotTable about the cell typed
+            # into: the selection may well run across the table.
+            typed = [self.selection.active_cell * 2]
+        if protection_error(self.model, None, rects) is None and not pivot_table_error(
+            self.model, typed
+        ):
             self._refused_typing = None
             return False
         where = (id(self.model), self.selection.active_cell)
         last = self._refused_typing
         if last is None or last[0] != where or time.monotonic() - last[1] > TYPING_PAUSE_S:
-            if not self.guard_protect(cell_edit=True) and not self.guard_pivot_table(rects):
+            if not self.guard_protect(cell_edit=True) and not self.guard_pivot_table(typed):
                 return False  # the password of an edit range was given
         # Counted from here, so the time the warning stayed open is not a pause.
         self._refused_typing = (where, time.monotonic())
