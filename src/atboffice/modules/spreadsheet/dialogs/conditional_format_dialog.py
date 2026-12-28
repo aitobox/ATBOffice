@@ -29,6 +29,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.models.conditional_format import (
     CF_BORDERS,
     CFVO,
+    X14_FORMULA_RULE_TYPES,
     CFOp,
     CFRule,
     CFRuleType,
@@ -281,6 +282,10 @@ class ConditionRow(QGroupBox):
             rule.bold, rule.italic = self.bold, self.italic
         else:
             rule = self._build_rule(priority)
+        # Still a rule with a formula: it stays where the file has it (#1191).
+        if loaded is not None and loaded.x14 and rule.type in X14_FORMULA_RULE_TYPES:
+            rule.x14 = True
+        rule.x14_source = None  # it may say otherwise now
         rule.priority = priority
         rule.stop_if_true = self.chk_stop.isChecked()
         return rule

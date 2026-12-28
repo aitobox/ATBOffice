@@ -12,7 +12,9 @@ same edit from a person would be:
   permission it needs (``formatCells``, ``insertRows``...) was left allowed,
   or, for a cell edit, every target cell is unlocked;
 * a workbook whose structure is locked refuses adding, deleting, renaming,
-  moving or recolouring sheets.
+  moving or recolouring sheets;
+* the contents of a PivotTable's cells are its own: they change when it is
+  refreshed, and an edit of them is refused on any sheet (#1190).
 
 The ``ledger.protect.*`` commands set and clear protection with the same
 payload the Protect Sheet / Protect Workbook dialogs build.
@@ -90,6 +92,9 @@ CELLS_PROTECTED_RIBBON_MESSAGE = (
 #: Shown when a locked workbook structure refuses a sheet edit.
 WORKBOOK_PROTECTED_MESSAGE = "工作簿有保护，不能更改。"
 
+#: Shown when an edit would change cells of a PivotTable.
+PIVOT_TABLE_MESSAGE = "不能更改数据透视表的这一部分。"
+
 #: Cells looked at per range when deciding whether a cell edit touches a locked cell.
 _SCAN_ROWS, _SCAN_COLS = 500, 100
 
@@ -98,6 +103,8 @@ def protection_error(
     sheet: Any,
     permission: str | None = None,
     rects: list[Rect] | None = None,
+    *,
+    contents: bool = False,
 ) -> ProtectedError | None:
     """Why protection refuses an edit of ``sheet``, or None when it allows it.
 
@@ -105,7 +112,40 @@ def protection_error(
     ``"insertRows"``...). ``rects`` are the cells a cell edit changes; the edit
     is allowed when none of them is locked. A cell that does not exist yet is
     locked, as in Excel. A chart sheet has no cells, so it refuses every edit of cells.
+    ``contents`` says the edit changes what ``rects`` hold, not just how they look or
+    what is attached to them; it is then refused inside a PivotTable too.
     """
+    error = _sheet_protection_error(sheet, permission, rects)
+    if error is None and contents and rects:
+        error = pivot_table_error(sheet, rects)
+    return error
+
+
+def pivot_table_error(sheet: Any, rects: list[Rect]) -> ProtectedError | None:
+    """The refusal of an edit that changes cells of a PivotTable of ``sheet``, else None."""
+    tables = pivot_table_rects(sheet)
+    if not any(_overlap(rect, table) for rect in rects for table in tables):
+        return None
+    return ProtectedError(
+        safe_tr(PIVOT_TABLE_MESSAGE),
+        detail={"sheet": getattr(sheet, "name", ""), "reason": "pivot_table"},
+    )
+
+
+def pivot_table_rects(sheet: Any) -> list[Rect]:
+    """The cells of each PivotTable on ``sheet``: Ledger's own and those read from a file."""
+    rects = [report.bbox for report in getattr(sheet, "pivot_reports", None) or ()]
+    rects += [(v.r1, v.c1, v.r2, v.c2) for v in getattr(sheet, "pivot_views", None) or ()]
+    return rects
+
+
+def _overlap(a: Rect, b: Rect) -> bool:
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def _sheet_protection_error(
+    sheet: Any, permission: str | None, rects: list[Rect] | None
+) -> ProtectedError | None:
     name = getattr(sheet, "name", "")
     if getattr(sheet, "is_chartsheet", False) and (rects or permission not in (None, "objects")):
         return ProtectedError(
@@ -158,12 +198,18 @@ def _has_locked_cell(sheet: Any, rect: Rect) -> bool:
     return False
 
 
-def check_sheet(sheet: Any, permission: str | None = None, rects: list[Rect] | None = None) -> None:
+def check_sheet(
+    sheet: Any,
+    permission: str | None = None,
+    rects: list[Rect] | None = None,
+    *,
+    contents: bool = False,
+) -> None:
     """Raise :class:`ProtectedError` when protection refuses the edit.
 
     See :func:`protection_error` for the arguments.
     """
-    error = protection_error(sheet, permission, rects)
+    error = protection_error(sheet, permission, rects, contents=contents)
     if error is not None:
         raise error
 

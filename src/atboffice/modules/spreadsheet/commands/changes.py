@@ -121,6 +121,7 @@ def reject(session: DocumentSession, params: ChangesParams) -> dict[str, Any]:
     led = ledger(session)
     chosen = [(sheet, items) for sheet, items in _chosen(session, params) if items]
     for sheet, items in chosen:
+        # Not ``contents``: refreshing a PivotTable is tracked, and undone, like any change.
         check_sheet(sheet, None, rects=[(r, c, r, c) for r, c, _old, _new in items])
     for sheet, items in chosen:
         rows, cols = [i[0] for i in items], [i[1] for i in items]

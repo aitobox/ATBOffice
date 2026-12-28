@@ -133,6 +133,7 @@ def draw_combo(
     secondary: ChartData | None,
     plot_rect: QRectF,
     dep: tuple[float, float] = (0.0, 0.0),
+    bounds: QRectF | None = None,
 ) -> None:
     """Draw both axis groups as Excel stacks them: areas, then columns, then lines."""
     parts = [part for part in (primary, secondary) if part is not None]
@@ -153,7 +154,7 @@ def draw_combo(
                 elif family == "col":
                     draw_columns(painter, sub, plot_rect, dep)
                 else:
-                    draw_combo_lines(painter, sub, plot_rect)
+                    draw_combo_lines(painter, sub, plot_rect, bounds)
     for part in parts:
         for kind, series in _by_kind(part.series).items():
             # Areas have their points where lines have them.
@@ -165,13 +166,15 @@ def draw_combo(
         _draw_secondary_labels(painter, secondary, plot_rect)
 
 
-def draw_combo_lines(painter: QPainter, chart: ChartData, plot_rect: QRectF) -> None:
+def draw_combo_lines(
+    painter: QPainter, chart: ChartData, plot_rect: QRectF, bounds: QRectF | None = None
+) -> None:
     """The line series of a mixed chart, with the marker, width and labels each one has.
 
     A series that names no marker gets a dot; ``"none"`` draws the line alone.
     """
     painter.save()
-    draw_lines(painter, dataclasses.replace(chart, kind="lineMarkers"), plot_rect)
+    draw_lines(painter, dataclasses.replace(chart, kind="lineMarkers"), plot_rect, bounds)
     painter.restore()
 
 

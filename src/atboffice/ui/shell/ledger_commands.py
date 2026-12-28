@@ -137,6 +137,8 @@ class LedgerCommands:
     # ---------------------------------------------------------------- Edit > Clear
     def clear_all(self) -> None:
         rect = self._range()
+        if self.grid is not None and self.grid.guard_pivot_table([rect]):
+            return
 
         def mutate() -> None:
             for key in self._cells_in(rect):

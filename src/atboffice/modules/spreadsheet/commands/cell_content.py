@@ -24,7 +24,7 @@ from atboffice.modules.spreadsheet.commands._common import (
     scope_of,
     sheet_of,
 )
-from atboffice.modules.spreadsheet.commands.protection import check_sheet
+from atboffice.modules.spreadsheet.commands.protection import check_sheet, pivot_table_error
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
 from atboffice.modules.spreadsheet.models import sparklines
 from atboffice.utils.chinese_convert import convert_pieces
@@ -187,8 +187,11 @@ def convert_chinese(session: DocumentSession, params: ConvertChineseParams) -> d
             changes.append((r, c, value, runs))
     if not changes:
         return {"sheet": sheet.name, "changed": 0}
+    # The cells of a PivotTable stay: they are refused only when there is nothing else.
+    own = [ch for ch in changes if pivot_table_error(sheet, [(ch[0], ch[1], ch[0], ch[1])]) is None]
+    changes = own or changes
     spots = [(r, c) for r, c, _value, _runs in changes]
-    check_sheet(sheet, rects=[(r, c, r, c) for r, c in spots])
+    check_sheet(sheet, rects=[(r, c, r, c) for r, c in spots], contents=True)
     rows, cols = [r for r, _c in spots], [c for _r, c in spots]
     scope = scope_of((min(rows), min(cols), max(rows), max(cols)))
     with led.undoable_edit("convert_chinese", sheet=sheet, scope=scope, label=safe_tr("简繁转换")):

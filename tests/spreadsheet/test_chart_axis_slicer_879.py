@@ -105,7 +105,9 @@ def test_points_sit_over_their_labels_unless_the_axis_crosses_mid_category(
         rects: list[QRectF] = []
         draw = painter_mod.draw_lines
         monkeypatch.setattr(
-            painter_mod, "draw_lines", lambda p, c, r: (rects.append(QRectF(r)), draw(p, c, r))
+            painter_mod,
+            "draw_lines",
+            lambda p, c, r, *rest: (rects.append(QRectF(r)), draw(p, c, r, *rest)),
         )
         image, _ = _paint(chart)
         monkeypatch.setattr(painter_mod, "draw_lines", draw)

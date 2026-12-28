@@ -854,7 +854,7 @@ class GridMouseMixin:
                 dest = self._fill_preview_range
 
                 # Check worksheet protection before applying changes
-                if self.guard_protect(cell_edit=True):
+                if self.guard_protect(cell_edit=True) or self.guard_pivot_fill(src, dest):
                     self._fill_start_src = None
                     self._fill_preview_range = None
                     self._drag_mode = HitZone.NONE

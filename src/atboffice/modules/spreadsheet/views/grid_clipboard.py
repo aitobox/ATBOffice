@@ -33,6 +33,9 @@ from atboffice.modules.spreadsheet.models.tsv import encode_tsv, parse_tsv, tsv_
 if TYPE_CHECKING:
     pass
 
+# What Paste Special can paste without changing the values of the cells it is pasted to.
+_KEEP_CONTENTS = frozenset({"colWidths", "formats", "comments", "validation"})
+
 
 class GridClipboardMixin:
     """Clipboard commands and range moves."""
@@ -298,6 +301,14 @@ class GridClipboardMixin:
         if not clip and not text and mime is not None and mime.hasImage():
             self._paste_clipboard_image()
             return
+        rows = [] if clip else parse_tsv(text)
+        size = (
+            (clip.get("h", 1), clip.get("w", 1))
+            if clip
+            else (len(rows), max((len(r) for r in rows), default=1))
+        )
+        if (clip or text) and self._pivot_table_in_paste(*size):
+            return
         before_state = self._snapshot_state()
         corners: list[tuple[int, int]] = []
         pasted: list[tuple[int, int]] = []  # offsets written in each tile
@@ -321,9 +332,7 @@ class GridClipboardMixin:
                 self._paste_merges_and_comments(clip, ar, ac)
             self._select_pasted(corners, clip.get("h", 1), clip.get("w", 1))
         elif text:
-            rows = parse_tsv(text)
-            h = len(rows)
-            w = max((len(r) for r in rows), default=1)
+            h, w = size
             pasted = [(dr, dc) for dr, fields in enumerate(rows) for dc in range(len(fields))]
             corners = self._paste_tiles(h, w)
             for ar, ac in corners:
@@ -340,6 +349,12 @@ class GridClipboardMixin:
             self._select_pasted(corners, h, w)
         self._recalculate_after((ar + dr, ac + dc) for ar, ac in corners for dr, dc in pasted)
         self._commit_undo(before_state, action="paste")
+
+    def _pivot_table_in_paste(self, h: int, w: int) -> bool:
+        """Warn and return True when a paste of ``h`` x ``w`` cells would change a PivotTable."""
+        return self.guard_pivot_table(
+            [(r, c, r + h - 1, c + w - 1) for r, c in self._paste_tiles(h, w)]
+        )
 
     def _select_pasted(self, corners: list[tuple[int, int]], h: int, w: int) -> None:
         """Select the pasted area (Excel selects what it pasted)."""
@@ -371,6 +386,7 @@ class GridClipboardMixin:
 
     def _paste_cut(self, clip: dict[str, Any]) -> bool:
         """Cut-paste moves the cut block (Excel semantics), as one undo step."""
+        from atboffice.modules.spreadsheet.commands.protection import pivot_table_error
         from atboffice.modules.spreadsheet.models import structure
 
         src: SelectionRange = clip["range"]
@@ -383,6 +399,11 @@ class GridClipboardMixin:
         rect = (src.min_r, src.min_c, eff.max_r, eff.max_c)
         ar, ac = self.selection.active_cell
         dst_sheet = self.model
+        dest = (ar, ac, ar + rect[2] - rect[0], ac + rect[3] - rect[1])
+        error = pivot_table_error(src_sheet, [rect]) or pivot_table_error(dst_sheet, [dest])
+        if error is not None:
+            QMessageBox.warning(self, safe_tr("Ledger"), error.message)
+            return False
         ok = self.structural_edit(
             "paste",
             lambda book: structure.move_cells(book, src_sheet, rect, dst_sheet, ar, ac),
@@ -478,6 +499,10 @@ class GridClipboardMixin:
             tile_w = dest_w
             start_r = ar
             start_c = ac
+
+        dest = (start_r, start_c, start_r + tile_h - 1, start_c + tile_w - 1)
+        if what not in _KEEP_CONTENTS and self.guard_pivot_table([dest]):
+            return
 
         # Special case: Column widths only
         if what == "colWidths":
@@ -746,6 +771,8 @@ class GridClipboardMixin:
         ):
             self.object_layer.delete_selected()
             return
+        if self.guard_pivot_table():
+            return
 
         model = self.model
         anchors = {
@@ -812,6 +839,12 @@ class GridClipboardMixin:
             and src.max_c == to.max_c
         ):
             return True
+
+        touched = [(to.min_r, to.min_c, to.max_r, to.max_c)]
+        if not copy:
+            touched.append((src.min_r, src.min_c, src.max_r, src.max_c))
+        if self.guard_pivot_table(touched):
+            return False
 
         # Overwrite confirmation check
         except_rg = None if copy else src

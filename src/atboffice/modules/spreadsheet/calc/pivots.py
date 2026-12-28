@@ -171,6 +171,18 @@ class PivotLayoutMeta:
         self.grand_total_cols.clear()
         self.filter_dropdown_cells.clear()
 
+    def move_by(self, dr: int, dc: int) -> None:
+        """Shift every row and column by ``dr`` and ``dc``."""
+        self.filter_rows = {r + dr for r in self.filter_rows}
+        self.header_rows = {r + dr for r in self.header_rows}
+        self.data_rows = [r + dr for r in self.data_rows]
+        self.subtotal_rows = {r + dr for r in self.subtotal_rows}
+        self.grand_total_rows = {r + dr for r in self.grand_total_rows}
+        self.grand_total_cols = {c + dc for c in self.grand_total_cols}
+        self.filter_dropdown_cells = {
+            (r + dr, c + dc): entry for (r, c), entry in self.filter_dropdown_cells.items()
+        }
+
 
 @dataclass
 class PivotReport:
@@ -187,6 +199,12 @@ class PivotReport:
     def contains_cell(self, r: int, c: int) -> bool:
         r1, c1, r2, c2 = self.bbox
         return r1 <= r <= r2 and c1 <= c <= c2
+
+    def move_by(self, dr: int, dc: int) -> None:
+        """Follow the cells after they moved; ``bbox`` already says where they are."""
+        r, c = self.layout.target_cell
+        self.layout.target_cell = (r + dr, c + dc)
+        self.meta.move_by(dr, dc)
 
 
 @dataclass

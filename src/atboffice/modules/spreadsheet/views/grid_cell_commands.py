@@ -106,6 +106,8 @@ class GridCellCommandsMixin:
                 src_col = rng.min_c
                 dest = rng
             src = SelectionRange(rng.min_r, src_col, rng.max_r, src_col)
+        if self.guard_pivot_fill(src, dest):
+            return False
 
         with self.undoable_edit("fill_down" if vertical else "fill_right", scope=[dest]):
             AutoFillEngine.auto_fill(self.model, src, dest, mode="copy", ctrl_pressed=False)
@@ -152,6 +154,8 @@ class GridCellCommandsMixin:
             return
 
         dest = SelectionRange(src.min_r, src.min_c, last, src.max_c)
+        if self.guard_pivot_fill(src, dest):
+            return
         ctrl = False
         fill_mode = "copy" if ctrl else "auto"
 

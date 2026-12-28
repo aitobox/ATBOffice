@@ -376,7 +376,7 @@ class ChartPainter:
         elif kind in ("bar", "barStacked", "barPct") and not perspective_bars:
             draw_bars(painter, chart, plot_rect, dep)
         elif kind in ("line", "lineMarkers", "lineStacked"):
-            draw_lines(painter, chart, plot_rect)
+            draw_lines(painter, chart, plot_rect, bounds)
         elif kind in ("area", "areaStacked", "areaPct"):
             draw_areas(painter, chart, plot_rect)
         elif kind in ("pie", "doughnut"):
@@ -391,7 +391,7 @@ class ChartPainter:
         elif kind == "surface":
             draw_surface(painter, chart, plot_rect)
         elif kind == "combo":
-            draw_combo(painter, primary, secondary, plot_rect, dep)
+            draw_combo(painter, primary, secondary, plot_rect, dep, bounds)
         draw_analysis(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)
@@ -551,11 +551,18 @@ class ChartPainter:
             # Draw category labels on left
             painter.setFont(cat_font)
             slot_h = plot_rect.height() / max(1, len(cats))
-            for ci, cat in enumerate(cats):
+            cat_step = int(c_ax.get("tick_lbl_skip") or 0)
+            if not cat_step:  # all of them while they fit
+                cat_h = cat_fm.height()
+                cat_step = 1 if slot_h >= cat_h else _row_label_step(cat_h, slot_h)
+            for ci in range(0, len(cats), cat_step):
+                cat = cats[ci]
                 cy = plot_rect.top() + bar_slot(chart, ci, len(cats)) * slot_h
+                # A label may be higher than its slot; the ones skipped leave it the room.
+                spare = max(0.0, cat_fm.height() - slot_h) / 2.0
                 painter.setPen(QPen(cat_lbl_col))
                 painter.drawText(
-                    QRectF(area.left(), cy, left_margin - 4, slot_h),
+                    QRectF(area.left(), cy - spare, left_margin - 4, slot_h + 2.0 * spare),
                     int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
                     "" if hide_cat else cat,
                 )

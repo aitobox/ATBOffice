@@ -636,6 +636,8 @@ class EditorController(QObject):
             return self.commit()
         from atboffice.modules.spreadsheet.calc.references import translate
 
+        if self.viewport.guard_pivot_table([(rng.min_r, rng.min_c, rng.max_r, rng.max_c)]):
+            return False
         with undoable("edit", scope=[rng]):
             if not self._commit():
                 return False
@@ -674,6 +676,9 @@ class EditorController(QObject):
             rect = (rng.min_r, rng.min_c, rng.max_r, rng.max_c)
         else:
             rect = (r, c, r, c)
+        guard = getattr(self.viewport, "guard_pivot_table", None)
+        if guard is not None and guard([rect]):
+            return False
         arrays = self.model.extra.setdefault("_array_formulas", {})
         anchor = (rect[0], rect[1])
         if anchor != (r, c):

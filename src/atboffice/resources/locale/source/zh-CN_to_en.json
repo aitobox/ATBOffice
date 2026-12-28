@@ -676,6 +676,7 @@
   "不等于": "does not equal",
   "不能删除“正文”样式。": "The Normal style cannot be deleted.",
   "不能更改合并单元格的一部分。": "Cannot change part of a merged cell.",
+  "不能更改数据透视表的这一部分。": "Cannot change this part of a PivotTable report.",
   "不能更改数组的一部分。": "You cannot change part of an array.",
   "不超过 100 个词": "100 words or less",
   "不超过 500 个词": "500 words or less",

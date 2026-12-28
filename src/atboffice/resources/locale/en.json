@@ -9892,6 +9892,11 @@
       "ledger/js/app.js:648"
     ]
   },
+  "Cannot change this part of a PivotTable report.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/protection.py"
+    ]
+  },
   "Choose the placeholders on the slide master": {
     "where": [
       "src/atboffice/ui/shell/lectern_layout_tools.py"

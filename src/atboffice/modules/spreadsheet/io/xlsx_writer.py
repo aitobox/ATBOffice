@@ -58,7 +58,10 @@ from atboffice.modules.spreadsheet.models.color_utils import (
     normalize_hex_color,
     resolve_color_spec,
 )
-from atboffice.modules.spreadsheet.models.conditional_format import CF_BORDERS
+from atboffice.modules.spreadsheet.models.conditional_format import (
+    CF_BORDERS,
+    X14_FORMULA_RULE_TYPES,
+)
 from atboffice.modules.spreadsheet.models.excel_units import (
     COL_WIDTH_TEXT,
     DEFAULT_MDW,
@@ -1002,7 +1005,39 @@ class StyleManager:
         number_format: str | None = None,
     ) -> int:
         """Register differential formatting record for conditional formatting."""
-        dxf = {
+        self.dxfs.append(
+            self._dxf_record(
+                bg_color=bg_color,
+                fg_color=fg_color,
+                bold=bold,
+                italic=italic,
+                bg_color_spec=bg_color_spec,
+                fg_color_spec=fg_color_spec,
+                borders=borders,
+                number_format=number_format,
+            )
+        )
+        return len(self.dxfs) - 1
+
+    def dxf_children_xml(self, **look: Any) -> str:
+        """What a ``<dxf>`` of the same arguments as :meth:`add_dxf` holds, for a rule that
+        carries its own."""
+        xml = self._dxf_xml(self._dxf_record(**look))
+        return xml.removeprefix("<dxf>").removesuffix("</dxf>")
+
+    def _dxf_record(
+        self,
+        *,
+        bg_color: str | None = None,
+        fg_color: str | None = None,
+        bold: bool | None = None,
+        italic: bool | None = None,
+        bg_color_spec: dict[str, Any] | None = None,
+        fg_color_spec: dict[str, Any] | None = None,
+        borders: dict[str, BorderStyle] | None = None,
+        number_format: str | None = None,
+    ) -> dict[str, Any]:
+        dxf: dict[str, Any] = {
             "bg_color": bg_color,
             "fg_color": fg_color,
             "bg_color_spec": bg_color_spec,
@@ -1013,8 +1048,7 @@ class StyleManager:
         }
         if number_format:
             dxf["num_fmt"] = (self._get_or_add_num_fmt(number_format), number_format)
-        self.dxfs.append(dxf)
-        return len(self.dxfs) - 1
+        return dxf
 
     def _xf_xml(self, xf: dict[str, Any]) -> str:
         """Serialize one ``<xf>`` record of ``cellXfs``."""
@@ -1304,6 +1338,8 @@ def _serialize_sheet_data(
 _X14_CF_EXT_URI = "{78C0D931-6437-407d-A8EE-F0AAD7539E65}"
 _X14_CF_RULE_EXT_URI = "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"
 _NS_X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
+#: The x14 rules the model holds, besides the data bars that belong to a main rule.
+_X14_MODELLED_TYPES = X14_FORMULA_RULE_TYPES | {"iconSet"}
 _NS_XM = "http://schemas.microsoft.com/office/excel/2006/main"
 
 
@@ -1381,10 +1417,44 @@ def _x14_data_bar_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
     return "".join(out)
 
 
+def _cf_rule_look(rule: Any) -> dict[str, Any]:
+    """The arguments of ``StyleManager.add_dxf`` for the look of a rule."""
+    return {
+        "bg_color": rule.bg_color,
+        "fg_color": rule.fg_color,
+        "bold": rule.bold,
+        "italic": rule.italic,
+        "bg_color_spec": getattr(rule, "bg_color_spec", None),
+        "fg_color_spec": getattr(rule, "fg_color_spec", None),
+        "borders": {
+            name.removeprefix("border_"): border
+            for name in CF_BORDERS
+            if (border := getattr(rule, name, None)) is not None
+        },
+        "number_format": getattr(rule, "number_format", None),
+    }
+
+
+def _x14_formula_rule_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
+    """A ``<x14:cfRule>`` with formulas; it carries its look instead of pointing to a dxf."""
+    if rule.x14_source:
+        return str(rule.x14_source)
+    attrs = f'type="{rule.type}" priority="{rule.priority}"'
+    if rule.stop_if_true:
+        attrs += ' stopIfTrue="1"'
+    if rule.operator:
+        attrs += f' operator="{rule.operator}"'
+    if rule.text:
+        attrs += f' text="{_xml_escape(rule.text)}"'
+    formulas = "".join(f"<xm:f>{_xml_escape(str(f))}</xm:f>" for f in rule.formula)
+    look = style_manager.dxf_children_xml(**_cf_rule_look(rule))
+    return f'<x14:cfRule {attrs} id="{rid}">{formulas}<x14:dxf>{look}</x14:dxf></x14:cfRule>'
+
+
 def _x14_icon_set_ext_xml(
     formats: list[tuple[str, list[tuple[Any, str]]]], style_manager: StyleManager
 ) -> str:
-    """Serialize x14-only icon-set rules and data bar options into a worksheet ``<extLst>``."""
+    """Serialize the x14-only rules and data bar options into a worksheet ``<extLst>``."""
     out = [
         f'<extLst><ext uri="{_X14_CF_EXT_URI}" xmlns:x14="{_NS_X14}">',
         "<x14:conditionalFormattings>",
@@ -1392,8 +1462,11 @@ def _x14_icon_set_ext_xml(
     for sqref, rules in formats:
         out.append(f'<x14:conditionalFormatting xmlns:xm="{_NS_XM}">')
         for rule, rid in rules:
-            if rule.icon_set is None:
+            if rule.data_bar is not None:
                 out.append(_x14_data_bar_xml(rule, rid, style_manager))
+                continue
+            if rule.icon_set is None:
+                out.append(_x14_formula_rule_xml(rule, rid, style_manager))
                 continue
             ic = rule.icon_set
             stop = ' stopIfTrue="1"' if rule.stop_if_true else ""
@@ -1570,29 +1643,27 @@ def _serialize_conditional_formatting_blocks(
     sheet: SheetDataModel,
     style_manager: StyleManager,
 ) -> tuple[list[str], list[tuple[str, list[Any]]]]:
-    """Serialize ``<conditionalFormatting>`` blocks and collect x14-only icon rules."""
+    """Serialize ``<conditionalFormatting>`` blocks and collect the x14-only rules."""
     parts: list[str] = []
     x14_icon_formats: list[tuple[str, list[tuple[Any, str]]]] = []
     for cf in getattr(sheet, "conditional_formats", []):
         sqref = _cf_sqref(cf)
-        x14_rules = [
-            rule for rule in cf.rules if rule.icon_set is not None and rule.icon_set.needs_x14()
-        ]
-        x14_entries: list[tuple[Any, str]] = [(rule, _new_x14_id()) for rule in x14_rules]
+        x14_entries: list[tuple[Any, str]] = []
         x14_icon_formats.append((sqref, x14_entries))
-        x14_ids = {id(rule) for rule in x14_rules}
         main_rules = []
         for rule in cf.rules:
-            if id(rule) in x14_ids:
-                continue
-            if (missing := _cf_rule_missing_formula(rule)) is not None:
+            kept_as_is = bool(rule.x14 and rule.x14_source)
+            if not kept_as_is and (missing := _cf_rule_missing_formula(rule)) is not None:
                 # A malformed rule (``between`` with one bound) makes Excel repair the
                 # file, so it is not written (issue #778).
                 logger.warning(
                     "Conditional format %s on %s: %s; rule not saved", rule.type, sqref, missing
                 )
                 continue
-            main_rules.append(rule)
+            if rule.needs_x14():
+                x14_entries.append((rule, _new_x14_id()))
+            else:
+                main_rules.append(rule)
         if not main_rules:
             continue
         parts.append(f'<conditionalFormatting sqref="{_xml_escape(sqref)}">')
@@ -1648,20 +1719,7 @@ def _serialize_conditional_formatting_blocks(
                     x14_entries.append((rule, rid))
                 parts.append("</cfRule>")
             else:
-                dxf_id = style_manager.add_dxf(
-                    bg_color=rule.bg_color,
-                    fg_color=rule.fg_color,
-                    bold=rule.bold,
-                    italic=rule.italic,
-                    bg_color_spec=getattr(rule, "bg_color_spec", None),
-                    fg_color_spec=getattr(rule, "fg_color_spec", None),
-                    borders={
-                        name.removeprefix("border_"): border
-                        for name in CF_BORDERS
-                        if (border := getattr(rule, name, None)) is not None
-                    },
-                    number_format=getattr(rule, "number_format", None),
-                )
+                dxf_id = style_manager.add_dxf(**_cf_rule_look(rule))
                 r_attrs = [
                     f'type="{rule.type}"',
                     f'priority="{rule.priority}"',
@@ -3404,6 +3462,35 @@ def _splice_sheet_data(original: bytes, sheet_data_xml: str, dim_ref: str) -> by
     )
 
 
+def _remove_modelled_x14_rules(root: Any) -> Any:
+    """Take the x14 rules that the model holds out of a worksheet.
+
+    Returns the ``<x14:conditionalFormattings>`` that keeps rules of other kinds, or None
+    when nothing is left; its extension is then gone, and so is an empty ``<extLst>``.
+    """
+    ext_lst = find_local(root, "extLst")
+    if ext_lst is None:
+        return None
+    bars = {(el.text or "").strip() for el in root.iter(f"{{{_NS_X14}}}id")}
+    kept = None
+    for ext in [e for e in ext_lst if e.get("uri") == _X14_CF_EXT_URI]:
+        formats = find_local(ext, "conditionalFormattings")
+        for cf in find_all_local(formats, "conditionalFormatting") if formats is not None else ():
+            for rule in find_all_local(cf, "cfRule"):
+                kind = rule.get("type")
+                if kind in _X14_MODELLED_TYPES or (kind == "dataBar" and rule.get("id") in bars):
+                    cf.remove(rule)
+            if find_local(cf, "cfRule") is None:
+                formats.remove(cf)
+        if formats is not None and len(formats):
+            kept = formats
+        else:
+            ext_lst.remove(ext)
+    if not len(ext_lst):
+        root.remove(ext_lst)
+    return kept
+
+
 def _splice_conditional_formatting(
     ws_bytes: bytes,
     sheet: SheetDataModel,
@@ -3412,25 +3499,21 @@ def _splice_conditional_formatting(
     """Replace worksheet ``<conditionalFormatting>`` blocks when CF was edited."""
     root = parse_lxml(ws_bytes)
     ns = namespace_of(root)
+    kept = _remove_modelled_x14_rules(root)
     for old_cf in find_all_local(root, "conditionalFormatting"):
         root.remove(old_cf)
     cf_parts, x14_icon_formats = _serialize_conditional_formatting_blocks(sheet, style_manager)
     for el in parse_fragment("".join(cf_parts), ns):  # the parts are pieces of one text
         insert_in_order(root, el, _WORKSHEET_ORDER)
     if x14_icon_formats:
+        new = parse_fragment(_x14_icon_set_ext_xml(x14_icon_formats, style_manager), ns)[0]
         ext_lst = find_local(root, "extLst")
-        if ext_lst is not None:
-            for ext_el in list(ext_lst):
-                if ext_el.get("uri") == _X14_CF_EXT_URI:
-                    ext_lst.remove(ext_el)
-            x14_doc = parse_fragment(_x14_icon_set_ext_xml(x14_icon_formats, style_manager), None)[
-                0
-            ]
-            for ext_el in list(x14_doc):
-                ext_lst.append(ext_el)
+        if kept is not None:  # rules only the file knows stay beside the model's
+            kept.extend(new[0][0])
+        elif ext_lst is not None:
+            ext_lst.insert(0, new[0])
         else:
-            for el in parse_fragment(_x14_icon_set_ext_xml(x14_icon_formats, style_manager), None):
-                insert_in_order(root, el, _WORKSHEET_ORDER)
+            insert_in_order(root, new, _WORKSHEET_ORDER)
     return serialize_lxml(root)
 
 

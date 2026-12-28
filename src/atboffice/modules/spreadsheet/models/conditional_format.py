@@ -141,6 +141,12 @@ class CFRule:
     text: str | None = None
     priority: int = 1
     stop_if_true: bool = False
+    # True when the rule was read from (and must be written to) the x14 extension, where
+    # Excel 2010 keeps the rules that refer to other sheets (#1191)
+    x14: bool = False
+    # The markup of an x14 rule in its file, which says more than the fields here (an
+    # underline, a gradient). It is written back as it is; whoever changes the rule clears it.
+    x14_source: str | None = field(default=None, compare=False, repr=False)
 
     # Formatting payload
     bg_color: str | None = None
@@ -167,6 +173,10 @@ class CFRule:
     rank: int = 10
     bottom: bool = False
     percent: bool = False
+
+    def needs_x14(self) -> bool:
+        """Whether this rule belongs in the x14 extension."""
+        return self.x14 or (self.icon_set is not None and self.icon_set.needs_x14())
 
 
 @dataclass
@@ -258,8 +268,8 @@ class RangeStats:
     """What rules need to know about all of their cells, worked out once (#1008).
 
     Made for one pass over a sheet that does not change meanwhile, such as painting it. The
-    results belong to the ranges and rules of the sheet, which outlive the pass. Limits
-    given by a formula can use the defined names, tables and other sheets of ``workbook``.
+    results belong to the ranges and rules of the sheet, which outlive the pass. Rules and
+    limits given by a formula can use the defined names, tables and other sheets of ``workbook``.
     """
 
     def __init__(self, sheet: SheetDataModel, workbook: Any = None) -> None:
@@ -364,6 +374,18 @@ def _cfvo_value(cfvo: CFVO, sorted_nums: list[float]) -> float:
     return 0.0
 
 
+#: Rules of the x14 extension that Ledger reads besides icon sets: a formula and a look.
+X14_FORMULA_RULE_TYPES = frozenset(
+    {
+        CFRuleType.CELL_IS.value,
+        CFRuleType.EXPRESSION.value,
+        CFRuleType.CONTAINS_TEXT.value,
+        CFRuleType.NOT_CONTAINS_TEXT.value,
+        CFRuleType.BEGINS_WITH.value,
+        CFRuleType.ENDS_WITH.value,
+    }
+)
+
 _TEXT_RULE_TYPES = frozenset(
     {
         CFRuleType.CONTAINS_TEXT.value,
@@ -420,6 +442,7 @@ def _cell_is_operand(
     text: str,
     r: int,
     c: int,
+    workbook: Any = None,
 ) -> Any:
     """Resolve a cellIs operand: plain numbers directly, anything else as a shifted formula."""
     try:
@@ -428,7 +451,7 @@ def _cell_is_operand(
         pass  # Non-numeric text has no numeric value.
     if not can_parse(text):
         return text  # legacy behaviour: compare against the raw text
-    v = eval_at(sheet, text, _anchor(ranges), r, c)
+    v = eval_at(sheet, text, _anchor(ranges), r, c, workbook=workbook)
     if isinstance(v, ExcelError) and v.code == "#NAME?":
         # Unquoted text typed into the dialog (e.g. ``abc``): compare literally.
         return text
@@ -456,11 +479,12 @@ def _rule_matches(
     if rule_type == CFRuleType.CELL_IS.value:
         if val is None or _is_error_value(val):
             return False
-        f0 = _cell_is_operand(sheet, ranges, rule.formula[0] if rule.formula else "0", r, c)
+        book = stats.workbook
+        f0 = _cell_is_operand(sheet, ranges, rule.formula[0] if rule.formula else "0", r, c, book)
         op = rule.operator or CFOp.EQUAL.value
         if op in (CFOp.BETWEEN.value, CFOp.NOT_BETWEEN.value):
             f1 = _cell_is_operand(
-                sheet, ranges, rule.formula[1] if len(rule.formula) > 1 else "0", r, c
+                sheet, ranges, rule.formula[1] if len(rule.formula) > 1 else "0", r, c, book
             )
             if isinstance(f0, ExcelError) or isinstance(f1, ExcelError):
                 return False
@@ -523,7 +547,7 @@ def _rule_matches(
             return False
         if formula is None:
             return False
-        return truthy(eval_at(sheet, formula, _anchor(ranges), r, c))
+        return truthy(eval_at(sheet, formula, _anchor(ranges), r, c, workbook=stats.workbook))
 
     elif rule_type in (CFRuleType.DUPLICATE_VALUES.value, CFRuleType.UNIQUE_VALUES.value):
         if val is None or val == "":

@@ -74,6 +74,10 @@ class GridDropMixin:
         if not rows:
             return False
         ar, ac = self.selection.active_cell  # type: ignore[attr-defined]
+        width = max(len(fields) for fields in rows)
+        dest = (ar, ac, ar + len(rows) - 1, ac + max(width, 1) - 1)
+        if self.guard_pivot_table([dest]):  # type: ignore[attr-defined]
+            return False
         before = self._snapshot_state()  # type: ignore[attr-defined]
         for dr, fields in enumerate(rows):
             for dc, field in enumerate(fields):
