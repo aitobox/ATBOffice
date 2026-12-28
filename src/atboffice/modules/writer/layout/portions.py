@@ -34,6 +34,7 @@ from atboffice.modules.writer.layout.composed_text import (
     compose_two_lines,
     fit_text,
 )
+from atboffice.modules.writer.layout.distribute import distribute_line
 from atboffice.modules.writer.layout.note_marks import NoteMarks, note_marks
 from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments, rotated_size
 from atboffice.modules.writer.models.asian_layout import EqItem, in_two_lines
@@ -1098,6 +1099,9 @@ class Portion:
     text_fx: dict[str, Any] | None = None
     # Colour of the underline (w:u/@w:color) as #RRGGBB; None: that of the text (#1106).
     underline_color: str | None = None
+    # The part of ``letter_spacing`` that the last letter of a distributed line does not have
+    # after it, so that the line ends with the letter (#1159). Not in ``width``.
+    tail_spacing: float = 0.0
 
     @property
     def height(self) -> float:
@@ -2770,7 +2774,14 @@ def layout_paragraph(
         extra_per_blank = 0.0
         extra_per_cjk_gap = 0.0
         resolved_jc = "left"
-        if line_jc in ("both", "distribute") and not is_last and trimmed_portions:
+        if (
+            line_jc == "distribute"
+            and squeezed_by <= 0.0
+            and distribute_line(trimmed_portions, slack)
+        ):
+            resolved_jc = "distribute"
+            actual_content_width = avail_w
+        elif line_jc in ("both", "distribute") and not is_last and trimmed_portions:
             resolved_jc = "both"
             has_tab = any(p.type is PortionType.TAB for p in trimmed_portions)
             has_cjk = any(_is_cjk_portion(p) for p in trimmed_portions)
