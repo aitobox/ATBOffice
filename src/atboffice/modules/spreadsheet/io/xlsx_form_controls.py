@@ -213,7 +213,9 @@ def _textbox_text(body: str) -> str:
     m = _TEXTBOX_RE.search(body)
     if not m:
         return ""
-    raw = re.sub(r"<br\s*/?>|</div>|</p>", "\n", m.group(1), flags=re.IGNORECASE)
+    # As in HTML, a line break of the markup itself is only a space: Excel folds long lines.
+    raw = re.sub(r"[ \t\r\n]+", " ", m.group(1))
+    raw = re.sub(r" ?(?:<br\s*/?>|</div>|</p>) ?", "\n", raw, flags=re.IGNORECASE)
     return html.unescape(_TAG_RE.sub("", raw)).strip()
 
 

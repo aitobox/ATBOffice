@@ -408,6 +408,7 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
         font.setStrikeOut(obj.text_strike)
         painter.setFont(font)
         caption_pen = QPen(QColor(obj.text_color or _CONTROL_TEXT))
+        one_line = int(Qt.TextFlag.TextSingleLine)
         kind = obj.kind
         if _paint_activex_extra(painter, kind, rect, obj):
             return
@@ -441,9 +442,10 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
                 title = QRect(rect.left() + 6, rect.top(), w, fm_h)
                 painter.fillRect(title, _CONTROL_LIGHT)
                 painter.setPen(caption_pen)
-                painter.drawText(title, int(Qt.AlignmentFlag.AlignCenter), obj.text)
+                painter.drawText(title, int(Qt.AlignmentFlag.AlignCenter) | one_line, obj.text)
             return
         text_rect = rect.adjusted(2, 0, 0, 0)
+        layout = int(Qt.TextFlag.TextWordWrap)
         if kind in ("formCheckbox", "formRadio"):
             box = QRectF(
                 rect.left() + 2.5,
@@ -476,13 +478,16 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
                     painter.setPen(Qt.PenStyle.NoPen)
                     painter.drawEllipse(box.center(), 2.5, 2.5)
             text_rect = rect.adjusted(_CONTROL_BOX + 6, 0, 0, 0)
+            line_h = painter.fontMetrics().height()
+            if rect.height() < 2 * line_h:  # room for one line, which is shown whole (#1195)
+                layout = one_line
+                spare = max(0, line_h - rect.height() + 1) // 2
+                text_rect = text_rect.adjusted(0, -spare, 0, spare)
         if obj.text:
             painter.setPen(caption_pen)
             painter.drawText(
                 text_rect,
-                int(Qt.AlignmentFlag.AlignVCenter)
-                | int(Qt.AlignmentFlag.AlignLeft)
-                | int(Qt.TextFlag.TextWordWrap),
+                int(Qt.AlignmentFlag.AlignVCenter) | int(Qt.AlignmentFlag.AlignLeft) | layout,
                 obj.text,
             )
     finally:
