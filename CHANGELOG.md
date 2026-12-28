@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: 3-D shapes with a wireframe material show only their edges (#1169).
 - **Lectern (presentations)**: Shadows keep their skew, alignment and other settings when the slide is saved (#1170).
 - **Lectern (presentations)**: The text being edited no longer has a second dashed frame around its lines (#1171).
+- **Quire (word processor)**: A table row added or deleted with Track Changes keeps its mark when saved. A deleted row has a pink tint, and accepting or rejecting the change removes or keeps the whole row (Epic #1173, #1174).
+- **Quire (word processor)**: Shapes in groups of older Word files (VML) that leave a coordinate out are on the page again (#1175).
+- **Quire (word processor)**: Several tabs in a row to a stop at the right margin no longer fill line after line with underscores (#1176).
+- **Quire (word processor)**: A floating table in a header or footer is where the file puts it, no longer pushes the page text down, and text is set around it (#1177).
+- **Quire (word processor)**: Text starts beside a floating table that another table pushed down, not above it (#1178).
 
 ## [1.7.0] - 2026-12-27
 
