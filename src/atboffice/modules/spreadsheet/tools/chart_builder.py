@@ -505,6 +505,30 @@ def refresh_chart_data(cdata: dict[str, Any], workbook: Any, default_sheet: Any)
     return True
 
 
+def with_cell_formats(chart: Any, source: Any, workbook: Any, default_sheet: Any) -> Any:
+    """``chart`` (a ``ChartData``) with data labels in the format its cells have now.
+
+    A file keeps a copy of that format, which Excel renews on opening. The chart is changed
+    for painting only, so a chart nobody edited is saved as it was.
+    """
+    items = source.get("custom_series") or [] if isinstance(source, dict) else []
+    if len(items) != len(chart.series):
+        return chart
+    for item, series in zip(items, chart.series, strict=True):
+        if not series.lbl or series.lbl.get("fmtOwn"):
+            continue
+        found = resolve_range(str(item.get("values") or ""), workbook, default_sheet)
+        if found is None:
+            continue  # a defined name or another workbook: the copy is all there is
+        sheet, (r, c, _, _) = found
+        cell = sheet.get_cell(r, c)
+        code = cell.format_code if cell is not None else ""
+        series.lbl = {k: v for k, v in series.lbl.items() if k != "fmt"}
+        if code and code != "General":
+            series.lbl["fmt"] = code
+    return chart
+
+
 def sync_range_charts(workbook: Any) -> int:
     """Refresh every range-linked chart in ``workbook`` after its cells changed."""
     updated = 0

@@ -20,7 +20,7 @@ from PySide6.QtGui import (
 )
 
 from atboffice.modules.presentation.chart.model import CH_PALETTE, SeriesData
-from atboffice.modules.presentation.chart.scale import format_val
+from atboffice.modules.presentation.chart.value_format import value_text
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
 # Charts are laid out in pixels, and sizes in points become pixels at this rate (96 dpi).
@@ -395,9 +395,11 @@ def label_text(
     ``kind`` overrides the chart's label content; parts joined by "+" are listed with
     a comma, as Office does.
     """
-    own = (((series.lbl or {}).get("pts") or {}).get(str(ci)) or {}).get("text")
-    if own:
+    whole = series.lbl or {}
+    point = (whole.get("pts") or {}).get(str(ci)) or {}
+    if own := point.get("text"):
         return str(own)  # typed in by a person in place of the values
+    look = point if point.get("fmt") else whole
     kind = kind or getattr(chart, "lbl_kind", "") or "value"
     if "+" in kind:
         parts = [label_text(chart, series, ci, value, pct, k) for k in kind.split("+")]
@@ -408,8 +410,8 @@ def label_text(
         cats = chart.cats or []
         return str(cats[ci]) if ci < len(cats) else ""
     if kind == "percent" and pct is not None:
-        return f"{pct:.0f}%"
-    return format_val(value)
+        return value_text(pct, look if look.get("fmtOwn") else None, percent=True)
+    return value_text(value, look)
 
 
 def smooth_path(pts: list[QPointF]) -> QPainterPath:

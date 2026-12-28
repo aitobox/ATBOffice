@@ -5,10 +5,11 @@
 
 A label format is a plain dict: ``show`` (bool), ``kind`` ("value", "percent",
 "category", "series", or several joined by "+"), ``pos`` (``c:dLblPos``), ``sz`` in
-points, ``b``, ``color`` and ``face``. ``leader`` (bool) says whether a line joins a moved
-label to its slice. A series format may hold ``pts``: the formats of single points, keyed
-by the point index as text. Those may also hold ``text``, written in place of the values,
-and ``dx`` and ``dy``: how far the label was moved, as a share of the chart's size, or
+points, ``b``, ``color``, ``face``, and ``fmt`` and ``fmtOwn`` as an axis has them.
+``leader`` (bool) says whether a line joins a moved label to its slice. A series format
+may hold ``pts``: the formats of single points, keyed by the point index as text. Those
+may also hold ``text``, written in place of the values, and ``dx`` and ``dy``: how far the
+label was moved, as a share of the chart's size, or
 with ``edge`` (bool) how far its corner is from the chart's.
 """
 
@@ -18,6 +19,8 @@ import html
 import logging
 from collections.abc import Callable
 from typing import Any
+
+from atboffice.modules.presentation.chart.value_format import read_label_format, value_format_xml
 
 logger = logging.getLogger(__name__)
 
@@ -127,9 +130,16 @@ def _own_text(d_lbl: Any, ns: dict[str, str]) -> dict[str, Any]:
 
 
 def parse_labels(
-    d_lbls: Any, ns: dict[str, str], color_of: ColorOf, default_color: str = ""
+    d_lbls: Any,
+    ns: dict[str, str],
+    color_of: ColorOf,
+    default_color: str = "",
+    points: Any = None,
 ) -> dict[str, Any] | None:
-    """The label format of a ``c:dLbls`` element; None when it shows no label at all."""
+    """The label format of a ``c:dLbls`` element; None when it shows no label at all.
+
+    ``points`` is the ``c:val`` or ``c:yVal`` of the series.
+    """
     if d_lbls is None:
         return None
     out = _label_format(d_lbls, ns, color_of)
@@ -139,8 +149,11 @@ def parse_labels(
         if idx is not None:
             fmt = _label_format(d_lbl, ns, color_of)
             pts[str(idx)] = fmt | _own_text(d_lbl, ns) if fmt["show"] else fmt
+            if fmt["show"] and d_lbl.find("c:numFmt", ns) is not None:
+                pts[str(idx)] |= read_label_format(d_lbl, points, ns)
     if not out["show"] and not any(p["show"] for p in pts.values()):
         return None
+    out |= read_label_format(d_lbls, points, ns)
     if default_color:
         out.setdefault("color", default_color)
     if (leader := _flag(d_lbls, "showLeaderLines", ns)) is not None:
@@ -226,7 +239,9 @@ def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
             for line in str(fmt["text"]).split("\n")
         )
         text += f"<c:tx><c:rich><a:bodyPr/><a:lstStyle/>{paragraphs}</c:rich></c:tx>"
-    elif attrs or body:
+    if fmt.get("fmt"):
+        text += value_format_xml(fmt)
+    if not fmt.get("text") and (attrs or body):
         text += (
             f"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}>{body}</a:defRPr>"
             '</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
