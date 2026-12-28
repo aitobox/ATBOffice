@@ -470,11 +470,11 @@ def _parse_vml_css(style_str: str | None) -> dict[str, str]:
 
 
 def _parse_vml_pair(raw: str | None, default: tuple[float, float]) -> tuple[float, float]:
+    """The two numbers of ``raw``; one left out, as in "9201" or ",100", is the default's."""
     if not raw:
         return default
-    parts = [p.strip() for p in raw.replace(" ", ",").split(",") if p.strip()]
-    if len(parts) < 2:
-        return default
+    parts = [p.strip() for p in raw.split(",")] if "," in raw else raw.split()
+    parts = (parts + ["", ""])[:2]
     return (
         _vml_length_pt(parts[0], default[0])
         if any(parts[0].endswith(u) for u in ("pt", "in", "px", "cm", "mm", "emu"))
@@ -992,7 +992,9 @@ def parse_document_background(
                         else:
                             stops = [(0.0, c2, a2), (1.0 + focus, c1, a1), (1.0, c2, a2)]
                 if ftype == "gradientradial":
-                    fx, fy = _parse_vml_pair(_vml_fill_attr(vfill, "focusposition"), (0.5, 0.5))
+                    focus_at = _vml_fill_attr(vfill, "focusposition")
+                    # "1" is "1,0", the right top corner: 0 is what VML leaves out (#1175).
+                    fx, fy = _parse_vml_pair(focus_at, (0.0, 0.0) if focus_at else (0.5, 0.5))
                     fx = max(0.0, min(1.0, fx))
                     fy = max(0.0, min(1.0, fy))
                     return DmlFill(
