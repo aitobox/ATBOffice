@@ -614,7 +614,7 @@ def is_dark_color(hex_color: str | None) -> bool:
     if h is None:
         return False
     r, g, b = (int(h[i : i + 2], 16) for i in (1, 3, 5))
-    return 0.299 * r + 0.587 * g + 0.114 * b < 128
+    return r + 2 * g + b < 255  # [MS-OI29500] 2.1.60 (#1160)
 
 
 @dataclass
