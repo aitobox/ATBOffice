@@ -16,8 +16,15 @@ from PySide6.QtGui import QColor
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
 from atboffice.modules.writer.layout import revisions
-from atboffice.modules.writer.models.document import Document, Paragraph, Table, plain_text
-from atboffice.modules.writer.models.position import DocPos
+from atboffice.modules.writer.models.document import (
+    Document,
+    Paragraph,
+    Story,
+    Table,
+    TextItem,
+    plain_text,
+)
+from atboffice.modules.writer.models.position import DocPos, Selection
 from atboffice.modules.writer.models.properties import RevisionStamp, ShadingProperties
 from atboffice.modules.writer.models.revision import (
     accept_all_revisions,
@@ -198,3 +205,20 @@ def test_tint_follows_the_view_and_leaves_shading_alone(qtbot: Any) -> None:
     assert tint in shown()
     row.cells[0].tc_pr.shd = ShadingProperties(fill="#00FF00")
     assert tint not in shown()
+
+
+def test_caret_stays_in_the_header_when_its_row_goes(qtbot: Any) -> None:
+    doc = _with_row_mark("del_rev")
+    table, last = doc.main.blocks
+    doc.hf["h"] = Story(kind="header", blocks=[table, last])
+    doc.sect.refs["hdr"]["default"] = "h"
+    doc.main.blocks = [Paragraph(runs=[TextItem("body")])]
+    doc._idx_dirty = True
+    view = WriterCanvasView(doc)
+    qtbot.addWidget(view)
+    at = DocPos(table.rows[1].cells[0].blocks[0].id, 0)
+    view.controller.pos, view.controller.selection = at, Selection(at, at)
+    view.accept_current_revision()
+    assert len(table.rows) == 2
+    para = view.controller._paragraph_by_id(view.controller.pos.para_id)
+    assert any(para is p for p in doc.hf["h"].paras)

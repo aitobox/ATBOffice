@@ -356,8 +356,10 @@ class QuireToolbarCommands:
 
     def goto_change(self, step: int) -> bool:
         """Previous/Next Change: move to the neighbouring revision or comment mark."""
+        from atboffice.modules.writer.models.revision import list_revisions
+
         canvas = self.canvas
-        marks: list[tuple[int, int]] = []
+        marks = [(r.para.id, 0) for r in list_revisions(canvas.doc) if r.row is not None]
         for para in canvas.doc.all_paras():
             off = 0
             for it in para.runs:

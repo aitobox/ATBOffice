@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtWidgets import QDialog
 
 from atboffice.modules.writer import dialogs as wd
-from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
+from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text, reindex
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
 from atboffice.ui.shell.quire_commands import OBJECT_COMMANDS, OBJECT_REASON
 from atboffice.ui.shell.quire_window import QuireWindow
@@ -442,3 +442,20 @@ def test_wired_actions_never_show_fallback_toast(quire, monkeypatch) -> None:
         reg.trigger_action(aid)
         assert FALLBACK not in quire.statusBar().currentMessage(), aid
     assert OBJECT_REASON
+
+
+def test_next_change_finds_a_tracked_table_row(quire) -> None:
+    from atboffice.modules.writer.models.properties import RevisionStamp
+    from atboffice.modules.writer.models.table import create_simple_table
+
+    doc = quire.writer_view.canvas_view.doc
+    table = create_simple_table(2, 1)
+    table.rows[1].tr_pr.del_rev = RevisionStamp()
+    doc.main.blocks.insert(0, table)
+    reindex(doc)
+    quire.writer_view.canvas_view.refresh_layout()
+    quire.writer_view.canvas_view.controller.pos = DocPos(table.rows[0].cells[0].blocks[0].id, 0)
+    assert quire.toolbar_commands.goto_change(1) is True
+    assert (
+        quire.writer_view.canvas_view.controller.pos.para_id == table.rows[1].cells[0].blocks[0].id
+    )
