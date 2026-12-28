@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from typing import Any
 
@@ -42,7 +43,11 @@ def columns_follow_text(table: Table) -> bool:
 def _paragraph_widths(
     doc: Document, block: Any, context: dict[str, Any] | None
 ) -> tuple[float, float]:
-    ind = resolve_p_props_readonly(doc, block, context=context).ind
+    p_pr = resolve_p_props_readonly(doc, block, context=context)
+    ind = p_pr.ind
+    if p_pr.jc == "distribute":  # spread letters would be as wide as any column (#1159)
+        p_pr = copy.copy(p_pr)
+        p_pr.jc = "left"
     extra = max(0.0, ind.left + ind.right)
     layout = layout_paragraph(
         p=block,
@@ -50,6 +55,7 @@ def _paragraph_widths(
         section_props=doc.sect,
         doc=doc,
         table_context=context,
+        _p_pr=p_pr,
     )
     narrow = wide = 0.0
     for line in layout.lines:

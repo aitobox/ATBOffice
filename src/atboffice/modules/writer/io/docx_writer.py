@@ -2132,6 +2132,9 @@ class DocxWriter:
         if sect.text_direction:
             ET.SubElement(sect_elem, _w("textDirection")).set(_w("val"), sect.text_direction)
 
+        if sect.rtl_gutter:
+            ET.SubElement(sect_elem, _w("rtlGutter"))
+
         # Document grid, last of the elements written here in schema order
         grid_attrs = _doc_grid_attrs(sect.doc_grid)
         if grid_attrs is not None:

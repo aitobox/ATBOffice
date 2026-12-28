@@ -34,6 +34,8 @@ from atboffice.modules.writer.io.vml_style import (
     split_vml_style,
     vml_css_length_pt,
     vml_float_properties,
+    vml_own_points,
+    vml_points_origin,
     vml_rotation_deg,
 )
 from atboffice.modules.writer.models.drawing import WrapMode, WrapSide
@@ -684,8 +686,58 @@ class _VmlStyle:
         return out
 
 
+def _patch_vml_points(shape: Any, style: _VmlStyle, item: Any) -> None:
+    """Move and resize a ``v:line`` or ``v:polyline`` by the corners it is placed by (#1156)."""
+    points = vml_own_points(shape)
+    polyline = _local(shape.tag) == "polyline"
+    fp = getattr(item, "float_pr", None)
+    axes: list[list[float]] = []
+    changed = False
+    for k, key, size in ((0, "width", item.width), (1, "height", item.height)):
+        values = [p[k] for p in points]
+        low = min(values)
+        span = max(values) - low
+        start, scale = low, 1.0
+        if polyline and style.get(key) is not None:
+            style.set_length(key, size)  # the style, not the corners, says how large it is
+        elif abs(max(1.0, span) - float(size)) > 0.05:  # read as 1 pt at least
+            if span > 0:
+                scale = float(size) / span
+            elif not polyline:  # a level or upright line made to slant
+                values[1] += float(size)
+                changed = True
+        pos = None if fp is None else (fp.pos_h, fp.pos_v)[k]
+        if pos is not None and not pos.align:
+            margin = _vml_margin(style, "HV"[k])
+            if abs(margin + low - float(pos.offset)) > 0.05:
+                start = float(pos.offset) - margin
+        if start != low or scale != 1.0:
+            changed = True
+            values = [start + (v - low) * scale for v in values]
+        axes.append(values)
+    if not changed:
+        return
+    pairs = [f"{_fmt_pt(x)},{_fmt_pt(y)}" for x, y in zip(*axes, strict=True)]
+    if polyline:
+        shape.set("points", ",".join(pairs))
+    else:
+        shape.set("from", pairs[0])
+        shape.set("to", pairs[1])
+
+
+def _vml_margin(style: _VmlStyle, axis: str) -> float:
+    """Where the style alone puts a shape on ``axis``, "H" or "V"."""
+    keys = ("margin-left", "left") if axis == "H" else ("margin-top", "top")
+    return next((v for v in map(style.length, keys) if v is not None), 0.0)
+
+
 def _patch_vml_position(
-    style: _VmlStyle, axis: str, pos: Any, rel_map: dict[str, str], valid_align: frozenset[str]
+    style: _VmlStyle,
+    axis: str,
+    pos: Any,
+    rel_map: dict[str, str],
+    valid_align: frozenset[str],
+    origin: float = 0.0,
 ) -> None:
     key = "horizontal" if axis == "H" else "vertical"
     margin = "margin-left" if axis == "H" else "margin-top"
@@ -696,11 +748,9 @@ def _patch_vml_position(
     if pos.align:
         style.set(f"mso-position-{key}", pos.align)
         return
-    current = style.length(margin)
-    if current is None:
-        current = style.length("left" if axis == "H" else "top") or 0.0
-    if abs(current - float(pos.offset)) > 0.05:
-        style.set(margin, _fmt_pt(pos.offset))
+    wanted = float(pos.offset) - origin  # what the corners of a line do not say themselves
+    if abs(_vml_margin(style, axis) - wanted) > 0.05:
+        style.set(margin, _fmt_pt(wanted))
     # An aligned position the model no longer has (the object was moved) becomes absolute.
     if style.get(f"mso-position-{key}") in valid_align:
         style.set(f"mso-position-{key}", "absolute")
@@ -769,8 +819,11 @@ def _patch_vml_fill_line(shape: Any, item: Any, edits: set[str]) -> None:
 
 def _patch_vml_shape(shape: Any, item: Any) -> None:
     style = _VmlStyle(shape.get("style", ""))
-    style.set_length("width", item.width)
-    style.set_length("height", item.height)
+    if vml_own_points(shape):
+        _patch_vml_points(shape, style, item)
+    else:
+        style.set_length("width", item.width)
+        style.set_length("height", item.height)
     rotation = round(float(getattr(item, "rotation", 0.0) or 0.0), 2) % 360.0
     if abs(vml_rotation_deg(style.get("rotation")) - rotation) > 0.05:
         if rotation:
@@ -795,8 +848,9 @@ def _patch_vml_shape(shape: Any, item: Any) -> None:
         )
         if not floating:
             style.set("position", "absolute")
-        _patch_vml_position(style, "H", fp.pos_h, VML_POS_H_REL, VML_POS_H_ALIGN)
-        _patch_vml_position(style, "V", fp.pos_v, VML_POS_V_REL, VML_POS_V_ALIGN)
+        own_x, own_y = vml_points_origin(shape)
+        _patch_vml_position(style, "H", fp.pos_h, VML_POS_H_REL, VML_POS_H_ALIGN, own_x)
+        _patch_vml_position(style, "V", fp.pos_v, VML_POS_V_REL, VML_POS_V_ALIGN, own_y)
         _patch_vml_wrap(shape, style, fp)
     if style.changed:
         shape.set("style", join_vml_style(style.pairs))

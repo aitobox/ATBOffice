@@ -382,9 +382,7 @@ _KEPT_P_PR_TAGS = frozenset(
 _KEPT_TBL_PR_TAGS = frozenset({"tblCaption", "tblDescription"})
 
 # Children of w:sectPr without a model, kept as XML (#982).
-_KEPT_SECT_TAGS = frozenset(
-    {"footnotePr", "endnotePr", "paperSrc", "noEndnote", "bidi", "rtlGutter"}
-)
+_KEPT_SECT_TAGS = frozenset({"footnotePr", "endnotePr", "paperSrc", "noEndnote", "bidi"})
 
 # Notes that are the lines Word draws above the notes. Kept as XML by number (#984).
 _NOTE_SPECIALS = frozenset({"separator", "continuationSeparator", "continuationNotice"})
@@ -3564,6 +3562,8 @@ class DocxReader:
                 sect.ln_num = ln_attrs
             elif local == "formProt":
                 sect.form_prot = _bool_val(child, True)
+            elif local == "rtlGutter":
+                sect.rtl_gutter = _bool_val(child, True)
             elif local == "textDirection":
                 sect.text_direction = _get_w_attr(child, "val", _W_VAL) or None
             elif local == "vAlign":

@@ -32,6 +32,7 @@ from atboffice.modules.writer.models.styles import (
 from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+CRAFT = Path(__file__).parents[2] / "docs/word/craft"
 BIG_DOC = Path("tests/docs/big_files/word/手把手教你读财报2021.docx")
 
 _BOX = (
@@ -107,6 +108,32 @@ def test_theme_fill_resolves_through_theme() -> None:
     shd = doc.main.blocks[0].p_pr.shd
     assert shd.theme_attrs == {"themeFill": "text1"}
     assert is_dark_color(shd.effective_fill())
+
+
+@pytest.mark.parametrize(
+    ("fill", "dark"),
+    [
+        ("#000000", True),
+        ("#000080", True),
+        ("#8064A2", False),
+        ("#FF0000", False),  # 255: no longer dark
+        ("#FE0000", True),
+        ("#007F00", True),
+        ("#008000", False),
+        ("#FFFFFF", False),
+        (None, False),
+    ],
+)
+def test_automatic_text_turns_white_on_what_word_calls_dark(fill: str | None, dark: bool) -> None:
+    assert is_dark_color(fill) is dark
+
+
+def test_automatic_text_on_a_medium_fill_is_black(qapp: object) -> None:
+    doc = read_docx(CRAFT / "libreoffice__83305a329cd7__para-shading.docx")
+    (para,) = doc.main.blocks
+    assert para.p_pr.shd.effective_fill() == "#8064A2"
+    (line,) = layout_paragraph(p=para, container_width=400.0, doc=doc).lines
+    assert [po.color for po in line.portions] == ["auto"]  # painted black, not "#FFFFFF"
 
 
 @pytest.mark.parametrize(

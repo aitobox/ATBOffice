@@ -76,6 +76,7 @@ class LineVisualGeometry:
         self.rtl_line: RtlLine | None = None
         self.rtl_left = 0.0
         self.rtl_box_width = 0.0
+        self._rtl_tail = 0.0
         self.rtl_portions: list[Any] = []
         self._last_ink: Any = None
         self._build(rtl_layout)
@@ -85,6 +86,7 @@ class LineVisualGeometry:
         if po.pieces:
             return float(self._k * po.width)
         advance = self._measure(po, po.text) if po.text else 0.0
+        advance -= self._k * getattr(po, "tail_spacing", 0.0)
         if po.ruby_text:  # a phonetic guide may be wider than the text under it
             return max(advance, self._k * po.width)
         if po is self._last_ink:
@@ -121,14 +123,17 @@ class LineVisualGeometry:
         if not full_text:
             return False
         rep = next((po for po in text_pts if po.type == PortionType.TEXT), text_pts[0])
-        box_w = max(20.0, self._k * max(self.line.width, 10.0) + 8.0)
+        # Qt leaves the letter spacing after the last letter as well (#1159).
+        tail = self._k * sum(getattr(po, "tail_spacing", 0.0) for po in text_pts)
+        box_w = max(20.0, self._k * max(self.line.width, 10.0) + 8.0) + tail
         tline = rtl_layout(full_text, rep, box_w)
         if tline is None:
             return False
         self.mode = "rtl"
         self.rtl_line = tline
         self.rtl_box_width = box_w
-        self.rtl_left = self._k * self.line.width - box_w
+        self._rtl_tail = tail
+        self.rtl_left = self._k * self.line.width - box_w + tail
         self.rtl_portions = text_pts
         char_pos = 0
         for po in text_pts:
@@ -142,7 +147,8 @@ class LineVisualGeometry:
     def _rtl_x(self, index: int) -> float:
         assert self.rtl_line is not None
         res = self.rtl_line.cursorToX(index)
-        return float(res[0] if isinstance(res, tuple) else res)
+        x = float(res[0] if isinstance(res, tuple) else res)
+        return min(x, self.rtl_box_width - self._rtl_tail) if self._rtl_tail else x
 
     def _build_justified(self, portions: list[Any]) -> bool:
         trimmed = trim_trailing_blanks(portions)
@@ -359,7 +365,8 @@ def layout_metrics_geometry(line: Any) -> LineVisualGeometry:
     from atboffice.modules.writer.layout.portions import measure_text_width
 
     def measure(po: Any, text: str) -> float:
-        return measure_text_width(
+        spacing = getattr(po, "letter_spacing", 0.0) * len(text)
+        return spacing + measure_text_width(
             text,
             po.font_size,
             po.font_family,

@@ -11,6 +11,8 @@ patches them back from the model so a moved or rewrapped picture keeps its marku
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -133,6 +135,56 @@ def vml_css_length_pt(raw: str) -> float | None:
         return None
 
 
+def vml_coordinate_pt(raw: str) -> float:
+    """One number of ``from``, ``to`` or ``points`` in points; a bare number is taken as it is."""
+    value = raw.strip().lower()
+    scale = 1.0
+    for unit, unit_scale in _UNIT_PT:
+        if value.endswith(unit):
+            value, scale = value[: -len(unit)], unit_scale
+            break
+    try:
+        number = float(value) * scale
+    except ValueError:
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
+def vml_polyline_points(raw: str | None) -> list[tuple[float, float]]:
+    """The corners in ``v:polyline/@points``; empty when there are fewer than two."""
+    numbers = [vml_coordinate_pt(p) for p in re.split(r"[\s,]+", (raw or "").strip()) if p]
+    points = list(zip(numbers[::2], numbers[1::2], strict=False))
+    return points if len(points) > 1 else []
+
+
+def vml_own_points(shape: Any) -> list[tuple[float, float]]:
+    """The corners a ``v:line`` or ``v:polyline`` places itself by, or none.
+
+    They are measured from the point its style puts it at, so they say where the shape is
+    as well as how large it is (#1156).
+    """
+    tag = str(shape.tag).rsplit("}", 1)[-1]
+    if tag == "polyline":
+        return vml_polyline_points(shape.get("points"))
+    if tag != "line" or not shape.get("to"):
+        return []
+    ends = []
+    for name in ("from", "to"):
+        x, _, y = (shape.get(name) or "0,0").strip().partition(",")
+        if not y:  # separated by a space
+            x, _, y = x.partition(" ")
+        ends.append((vml_coordinate_pt(x), vml_coordinate_pt(y)))
+    return ends
+
+
+def vml_points_origin(shape: Any) -> tuple[float, float]:
+    """The upper left corner of :func:`vml_own_points`, (0, 0) for any other shape."""
+    points = vml_own_points(shape)
+    if not points:
+        return 0.0, 0.0
+    return min(x for x, _ in points), min(y for _, y in points)
+
+
 def vml_rotation_deg(raw: str | None) -> float:
     """A VML ``rotation`` value in degrees (``fd`` suffix: 1/65536 degree)."""
     text = (raw or "").strip().lower()
@@ -208,6 +260,9 @@ def vml_float_properties(props: dict[str, Any], shape: Any) -> FloatProperties:
         align=v_align if v_align in VML_POS_V_ALIGN else None,
         offset=float(props.get("margin-top", props.get("top", 0.0))),
     )
+    own_x, own_y = vml_points_origin(shape)
+    pos_h.offset += own_x
+    pos_v.offset += own_y
     default_dist = WrapDist()
     dist = WrapDist(
         top=float(props.get("mso-wrap-distance-top", default_dist.top)),
