@@ -308,12 +308,14 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     cat_format = (
         f'<c:numFmt formatCode="{html.escape(own_format)}" sourceLinked="0"/>' if own_format else ""
     )
+    skip = (c.ax.get("c") or {}).get("tick_lbl_skip")
+    lbl_skip = f'<c:tickLblSkip val="{int(skip)}"/>' if skip else ""
     cat_ax = (
         f'<c:catAx><c:axId val="{ax1}"/><c:scaling><c:orientation val="{cat_orient}"/>'
         f'</c:scaling><c:delete val="{cat_del}"/><c:axPos val="b"/>'
         f'{axis_title_xml(c.ax.get("c"), vertical=is_bar)}{cat_format}<c:majorTickMark val="out"/>'
         f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
-        f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/></c:catAx>'
+        f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/>{lbl_skip}</c:catAx>'
     )
     is_xy = kind in ("scatter", "bubble")
     v_bounds = v_major = ""
@@ -1220,6 +1222,9 @@ def parse_chart_xml(
         orient = cat_ax_el.find("c:scaling/c:orientation", ns)
         if orient is not None and orient.get("val") == "maxMin":
             ax_styles.setdefault("c", {})["rev"] = True
+        skip = cat_ax_el.find("c:tickLblSkip", ns)
+        if skip is not None and (skip.get("val") or "").isdigit() and int(skip.get("val", "0")):
+            ax_styles.setdefault("c", {})["tick_lbl_skip"] = int(skip.get("val", "0"))
         cat_tx = cat_ax_el.find(".//c:txPr//a:defRPr/a:solidFill", ns)
         cat_spec = _color_of(cat_tx, ns, dml_theme) if cat_tx is not None else None
         if cat_spec is not None:

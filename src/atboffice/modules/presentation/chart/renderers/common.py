@@ -329,7 +329,12 @@ def draw_legend(
         )
         x0 = leg_rect.left() + pad
 
-        for name, col, *sym in items:
+        # Entries that do not fit are left out, as in Office: a chart can have hundreds.
+        painter.save()
+        painter.setClipRect(leg_rect, Qt.ClipOperation.IntersectClip)
+        for i, (name, col, *sym) in enumerate(items):
+            if i and cur_y + (sw_size + text_h) / 2.0 > leg_rect.bottom():
+                break
             _draw_swatch(painter, QRectF(x0, cur_y, sw_w, sw_size), col, sym)
 
             painter.setPen(QPen(text_color or QColor("#333333")))
@@ -342,6 +347,7 @@ def draw_legend(
             align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
             painter.drawText(text_rect, align, name)
             cur_y += row_h
+        painter.restore()
 
     elif legend_pos in ("b", "t"):
         line_h = sw_size + gap
