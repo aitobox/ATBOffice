@@ -42,6 +42,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
+from atboffice.modules.presentation.io.pptx_text_parser import _settle_bullet_color
 from atboffice.modules.presentation.io.source_cells import (
     frame_extensions,
     note_cell,
@@ -1567,6 +1568,8 @@ class PptxShapeParserMixin:
             for tc_elem in _get_children(tr_elem, "tc"):
                 tx_body = _get_child(tc_elem, "txBody")
                 cell_text = self._parse_text_body(tx_body) if tx_body is not None else TextBody()
+                for para in cell_text.paragraphs:
+                    _settle_bullet_color(para.props)
                 tc_pr = _get_child(tc_elem, "tcPr")
                 if _get_attr(tc_pr, "anchor") in ("ctr", "b"):
                     cell_text.anchor = _get_attr(tc_pr, "anchor")

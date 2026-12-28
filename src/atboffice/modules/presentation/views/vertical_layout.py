@@ -184,8 +184,9 @@ def layout_columns(
 ) -> list[_Column]:
     """Columns of ``text_body`` in reading order, for a box ``height`` points tall."""
     from atboffice.modules.presentation.views.text_editor import (
+        bullet_color,
         clamp_outline_level,
-        compute_paragraph_prefixes,
+        drawn_paragraph_prefixes,
     )
 
     is_ph = bool(getattr(text_body, "_is_placeholder", False))
@@ -195,7 +196,7 @@ def layout_columns(
     paragraphs = text_body.paragraphs or [Paragraph(level=0)]
     columns: list[_Column] = []
     after = 0.0
-    for para, (_kind, bullet) in zip(paragraphs, compute_paragraph_prefixes(paragraphs)):
+    for para, (_kind, bullet) in zip(paragraphs, drawn_paragraph_prefixes(paragraphs)):
         level = clamp_outline_level(para.level)
         base = 18.0 if level == 0 and not is_ph else BODY_SIZES[level]
         first_size = ((para.runs[0].size if para.runs else None) or base) * scale
@@ -214,7 +215,7 @@ def layout_columns(
             indent = _number(para.props.get("indent"))
             start = max(0.0, hang + (BODY_INDENT[level] if indent is None else indent))
             lead = _run_cells(
-                replace(para.runs[0], link=None),
+                replace(para.runs[0], link=None, color=bullet_color(para) or para.runs[0].color),
                 bullet,
                 first_size,
                 scale,

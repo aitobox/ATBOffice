@@ -13,7 +13,7 @@ from typing import Any
 
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
-from atboffice.modules.presentation.io.source_bullets import kept_bullet
+from atboffice.modules.presentation.io.source_bullets import keeps_text_color, kept_bullet
 from atboffice.modules.presentation.io.text_picture_fill import text_picture_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
@@ -207,6 +207,8 @@ def bullet_to_xml(
     if b_type == "none":
         return xml + "<a:buNone/>"
     b_src = bullet.src if isinstance(bullet, BulletInfo) else bullet.get("src")
+    if not b_clr and keeps_text_color(b_src, b_type, b_char):
+        xml += "<a:buClrTx/>"
     kept = kept_bullet(b_src, b_type, b_char)
     if b_type == "char" and kept is not None:
         font_xml, raw_char = kept

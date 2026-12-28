@@ -371,6 +371,24 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
     return results
 
 
+def drawn_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, str]]:
+    """``compute_paragraph_prefixes`` without those of empty paragraphs.
+
+    PowerPoint draws no bullet or number there (#1166); an empty paragraph still counts.
+    """
+    return [
+        found if any(run.text or run.field for run in para.runs) else ("none", "")
+        for para, found in zip(paragraphs, compute_paragraph_prefixes(paragraphs), strict=True)
+    ]
+
+
+def bullet_color(para: Paragraph) -> str | None:
+    """The colour a paragraph's bullet has of its own (``a:buClr``), or None."""
+    bullet = para.props.get("bu")
+    color = bullet.get("c") if isinstance(bullet, dict) else None
+    return str(color) if color else None
+
+
 STANDARD_FONT_SIZES = [
     8.0,
     9.0,
@@ -544,7 +562,7 @@ def measure_text_body_height(
     cursor.beginEditBlock()
 
     paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
-    prefixes = compute_paragraph_prefixes(paragraphs)
+    prefixes = drawn_paragraph_prefixes(paragraphs)
     bullets: dict[int, int] = {}
     for p_idx, para in enumerate(paragraphs):
         if p_idx > 0:
@@ -1156,7 +1174,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         cursor.beginEditBlock()
 
         paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
-        prefixes = compute_paragraph_prefixes(paragraphs)
+        prefixes = drawn_paragraph_prefixes(paragraphs)
         # One layer per distinct a:outerShdw: each holds the whole text laid out the same way,
         # with only that shadow's runs inked, and is painted offset (and blurred) under the text.
         shadow_layers: dict[Any, tuple[Any, QTextDocument, QTextCursor]] = {}
@@ -1361,7 +1379,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 display_text = evaluate_field_text(run, slide_index, presentation)
                 tag_text_effects(char_fmt, run.effects)
-                cursor.insertText(prefix + display_text, char_fmt)
+                own_color = bullet_color(para) if prefix else None
+                if own_color:
+                    prefix_fmt = QTextCharFormat(char_fmt)
+                    prefix_fmt.setForeground(color_resolver(own_color))
+                    cursor.insertText(prefix, prefix_fmt)
+                    cursor.insertText(display_text, char_fmt)
+                else:
+                    cursor.insertText(prefix + display_text, char_fmt)
                 run_key = _run_shadow_key(run) if getattr(run, "shadow", False) else None
                 for key, (fx, _ldoc, layer_cursor) in shadow_layers.items():
                     shd_fmt = QTextCharFormat(char_fmt)
@@ -2679,7 +2704,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     cf = it.fragment().charFormat() if not it.atEnd() else block.charFormat()
                     font = cf.font()
                     bu_clr = bf.property(PROP_BULLET_COLOR)
-                    color = resolve_color(str(bu_clr)) if bu_clr else cf.foreground().color()
+                    # The slide's own resolver knows its theme
+                    themed = getattr(self.shape_item, "_resolve_color", resolve_color)
+                    color = themed(str(bu_clr)) if bu_clr else cf.foreground().color()
                     painter.save()
                     painter.setFont(font)
                     painter.setPen(color)
