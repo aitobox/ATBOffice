@@ -31,47 +31,51 @@ def view(qtbot):
     return widget
 
 
-def _ink_rows(image: QImage) -> tuple[int, int]:
-    """First and last row with dark pixels, away from the borders and the caret."""
+def _ink_height(image: QImage) -> float:
+    """The mean row of the ink, away from the borders and the caret.
+
+    Every pixel counts by how dark it is: the strokes of small, scaled letters are pale,
+    and how pale depends on the font the machine has.
+    """
     # "HHH" is some 25 pixels wide; the caret comes after it.
-    ratio = image.devicePixelRatio()
-    columns = range(round(4 * ratio), round(14 * ratio))
-    rows = [
-        y
+    columns = range(4, 14)
+    ink = {
+        y: sum(255 - QColor(image.pixel(x, y)).lightness() for x in columns)
         for y in range(3, image.height() - 3)
-        if any(QColor(image.pixel(x, y)).lightness() < 110 for x in columns)
-    ]
-    return rows[0], rows[-1]
+    }
+    assert sum(ink.values()) > 0
+    return sum(y * dark for y, dark in ink.items()) / sum(ink.values())
 
 
-def _edit_shift(view, zoom: float) -> tuple[int, int]:
-    """How far the first and last row of ink move when the cell is edited."""
+def _edit_shift(view, zoom: float) -> float:
+    """How far down the text moves when the cell is edited."""
     grid, ctl = view.grid, view.editor_controller
     grid.set_zoom(zoom)
     grid.reveal(ROW, COL)
     view.selection.select_cell(ROW, COL)
     rect = grid.device_cell_rect(ROW, COL)
-    idle = _ink_rows(grid.viewport().grab(rect).toImage())
+    idle = _ink_height(grid.viewport().grab(rect).toImage())
     ctl.begin_edit(ROW, COL)
-    active = _ink_rows(grid.viewport().grab(rect).toImage())
+    active = _ink_height(grid.viewport().grab(rect).toImage())
     ctl.cancel()
-    return active[0] - idle[0], active[1] - idle[1]
+    return active - idle
 
 
+@pytest.mark.parametrize("family", ["Arial", "Carlito", "DejaVu Sans"])
 @pytest.mark.parametrize("zoom", [0.75, 1.0, 1.5, 2.0])
 @pytest.mark.parametrize("align", ["bottom", "center", "top", None])
-def test_text_does_not_jump(view, align, zoom):
+def test_text_does_not_jump(view, align, zoom, family):
     cell = view.model.get_cell(ROW, COL)
+    cell.font_family = family
     if align is not None:
         cell.align_v = align
-    first, last = _edit_shift(view, zoom)
+    shift = _edit_shift(view, zoom)
     if zoom == 1.0 and align != "top":
-        assert (first, last) == (0, 0)
-        return
-    # Zoomed glyphs are hinted differently, and text at the very top gives way to the
-    # border of the editor; the line they stand on is the same within a pixel.
-    assert abs(first) <= 2
-    assert abs(last) <= (1 if zoom >= 1 else 2)
+        assert shift == pytest.approx(0.0, abs=0.05)
+    else:
+        # Zoomed letters are hinted differently, and text at the very top gives way to
+        # the border of the editor.
+        assert abs(shift) <= (2.1 if align == "top" and zoom < 1 else 1.6)
 
 
 def test_first_line_of_wrapped_text_stays(view):

@@ -13,8 +13,16 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, Final
 
-from PySide6.QtCore import QMargins, QObject, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeyEvent, QPalette, QTextCursor
+from PySide6.QtCore import QMargins, QObject, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QFontMetricsF,
+    QKeyEvent,
+    QPalette,
+    QTextCursor,
+)
 from PySide6.QtWidgets import QFrame, QLabel, QListWidget, QPlainTextEdit, QWidget
 
 from atboffice.core.i18n import safe_tr
@@ -584,12 +592,12 @@ class EditorController(QObject):
         from a zoomed font; so the baselines are matched.
         """
         cell = self.model.get_cell(self.active_row, self.active_col) or CellData()
-        base = QFontMetrics(self._editor_base_font)
+        base = QFontMetricsF(self._editor_base_font)
         room = rect.height() / zoom
         height = base.height() + (len(lines) - 1) * base.lineSpacing()
         if cell.wrap_text:
             # The editor does not wrap; its first line stays where the grid has it.
-            box = QRect(0, 0, max(1, round(rect.width() / zoom) - 6), 100_000)
+            box = QRectF(0, 0, max(1.0, rect.width() / zoom - 6), 100_000)
             flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
             height = max(height, base.boundingRect(box, flags, "\n".join(lines)).height())
         align = cell.get_effective_align_v()
