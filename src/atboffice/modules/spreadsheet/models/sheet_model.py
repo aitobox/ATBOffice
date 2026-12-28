@@ -917,9 +917,14 @@ class SheetDataModel:
         style = self.row_styles.get(r)
         return style if style is not None else self.col_styles.get(c)
 
+    def _file_row_style(self, r: int) -> CellData | None:
+        """The format the opened file gives row ``r`` (``<row s customFormat>``)."""
+        xf = (self.extra.get("xlsx_row_xfs") or {}).get(r)
+        return (self.extra.get("xlsx_row_formats") or {}).get(xf)
+
     def new_cell(self, r: int, c: int) -> CellData:
         """An empty cell for (r, c) carrying its row or column style; not stored."""
-        style = self.style_template(r, c)
+        style = self.style_template(r, c) or self._file_row_style(r)
         if style is not None:
             return style.clone()
         return CellData(font_family=self.default_font_family, font_size=self.default_font_size)

@@ -64,6 +64,8 @@ _SHEET_ATTRS = (
     "edit_ranges",
     "change_base",
     "sparklines",
+    "row_fills",
+    "row_styles",
 )
 # Records of plain values, which a shallow copy keeps
 _OUTLINE_KEYS = ("outline_rows", "outline_cols", COL_WIDTH_TEXT)
@@ -74,7 +76,9 @@ _CELL_ATTRS = frozenset(
 )
 # Sheet-level settings that commands such as Page Setup or Freeze Panes change.
 _STATE_ATTRS = ("freeze_rows", "freeze_cols", "view_state", "pivot_reports")
-_STATE_EXTRA_KEYS = ("print_setup", *ROW_KEYS)
+# {row: index of its format in the opened file} (``<row s customFormat>``)
+_ROW_XFS = "xlsx_row_xfs"
+_STATE_EXTRA_KEYS = ("print_setup", _ROW_XFS, *ROW_KEYS)
 # Where array formulas stand and spill; they move and are restored with the cells.
 _ARRAY_KEYS = ("_spills", "_array_formulas", FILE_ARRAYS, DYNAMIC_ARRAYS)
 
@@ -511,6 +515,10 @@ def _shift_lines(sheet: Any, op: _Op) -> None:
         geo.custom_row_heights = _remap_dict(geo.custom_row_heights, op.mv)
         geo.hidden_rows = {y for x in geo.hidden_rows if (y := op.mv(x)) is not None}
         remap_rows(sheet, op.mv)
+        if _ROW_XFS in sheet.extra:
+            sheet.extra[_ROW_XFS] = _remap_dict(sheet.extra[_ROW_XFS], op.mv)
+        sheet.row_fills = _remap_dict(sheet.row_fills, op.mv)
+        sheet.row_styles = _remap_dict(sheet.row_styles, op.mv)
         key = "outline_rows"
     else:
         geo.custom_col_widths = _remap_dict(geo.custom_col_widths, op.mv)

@@ -1967,6 +1967,9 @@ def _parse_worksheet(
                     if 0 <= rs < num_styles:
                         row_style_idx = rs
                         sheet.extra.setdefault("xlsx_row_xfs", {})[curr_r] = rs
+                        row_formats = sheet.extra.setdefault("xlsx_row_formats", {})
+                        if rs not in row_formats:  # what new cells in the row start from
+                            row_formats[rs] = CellData(**_get_style_template_dict(rs))
                         row_has_decor = style_has_decor[rs]
                         rs_fill = style_deltas[rs].bg_color
                         if rs_fill:

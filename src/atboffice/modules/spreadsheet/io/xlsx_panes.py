@@ -116,9 +116,10 @@ def _split_pane(split: Mapping[str, Any], state: str | None) -> dict[str, str]:
 
 
 def _current_selection(vs: SheetViewState) -> dict[str, str]:
-    if vs.active_cell is None or vs.active_cell_rc() is None:
-        return {}
     ranges = " ".join(p for p in (vs.sqref or "").split() if parse_range(p) is not None)
+    if vs.active_cell is None or vs.active_cell_rc() is None:
+        # A file may name only the selected ranges; Excel then makes A1 active (#1183).
+        return {"sqref": ranges} if ranges else {}
     return {"activeCell": vs.active_cell, "sqref": ranges or vs.active_cell}
 
 

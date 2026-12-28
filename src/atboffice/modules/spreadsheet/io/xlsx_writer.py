@@ -1230,7 +1230,8 @@ def _serialize_sheet_data(
         for c, cell in c_list:
             c_ref = cell_name(r, c)
             s_idx = style_manager.get_style_index(cell, cell_xfs.get((r, c)))
-            s_attr = f' s="{s_idx}"' if s_idx != 0 else ""
+            # In a formatted row a cell without its own format says so.
+            s_attr = f' s="{s_idx}"' if s_idx != 0 or row_s else ""
 
             formula = cell.formula
             if formula and (fn_name := formula_missing_argument(formula)) is not None:
