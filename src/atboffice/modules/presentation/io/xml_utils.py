@@ -11,6 +11,7 @@ from typing import Any
 from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.drawing.picture_tile import tile_to_xml
 from atboffice.modules.presentation.io.group_space import written_box
+from atboffice.modules.presentation.io.source_shadow import kept_shadow_attrs
 from atboffice.modules.presentation.models.designs import (
     DesignTemplate,
     resolve_color,
@@ -439,6 +440,7 @@ def shadow_to_xml(
         )
         parts["glow"] = f'<a:glow rad="{rad_emu}">{g_clr}</a:glow>'
     if shadow:
+        kept_attrs = kept_shadow_attrs(shadow)
         dist_emu = pt_to_emu(shadow.dist, default=12700)
         blur_emu = pt_to_emu(shadow.blur, default=25400)
         dir_val = int(round((((shadow.angle % 360) + 360) % 360) * 60000))
@@ -451,12 +453,14 @@ def shadow_to_xml(
         if sx != 1.0 or sy != 1.0:
             scale = f' sx="{int(round(sx * 100000))}" sy="{int(round(sy * 100000))}"'
             algn = getattr(shadow, "algn", "b") or "b"
-        parts["outerShdw"] = (
-            f'<a:outerShdw blurRad="{blur_emu}" dist="{dist_emu}" '
-            f'dir="{dir_val}"{scale} algn="{algn}" rotWithShape="0">'
-            f"{clr_xml}"
-            "</a:outerShdw>"
+        attrs = (
+            f'blurRad="{blur_emu}" dist="{dist_emu}" '
+            f'dir="{dir_val}"{scale} algn="{algn}" rotWithShape="0"'
         )
+        if kept_attrs is not None:
+            attrs = " ".join(f'{name}="{escape_xml(v)}"' for name, v in kept_attrs.items())
+        head = f"a:outerShdw {attrs}" if attrs else "a:outerShdw"
+        parts["outerShdw"] = f"<{head}>{clr_xml}</a:outerShdw>"
     return merged_effects_xml(parts, kept)
 
 

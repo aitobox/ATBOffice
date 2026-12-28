@@ -56,6 +56,7 @@ from atboffice.modules.presentation.io.source_objects import (
     object_elements,
     vml_picture_rid,
 )
+from atboffice.modules.presentation.io.source_shadow import shadow_source
 from atboffice.modules.presentation.io.table_row_heights import (
     grow_frame_to_fit_rows,
     grow_rows_to_fit_text,
@@ -2227,7 +2228,7 @@ class PptxShapeParserMixin:
             clr = self._extract_color(outer_shdw) or "#000000"
         sx = safe_float(_get_attr(outer_shdw, "sx"), 100000.0) / 100000.0
         sy = safe_float(_get_attr(outer_shdw, "sy"), 100000.0) / 100000.0
-        return Shadow(
+        shadow = Shadow(
             blur=blur,
             dist=dist,
             alpha=alpha if clr else 0.28,
@@ -2237,6 +2238,8 @@ class PptxShapeParserMixin:
             sy=sy,
             algn=_get_attr(outer_shdw, "algn") or "b",
         )
+        shadow.src = shadow_source(outer_shdw.attrib, shadow)
+        return shadow
 
     def _parse_glow(
         self,

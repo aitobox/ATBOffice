@@ -169,7 +169,7 @@ def _run_shadow_key(run: Any) -> Any:
     fx = getattr(run, "shadow_fx", None)
     if fx is None:
         return None
-    return tuple(sorted((k, str(v)) for k, v in fx.to_dict().items()))
+    return tuple(sorted((k, str(v)) for k, v in fx.to_dict().items() if k != "src"))
 
 
 def _shadow_ink(fx: Any, color_resolver: Any) -> QColor:

@@ -219,6 +219,9 @@ class Shadow:
     sx: float = 1.0
     sy: float = 1.0
     algn: str = "b"
+    # The a:outerShdw attributes the shadow was read from ("attrs") and what they were read
+    # as ("read"), so that those nobody changed are saved as they were (#1170).
+    src: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -234,6 +237,8 @@ class Shadow:
             d["sy"] = self.sy
         if self.algn != "b":
             d["algn"] = self.algn
+        if self.src:
+            d["src"] = copy.deepcopy(self.src)
         return d
 
     @classmethod
@@ -249,6 +254,7 @@ class Shadow:
             sx=float(data.get("sx", 1.0)),
             sy=float(data.get("sy", 1.0)),
             algn=str(data.get("algn", "b")),
+            src=copy.deepcopy(data["src"]) if isinstance(data.get("src"), dict) else None,
         )
 
 
