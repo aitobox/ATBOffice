@@ -109,6 +109,13 @@ def test_the_axis_position_survives_a_save():
     assert "pos" not in parse_chart_xml(_xml(pos="b")).ax.get("v", {})
 
 
+def test_an_axis_crossing_at_the_last_category_stays_below():
+    crossing = b'<c:crossAx val="1"/><c:crosses val="max"/></c:valAx>'
+    xml = _xml(pos="t").replace(b'<c:crossAx val="1"/></c:valAx>', crossing)
+    assert crossing in xml
+    assert "pos" not in parse_chart_xml(xml).ax.get("v", {})
+
+
 def _labels(chart: ChartData) -> list[str]:
     series = chart.series[0]
     kinds = [(label_for(chart, series, i) or {}).get("kind") for i in range(2)]

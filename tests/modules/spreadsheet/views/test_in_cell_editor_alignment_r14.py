@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 
+from atboffice.modules.spreadsheet.models.conditional_format import CFRule, ConditionalFormat
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.modules.spreadsheet.view import SpreadsheetView
 
@@ -116,6 +117,27 @@ def test_cell_colours_show_while_editing(view):
     ctl.begin_edit(ROW + 1, COL)
     image = ctl.in_cell_editor.grab().toImage()
     assert QColor(image.pixel(image.width() - 6, 6)).name() != "#ffcc00"
+
+
+def test_white_text_on_the_fill_of_a_rule_stays_readable(view):
+    cell = view.model.get_cell(ROW, COL)
+    cell.fg_color = "#FFFFFF"
+
+    def colors() -> set[str]:
+        view.editor_controller.begin_edit(ROW, COL)
+        image = view.editor_controller.in_cell_editor.viewport().grab().toImage()
+        view.editor_controller.cancel()
+        return {
+            QColor(image.pixel(x, y)).name()
+            for x in range(image.width())
+            for y in range(image.height())
+        }
+
+    assert len(colors()) > 1
+    rule = CFRule(type="expression", formula=["TRUE"], bg_color="#1F4E78")
+    box = (ROW, COL, ROW, COL)
+    view.model.add_conditional_format(ConditionalFormat("B4", [box], [rule]))
+    assert {"#1f4e78", "#ffffff"} <= colors()
 
 
 def test_assist_and_f4_work_in_a_tall_row(view):

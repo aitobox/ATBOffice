@@ -1507,7 +1507,10 @@ def _read_tick_marks(
         pos = pos_el.get("val", "l") if pos_el is not None else "l"
         key = "c" if tag != "valAx" or (xy and pos in ("b", "t")) else "v"
         hidden = ax_el.find("c:delete", ns)
-        if key == "v" and key not in seen and pos == "t":
+        crosses = ax_el.find("c:crosses", ns)
+        # Crossing at the last of reversed categories puts it at the bottom again.
+        at_end = crosses is not None and crosses.get("val") == "max"
+        if key == "v" and key not in seen and pos == "t" and not at_end:
             ax_styles.setdefault(key, {})["pos"] = pos  # above the bars, not below them
         # The first axis of each kind is the primary one; a secondary one is often hidden.
         if key not in seen and hidden is not None and hidden.get("val", "1") in ("1", "true"):

@@ -127,6 +127,11 @@ def test_no_crop(qapp, rect):
     assert "srcRect" not in _blip_fill(write_xlsx(wb, None, None))
 
 
+def test_a_crop_in_percent(qapp):
+    _wb, obj = _edited(_file('<a:srcRect l="10%" t="20.5%"/>'))
+    assert obj.image_adjust["crop"] == pytest.approx((0.1, 0.205, 0.0, 0.0))
+
+
 def test_only_the_part_that_is_left_is_painted(qapp):
     red, green, blue, yellow = QUARTERS
     assert _colors(_picture()) == [red, green, blue, yellow]

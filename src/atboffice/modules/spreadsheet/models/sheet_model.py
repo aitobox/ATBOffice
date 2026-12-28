@@ -922,6 +922,13 @@ class SheetDataModel:
         xf = (self.extra.get("xlsx_row_xfs") or {}).get(r)
         return (self.extra.get("xlsx_row_formats") or {}).get(xf)
 
+    def reset_cell(self, r: int, c: int) -> None:
+        """Empty cell (r, c) and take its format away, also that of a formatted row."""
+        self.cells.pop((r, c), None)
+        if self._file_row_style(r) is not None:
+            plain = CellData(font_family=self.default_font_family, font_size=self.default_font_size)
+            self.cells[(r, c)] = plain
+
     def new_cell(self, r: int, c: int) -> CellData:
         """An empty cell for (r, c) carrying its row or column style; not stored."""
         style = self.style_template(r, c) or self._file_row_style(r)

@@ -10,7 +10,6 @@ handled by the caller in ``xlsx_reader``.
 
 from __future__ import annotations
 
-import logging
 import zipfile
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from typing import Any
 
 from atboffice.drawing.dml import (
     DmlFill,
+    _pct,
     child,
     children,
     first_color,
@@ -35,8 +35,6 @@ from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
 from atboffice.modules.spreadsheet.models.shape_text import make_text_runs
 from atboffice.vfs import etree as ET
 from atboffice.vfs.strict_ooxml import part_to_transitional
-
-logger = logging.getLogger(__name__)
 
 EMU_PER_PX = 9525
 EMU_PER_PT = 12700
@@ -294,11 +292,7 @@ def _source_crop(blip_fill: ET.Element | None) -> tuple[float, float, float, flo
     rect = child(blip_fill, "srcRect")
     if rect is None:
         return None
-    try:
-        left, top, right, bottom = (int(rect.get(k) or 0) / 100000.0 for k in ("l", "t", "r", "b"))
-    except ValueError:
-        logger.debug("Ignoring a malformed picture crop", exc_info=True)
-        return None
+    left, top, right, bottom = (_pct(rect, side) for side in ("l", "t", "r", "b"))
     if not any((left, top, right, bottom)) or left + right >= 1.0 or top + bottom >= 1.0:
         return None  # nothing is cut, or nothing would be left
     return left, top, right, bottom

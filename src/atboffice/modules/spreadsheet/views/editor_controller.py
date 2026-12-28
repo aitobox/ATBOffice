@@ -523,7 +523,18 @@ class EditorController(QObject):
             else:
                 align = Qt.AlignmentFlag.AlignLeft
         self.in_cell_editor.setAlignment(align)
-        self.in_cell_editor.set_colors(source.bg_color, source.fg_color)
+        self.in_cell_editor.set_colors(*self._cell_colors(source))
+
+    def _cell_colors(self, cell: CellData) -> tuple[str | None, str | None]:
+        """Fill and text colour the grid shows, those of rules and table styles included."""
+        r, c = self.active_row, self.active_col
+        overlay = getattr(self.viewport, "_cell_format_overlay", None)
+        shown = overlay(r, c, self.model.get_cell(r, c)) if overlay is not None else None
+        fill = (shown.bg_color if shown else None) or cell.bg_color
+        text = (shown.fg_color if shown else None) or cell.fg_color
+        if not fill and text and QColor(text).lightness() > 170:
+            return None, None  # made for a pattern or gradient, unreadable on plain paper
+        return fill, text
 
     def reposition_editor(self) -> None:
         """Position and size in-cell editor over active cell in viewport coordinates.

@@ -95,6 +95,18 @@ def test_a_cell_keeps_its_own_format_in_a_formatted_row():
     assert again.get_cell(1, 2).font_size == 4
 
 
+def test_a_cleared_cell_has_no_format_left():
+    wb = read_xlsx(_styled_row_file())
+    sheet = wb.sheets[0]
+    sheet.reset_cell(1, 0)
+    sheet.set_cell_value(1, 0, 5)
+    assert not sheet.get_cell(1, 0).bold
+    assert sheet.get_cell(1, 0).bg_color is None
+    sheet.set_cell_value(4, 4, 1)
+    sheet.reset_cell(4, 4)
+    assert (4, 4) not in sheet.cells
+
+
 def test_a_column_format_set_later_wins_where_no_row_was_formatted_here():
     wb = read_xlsx(_styled_row_file())
     sheet = wb.sheets[0]

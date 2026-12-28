@@ -140,7 +140,7 @@ class LedgerCommands:
 
         def mutate() -> None:
             for key in self._cells_in(rect):
-                self.sheet.cells.pop(key, None)
+                self.sheet.reset_cell(*key)
             for key in [k for k in self.sheet.comments if self._inside(k, rect)]:
                 self.sheet.comments.pop(key, None)
             self._drop_links_and_merges(rect)
