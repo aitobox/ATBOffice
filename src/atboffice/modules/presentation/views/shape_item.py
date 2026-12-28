@@ -57,8 +57,10 @@ from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
+    is_wireframe,
     lit_front_color,
     paint_extrusion_walls,
+    paint_wireframe,
     scene3d_transform,
 )
 from atboffice.drawing.scene3d_bevel import paint_bevel
@@ -927,6 +929,8 @@ class ShapeGraphicsItem(QGraphicsObject):
         fill_obj: Any,
     ) -> None:
         """Render shaded 3D extruded side walls behind ``path``."""
+        if is_wireframe(scene3d):
+            return  # only edges, which ``_paint_soft_body`` draws
         ext_clr = scene3d.get("extrusion_color")
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
@@ -975,6 +979,12 @@ class ShapeGraphicsItem(QGraphicsObject):
         """Fill and stroke ``path``, faded towards its edges when ``shape`` has a soft edge."""
         radius = soft_edge_of(shape.effects)
         is_open = shape.is_connector or shape.geom in OPEN_GEOMETRIES
+        scene3d = getattr(shape, "scene3d", None)
+        if scene3d and is_wireframe(scene3d) and not is_open:
+            pen = self._wireframe_pen(scene3d, fill_obj, line_pen)
+            if pen is not None:
+                paint_wireframe(painter, path, scene3d, pen)
+            return
         # A line would vanish, and a solid's sides lie outside its outline.
         if radius is None or is_open or getattr(shape, "scene3d", None):
             self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen, shape)
@@ -989,6 +999,15 @@ class ShapeGraphicsItem(QGraphicsObject):
             lambda canvas: self._paint_fill_and_line(canvas, path, w, h, fill_obj, line_pen, shape),
             width,
         )
+
+    def _wireframe_pen(self, scene3d: dict[str, Any], fill_obj: Any, line_pen: QPen) -> QPen | None:
+        """The line of a wireframe's edges; without one, a thin line in the solid's colour."""
+        if line_pen.style() != Qt.PenStyle.NoPen:
+            return line_pen
+        color = scene3d.get("extrusion_color")
+        if not color and getattr(fill_obj, "type", "none") == "solid":
+            color = fill_obj.color
+        return QPen(self._resolve_color(str(color)), 1.0) if color else None
 
     def _paint_bevel(
         self, painter: QPainter, path: QPainterPath, fill_obj: Any, line_pen: QPen, shape: Shape

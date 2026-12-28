@@ -16,6 +16,7 @@ from typing import Any
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
+from atboffice.drawing.scene3d import is_wireframe
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.group_space import Stretch, note_file_box, place_member
@@ -2312,7 +2313,9 @@ class PptxShapeParserMixin:
         bevel_t: dict[str, Any] | None = None
         contour_w = 0.0
         contour_color: str | None = None
+        material: str | None = None
         if sp3d_el is not None:
+            material = _get_attr(sp3d_el, "prstMaterial")
             contour_w = emu_to_pt(_get_attr(sp3d_el, "contourW"), default=0.0)
             contour_color, _ = self._extract_color_detail(
                 _get_child(sp3d_el, "contourClr"),
@@ -2347,6 +2350,7 @@ class PptxShapeParserMixin:
             and abs(rev) < 1e-3
             and camera == "orthographicFront"
             and bevel_t is None
+            and not is_wireframe({"material": material})
         ):
             return None
 
@@ -2360,6 +2364,8 @@ class PptxShapeParserMixin:
             "extrusion_h": extrusion_h,
             "z": z_pt,
         }
+        if material:
+            out["material"] = material
         if extrusion_color:
             out["extrusion_color"] = extrusion_color
         if contour_w > 0.0 and contour_color:
