@@ -27,6 +27,7 @@ from typing import Any
 
 import lxml.etree as LET
 
+from scripts.office_diff.asset_links import to_docs_cdn_url
 from scripts.office_diff.office_craft_diff import (
     ATB_PY,
     BASE_PY,
@@ -1263,6 +1264,7 @@ def run_paired_scenarios(
             "topic": sc["topic"],
             "title": sc["title"],
             "fixture": str(fixture),
+            "fixture_cdn_url": to_docs_cdn_url(fixture),
             "status": "FAIL",
             "gui_checks": [],
             "atb_edit": {},

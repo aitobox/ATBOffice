@@ -10,6 +10,7 @@ import datetime
 from pathlib import Path
 from typing import Any
 
+from .asset_links import format_doc_markdown_link
 from .models import DiffResult
 
 
@@ -66,6 +67,21 @@ def evaluate_strict_gate(
     }
 
 
+def _doc_ref_markdown(item: DiffResult) -> str:
+    """Format a DiffResult document citation using CDN URL when under ``tests/docs/``."""
+    raw = getattr(item, "source_path", None)
+    if raw:
+        return format_doc_markdown_link(raw, label=item.file)
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    for candidate in (
+        repo_root / "tests" / "docs" / item.app / item.file,
+        repo_root / "tests" / "docs" / "full_corpus" / item.app / item.file,
+    ):
+        if candidate.is_file():
+            return format_doc_markdown_link(candidate, label=item.file)
+    return f"`{item.file}`"
+
+
 def generate_task_card(
     task_num: int,
     item: DiffResult,
@@ -118,7 +134,7 @@ def generate_task_card(
     diff_display = item.diff_path or "N/A"
 
     card += f"""- **Scope & Specification**:
-  - Sample document: `{doc_file}`
+  - Sample document: {_doc_ref_markdown(item)}
   - Observed Divergence: {notes}
   - Visual Diff: `{diff_display}`
   - Baseline size: {item.orig_size}, Candidate size: {item.target_size}
@@ -222,7 +238,7 @@ def generate_report(
             f"{r.category}` · `REFERENCE_LIMITATION" if r.reference_limitation else r.category
         )
         lines.append(
-            f"| {r.app} | `{r.file}` | `{category}` | **{fg_text}** | {rec_text} | {prec_text} | {hist_text} | {pix_text} | {r.mae:.1f} | {orig_s} | {target_s} | {diff_text} |"
+            f"| {r.app} | {_doc_ref_markdown(r)} | `{category}` | **{fg_text}** | {rec_text} | {prec_text} | {hist_text} | {pix_text} | {r.mae:.1f} | {orig_s} | {target_s} | {diff_text} |"
         )
 
     lines.extend(

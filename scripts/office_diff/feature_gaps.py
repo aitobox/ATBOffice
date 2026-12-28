@@ -16,6 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from scripts.office_diff.asset_links import to_docs_cdn_url
 from scripts.office_diff.office_craft_diff import get_app_profile
 
 CORPUS_FEATURE_PROBES: dict[str, list[dict[str, Any]]] = {
@@ -163,6 +164,9 @@ def scan_corpus_features(app: str, corpus_dir: Path, *, limit: int = 0) -> dict[
                 "file_count": cnt,
                 "pct": pct,
                 "sample_files": samples[pid],
+                "sample_cdn_urls": [
+                    u for f in samples[pid] if (u := to_docs_cdn_url(corpus_dir / f))
+                ],
             }
         )
     features.sort(key=lambda f: (-f["file_count"], f["id"]))
@@ -233,6 +237,7 @@ def rank_feature_gaps(
                 "corpus_files": cnt,
                 "corpus_pct": pct,
                 "sample_files": feat.get("sample_files", []),
+                "sample_cdn_urls": feat.get("sample_cdn_urls", []),
                 "recommended_action": (
                     f"Add focus:{feat['id']} paired scenario to "
                     f"scripts/office_diff/scenarios/{profile.key}.json"

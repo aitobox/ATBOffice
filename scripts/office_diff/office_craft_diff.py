@@ -43,6 +43,7 @@ if str(SRC_ROOT) not in sys.path:
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.office_diff.asset_links import to_docs_cdn_url
 from scripts.office_diff.freshness import (  # noqa: E402
     code_fingerprint,
     is_fresh,
@@ -50,10 +51,40 @@ from scripts.office_diff.freshness import (  # noqa: E402
     write_stamp,
 )
 
-DEFAULT_CRAFT_CLI = Path(r"d:\backup\program\craft-anything\craft-anything-cli.exe")
-DEFAULT_OFFICE_DIR = Path(r"d:\backup\program\office2010\Office14")
-BASE_PY = Path(r"C:\Users\Administrator\Anaconda3\python.exe")
-ATB_PY = Path(r"C:\Users\Administrator\Anaconda3\envs\ATBOffice\python.exe")
+
+def _detect_base_python() -> Path:
+    env = os.environ.get("BASE_PY")
+    if env:
+        return Path(env)
+    exe = Path(sys.executable)
+    if exe.parent.parent.name.lower() == "envs":
+        cand = exe.parent.parent.parent / ("python.exe" if os.name == "nt" else "python")
+        if cand.is_file():
+            return cand
+    found = shutil.which("python")
+    return Path(found) if found else exe
+
+
+def _detect_office_dir() -> Path:
+    env = os.environ.get("OFFICE_DIR")
+    if env:
+        return Path(env)
+    candidates = (
+        Path(r"C:\Program Files (x86)\Microsoft Office\Office14"),
+        Path(r"C:\Program Files\Microsoft Office\Office14"),
+    )
+    for cand in candidates:
+        if cand.is_dir():
+            return cand
+    return candidates[0]
+
+
+DEFAULT_CRAFT_CLI = Path(
+    os.environ.get("CRAFT_CLI") or shutil.which("craft-anything-cli") or "craft-anything-cli.exe"
+)
+DEFAULT_OFFICE_DIR = _detect_office_dir()
+BASE_PY = _detect_base_python()
+ATB_PY = Path(os.environ.get("ATB_PY") or sys.executable)
 PRIOR_DIFF_MD = REPO_ROOT / "docs" / "clone" / "2026-12-15-msoffice2010-clone.md"
 
 #: Name of the file that says which code made a directory's results.
@@ -552,6 +583,8 @@ def compute_shippability_verdict(
     tier2_broken_count: int,
     reopen_repair_or_fail_count: int,
     critical_drop_file_count: int = 0,
+    crud_step_fail_count: int = 0,
+    edit_mode_distortion_count: int = 0,
 ) -> tuple[str, list[str]]:
     """Compute strict shippability verdict across all parity gates."""
     profile = get_app_profile(app)
@@ -568,6 +601,10 @@ def compute_shippability_verdict(
         )
     if critical_drop_file_count > 0:
         reasons.append(f"{critical_drop_file_count} Tier-1 file(s) dropped critical OOXML parts")
+    if crud_step_fail_count > 0:
+        reasons.append(f"{crud_step_fail_count} interactive CRUD step failure(s)")
+    if edit_mode_distortion_count > 0:
+        reasons.append(f"{edit_mode_distortion_count} edit-mode distortion(s)")
     verdict = "NOT SHIPPABLE" if reasons else "SHIPPABLE"
     return verdict, reasons
 
@@ -2138,6 +2175,7 @@ def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
             records_by_file[fname] = {
                 "file": fname,
                 "path": str(src),
+                "cdn_url": to_docs_cdn_url(src),
                 "category": entry["category"],
                 "prior_issue": entry["prior_issue"],
                 "atb_status": "captured",
@@ -2179,6 +2217,7 @@ def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
         return {
             "file": fname,
             "path": str(src),
+            "cdn_url": to_docs_cdn_url(src),
             "category": entry["category"],
             "prior_issue": entry["prior_issue"],
             "atb_status": captured,
@@ -2309,6 +2348,7 @@ out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding=
             "file": entry["file"],
             "category": entry["category"],
             "source": str(src),
+            "source_cdn_url": to_docs_cdn_url(src),
             "saved_path": str(dst),
         }
         try:
@@ -2383,6 +2423,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     visual = _load(work_root / "tier2_visual_results.json") or []
     reopen = _load(work_root / "tier2_edit_reopen.json") or []
     paired = _load(work_root / "paired_actions" / "paired_actions_summary.json")
+    crud = _load(work_root / "interactive_crud" / "interactive_crud_summary.json")
     gaps = _load(work_root / "feature_gaps_summary.json")
 
     app_ui = (ui_score.get("apps") or {}).get(profile.key) or {}
@@ -2391,7 +2432,13 @@ def cmd_report(args: argparse.Namespace) -> int:
     reopen_bad = sum(1 for r in reopen if r.get("reopen_status") not in ("clean_open", None))
     paired_reopen_bad = paired_reopen_failures(paired)
     reopen_bad += len(paired_reopen_bad)
+    crud_reopen_bad = int(crud.get("reopen_failures", 0)) if crud else 0
+    reopen_bad += crud_reopen_bad
     crit_drops = int(corpus.get("critical_drop_files", 0))
+    crud_crit_drops = int(crud.get("critical_drops", 0)) if crud else 0
+    crit_drops += crud_crit_drops
+    crud_step_fails = int(crud.get("step_failures", 0)) if crud else 0
+    crud_distortions = int(crud.get("edit_mode_distortions", 0)) if crud else 0
     verdict, reasons = compute_shippability_verdict(
         profile.key,
         ui_p0_blockers=ui_p0,
@@ -2399,6 +2446,8 @@ def cmd_report(args: argparse.Namespace) -> int:
         tier2_broken_count=args.broken_count,
         reopen_repair_or_fail_count=reopen_bad,
         critical_drop_file_count=crit_drops,
+        crud_step_fail_count=crud_step_fails,
+        edit_mode_distortion_count=crud_distortions,
     )
 
     summary = {
@@ -2430,6 +2479,18 @@ def cmd_report(args: argparse.Namespace) -> int:
         }
         if paired
         else {},
+        "interactive_crud": {
+            "status": crud.get("status", "EXECUTED"),
+            "total": crud.get("total", 0),
+            "passed": crud.get("passed", 0),
+            "failed": crud.get("failed", 0),
+            "step_failures": crud_step_fails,
+            "edit_mode_distortions": crud_distortions,
+            "reopen_failures": crud_reopen_bad,
+            "critical_drops": crud_crit_drops,
+        }
+        if crud
+        else {"status": "SKIPPED"},
         "feature_gaps_ui_counts": gaps.get("ui_gap_counts", {}) if gaps else {},
         "output_paths": {
             "diff_md": str(paths["diff_md"]),
@@ -2489,6 +2550,69 @@ def cmd_paired_actions(args: argparse.Namespace) -> int:
     )
     print(
         f"[paired-actions:{profile.key}] {summary['passed']}/{summary['total']} passed "
+        f"(skip_ms_live={args.skip_ms_live})"
+    )
+    return 0
+
+
+def cmd_interactive_crud(args: argparse.Namespace) -> int:
+    from scripts.office_diff.interactive_crud import (
+        discover_crud_scenario,
+        load_crud_scenarios,
+        run_interactive_crud,
+    )
+
+    profile = get_app_profile(args.app)
+    paths = _resolve_paths(args, profile)
+
+    scenarios: list[dict[str, Any]]
+    if args.file:
+        fixture = Path(args.file)
+        if not fixture.is_absolute():
+            fixture = REPO_ROOT / fixture
+        scenarios = [discover_crud_scenario(profile.key, fixture, max_elements=args.max_elements)]
+    elif args.probe_limit and args.probe_limit > 0:
+        corpus_dir = paths["corpus_dir"]
+        cands = sorted(
+            p
+            for p in corpus_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in profile.ooxml_extensions
+        )[: args.probe_limit]
+        scenarios = [
+            discover_crud_scenario(profile.key, p, max_elements=args.max_elements) for p in cands
+        ]
+    else:
+        scenarios = load_crud_scenarios(profile.key, tier=args.tier, scenario_id=args.scenario)
+
+    if args.export_scenario:
+        out_sc = Path(args.export_scenario)
+        out_sc.parent.mkdir(parents=True, exist_ok=True)
+        out_sc.write_text(json.dumps(scenarios, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"[interactive-crud:{profile.key}] Exported {len(scenarios)} scenario(s) -> {out_sc}")
+
+    if not scenarios:
+        print(
+            f"[interactive-crud:{profile.key}] No matching scenarios "
+            f"(tier={args.tier!r}, scenario={args.scenario!r})"
+        )
+        return 1
+
+    summary = run_interactive_crud(
+        profile.key,
+        scenarios,
+        work_root=paths["work_root"],
+        office_exe=paths["office_exe"],
+        craft_cli=paths["craft_cli"],
+        project_cany=paths["cany_path"],
+        skip_ms_live=args.skip_ms_live,
+        visible=args.visible,
+        edit_mode_min_ssim=args.edit_mode_min_ssim,
+        edit_mode_min_layout=args.edit_mode_min_layout,
+    )
+    print(
+        f"[interactive-crud:{profile.key}] {summary['passed']}/{summary['total']} passed, "
+        f"step_failures={summary['step_failures']}, "
+        f"edit_mode_distortions={summary['edit_mode_distortions']} "
         f"(skip_ms_live={args.skip_ms_live})"
     )
     return 0
@@ -2666,6 +2790,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_pa.add_argument("--scenario", default="", help="Run a single scenario ID")
     p_pa.add_argument("--skip-ms-live", action="store_true")
     p_pa.set_defaults(func=cmd_paired_actions)
+
+    p_ic = sub.add_parser("interactive-crud")
+    p_ic.add_argument("--tier", default="core", help="Scenario tier: all, core, or focus:<topic>")
+    p_ic.add_argument("--scenario", default="", help="Run a single CRUD scenario ID")
+    p_ic.add_argument("--file", default="", help="Auto-probe a single fixture file")
+    p_ic.add_argument("--probe-limit", type=int, default=0, help="Auto-probe first N corpus files")
+    p_ic.add_argument(
+        "--max-elements", type=int, default=2, help="Max discovered elements per file"
+    )
+    p_ic.add_argument("--export-scenario", default="", help="Save generated scenario JSON to path")
+    p_ic.add_argument(
+        "--visible", action="store_true", help="Show real Qt window instead of offscreen"
+    )
+    p_ic.add_argument("--skip-ms-live", action="store_true")
+    p_ic.add_argument("--edit-mode-min-ssim", type=float, default=0.90)
+    p_ic.add_argument("--edit-mode-min-layout", type=float, default=0.92)
+    p_ic.set_defaults(func=cmd_interactive_crud)
 
     p_fg = sub.add_parser("feature-gaps")
     p_fg.add_argument("--limit", type=int, default=0)

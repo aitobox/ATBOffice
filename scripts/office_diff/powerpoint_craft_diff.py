@@ -40,11 +40,19 @@ if str(SRC_ROOT) not in sys.path:
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-CRAFT_CLI = Path(r"d:\backup\program\craft-anything\craft-anything-cli.exe")
-POWERPNT_EXE = Path(r"d:\backup\program\office2010\Office14\POWERPNT.EXE")
-LECTERN_EXE = Path(r"C:\Users\Administrator\Anaconda3\envs\ATBOffice\Scripts\atboffice-lectern.exe")
-BASE_PY = Path(r"C:\Users\Administrator\Anaconda3\python.exe")
-ATB_PY = Path(r"C:\Users\Administrator\Anaconda3\envs\ATBOffice\python.exe")
+from scripts.office_diff.office_craft_diff import (
+    ATB_PY,
+    BASE_PY,
+    DEFAULT_OFFICE_DIR,
+)
+from scripts.office_diff.office_craft_diff import DEFAULT_CRAFT_CLI as CRAFT_CLI
+
+POWERPNT_EXE = DEFAULT_OFFICE_DIR / "POWERPNT.EXE"
+LECTERN_EXE = Path(
+    os.environ.get("LECTERN_EXE")
+    or shutil.which("atboffice-lectern")
+    or str(Path(ATB_PY).parent / "Scripts" / "atboffice-lectern.exe")
+)
 
 CORPUS_DIR = REPO_ROOT / "tests" / "docs" / "full_corpus" / "powerpoint"
 WORK_ROOT = REPO_ROOT / "screenshots" / "powerpoint_craft_diff"

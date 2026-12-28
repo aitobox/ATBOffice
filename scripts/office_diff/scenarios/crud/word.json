@@ -1,0 +1,103 @@
+[
+  {
+    "id": "wd-crud-01-paragraph-and-format",
+    "tier": "core",
+    "topic": "paragraph_crud",
+    "title": "Click paragraph, append text, format bold, insert paragraph, delete chars, undo/redo",
+    "fixture": "tests/docs/full_corpus/word/libreoffice__00829d3e2d6e__tdf67207.docx",
+    "steps": [
+      {
+        "step_id": "click-edit-para",
+        "op": "click_edit_paragraph",
+        "locator": {"paragraph_text_contains": "Test database connection"}
+      },
+      {
+        "step_id": "update-para-text",
+        "op": "update_text",
+        "locator": {"paragraph_text_contains": "Test database connection"},
+        "text": " [CRUD]"
+      },
+      {
+        "step_id": "format-para-bold",
+        "op": "format_text",
+        "locator": {"paragraph_text_contains": "Test database connection"},
+        "format": "bold"
+      },
+      {
+        "step_id": "insert-new-para",
+        "op": "insert_paragraph",
+        "locator": {"paragraph_index": -1},
+        "text": "ATBOffice CRUD inserted paragraph."
+      },
+      {
+        "step_id": "delete-trailing-chars",
+        "op": "delete_text",
+        "locator": {"paragraph_index": -1},
+        "chars": 5
+      },
+      {
+        "step_id": "undo-delete",
+        "op": "undo"
+      },
+      {
+        "step_id": "redo-delete",
+        "op": "redo"
+      }
+    ]
+  },
+  {
+    "id": "wd-crud-02-table-row-crud",
+    "tier": "core",
+    "topic": "table_crud",
+    "title": "Click table cell, update text, insert row, delete row, undo",
+    "fixture": "tests/docs/full_corpus/word/libreoffice__012c007db2fb__frame_size_export.docx",
+    "steps": [
+      {
+        "step_id": "click-edit-cell",
+        "op": "click_edit_table_cell",
+        "locator": {"table_index": 0, "row": 0, "col": 0}
+      },
+      {
+        "step_id": "insert-table-row",
+        "op": "table_insert_row",
+        "locator": {"table_index": 0, "row": 0, "col": 0}
+      },
+      {
+        "step_id": "delete-table-row",
+        "op": "table_delete_row",
+        "locator": {"table_index": 0, "row": 0, "col": 0}
+      },
+      {
+        "step_id": "undo-table-delete",
+        "op": "undo"
+      }
+    ]
+  },
+  {
+    "id": "wd-crud-03-textbox-and-comment",
+    "tier": "core",
+    "topic": "textbox_comment",
+    "title": "Enter edit mode on floating DrawingML textbox and add comment, undo/redo",
+    "fixture": "tests/docs/full_corpus/word/libreoffice__19de4a5528b1__dml-textframe-vertadjust.docx",
+    "steps": [
+      {
+        "step_id": "click-edit-textbox",
+        "op": "click_edit_textbox"
+      },
+      {
+        "step_id": "add-comment",
+        "op": "add_comment",
+        "locator": {"paragraph_index": 0},
+        "text": "CRUD textbox comment"
+      },
+      {
+        "step_id": "undo-comment",
+        "op": "undo"
+      },
+      {
+        "step_id": "redo-comment",
+        "op": "redo"
+      }
+    ]
+  }
+]

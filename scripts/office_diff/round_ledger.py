@@ -123,24 +123,26 @@ def compute_round_delta(
     bundle_diff: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute metric deltas across all 4 pillars between Round N and Round N-1."""
-    cur_metrics = {
-        "ui_score_pct": round(_metric(current_summary, "ui_parity", "score_pct"), 2),
-        "ui_p0_blockers": len((current_summary.get("ui_parity") or {}).get("p0_blockers") or []),
-        "critical_drop_files": int(_metric(current_summary, "corpus", "critical_drop_files")),
-        "tier2_broken": int(_metric(current_summary, "tier2_broken_count")),
-        "paired_passed": int(_metric(current_summary, "paired_actions", "passed")),
-        "paired_total": int(_metric(current_summary, "paired_actions", "total")),
-    }
+
+    def _extract(summary: dict[str, Any]) -> dict[str, float | int]:
+        return {
+            "ui_score_pct": round(_metric(summary, "ui_parity", "score_pct"), 2),
+            "ui_p0_blockers": len((summary.get("ui_parity") or {}).get("p0_blockers") or []),
+            "critical_drop_files": int(_metric(summary, "corpus", "critical_drop_files")),
+            "tier2_broken": int(_metric(summary, "tier2_broken_count")),
+            "paired_passed": int(_metric(summary, "paired_actions", "passed")),
+            "paired_total": int(_metric(summary, "paired_actions", "total")),
+            "crud_passed": int(_metric(summary, "interactive_crud", "passed")),
+            "crud_total": int(_metric(summary, "interactive_crud", "total")),
+            "edit_mode_distortions": int(
+                _metric(summary, "interactive_crud", "edit_mode_distortions")
+            ),
+        }
+
+    cur_metrics = _extract(current_summary)
     deltas: dict[str, dict[str, Any]] = {}
     if prev_summary:
-        prev_metrics = {
-            "ui_score_pct": round(_metric(prev_summary, "ui_parity", "score_pct"), 2),
-            "ui_p0_blockers": len((prev_summary.get("ui_parity") or {}).get("p0_blockers") or []),
-            "critical_drop_files": int(_metric(prev_summary, "corpus", "critical_drop_files")),
-            "tier2_broken": int(_metric(prev_summary, "tier2_broken_count")),
-            "paired_passed": int(_metric(prev_summary, "paired_actions", "passed")),
-            "paired_total": int(_metric(prev_summary, "paired_actions", "total")),
-        }
+        prev_metrics = _extract(prev_summary)
         for key, cur_val in cur_metrics.items():
             prev_val = prev_metrics[key]
             deltas[key] = {

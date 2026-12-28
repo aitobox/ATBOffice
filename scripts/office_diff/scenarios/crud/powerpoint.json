@@ -1,0 +1,127 @@
+[
+  {
+    "id": "ppt-crud-01-textbox-edit-mode-and-crud",
+    "tier": "core",
+    "topic": "textbox_edit_mode",
+    "title": "Click-to-edit existing PPTX textbox, update text, format, add/delete box, undo/redo",
+    "fixture": "tests/docs/full_corpus/powerpoint/libreoffice__03152a8c7b79__smoketest.pptx",
+    "steps": [
+      {
+        "step_id": "click-edit-hello",
+        "op": "click_edit_shape",
+        "slide": 0,
+        "locator": {"shape_name": "TextShape 1", "text_contains": "Hello"}
+      },
+      {
+        "step_id": "update-hello-text",
+        "op": "update_shape_text",
+        "slide": 0,
+        "locator": {"shape_name": "TextShape 1", "text_contains": "Hello"},
+        "mode": "append",
+        "text": " [CRUD]"
+      },
+      {
+        "step_id": "format-hello-bold",
+        "op": "format_shape_text",
+        "slide": 0,
+        "locator": {"shape_name": "TextShape 1"},
+        "format": "bold"
+      },
+      {
+        "step_id": "add-crud-textbox",
+        "op": "add_textbox",
+        "slide": 0,
+        "x": 48,
+        "y": 320,
+        "w": 220,
+        "h": 44,
+        "shape_name": "ATB_CRUD_BOX",
+        "text": "CRUD Added Box"
+      },
+      {
+        "step_id": "delete-crud-textbox",
+        "op": "delete_shape",
+        "slide": 0,
+        "locator": {"shape_name": "ATB_CRUD_BOX"}
+      },
+      {
+        "step_id": "undo-delete-box",
+        "op": "undo"
+      },
+      {
+        "step_id": "redo-delete-box",
+        "op": "redo"
+      }
+    ]
+  },
+  {
+    "id": "ppt-crud-02-shape-move-and-notes",
+    "tier": "core",
+    "topic": "shape_move_notes",
+    "title": "Click-to-edit shape, drag-move shape, update speaker notes, undo/redo",
+    "fixture": "tests/docs/full_corpus/powerpoint/libreoffice__03152a8c7b79__smoketest.pptx",
+    "steps": [
+      {
+        "step_id": "click-edit-second",
+        "op": "click_edit_shape",
+        "slide": 0,
+        "locator": {"shape_name": "TextShape 2", "text_contains": "Radekski"}
+      },
+      {
+        "step_id": "move-second-shape",
+        "op": "move_shape",
+        "slide": 0,
+        "locator": {"shape_name": "TextShape 2"},
+        "dx": 30,
+        "dy": 20
+      },
+      {
+        "step_id": "update-slide-notes",
+        "op": "update_notes",
+        "slide": 0,
+        "text": "Interactive CRUD speaker note check."
+      },
+      {
+        "step_id": "undo-move-or-note",
+        "op": "undo"
+      },
+      {
+        "step_id": "redo-move-or-note",
+        "op": "redo"
+      }
+    ]
+  },
+  {
+    "id": "ppt-crud-03-slide-crud",
+    "tier": "core",
+    "topic": "slide_crud",
+    "title": "Add slide, insert textbox on new slide, delete slide, undo",
+    "fixture": "tests/docs/full_corpus/powerpoint/libreoffice__01866b1bc9f4__tdf143126.pptx",
+    "steps": [
+      {
+        "step_id": "add-slide",
+        "op": "add_slide"
+      },
+      {
+        "step_id": "add-box-on-new-slide",
+        "op": "add_textbox",
+        "slide": 3,
+        "x": 60,
+        "y": 60,
+        "w": 220,
+        "h": 44,
+        "shape_name": "SLIDE4_BOX",
+        "text": "New Slide Box"
+      },
+      {
+        "step_id": "delete-added-slide",
+        "op": "delete_slide",
+        "slide": 3
+      },
+      {
+        "step_id": "undo-delete-slide",
+        "op": "undo"
+      }
+    ]
+  }
+]

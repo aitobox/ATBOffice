@@ -1,0 +1,105 @@
+[
+  {
+    "id": "xl-crud-01-cell-edit-mode-and-formula",
+    "tier": "core",
+    "topic": "cell_edit_mode",
+    "title": "Click-to-edit existing Excel cell, update value, write formula, format, clear, undo/redo",
+    "fixture": "tests/docs/full_corpus/excel/libreoffice__05698d49da69__tdf145129_DefaultRowHeight_28.35pt_SavedByExcel.xlsx",
+    "steps": [
+      {
+        "step_id": "click-edit-a24",
+        "op": "click_edit_cell",
+        "locator": {"sheet": "Munka1", "cell": "A24"}
+      },
+      {
+        "step_id": "update-z1-value",
+        "op": "update_cell_value",
+        "locator": {"sheet": "Munka1", "cell": "Z1"},
+        "value": "42"
+      },
+      {
+        "step_id": "update-aa1-formula",
+        "op": "update_cell_formula",
+        "locator": {"sheet": "Munka1", "cell": "AA1"},
+        "formula": "=Z1*2"
+      },
+      {
+        "step_id": "format-z1-bold",
+        "op": "format_cell",
+        "locator": {"sheet": "Munka1", "cell": "Z1"},
+        "format": "bold"
+      },
+      {
+        "step_id": "clear-z1",
+        "op": "clear_cell",
+        "locator": {"sheet": "Munka1", "cell": "Z1"}
+      },
+      {
+        "step_id": "undo-clear",
+        "op": "undo"
+      },
+      {
+        "step_id": "redo-clear",
+        "op": "redo"
+      }
+    ]
+  },
+  {
+    "id": "xl-crud-02-row-insert-delete",
+    "tier": "core",
+    "topic": "row_crud",
+    "title": "Insert row, write cell value, delete row, undo",
+    "fixture": "tests/docs/full_corpus/excel/libreoffice__05698d49da69__tdf145129_DefaultRowHeight_28.35pt_SavedByExcel.xlsx",
+    "steps": [
+      {
+        "step_id": "click-edit-a24",
+        "op": "click_edit_cell",
+        "locator": {"sheet": "Munka1", "cell": "A24"}
+      },
+      {
+        "step_id": "insert-row-2",
+        "op": "insert_row",
+        "locator": {"sheet": "Munka1", "cell": "A2"}
+      },
+      {
+        "step_id": "write-inserted-cell",
+        "op": "update_cell_value",
+        "locator": {"sheet": "Munka1", "cell": "A2"},
+        "value": "InsertedRow"
+      },
+      {
+        "step_id": "delete-row-2",
+        "op": "delete_row",
+        "locator": {"sheet": "Munka1", "cell": "A2"}
+      },
+      {
+        "step_id": "undo-delete-row",
+        "op": "undo"
+      }
+    ]
+  },
+  {
+    "id": "xl-crud-03-comment-and-sheet",
+    "tier": "core",
+    "topic": "comment_sheet_crud",
+    "title": "Add comment, add worksheet, delete worksheet, undo",
+    "fixture": "tests/docs/full_corpus/excel/libreoffice__057754c816d0__totalsRowFunction.xlsx",
+    "steps": [
+      {
+        "step_id": "add-comment-z1",
+        "op": "add_comment",
+        "locator": {"sheet": "Present planner", "cell": "Z1"},
+        "text": "CRUD comment"
+      },
+      {
+        "step_id": "add-crud-sheet",
+        "op": "add_sheet",
+        "name": "CRUD_Sheet"
+      },
+      {
+        "step_id": "delete-crud-sheet",
+        "op": "delete_sheet"
+      }
+    ]
+  }
+]

@@ -69,7 +69,10 @@ atbsys-bridge/bin/
 3rd
 
 # Local agent and tool state
-.agents
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/atb-office-anything-diff/
 agents
 .claude
 .worktrees/
