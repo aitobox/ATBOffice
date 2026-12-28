@@ -337,11 +337,13 @@ def _place_floating_table(
         (origin_x, col.width),
         origin_y + col.used_height,
     )
-    if (tblp.get("vertAnchor") or "margin") == "text":
+    to_text = (tblp.get("vertAnchor") or "margin") == "text"
+    if to_text:
         # Anchored to text, the table stays on the page of its paragraph.
         fb.y = max(origin_y, min(fb.y, origin_y + col.height - fb.h))
     early = ctx.early_floats
     given = next((o for o in page.table_wrap_boxes if o.table is t_layout.table), None)
+    wanted_y = fb.y
     if t_layout.table.tbl_pr.overlap == "never":
         for other in page.table_wrap_boxes:
             if (
@@ -352,11 +354,19 @@ def _place_floating_table(
                 continue  # this table, or one whose anchor comes later
             if other.x < fb.x + fb.w and fb.x < other.x + other.w and other.y < fb.y + fb.h:
                 fb.y = max(fb.y, other.y + other.h + other.dist.bottom)
+    pushed = fb.y - wanted_y
     fb.table = t_layout.table
     if early is not None:
         early.wanted[id(fb.table)] = fb
     if given is not None:  # the text is set around it already: it stays where it was put
         fb = given
+    if to_text and pushed > 0.0 and fb.y + fb.h <= origin_y + col.height:
+        # Its paragraph comes along when another table pushes it down, and starts beside it
+        # as in Word (#1178). It stays when the table does not fit there any more.
+        below = wanted_y - (origin_y + col.used_height)
+        # Less than a line below its paragraph (Word writes 1 twip for 0) is beside it: the
+        # text starts at the top of the table, clear of the one that pushed.
+        col.used_height += pushed + (below if 0.0 < below < 12.0 else 0.0)
     if not col.fragments:
         ctx.mark_page_first_block(b_idx, is_clean=False)
     placed = dataclasses.replace(t_layout, x=fb.x - origin_x, y=0.0)
@@ -384,13 +394,15 @@ def _clear_floating_tables(page: Page, col: ColumnFrame) -> None:
     Text wraps around a floating table, but a table that flows with the text cannot,
     so it starts under the float as in Word.
     """
-    if not page.table_wrap_boxes:
+    # Those of the header and footer too (#1177).
+    boxes = [*page.table_wrap_boxes, *(fb for fb in page.hf_wrap_boxes if fb.table is not None)]
+    if not boxes:
         return
     left = page.body_left + col.left
     right = left + col.width
     origin = page.body_top + col.top
     top = origin + col.used_height
-    for fb in page.table_wrap_boxes:
+    for fb in boxes:
         if fb.x + fb.w <= left or fb.x >= right:
             continue
         bottom = fb.y + fb.h + fb.dist.bottom
@@ -885,6 +897,22 @@ def _place_in_turned_cell(box: FloatBox, frame: TurnedFrame) -> None:
     box.x, box.y = x, y
 
 
+def _covers_body(
+    fb: FloatBox, sect: SectionProperties, body_left: float, body_width: float
+) -> bool:
+    """Whether ``fb``, a table of a header or footer, leaves too little room for the body.
+
+    Such a table is a frame or a form the text is written into: set around it, the text
+    would find no place on any page (#1177).
+    """
+    beside = max(fb.x - body_left, body_left + body_width - fb.x - fb.w)
+    if beside >= 72.0:  # an inch, in which most words fit
+        return False
+    top, bottom = abs(sect.mt), sect.pg_h - abs(sect.mb)
+    covered = min(bottom, fb.y + fb.h) - max(top, fb.y)
+    return covered > (bottom - top) / 2.0
+
+
 def layout_hf_story(
     doc: Document,
     story: Story | None,
@@ -900,15 +928,28 @@ def layout_hf_story(
     *,
     page: Page | None = None,
     pagination_result: PaginationResult | None = None,
+    body_left: float | None = None,
 ) -> PageHeaderFooter:
-    """Layout header or footer story and return PageHeaderFooter with computed height."""
+    """Layout header or footer story and return PageHeaderFooter with computed height.
+
+    ``body_left`` is where the text of the page starts, if not at the section's left margin
+    (mirrored pages). Tables that float (``w:tblpPr``) are placed on the page from there.
+    """
     if not story or not story.blocks:
         return PageHeaderFooter(kind=kind, story=story, y=y, width=body_width, height=0.0)
 
     fragments: list[PageFragment] = []
     pending_floats: list[tuple[float, Any]] = []
     anchor_places: dict[int, tuple[float, float]] = {}  # by id(run), for "character" and "line"
-    pending_tables: list[tuple[float, TableLayout]] = []
+    pending_tables: list[tuple[PageFragment, TableLayout]] = []
+    # Floating tables, and those of them the text of this story is set around.
+    table_boxes: list[tuple[PageFragment, FloatBox]] = []
+    wrap_boxes: list[FloatBox] = []
+    if body_left is None:
+        body_left = sect.ml + sect.gutter_sides()[0]
+    # Where the story starts on the page. That of a footer depends on its height, so until
+    # that is known its places are counted from its own top.
+    origin = sect.hdr if kind == "header" else 0.0
     pending_frames: list[tuple[float, dict[str, str], FloatBox]] = []
     cur_y = 0.0
     # Headers and footers never snap to the body's East Asian line grid.
@@ -931,12 +972,42 @@ def layout_hf_story(
 
     for block in story.blocks:
         if isinstance(block, Table):
+            tblp = block.tbl_pr.tblp
+            table_w = body_width
+            if tblp is not None and block.tbl_pr.w_type != "pct":
+                table_w = max(body_width, _floating_table_width(block))  # as in the body (#836)
             t_layout = layout_table(
-                block, container_width=body_width, doc=doc, para_layout_fn=_hf_para_layout
+                block, container_width=table_w, doc=doc, para_layout_fn=_hf_para_layout
             )
-            fragments.append(PageFragment(top=cur_y, height=t_layout.height, table_layout=t_layout))
-            pending_tables.append((cur_y, t_layout))
-            cur_y += t_layout.height
+            if tblp is not None and t_layout.height <= sect.pg_h:
+                # It takes no room in the story, so the body does not move down (#1177).
+                mt = abs(sect.mt) + (sect.gutter if doc.settings.get("gutterAtTop") else 0.0)
+                fb = resolve_table_float_box(
+                    tblp,
+                    (t_layout.width, t_layout.height),
+                    (sect.pg_w, sect.pg_h),
+                    (body_left, mt, body_width, sect.pg_h - mt - abs(sect.mb)),
+                    (body_left, body_width),
+                    origin + cur_y,
+                )
+                fb.table = block
+                t_layout = dataclasses.replace(t_layout, x=fb.x - body_left, y=0.0)
+                frag = PageFragment(top=cur_y, height=fb.h, table_layout=t_layout)
+                table_boxes.append((frag, fb))
+                on_page = kind == "header" or tblp.get("vertAnchor") != "text"
+                if on_page and _covers_body(fb, sect, body_left, body_width):
+                    fb.wrap_mode = WrapMode.IN_FRONT
+                elif kind == "header" or not on_page:
+                    wrap_boxes.append(fb)
+            else:
+                if table_w != body_width:
+                    t_layout = layout_table(
+                        block, container_width=body_width, doc=doc, para_layout_fn=_hf_para_layout
+                    )
+                frag = PageFragment(top=cur_y, height=t_layout.height, table_layout=t_layout)
+                cur_y += t_layout.height
+            fragments.append(frag)
+            pending_tables.append((frag, t_layout))
         elif isinstance(block, Paragraph):
             p_pr = resolve_p_props_readonly(doc, block)
             if p_pr.frame_pr is not None:
@@ -1002,7 +1073,14 @@ def layout_hf_story(
                     ):
                         pending_floats.append((cur_y, run))
 
-            p_layout = _hf_para_layout(block, container_width=body_width, doc=doc)
+            around: dict[str, Any] = {}
+            if wrap_boxes:
+                around = {
+                    "float_boxes": wrap_boxes,
+                    "y_offset": origin + cur_y + resolved_paragraph_spacing(p_pr.sp)[0],
+                    "col_left": body_left,
+                }
+            p_layout = _hf_para_layout(block, container_width=body_width, doc=doc, **around)
             for run in getattr(block, "runs", []):
                 if _is_floating_run(run) and follows_text(run):
                     ax, ay = anchor_place(p_layout, block, run) or (0.0, 0.0)
@@ -1028,6 +1106,11 @@ def layout_hf_story(
         actual_y = sect.hdr
 
     hf_floats: list[FloatBox] = []
+    for frag, fb in table_boxes:
+        if kind != "header" and any(fb is own for own in wrap_boxes):
+            fb.y += actual_y
+        frag.top = fb.y - actual_y
+        hf_floats.append(fb)  # the text of the body is set around it
     for rel_y, fp, fb in pending_frames:
         if (fp.get("vAnchor") or "text") == "text":
             fb.y += actual_y + rel_y
@@ -1050,12 +1133,13 @@ def layout_hf_story(
 
     gutter_l, gutter_r = sect.gutter_sides()
     # Floats inside header/footer tables: letterhead logos (#564).
-    for tbl_rel_y, t_layout in pending_tables:
+    floating = {id(frag) for frag, _fb in table_boxes}
+    for frag, t_layout in pending_tables:
         hf_floats.extend(
             table_float_boxes(
                 t_layout,
-                sect.ml + gutter_l + t_layout.x,
-                actual_y + tbl_rel_y,
+                (body_left if id(frag) in floating else sect.ml + gutter_l) + t_layout.x,
+                actual_y + frag.top,
                 sect,
                 (sect.ml + gutter_l, sect.mr + gutter_r, sect.mt, sect.mb),
                 item_filter=_eval_hf_item,
@@ -1348,7 +1432,9 @@ def _table_fp(table: Table, _depth: int = 0) -> Any:
                     tuple(blk_fps),
                 )
             )
-        row_fps.append((tr.h, tr.h_rule, tr.tbl_header, tr.cant_split, tuple(cell_fps)))
+        # A tracked deletion tints the row, so a layout kept from before shows it wrong (#1174).
+        deleted = tr.del_rev is not None
+        row_fps.append((tr.h, tr.h_rule, tr.tbl_header, tr.cant_split, deleted, tuple(cell_fps)))
     return (
         tpr.style,
         tpr.jc,
@@ -1788,6 +1874,7 @@ def _refresh_headers_footers_in_place(
                     section_pages=sec_pgs,
                     page=pg,
                     pagination_result=res,
+                    body_left=pg.body_left,
                 )
                 hdr_changed = True
 
@@ -1812,6 +1899,7 @@ def _refresh_headers_footers_in_place(
                     section_pages=sec_pgs,
                     page=pg,
                     pagination_result=res,
+                    body_left=pg.body_left,
                 )
                 ftr_changed = True
 
@@ -1956,6 +2044,7 @@ class _PaginationContext:
         page_number_format: str,
         section_index: int,
         section_pages: int,
+        body_left: float,
     ) -> PageHeaderFooter:
         if not story or not story.blocks:
             return PageHeaderFooter(kind=kind, story=story, y=y, width=body_w, height=0.0)
@@ -1978,6 +2067,7 @@ class _PaginationContext:
                 numbers,
                 kind,
                 round(body_w, 2),
+                round(body_left, 2),
                 round(sect.pg_w, 2),
                 round(sect.pg_h, 2),
                 round(sect.ml, 2),
@@ -2004,6 +2094,7 @@ class _PaginationContext:
                     page_number_format=page_number_format,
                     section_index=section_index,
                     section_pages=section_pages,
+                    body_left=body_left,
                 )
                 self.static_hf_cache[cache_key] = (hf.fragments, hf.height, hf.float_boxes)
                 return hf
@@ -2035,6 +2126,7 @@ class _PaginationContext:
             page_number_format=page_number_format,
             section_index=section_index,
             section_pages=section_pages,
+            body_left=body_left,
         )
 
     def start_page(
@@ -2113,6 +2205,7 @@ class _PaginationContext:
                 page_number_format=pg_fmt,
                 section_index=sect_idx,
                 section_pages=sec_pages,
+                body_left=ml,
             )
             ftr_y = max(0.0, sect.pg_h - sect.ftr)
             ftr_layout = self._layout_hf_cached(
@@ -2126,6 +2219,7 @@ class _PaginationContext:
                 page_number_format=pg_fmt,
                 section_index=sect_idx,
                 section_pages=sec_pages,
+                body_left=ml,
             )
 
             top = sect.mt + (sect.gutter if gutter_top else 0.0)

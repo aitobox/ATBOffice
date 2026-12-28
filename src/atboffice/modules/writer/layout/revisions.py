@@ -43,6 +43,9 @@ logger = logging.getLogger(__name__)
 #: Word's Track Moves colour: moved text is green, struck or underlined twice.
 MOVE_COLOR = "#008000"
 
+#: Word's pink behind the cells of a table row removed by a tracked deletion (#1174).
+DELETED_ROW_TINT = "#FBE4E6"
+
 
 def mode(doc: Any) -> str:
     settings = getattr(doc, "settings", None) or {}
@@ -89,6 +92,8 @@ def _revision_authors(doc: Any, needed: str) -> list[str]:
                 for attr in ("ins", "del_rev", "chg"):
                     stamp_author(getattr(r_pr, attr, None))
             for row in getattr(block, "rows", []) or []:
+                stamp_author(row.tr_pr.ins)
+                stamp_author(row.tr_pr.del_rev)
                 for cell in getattr(row, "cells", []) or []:
                     walk(getattr(cell, "blocks", []))
 
@@ -177,6 +182,14 @@ def label_markup(doc: Any, p: Any) -> tuple[str | None, bool, bool]:
     if getattr(p, "mark_ins", None) is not None:
         return _stamp_color(p.mark_ins, doc), view == "final_markup", view == "original_markup"
     return None, False, False
+
+
+def row_tint(doc: Any, row: Any) -> str | None:
+    """Fill for the unshaded cells of ``row`` when its tracked deletion is shown."""
+    settings = getattr(doc, "settings", None) or {}
+    if mode(doc) != "final_markup" or not settings.get("showInsDel", True):
+        return None  # as for text, which is not struck through in these views
+    return DELETED_ROW_TINT if row.tr_pr.del_rev is not None else None
 
 
 def _stamp_color(stamp: Any, doc: Any = None) -> str:

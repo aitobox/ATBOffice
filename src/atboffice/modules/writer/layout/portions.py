@@ -2921,6 +2921,7 @@ def layout_paragraph(
         return line
 
     # Word wrap & portion packing loop
+    tab_at_edge = False  # the last tab went to a left stop at the right margin or beyond it
     idx = 0
     num_portions = len(portions)
     cur_avail_w = first_line_available if not has_floats else 0.0
@@ -3042,9 +3043,25 @@ def layout_paragraph(
             else:
                 pt.width = max(0.0, next_x - cur_x)
 
+            right_limit = container_width - ind_right
+            after_tab = bool(current_portions) and current_portions[-1].type is PortionType.TAB
+            to_left = not ptab_info and align in ("left", "start")
+            if after_tab and tab_at_edge and to_left and cur_x >= right_limit - 0.5:
+                # More tabs after one that filled the line stay there without a width. On a
+                # line of their own each would fill it again with its leader (#1176).
+                pt.width = 0.0
+            else:
+                tab_at_edge = to_left and tab_obj is not None and next_x >= right_limit - 0.5
+                if (
+                    tab_at_edge
+                    and next_x > right_limit
+                    and idx + 1 < num_portions
+                    and portions[idx + 1].type is PortionType.TAB
+                ):
+                    pt.width = max(0.0, right_limit - cur_x)
+
             # Right/center/decimal stops set at or beyond the right indent (e.g. TOC page
             # numbers) allow the tabbed segment to overhang to the stop without wrapping.
-            right_limit = container_width - ind_right
             if align in ("right", "center", "decimal") and next_x >= right_limit - 0.5:
                 full_seg_w = _seg_width_after_tab(idx, up_to_decimal=False)
                 end_x = cur_x + pt.width + full_seg_w
@@ -3058,8 +3075,10 @@ def layout_paragraph(
             tab_overhang_limit,
         )
 
-        # Check if adding pt overflows the line
-        if current_portions and (current_width + pt.width > avail_w):
+        # Check if adding pt overflows the line. A tab to a stop right at the margin ends
+        # there, though the sum of the widths may come out a hair more (#1176).
+        slack = 0.01 if pt_type is PortionType.TAB else 0.0
+        if current_portions and (current_width + pt.width > avail_w + slack):
             # Kinsoku Shori: check if pt starts with forbidden character
             if pt.text and pt.text[0] in FORBIDDEN_LINE_STARTS:
                 # Keep on current line with preceding portion to avoid forbidden line start

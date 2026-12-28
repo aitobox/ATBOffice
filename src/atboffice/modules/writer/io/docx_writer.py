@@ -1888,6 +1888,8 @@ class DocxWriter:
                 or tr_pr.w_before is not None
                 or tr_pr.w_after is not None
                 or tr_pr.cnf
+                or tr_pr.ins is not None
+                or tr_pr.del_rev is not None
             ):
                 tr_pr_elem = ET.SubElement(tr_elem, _w("trPr"))
                 _write_cnf_style(tr_pr_elem, tr_pr.cnf)
@@ -1911,6 +1913,14 @@ class DocxWriter:
                     ET.SubElement(tr_pr_elem, _w("tblHeader"))
                 if tr_pr.cant_split:
                     ET.SubElement(tr_pr_elem, _w("cantSplit"))
+                # CT_TrPr: the revisions of the row follow all its other properties (#1174).
+                for tag, stamp in (("ins", tr_pr.ins), ("del", tr_pr.del_rev)):
+                    if stamp is not None:
+                        rev_elem = ET.SubElement(tr_pr_elem, _w(tag))
+                        rev_elem.set(_w("id"), self._rev_id())
+                        rev_elem.set(_w("author"), stamp.author)
+                        if stamp.date:
+                            rev_elem.set(_w("date"), stamp.date)
 
             # Cells
             cell_stack: list[tuple[ET.Element | None, ET.Element, dict[str, Any] | None]] = [

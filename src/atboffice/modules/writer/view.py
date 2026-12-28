@@ -548,11 +548,8 @@ class WriterView(QWidget):
         return ok
 
     def _resolve_pane_revision(self, rev: Any, accept: bool) -> None:
-        from atboffice.modules.writer.models.revision import accept_revision, reject_revision
-
-        doc = self.canvas_view.doc
         self.canvas_view.run_undoable(
-            lambda: (accept_revision if accept else reject_revision)(doc, rev) or True,
+            lambda: self.canvas_view.resolve_revision(rev, accept),
             safe_tr("接受修订") if accept else safe_tr("拒绝修订"),
         )
         self._after_review_edit()

@@ -881,6 +881,8 @@ class CanvasObjectPaintMixin:
         Renders in three passes (shading -> cell content -> borders) so neighboring
         cell fills and text never clip or paint over table borders.
         """
+        from atboffice.modules.writer.layout import revisions
+
         check_spell = not getattr(self, "_printing", False)
 
         # Precompute per-cell geometry once for all three passes.
@@ -903,9 +905,11 @@ class CanvasObjectPaintMixin:
         # Cells of one colour are filled as one path: filled one by one, two antialiased
         # edges meeting inside a pixel let the paper show through as a faint line (#928).
         fills: dict[int, QPainterPath] = {}
-        for _rl, cl, cell_rect in cell_entries:
+        for rl, cl, cell_rect in cell_entries:
             shd = getattr(cl, "shd", None)
             fill_val = shd.effective_fill() if shd is not None else None
+            if not fill_val:
+                fill_val = revisions.row_tint(self.doc, rl.row)
             if fill_val:
                 color = QColor(fill_val if fill_val.startswith("#") else f"#{fill_val}")
             elif floating:
