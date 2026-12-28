@@ -1,199 +1,205 @@
-[Home](index.md) · **Download & Install** · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [6. Privacy Policy](privacy_policy.md)
+[Home](index.md) · **Download & Install** · [1. First 5 Minutes](01-first-5-minutes.md) · [2. Quire](02-quire-writer.md) · [3. Ledger](03-ledger-spreadsheet.md) · [4. Lectern](04-lectern-presentations.md) · [5. Highlights & Shortcuts](05-highlights-and-tips.md) · [AI & MCP](mcp.md) · [6. Privacy Policy](privacy_policy.md)
 
 ---
 
 # Download & Install ATBOffice
 
-Download the latest prebuilt installers, packages, and portable archives from **[GitHub Releases](https://github.com/aitobox/ATBOffice/releases/latest)**, or install on Linux via our official GPG-signed package repositories at **[aitobox.github.io/ATBOffice](https://aitobox.github.io/ATBOffice/)**.
+Thank you for your interest in ATBOffice! ATBOffice is available as prebuilt native packages for **macOS** (`arm64` Apple Silicon), **Windows** (`x64`), and **Linux** (`x86_64` and `arm64` / `aarch64`), and can also run directly from **Python 3.12+ source** on any desktop platform. Choose the section below for your operating system.
 
 ---
 
-## Quick Overview
+## 1. macOS
 
-| Platform | Architecture | Package / Channel | Updates |
-|---|---|---|---|
-| **macOS** | Apple Silicon (`arm64`) | `ATBOffice-<version>-macos-arm64.dmg` | Built-in updater (GitHub Releases) |
-| **macOS** | Apple Silicon (`arm64`) | Mac App Store (`.pkg` store edition) | Apple App Store |
-| **Windows** | `x64` (`x86_64`) | `ATBOffice-<version>-windows-x64.zip` | Built-in updater (writable folder) |
-| **Linux (Debian / Ubuntu)** | `x86_64`, `arm64` | APT repository or `.deb` | `apt upgrade` |
-| **Linux (Fedora / RHEL / Rocky / AlmaLinux)** | `x86_64`, `arm64` | DNF repository or `.rpm` | `dnf upgrade` |
-| **Linux (openSUSE)** | `x86_64`, `arm64` | Zypper repository or `.rpm` | `zypper update` |
-| **Linux (Arch / Manjaro / EndeavourOS)** | `x86_64` | AUR (`atboffice-bin`) or `PKGBUILD` | `yay -Syu` / `makepkg -si` |
-| **Linux (Universal / Portable)** | `x86_64` | `ATBOffice-<version>-linux-x86_64.AppImage` | Built-in updater |
-| **Linux (Portable Archive)** | `x86_64`, `arm64` | `ATBOffice-<version>-linux-<arch>.tar.gz` | Manual replacement |
-| **From Source** | All platforms | Python 3.12+ (`pip install -e .`) | `git pull` |
+> [!IMPORTANT]
+> **System & Architecture Requirements**
+>
+> - **Standalone DMG Installer**: Native **`arm64` DMG** for Apple Silicon (M1 / M2 / M3 / M4), supporting **macOS 12.0 (Monterey) or later**. Code-signed with Apple Developer ID and notarized by Apple.
+> - **Mac App Store Edition**: Currently **in review (coming soon)** for Apple Silicon (`arm64`) Macs.
+> - **Intel (`x86_64`) Macs**: Prebuilt Intel packages are not published; Intel Mac users can run ATBOffice directly from Python 3.12+ source (see [Section 4](#4-install-from-source-python-312)).
 
-> Replace `<version>` in filenames below with the release version number (for example, `1.4.0`).
+| Your Mac Configuration | Recommended Option | Minimum OS |
+| :--- | :--- | :--- |
+| **Apple Silicon (M1 / M2 / M3 / M4)** + macOS 12.0 or later | Standalone **`macos-arm64` DMG** (Recommended) or **Mac App Store** *(Coming Soon)* | macOS 12.0 |
+| **Intel (`x86_64`)** | [Install from Source (Python 3.12+)](#4-install-from-source-python-312) | macOS 12.0+ (Python 3.12+) |
 
----
+*Tip: Not sure which chip or macOS version you have? Click ** > About This Mac** in the top-left corner to check your Chip/Processor and macOS version.*
 
-## macOS (Apple Silicon `arm64`)
+### 1.1 Standalone DMG Installer (Recommended)
 
-### Direct Download (DMG)
+Download the signed and notarized Apple Silicon DMG from either channel below:
 
-1. Download `ATBOffice-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/aitobox/ATBOffice/releases/latest).
-2. Double-click the `.dmg` file to mount it.
-3. Drag **ATBOffice.app** into your **Applications** folder.
-4. Eject the disk image and launch **ATBOffice** from Launchpad or `/Applications`.
+- **GitHub Releases**: [github.com/aitobox/ATBOffice/releases](https://github.com/aitobox/ATBOffice/releases)
+- **Download Mirror**: [storage.aitobox.com/@s/atbcenter/ATBOffice](https://storage.aitobox.com/@s/atbcenter/ATBOffice)
+  - **`ATBOffice-<version>-macos-arm64.dmg`**: For Apple Silicon (M1 / M2 / M3 / M4) Macs (macOS 12.0+)
 
-- Direct DMG releases are **code-signed and notarized** by Apple.
-- In-app update checks pull new DMG releases from GitHub Releases automatically when you click **Check for Updates** in the Start Center.
+1. Double-click `ATBOffice-<version>-macos-arm64.dmg` to mount the disk image.
+2. Drag **ATBOffice.app** into your **Applications** folder.
+3. Eject the disk image and launch **ATBOffice** from `/Applications` or Launchpad.
 
-### Mac App Store
+- **Signing, Updates & AI (MCP)**: Direct DMG releases are **code-signed and notarized** by Apple, include the built-in **[AI Assistant (MCP) server](mcp.md)**, and support **in-app updates** (**Check for Updates** in the Start Center or **Help → Check for Updates**).
+- **Verify Checksum (optional)**:
+  ```bash
+  shasum -a 256 -c ATBOffice-<version>-macos-arm64.dmg.sha256
+  ```
 
-Mac App Store builds run inside the Apple App Sandbox. In-app updates are disabled in store builds; all updates are delivered automatically through the **Apple App Store**.
+### 1.2 Mac App Store *(Coming Soon — In Review)*
 
----
+The **Mac App Store** edition of ATBOffice is currently under review and will be available soon on the official Mac App Store for Apple Silicon Macs, providing automatic App Store updates and native macOS App Sandbox protection.
 
-## Windows (`x64`)
-
-1. Download `ATBOffice-<version>-windows-x64.zip` from [GitHub Releases](https://github.com/aitobox/ATBOffice/releases/latest).
-2. Extract the archive into a **user-writable folder**, for example:
-   - `%LOCALAPPDATA%\ATBOffice`
-   - `D:\Apps\ATBOffice`
-   *(Avoid protected folders such as `C:\Program Files\` if you want in-app updates to work without administrator prompts.)*
-3. Run `atboffice.exe` inside the extracted folder.
-4. *(Optional)* Right-click `atboffice.exe` → **Send to → Desktop (create shortcut)** or **Pin to taskbar** for quick access.
-
-> **Windows SmartScreen note:** If Windows displays *"Windows protected your PC"* on first launch for an unsigned portable build, click **More info** → **Run anyway** after confirming the file's SHA-256 checksum below.
+*Note: Mac App Store builds run inside the Apple App Sandbox — updates are delivered exclusively through the App Store, and both in-app GitHub update checks and the local [AI Assistant (MCP) server](mcp.md) are disabled in store builds. Do **not** download `ATBOffice-<version>-macos-arm64-mas.pkg` from GitHub Releases for manual installation; that file is signed solely for Apple Transporter submission to App Store Connect.*
 
 ---
 
-## Linux (`x86_64` & `arm64`)
+## 2. Windows
 
-### System Requirements
+ATBOffice ships as a self-contained portable archive for **64-bit Windows (`x64` / `x86_64`, Windows 10 or Windows 11)** with Python, Qt 6, bundled CJK fonts, spelling dictionaries, and the [AI Assistant (MCP) server](mcp.md) included—no separate installer or runtime setup required.
 
-| Architecture | Minimum ABI | Tested Distributions |
-|---|---|---|
-| **`x86_64` (`amd64`)** | `glibc >= 2.28`, `GLIBCXX >= 3.4.25` | Ubuntu 20.04+, Debian 10+, Fedora 36+, RHEL / AlmaLinux / Rocky 8+, openSUSE Leap 15+, Arch Linux |
-| **`arm64` (`aarch64`)** | `glibc >= 2.31`, `GLIBCXX >= 3.4.28` | Ubuntu 20.04+, Debian 11+, Raspberry Pi OS Bullseye+, Fedora 36+, RHEL / AlmaLinux / Rocky 9+ |
+### 2.1 Portable ZIP Archive (`x64`)
 
-A Wayland or X11 desktop with OpenGL/EGL, `fontconfig`, D-Bus, and `xkbcommon` is required (included on standard desktop installations).
+Download the portable Windows archive from either channel below:
 
----
+- **GitHub Releases**: [github.com/aitobox/ATBOffice/releases](https://github.com/aitobox/ATBOffice/releases)
+- **Download Mirror**: [storage.aitobox.com/@s/atbcenter/ATBOffice](https://storage.aitobox.com/@s/atbcenter/ATBOffice)
+  - **`ATBOffice-<version>-windows-x64.zip`**: Portable archive for 64-bit Windows (`x64`)
 
-### Option 1: Official GPG-Signed Package Repositories *(Recommended)*
+1. Extract `ATBOffice-<version>-windows-x64.zip` into a **user-writable folder**, such as `%LOCALAPPDATA%\ATBOffice` or `D:\Apps\ATBOffice`.
+   *(Avoid administrator-protected directories such as `C:\Program Files\` so built-in in-app updates can run without permission prompts.)*
+2. Open the extracted `ATBOffice` folder and double-click **`atboffice.exe`**.
+3. *(Optional)* Right-click `atboffice.exe` and choose **Pin to taskbar** or **Send to → Desktop (create shortcut)** for quick access.
 
-Installing through your distribution's package manager keeps ATBOffice updated automatically alongside the rest of your system. Repository configuration files and public keys are hosted at **[https://aitobox.github.io/ATBOffice/](https://aitobox.github.io/ATBOffice/)**.
-
-#### Debian / Ubuntu (APT)
-
-Supports `amd64` and `arm64` using the modern DEB822 `.sources` format:
-
-```bash
-curl -fsSL https://aitobox.github.io/ATBOffice/atboffice.gpg | sudo tee /usr/share/keyrings/atboffice.gpg >/dev/null
-curl -fsSL https://aitobox.github.io/ATBOffice/atboffice.sources | sudo tee /etc/apt/sources.list.d/atboffice.sources >/dev/null
-sudo apt update
-sudo apt install atboffice
-```
-
-#### Fedora / RHEL / Rocky Linux / AlmaLinux (DNF)
-
-Supports `x86_64` and `aarch64`:
-
-```bash
-sudo curl -fsSL https://aitobox.github.io/ATBOffice/atboffice.repo -o /etc/yum.repos.d/atboffice.repo
-sudo dnf install atboffice
-```
-
-#### openSUSE Leap / Tumbleweed (Zypper)
-
-Supports `x86_64` and `aarch64`:
-
-```bash
-sudo rpm --import https://aitobox.github.io/ATBOffice/atboffice.asc
-sudo zypper addrepo -f https://aitobox.github.io/ATBOffice/atboffice.repo
-sudo zypper refresh
-sudo zypper install atboffice
-```
-
-#### Arch Linux (AUR)
-
-Using an AUR helper such as `yay`:
-
-```bash
-yay -S atboffice-bin
-```
-
-If you prefer building without an AUR helper, download `PKGBUILD` from [GitHub Releases](https://github.com/aitobox/ATBOffice/releases/latest) into an empty directory and run:
-
-```bash
-makepkg -si
-```
+- **Verify Checksum & SmartScreen**:
+  - Verify the archive in PowerShell before first launch and compare the hash against `ATBOffice-<version>-windows-x64.zip.sha256` or `checksums.txt`:
+    ```powershell
+    Get-FileHash .\ATBOffice-<version>-windows-x64.zip -Algorithm SHA256
+    ```
+  - If Windows SmartScreen displays *"Windows protected your PC"* on first launch, confirm the SHA-256 hash above, then click **More info → Run anyway**.
+- **Updates**: Supports **in-app updates** (**Check for Updates** in the Start Center or **Help → Check for Updates**, verified via SHA-256) when extracted in a user-writable folder.
 
 ---
 
-### Option 2: Direct Standalone Downloads from GitHub Releases
+## 3. Linux
 
-#### AppImage (`x86_64`)
+ATBOffice runs natively on **Wayland** and **X11** (`QT_QPA_PLATFORM` defaults to `wayland;xcb`; set `QT_QPA_PLATFORM=xcb` to force X11) across both **`x86_64`** (`amd64`) and **`arm64`** (`aarch64`) Linux distributions:
 
-No installation required, and supports built-in in-app updates:
+- **`x86_64` (`amd64`)**: `glibc >= 2.28`, `libstdc++` (`GLIBCXX >= 3.4.25`) — Ubuntu 20.04+, Debian 10+, Fedora 36+, RHEL / AlmaLinux / Rocky Linux 8+, openSUSE Leap 15+, Arch Linux.
+- **`arm64` (`aarch64`)**: `glibc >= 2.31`, `libstdc++` (`GLIBCXX >= 3.4.28`) — Ubuntu 20.04+, Debian 11+, Raspberry Pi OS Bullseye+, Fedora 36+, RHEL / AlmaLinux / Rocky Linux 9+, Arch Linux ARM.
 
-```bash
-chmod +x ATBOffice-<version>-linux-x86_64.AppImage
-./ATBOffice-<version>-linux-x86_64.AppImage
-```
+### 3.1 Install via Official Package Repositories (Recommended)
 
-> **No FUSE available?** (e.g., containers or minimal installs) Run with:
-> ```bash
-> ./ATBOffice-<version>-linux-x86_64.AppImage --appimage-extract-and-run
-> ```
+Installing from our GPG-signed repositories at **[aitobox.github.io/ATBOffice](https://aitobox.github.io/ATBOffice/)** integrates ATBOffice with your distribution's package manager so future releases upgrade automatically alongside system updates.
 
-#### Direct `.deb` Package (`x86_64`, `arm64`)
+#### Ubuntu / Debian / Linux Mint / Deepin (`apt` — `amd64` & `arm64`)
 
-```bash
-sudo apt install ./ATBOffice-<version>-linux-x86_64.deb
-# or on arm64:
-sudo apt install ./ATBOffice-<version>-linux-arm64.deb
-```
+1. Add the signing key and repository source once:
+   ```bash
+   curl -fsSL https://aitobox.github.io/ATBOffice/atboffice.gpg | sudo tee /usr/share/keyrings/atboffice.gpg >/dev/null
+   curl -fsSL https://aitobox.github.io/ATBOffice/atboffice.sources | sudo tee /etc/apt/sources.list.d/atboffice.sources >/dev/null
+   ```
 
-#### Direct `.rpm` Package (`x86_64`, `arm64`)
+2. Install ATBOffice:
+   ```bash
+   sudo apt update
+   sudo apt install atboffice
+   ```
 
-On Fedora / RHEL / Rocky / AlmaLinux:
+- **Upgrade**: `sudo apt update && sudo apt upgrade`
+- **Uninstall**: `sudo apt remove atboffice`
 
-```bash
-sudo dnf install ./ATBOffice-<version>-linux-x86_64.rpm
-# or on arm64:
-sudo dnf install ./ATBOffice-<version>-linux-arm64.rpm
-```
+#### Fedora / RHEL / Rocky Linux / AlmaLinux (`dnf` — `x86_64` & `aarch64`)
 
-On openSUSE:
+1. Add the repository definition and install ATBOffice (`dnf` automatically imports and verifies the GPG key on first install):
+   ```bash
+   sudo curl -fsSL https://aitobox.github.io/ATBOffice/atboffice.repo -o /etc/yum.repos.d/atboffice.repo
+   sudo dnf install atboffice
+   ```
 
-```bash
-sudo zypper install ./ATBOffice-<version>-linux-x86_64.rpm
-# or on arm64:
-sudo zypper install ./ATBOffice-<version>-linux-arm64.rpm
-```
+- **Upgrade**: `sudo dnf upgrade`
+- **Uninstall**: `sudo dnf remove atboffice`
 
-*(If installing a local RPM without importing the signing key first, add `--allow-unsigned-rpm` with `zypper`.)*
+#### openSUSE (`zypper` — `x86_64` & `aarch64`)
 
-#### Portable `.tar.gz` Archive (`x86_64`, `arm64`)
+1. Import the signing key, add the repository, and install ATBOffice:
+   ```bash
+   sudo rpm --import https://aitobox.github.io/ATBOffice/atboffice.asc
+   sudo zypper addrepo -f https://aitobox.github.io/ATBOffice/atboffice.repo
+   sudo zypper refresh
+   sudo zypper install atboffice
+   ```
 
-The portable tarball bundles Python, Qt 6, and XCB glue libraries (including `libxcb-cursor0`), so it runs even on minimal systems such as Ubuntu 20.04:
+- **Upgrade**: `sudo zypper update atboffice`
+- **Uninstall**: `sudo zypper remove atboffice`
 
-```bash
-tar -xzf ATBOffice-<version>-linux-x86_64.tar.gz
-./ATBOffice-<version>-linux-x86_64/bin/atboffice
-```
+#### Arch Linux / Manjaro / EndeavourOS (`x86_64`)
 
-*(Optional)* Symlink the launcher into your `PATH`:
+- **Via AUR helper** (`atboffice-bin`):
+  ```bash
+  yay -S atboffice-bin    # or: paru -S atboffice-bin
+  ```
 
-```bash
-sudo ln -s "$PWD/ATBOffice-<version>-linux-x86_64/bin/atboffice" /usr/local/bin/atboffice
-```
+- **Build directly from a release `PKGBUILD`** (download `PKGBUILD` from [GitHub Releases](https://github.com/aitobox/ATBOffice/releases) into an empty directory):
+  ```bash
+  makepkg -si
+  ```
 
-`atboffice.desktop`, `atboffice.svg`, and `atboffice.png` are included inside the extracted directory if you want to add a desktop menu entry manually.
+- **Upgrade**: `yay -Syu` (or re-run `makepkg -si` with the latest `PKGBUILD`)
+- **Uninstall**: `sudo pacman -R atboffice-bin`
 
-> **Wayland / X11 tip:** Linux launchers default to `QT_QPA_PLATFORM="wayland;xcb"` (preferring native Wayland and falling back to X11). To force X11 explicitly, launch with:
-> ```bash
-> QT_QPA_PLATFORM=xcb atboffice
-> ```
+### 3.2 Manual Package Download & Installation
+
+If you prefer offline installation, cannot add external repositories, or do not have root privileges (portable AppImage / `.tar.gz`), download the package matching your distribution and CPU architecture from:
+
+- **GitHub Releases**: [github.com/aitobox/ATBOffice/releases](https://github.com/aitobox/ATBOffice/releases)
+- **Download Mirror**: [storage.aitobox.com/@s/atbcenter/ATBOffice](https://storage.aitobox.com/@s/atbcenter/ATBOffice)
+
+*(Check your architecture with `uname -m`: `x86_64` corresponds to `amd64` / `x86_64`; `aarch64` corresponds to `arm64` / `aarch64`.)*
+
+1. **Debian / Ubuntu local `.deb` package** (`x86_64` or `arm64`):
+   ```bash
+   sudo apt update
+   sudo apt install ./ATBOffice-<version>-linux-x86_64.deb    # or -linux-arm64.deb on ARM64
+   ```
+   Installs package `atboffice` into `/opt/atboffice`, exposes `atboffice` on `/usr/bin/atboffice`, and registers the desktop launcher icon.
+
+2. **Fedora / RHEL / openSUSE local `.rpm` package** (`x86_64` or `arm64`):
+   ```bash
+   # Fedora / RHEL / Rocky / AlmaLinux
+   sudo dnf install ./ATBOffice-<version>-linux-x86_64.rpm    # or -linux-arm64.rpm on ARM64
+
+   # openSUSE (import the GPG key first for signed RPM verification)
+   sudo rpm --import https://aitobox.github.io/ATBOffice/atboffice.asc
+   sudo zypper install ./ATBOffice-<version>-linux-x86_64.rpm    # or -linux-arm64.rpm on ARM64
+   ```
+   *Tip: Prefer `dnf` or `zypper` over raw `rpm -i` so shared desktop dependencies (`libxcb-cursor`, `mesa-libGL`, etc.) are resolved automatically.*
+
+3. **Portable AppImage** (`x86_64`, no root required):
+   ```bash
+   chmod +x ATBOffice-<version>-linux-x86_64.AppImage
+   ./ATBOffice-<version>-linux-x86_64.AppImage
+   ```
+   If your system lacks FUSE 2 (`libfuse2` / `libfuse2t64`), run without FUSE:
+   ```bash
+   ./ATBOffice-<version>-linux-x86_64.AppImage --appimage-extract-and-run
+   ```
+
+4. **Portable Binary Tarball (`.tar.gz` — `x86_64` & `arm64`, no root required)**:
+   ```bash
+   tar -xzf ATBOffice-<version>-linux-x86_64.tar.gz    # or -linux-arm64.tar.gz
+   ./ATBOffice-<version>-linux-x86_64/bin/atboffice
+   ```
+   The tarball bundles Python, Qt 6, and XCB glue libraries (including `libxcb-cursor`), so it runs in place even on minimal systems. Optional: symlink `./bin/atboffice` into `~/.local/bin/atboffice` (or `/usr/local/bin/atboffice`) and copy `atboffice.desktop` / `atboffice.svg` to `~/.local/share/`.
+
+5. **Verify Checksums & Updating**:
+   - Verify any downloaded package before installing using its matching `.sha256` sidecar (or `sha256sum -c --ignore-missing checksums.txt`):
+     ```bash
+     sha256sum -c ATBOffice-<version>-linux-x86_64.tar.gz.sha256
+     ```
+   - **Updates**: Portable `.AppImage` builds support **in-app updates** (**Check for Updates** in the Start Center or **Help → Check for Updates**, verified via SHA-256). `.deb`, `.rpm`, and AUR installs update cleanly through `apt`, `dnf`, `zypper`, or `yay` / `makepkg`, while portable `.tar.gz` archives update by extracting a newer release tarball.
 
 ---
 
-## Install from Source (Python 3.12+)
+## 4. Install from Source (Python 3.12+)
 
-Requirements: **Python 3.12 or higher** on Windows, macOS, or Linux.
+Running from source works on **macOS** (both Apple Silicon and Intel `x86_64`), **Windows**, and **Linux** with **Python 3.12 or higher**:
 
 ```bash
 git clone https://github.com/aitobox/ATBOffice.git
@@ -201,63 +207,48 @@ cd ATBOffice
 
 python -m venv .venv
 # Activate your virtual environment:
-#   macOS / Linux: source .venv/bin/activate
+#   macOS / Linux:        source .venv/bin/activate
 #   Windows (PowerShell): .venv\Scripts\Activate.ps1
 
 python -m pip install -e .
 ```
 
-The packaged downloads above already contain the [MCP server for AI assistants](../mcp.md).
-From source it is an optional extra:
+All prebuilt packages in Sections 1–3 already bundle the [AI Assistant (MCP) server](mcp.md). When installing from source, enable it with the optional `mcp` extra:
 
 ```bash
 python -m pip install -e ".[mcp]"
 ```
 
-Launch the Start Center or an individual editor directly:
+Launch the unified Start Center or any standalone editor directly:
 
 ```bash
 atboffice            # Start Center (or: python -m atboffice)
-atboffice-quire      # Word Processor
-atboffice-ledger     # Spreadsheet
-atboffice-lectern    # Presentations
+atboffice-quire      # Quire — Word Processor
+atboffice-ledger     # Ledger — Spreadsheet
+atboffice-lectern    # Lectern — Presentations
 ```
 
 ---
 
-## Verifying Downloads (SHA-256)
+## 5. Release Package Naming Guide
 
-Every GitHub Release includes `checksums.txt` and per-artifact `.sha256` sidecar files.
+All downloadable release packages across macOS, Windows, and Linux follow the unified convention **`ATBOffice-<version>-<platform>-<arch>.<ext>`** (while internal Debian/RPM metadata uses package name `atboffice`, so commands like `sudo apt install atboffice` and `sudo dnf install atboffice` remain consistent across versions).
 
-**Linux:**
-
-```bash
-sha256sum -c ATBOffice-<version>-linux-x86_64.tar.gz.sha256
-# or check against checksums.txt:
-sha256sum -c --ignore-missing checksums.txt
-```
-
-**macOS:**
-
-```bash
-shasum -a 256 -c --ignore-missing checksums.txt
-```
-
-**Windows (PowerShell):**
-
-```powershell
-Get-FileHash .\ATBOffice-<version>-windows-x64.zip -Algorithm SHA256
-```
-
-Compare the output hash against the corresponding line in `checksums.txt`.
-
----
-
-## Updating & Need Help?
-
-- **Built-in updater:** Supported on direct macOS `.dmg`, Windows portable `.zip` (in a writable folder), and Linux `.AppImage` builds via **Check for Updates** in the Start Center.
-- **Package managers:** Update via `apt upgrade`, `dnf upgrade`, `zypper update`, or your AUR helper (`yay -Syu`).
-- **Issues & feedback:** Open an issue on [GitHub Issues](https://github.com/aitobox/ATBOffice/issues) or email [office@aitobox.com](mailto:office@aitobox.com).
+| Filename on GitHub Releases | Platform | Architecture | Format / Purpose |
+|---|---|---|---|
+| `ATBOffice-<ver>-macos-arm64.dmg` | macOS 12+ | Apple Silicon (`arm64`) | Signed & notarized standalone macOS disk image installer |
+| `ATBOffice-<ver>-macos-arm64-mas.pkg` | macOS 12+ | Apple Silicon (`arm64`) | Signed Mac App Store submission bundle *(for Apple Transporter / App Store Connect upload only — not for direct end-user installation)* |
+| `ATBOffice-<ver>-windows-x64.zip` | Windows 10/11 | `x64` (`x86_64`) | Portable Windows archive (`ATBOffice/atboffice.exe`, no installer required) |
+| `ATBOffice-<ver>-linux-x86_64.AppImage` | Linux | `x86_64` | Single-file portable AppImage (supports in-app updates) |
+| `ATBOffice-<ver>-linux-x86_64.tar.gz` | Linux | `x86_64` | Extract-and-run portable archive |
+| `ATBOffice-<ver>-linux-arm64.tar.gz` | Linux | `arm64` / `aarch64` | Extract-and-run portable archive |
+| `ATBOffice-<ver>-linux-x86_64.deb` | Debian / Ubuntu | `x86_64` (`amd64`) | Native `.deb` package (package name: `atboffice`) |
+| `ATBOffice-<ver>-linux-arm64.deb` | Debian / Ubuntu | `arm64` (`aarch64`) | Native `.deb` package (package name: `atboffice`) |
+| `ATBOffice-<ver>-linux-x86_64.rpm` | Fedora / RHEL / openSUSE | `x86_64` | GPG-signed native `.rpm` package (package name: `atboffice`) |
+| `ATBOffice-<ver>-linux-arm64.rpm` | Fedora / RHEL / openSUSE | `arm64` (`aarch64`) | GPG-signed native `.rpm` package (package name: `atboffice`) |
+| `PKGBUILD`, `.SRCINFO` | Arch Linux | `x86_64` | AUR (`atboffice-bin`) / `makepkg` build recipe (uses `linux-x86_64.tar.gz`) |
+| `*.sha256`, `*.sig`, `checksums.txt`, `latest.json` | All | All | SHA-256 checksums, Ed25519 Linux signatures, and built-in updater manifest |
+| `Packages`, `Packages.gz`, `Release`, `Release.gpg`, `InRelease`, `atboffice.gpg`, `atboffice.asc` | Linux (APT / RPM) | `amd64`, `arm64` | GPG-signed flat APT repository metadata & public signing keys (used automatically by `apt` / `zypper`; manual downloaders can ignore these) |
 
 ---
 
