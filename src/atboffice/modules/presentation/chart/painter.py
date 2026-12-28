@@ -551,9 +551,10 @@ class ChartPainter:
             # Draw category labels on left
             painter.setFont(cat_font)
             slot_h = plot_rect.height() / max(1, len(cats))
-            cat_step = int(c_ax.get("tick_lbl_skip") or 0) or _row_label_step(
-                cat_fm.height(), slot_h
-            )
+            cat_step = int(c_ax.get("tick_lbl_skip") or 0)
+            if not cat_step:  # all of them while they fit
+                cat_h = cat_fm.height()
+                cat_step = 1 if slot_h >= cat_h else _row_label_step(cat_h, slot_h)
             for ci in range(0, len(cats), cat_step):
                 cat = cats[ci]
                 cy = plot_rect.top() + bar_slot(chart, ci, len(cats)) * slot_h

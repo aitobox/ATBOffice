@@ -106,7 +106,8 @@ def test_crowded_bar_categories_are_thinned(qapp, rev: bool) -> None:
 
 
 def test_bar_categories_with_room_are_all_shown(qapp) -> None:
-    assert len(_categories(_chart("bar", 1, 8, legend="none"))) == 8
+    for n in (8, 12):
+        assert len(_categories(_chart("bar", 1, n, legend="none"))) == n
 
 
 def test_the_interval_of_the_file_is_used_and_kept(qapp) -> None:
