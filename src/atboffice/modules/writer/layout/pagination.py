@@ -952,12 +952,13 @@ def layout_hf_story(
                     page=page,
                     pagination_result=pagination_result,
                 )
-                ml = sect.ml + sect.gutter
+                gutter_l, gutter_r = sect.gutter_sides()
+                ml = sect.ml + gutter_l
                 fb = resolve_frame_box(
                     p=p_eval,
                     fp=fp,
                     page_dims=(sect.pg_w, sect.pg_h),
-                    margin_dims=(ml, sect.mr, sect.mt, sect.mb),
+                    margin_dims=(ml, sect.mr + gutter_r, sect.mt, sect.mb),
                     col_dims=(0.0, body_width),
                     para_top=0.0,
                 )
@@ -1047,22 +1048,23 @@ def layout_hf_story(
             pagination_result=pagination_result,
         )
 
+    gutter_l, gutter_r = sect.gutter_sides()
     # Floats inside header/footer tables: letterhead logos (#564).
     for tbl_rel_y, t_layout in pending_tables:
         hf_floats.extend(
             table_float_boxes(
                 t_layout,
-                sect.ml + sect.gutter + t_layout.x,
+                sect.ml + gutter_l + t_layout.x,
                 actual_y + tbl_rel_y,
                 sect,
-                (sect.ml + sect.gutter, sect.mr, sect.mt, sect.mb),
+                (sect.ml + gutter_l, sect.mr + gutter_r, sect.mt, sect.mb),
                 item_filter=_eval_hf_item,
                 odd_page=page_number % 2 == 1,
             )
         )
     if pending_floats:
-        ml = sect.ml + sect.gutter
-        mr = sect.mr
+        ml = sect.ml + gutter_l
+        mr = sect.mr + gutter_r
         mt = sect.mt
         mb = sect.mb
         for anchor_rel_y, run in pending_floats:
@@ -1980,6 +1982,7 @@ class _PaginationContext:
                 round(sect.pg_h, 2),
                 round(sect.ml, 2),
                 round(sect.mr, 2),
+                sect.rtl_gutter,
                 round(sect.mt, 2),
                 round(sect.mb, 2),
                 round(sect.hdr, 2),
@@ -2053,8 +2056,10 @@ class _PaginationContext:
         mr = sect.ml if mirror else sect.mr
         gutter_top = bool(self.doc.settings.get("gutterAtTop", False))
         side_gutter = 0.0 if gutter_top else sect.gutter
-        ml += 0.0 if mirror else side_gutter
-        mr += side_gutter if mirror else 0.0
+        if mirror != sect.rtl_gutter:
+            mr += side_gutter
+        else:
+            ml += side_gutter
 
         body_w = max(10.0, sect.pg_w - ml - mr)
         pg_fmt = (

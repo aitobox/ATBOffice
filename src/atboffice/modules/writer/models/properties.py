@@ -127,6 +127,7 @@ class SectionProperties:
     ml: float = 90.0  # 1.25 in
     mr: float = 90.0
     gutter: float = 0.0
+    rtl_gutter: bool = False  # w:rtlGutter: the gutter is at the right (#1158)
     hdr: float = 36.0  # 0.5 in
     ftr: float = 36.0
     cols: ColumnsProperties = field(default_factory=ColumnsProperties)
@@ -159,6 +160,11 @@ class SectionProperties:
     text_direction: str | None = None  # w:textDirection, None = unset
     # Section elements without a model (w:footnotePr, w:paperSrc, ...) by name, as XML (#982)
     kept_xml: dict[str, str] = field(default_factory=dict, repr=False)
+
+    def gutter_sides(self) -> tuple[float, float]:
+        """The gutter at the left and at the right of a page that is not mirrored."""
+        gutter = self.gutter or 0.0
+        return (0.0, gutter) if self.rtl_gutter else (gutter, 0.0)
 
     def paper_code(self) -> str | None:
         """``pg_sz_code`` while the paper has the size it stands for, turned or not."""

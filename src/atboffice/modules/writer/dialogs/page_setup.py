@@ -73,8 +73,9 @@ class PagePreviewWidget(QWidget):
         painter.drawRect(page_rect)
 
         # Draw margins inside page
-        ml = float(self.props.ml + self.props.gutter) * scale
-        mr = float(self.props.mr) * scale
+        gutter_l, gutter_r = self.props.gutter_sides()
+        ml = float(self.props.ml + gutter_l) * scale
+        mr = float(self.props.mr + gutter_r) * scale
         mt = float(self.props.mt) * scale
         mb = float(self.props.mb) * scale
 
