@@ -734,13 +734,12 @@ class PptxReader(
                 slide_path,
                 rel_map,
                 layout_info.master.theme_path if layout_info and layout_info.master else "",
+                clr_map=layout_info.master.clr_map if layout_info and layout_info.master else None,
+                clr_map_ovr=slide_clr_map_ovr,
             )
 
         if slide.bg is None:
-            if layout_info and layout_info.bg:
-                slide.bg = copy.deepcopy(layout_info.bg)
-            elif layout_info and layout_info.master and layout_info.master.bg:
-                slide.bg = copy.deepcopy(layout_info.master.bg)
+            slide.bg = self._inherited_background(layout_info, slide_clr_map_ovr)
             if slide.bg is not None:
                 # Shown for rendering, but owned by the layout/master: not written back.
                 slide._inherited_bg = slide.bg.to_dict()

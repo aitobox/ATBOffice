@@ -407,7 +407,7 @@ class PptxTextParserMixin:
             m_bg: Fill | None = None
             if c_sld is not None:
                 m_bg = self._parse_background(
-                    _get_child(c_sld, "bg"), master_path, m_rel_map, t_path
+                    _get_child(c_sld, "bg"), master_path, m_rel_map, t_path, clr_map=m_clr_map
                 )
 
             tx_styles = _get_child(m_xml, "txStyles")
@@ -479,18 +479,6 @@ class PptxTextParserMixin:
                             if sh:
                                 l_decos.append(sh)
 
-            l_bg: Fill | None = None
-            if c_sld is not None:
-                l_bg = self._parse_background(
-                    _get_child(c_sld, "bg"),
-                    layout_path,
-                    l_rel_map,
-                    master_info.theme_path if master_info else "",
-                )
-
-            show_master = _get_attr(l_xml, "showMasterSp") != "0"
-            l_type = _get_attr(l_xml, "type", "") or ""
-
             clr_map_ovr_elem = _get_child(l_xml, "clrMapOvr")
             l_clr_map_ovr: dict[str, str] = {}
             if clr_map_ovr_elem is not None:
@@ -513,6 +501,20 @@ class PptxTextParserMixin:
                         v = _get_attr(ovr_el, k)
                         if v:
                             l_clr_map_ovr[k] = v
+
+            l_bg: Fill | None = None
+            if c_sld is not None:
+                l_bg = self._parse_background(
+                    _get_child(c_sld, "bg"),
+                    layout_path,
+                    l_rel_map,
+                    master_info.theme_path if master_info else "",
+                    clr_map=master_info.clr_map if master_info else None,
+                    clr_map_ovr=l_clr_map_ovr,
+                )
+
+            show_master = _get_attr(l_xml, "showMasterSp") != "0"
+            l_type = _get_attr(l_xml, "type", "") or ""
 
             info = LayoutInfo(
                 layout_path=layout_path,
