@@ -337,11 +337,13 @@ def _place_floating_table(
         (origin_x, col.width),
         origin_y + col.used_height,
     )
-    if (tblp.get("vertAnchor") or "margin") == "text":
+    to_text = (tblp.get("vertAnchor") or "margin") == "text"
+    if to_text:
         # Anchored to text, the table stays on the page of its paragraph.
         fb.y = max(origin_y, min(fb.y, origin_y + col.height - fb.h))
     early = ctx.early_floats
     given = next((o for o in page.table_wrap_boxes if o.table is t_layout.table), None)
+    wanted_y = fb.y
     if t_layout.table.tbl_pr.overlap == "never":
         for other in page.table_wrap_boxes:
             if (
@@ -352,11 +354,16 @@ def _place_floating_table(
                 continue  # this table, or one whose anchor comes later
             if other.x < fb.x + fb.w and fb.x < other.x + other.w and other.y < fb.y + fb.h:
                 fb.y = max(fb.y, other.y + other.h + other.dist.bottom)
+    pushed = fb.y > wanted_y
     fb.table = t_layout.table
     if early is not None:
         early.wanted[id(fb.table)] = fb
     if given is not None:  # the text is set around it already: it stays where it was put
         fb = given
+    if to_text and pushed:
+        # Its paragraph comes along when another table pushes it down, and starts beside it
+        # as in Word (#1178).
+        col.used_height = max(col.used_height, min(fb.y - origin_y, col.height))
     if not col.fragments:
         ctx.mark_page_first_block(b_idx, is_clean=False)
     placed = dataclasses.replace(t_layout, x=fb.x - origin_x, y=0.0)
