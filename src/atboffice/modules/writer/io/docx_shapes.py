@@ -36,6 +36,7 @@ from atboffice.modules.writer.io import vml_geometry
 from atboffice.modules.writer.io.vml_style import (
     VML_DASH_TO_DML,
     vml_arrowhead,
+    vml_polyline_points,
     vml_rotation_deg,
 )
 from atboffice.modules.writer.io.vml_textpath import parse_textpath_fit, preset_code
@@ -573,22 +574,9 @@ def _parse_vml_path(
 
 def _parse_vml_polyline_path(points_str: str) -> tuple[float, float, dict[str, Any]] | None:
     """Parse ``v:polyline/@points`` into ``(width, height, custom_path)``."""
-    raw_tokens = [p for p in re.split(r"[\s,]+", (points_str or "").strip()) if p]
-    if len(raw_tokens) < 4:
+    coords = vml_polyline_points(points_str)
+    if not coords:
         return None
-    coords: list[tuple[float, float]] = []
-    for k in range(0, len(raw_tokens) - 1, 2):
-        x = (
-            _vml_length_pt(raw_tokens[k], 0.0)
-            if any(raw_tokens[k].endswith(u) for u in ("pt", "in", "px", "cm", "mm", "emu"))
-            else _safe_float(raw_tokens[k], 0.0)
-        )
-        y = (
-            _vml_length_pt(raw_tokens[k + 1], 0.0)
-            if any(raw_tokens[k + 1].endswith(u) for u in ("pt", "in", "px", "cm", "mm", "emu"))
-            else _safe_float(raw_tokens[k + 1], 0.0)
-        )
-        coords.append((x, y))
     xs = [c[0] for c in coords]
     ys = [c[1] for c in coords]
     min_x, max_x = min(xs), max(xs)
@@ -727,9 +715,7 @@ def parse_vml_shape(
     own_attr, attr = attr, vml_geometry.with_type(shapetype, attr)
     spt = preset_code(shape, shapetype, own_attr) if tag == "shape" else None
 
-    filled = (
-        attr(shape, "filled") or ("f" if tag in ("line", "polyline") else "t")
-    ).lower() not in (
+    filled = (attr(shape, "filled") or ("f" if tag in ("line", "polyline") else "t")).lower() not in (
         "f",
         "false",
     )
