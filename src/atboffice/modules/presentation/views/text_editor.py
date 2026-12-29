@@ -898,6 +898,16 @@ def _first_line_rise(doc: QTextDocument) -> float:
     return max(0.0, -(layout.position().y() + line.y())) if line.isValid() else 0.0
 
 
+def anchor_offset(anchor: str, box_h: float, text_h: float) -> float:
+    """How far below the top of its box text ``text_h`` high starts.
+
+    Centred text taller than the box runs out of it above and below alike (#1208).
+    """
+    if anchor == "ctr":
+        return (box_h - text_h) / 2.0
+    return max(0.0, box_h - text_h) if anchor == "b" else 0.0
+
+
 def overflow_clip(text_rect: QRectF) -> QRectF:
     """Clip for wrapped text: rows past the bottom are cut, glyphs wider than the box are not.
 
@@ -1076,12 +1086,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         doc.setTextWidth(avail_w)
 
         doc_h = doc.size().height()
-        dy = 0.0
         anchor = self.model.text.anchor if self.model.text else "t"
-        if anchor == "ctr":
-            dy = max(0.0, (avail_h - doc_h) / 2.0)
-        elif anchor == "b":
-            dy = max(0.0, avail_h - doc_h)
+        dy = anchor_offset(anchor, avail_h, doc_h)
 
         self.setPos(frame.x() + ins_l, frame.y() + ins_t + dy)
         self.setTextWidth(avail_w)
@@ -1484,11 +1490,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 painter.translate(cx + dx, cy + dy_off)
                 painter.rotate(-90.0 if vert == "vert270" else 90.0)
                 doc_h = target_doc.size().height()
-                dy = 0.0
-                if text_body.anchor == "ctr":
-                    dy = max(0.0, (layout_h - doc_h) / 2.0)
-                elif text_body.anchor == "b":
-                    dy = max(0.0, layout_h - doc_h)
+                dy = anchor_offset(text_body.anchor, layout_h, doc_h)
                 painter.translate(-layout_w / 2.0 + along, -layout_h / 2.0 + dy)
                 draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
                 if effects:
@@ -1521,11 +1523,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     painter.restore()
             else:
                 doc_h = target_doc.size().height()
-                dy = 0.0
-                if text_body.anchor == "ctr":
-                    dy = max(0.0, (avail_h - doc_h) / 2.0)
-                elif text_body.anchor == "b":
-                    dy = max(0.0, avail_h - doc_h)
+                dy = anchor_offset(text_body.anchor, avail_h, doc_h)
 
                 painter.translate(text_rect.x() + dx + x_shift, text_rect.y() + dy + dy_off)
                 # drawContents() replaces the clip with this rect; let no-wrap
@@ -1544,7 +1542,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                         painter,
                         target_doc,
                         color_resolver,
-                        max(avail_h, 0.0) if text_body.wrap else math.inf,
+                        avail_h - min(dy, 0.0) if text_body.wrap else math.inf,
                     )
                     painter.restore()
                 target_doc.drawContents(
@@ -1561,14 +1559,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             # about each line's own box, at the corner or edge its algn names.
             sx, sy = abs(float(fx.sx)), float(fx.sy)
             doc_h = target_doc.size().height()
-            off_y = 0.0
-            if text_body.anchor == "ctr":
-                off_y = max(0.0, (avail_h - doc_h) / 2.0)
-            elif text_body.anchor == "b":
-                off_y = max(0.0, avail_h - doc_h)
+            off_y = anchor_offset(text_body.anchor, avail_h, doc_h)
             painter.save()
             if text_body.wrap:
-                painter.setClipRect(overflow_clip(text_rect))
+                over = min(off_y, 0.0)  # the shadow of centred text that overflows shows too
+                painter.setClipRect(overflow_clip(text_rect).adjusted(0.0, over, 0.0, -over))
             painter.translate(text_rect.x() + x_shift, text_rect.y() + off_y)
             block = target_doc.begin()
             while block.isValid():
