@@ -26,6 +26,7 @@ from atboffice.modules.presentation.io.xml_utils import (
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.shape import PlaceholderInfo
 from atboffice.modules.presentation.models.text import (
+    OUTLINE_CHOICES,
     BulletInfo,
     Paragraph,
     TabStop,
@@ -71,6 +72,24 @@ def _follows_inherited_size(run: TextRun | dict[str, Any]) -> bool:
     return source == "*" or (
         FOLLOW_THEME_FONTS.get() and source is not None and source == run.size_source
     )
+
+
+def _outline_to_xml(outline: dict[str, Any], design: DesignTemplate | None) -> str:
+    """``a:ln`` of a run outline (``TextRun.outline``)."""
+    said = {key: outline.get(key) for key in OUTLINE_CHOICES}
+    cap, dash, join = (v if v in OUTLINE_CHOICES[k] else None for k, v in said.items())
+    width = int(round(max(0.0, float(outline.get("w", 0.75) or 0.0)) * 12700))
+    if outline.get("none"):
+        body = "<a:noFill/>"
+    else:
+        color = color_to_xml(str(outline["color"]), outline.get("alpha"), design)
+        body = f"<a:solidFill>{color}</a:solidFill>"
+    if dash:
+        body += f'<a:prstDash val="{dash}"/>'
+    if join:
+        body += '<a:miter lim="800000"/>' if join == "miter" else f"<a:{join}/>"
+    cap_attr = f' cap="{cap}"' if cap else ""
+    return f'<a:ln w="{width}"{cap_attr}>{body}</a:ln>'
 
 
 def run_props_to_xml(
@@ -129,6 +148,8 @@ def run_props_to_xml(
     pic_rid = resolver(pic["media"]) if pic and resolver is not None else ""
     if pic_rid:
         inner_xml += text_picture_to_xml(pic, pic_rid)
+    elif grad and grad.get("xml"):
+        inner_xml += str(grad["xml"])
     elif grad and grad.get("stops"):
         gs = "".join(
             f'<a:gs pos="{int(round(max(0.0, min(1.0, float(p))) * 100000))}">'
@@ -144,11 +165,9 @@ def run_props_to_xml(
         inner_xml += f"<a:solidFill>{c_xml}</a:solidFill>"
 
     outline = run.outline if isinstance(run, TextRun) else run.get("ln")
-    if isinstance(outline, dict) and outline.get("color"):
+    if isinstance(outline, dict) and (outline.get("color") or outline.get("none")):
         # CT_TextCharacterProperties puts a:ln before the fill.
-        ln_w = int(round(max(0.0, float(outline.get("w", 0.75) or 0.0)) * 12700))
-        ln_clr = color_to_xml(str(outline["color"]), design=design)
-        inner_xml = f'<a:ln w="{ln_w}"><a:solidFill>{ln_clr}</a:solidFill></a:ln>' + inner_xml
+        inner_xml = _outline_to_xml(outline, design) + inner_xml
 
     shadow = run.shadow if isinstance(run, TextRun) else bool(run.get("shd", run.get("shadow")))
     shadow_fx = run.shadow_fx if isinstance(run, TextRun) else None

@@ -32,6 +32,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_int,
 )
 from atboffice.modules.presentation.io.source_bullets import bullet_source
+from atboffice.modules.presentation.io.text_gradient_fill import gradient_details
 from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient, text_picture
 from atboffice.modules.presentation.models.shape import (
     Fill,
@@ -39,6 +40,7 @@ from atboffice.modules.presentation.models.shape import (
     Shape,
 )
 from atboffice.modules.presentation.models.text import (
+    OUTLINE_CHOICES,
     BulletInfo,
     Paragraph,
     Run,
@@ -46,6 +48,7 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
     grad_mid_color,
     inherited_size_source,
+    outline_from_dict,
 )
 from atboffice.modules.writer.models.math_linear import nodes_to_linear
 from atboffice.modules.writer.models.omml import parse_omml
@@ -1372,31 +1375,50 @@ class PptxTextParserMixin:
         """Read an a:rPr a:gradFill into a run gradient, or None."""
         if grad_fill is None:
             return None
-        stops: list[list[Any]] = []
+        stops: list[list[Any]] = []  # position, colour, opacity
         gs_lst = _get_child(grad_fill, "gsLst")
         for gs in _get_children(gs_lst, "gs") if gs_lst is not None else []:
             clr = self._extract_color(gs)
             if not clr:
                 continue
+            detail, alpha = self._extract_color_detail(gs)  # type: ignore[attr-defined]
+            if clr.startswith("#") and detail:
+                clr = detail  # with its lumMod, tint...; a theme slot keeps those by name
             pos = safe_float(_get_attr(gs, "pos", "0"), 0.0) / 100000.0
-            stops.append([max(0.0, min(1.0, pos)), clr])
+            stops.append([max(0.0, min(1.0, pos)), clr, alpha])
         if len(stops) < 2:
             return None
         stops.sort(key=lambda st: st[0])
         lin = _get_child(grad_fill, "lin")
         ang = safe_float(_get_attr(lin, "ang", "0"), 0.0) / 60000.0 if lin is not None else 90.0
-        return {"stops": stops, "ang": ang}
+        return {
+            "stops": [stop[:2] for stop in stops],
+            "ang": ang,
+            **gradient_details(grad_fill, [stop[2] for stop in stops]),
+        }
 
     def _run_outline(self, ln: ET.Element | None) -> dict[str, Any] | None:
-        """Read an a:rPr a:ln with a solid fill into a run outline, or None."""
+        """Read an a:rPr a:ln with a solid fill, or with none, into a run outline."""
         if ln is None:
             return None
-        solid = _get_child(ln, "solidFill")
-        clr = self._extract_color(solid) if solid is not None else None
-        if not clr:
-            return None
         width = safe_float(_get_attr(ln, "w", "9525"), 9525.0) / 12700.0
-        return {"w": round(width, 3), "color": clr}
+        outline: dict[str, Any] = {"w": round(width, 3)}
+        if _get_child(ln, "noFill") is not None:
+            outline["none"] = True
+        else:
+            solid = _get_child(ln, "solidFill")
+            clr = self._extract_color(solid) if solid is not None else None
+            if not clr:
+                return None
+            outline["color"] = clr
+            outline["alpha"] = self._extract_color_detail(solid)[1]  # type: ignore[attr-defined]
+        outline["cap"] = _get_attr(ln, "cap")
+        dash = _get_child(ln, "prstDash")
+        outline["dash"] = _get_attr(dash, "val") if dash is not None else None
+        outline["join"] = next(
+            (name for name in OUTLINE_CHOICES["join"] if _get_child(ln, name) is not None), None
+        )
+        return outline_from_dict(outline)
 
     def _run_picture_fill(
         self, blip_fill: ET.Element | None, rel_map: dict[str, Any] | None

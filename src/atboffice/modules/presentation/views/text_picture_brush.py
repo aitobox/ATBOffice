@@ -10,14 +10,28 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QGradient, QLinearGradient, QPainter, QPixmap, QTransform
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QGradient,
+    QLinearGradient,
+    QPainter,
+    QPen,
+    QPixmap,
+    QPolygonF,
+    QRadialGradient,
+    QTransform,
+)
 
+from atboffice.drawing.dml_painter import CAP_STYLES, DASH_PATTERNS, JOIN_STYLES
 from atboffice.drawing.picture_tile_painter import tile_brush
 from atboffice.modules.presentation.io.text_picture_fill import picture_layout
 from atboffice.modules.presentation.views.background_renderer import decoded_picture
 
 logger = logging.getLogger(__name__)
+
+_WEDGE_PIXELS = 256  # the size of the picture of a rectangular gradient
 
 
 def media_of(presentation: Any) -> Mapping[str, bytes]:
@@ -37,17 +51,137 @@ def _faded(pix: QPixmap, alpha: float) -> QPixmap:
     return out
 
 
-def text_gradient_brush(
+def _stop_colors(
     grad: dict[str, Any], color_resolver: Callable[[str], QColor]
-) -> QLinearGradient:
-    """Build a brush for a run gradient fill, spread over the box of what it fills."""
+) -> list[tuple[float, QColor]]:
+    stops = grad.get("stops", [])
+    alphas = grad.get("alphas") or [1.0] * len(stops)
+    colors = []
+    for (pos, clr), alpha in zip(stops, alphas, strict=False):
+        color = QColor(color_resolver(str(clr)))
+        if alpha < 1.0:
+            color.setAlphaF(max(0.0, float(alpha)))
+        colors.append((max(0.0, min(1.0, float(pos))), color))
+    return colors
+
+
+def _rect_path_brush(
+    colors: list[tuple[float, QColor]], box: QRectF, focus: QPointF, tile: QRectF
+) -> QBrush:
+    """A gradient in rectangles that grow from ``focus`` to the edges of ``tile``.
+
+    Qt has none, so it is painted as four wedges, each a linear gradient, on a picture.
+    """
+    # The picture repeats, so it has a margin that keeps one edge from showing at the other.
+    area = box.adjusted(
+        -0.02 * box.width(), -0.02 * box.height(), 0.02 * box.width(), 0.02 * box.height()
+    )
+    pix = QPixmap(_WEDGE_PIXELS, _WEDGE_PIXELS)
+    pix.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pix)
+    painter.setPen(Qt.PenStyle.NoPen)
+    # Every pixel belongs to one wedge, so see-through colours do not add up at the seams.
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+    painter.scale(_WEDGE_PIXELS / area.width(), _WEDGE_PIXELS / area.height())
+    painter.translate(-area.topLeft())
+    corners = [
+        focus + (corner - focus) * 1.1
+        for corner in (tile.topLeft(), tile.topRight(), tile.bottomRight(), tile.bottomLeft())
+    ]
+    ends = [
+        QPointF(focus.x(), tile.top()),
+        QPointF(tile.right(), focus.y()),
+        QPointF(focus.x(), tile.bottom()),
+        QPointF(tile.left(), focus.y()),
+    ]
+    for i, end in enumerate(ends):
+        if end == focus:
+            continue  # the focus is on this edge
+        gradient = QLinearGradient(focus, end)
+        for pos, color in colors:
+            gradient.setColorAt(pos, color)
+        painter.setBrush(QBrush(gradient))
+        painter.drawPolygon(QPolygonF([focus, corners[i], corners[(i + 1) % 4]]))
+    painter.end()
+    brush = QBrush(pix)
+    scale = QTransform.fromScale(area.width() / _WEDGE_PIXELS, area.height() / _WEDGE_PIXELS)
+    brush.setTransform(scale * QTransform.fromTranslate(area.left(), area.top()))
+    return brush
+
+
+def _path_brush(
+    grad: dict[str, Any], colors: list[tuple[float, QColor]], rect: QRectF | None
+) -> QBrush:
+    """A gradient that spreads from its focus (``a:path``) over ``rect``.
+
+    The focus is given in the box and the gradient ends at the edges of its tile, as
+    PowerPoint shows it. Without a box it is stretched over that of what it fills.
+    """
+    box = rect if rect is not None and not rect.isEmpty() else QRectF(0.0, 0.0, 1.0, 1.0)
+    left, top, right, bottom = grad.get("focus") or (0.0,) * 4
+    focus = QPointF(
+        box.left() + box.width() * (left + 1.0 - right) / 2.0,
+        box.top() + box.height() * (top + 1.0 - bottom) / 2.0,
+    )
+    left, top, right, bottom = grad.get("tile") or (0.0,) * 4
+    tile = box.adjusted(
+        left * box.width(), top * box.height(), -right * box.width(), -bottom * box.height()
+    )
+    if tile.isEmpty() or not tile.contains(focus):
+        tile = box
+    if grad["path"] == "rect" and box is rect:
+        return _rect_path_brush(colors, box, focus, tile)
+    corners = (tile.topLeft(), tile.topRight(), tile.bottomLeft(), tile.bottomRight())
+    gradient = QRadialGradient(focus, max(QLineF(focus, corner).length() for corner in corners))
+    if box is not rect:
+        gradient.setCoordinateMode(QGradient.CoordinateMode.ObjectBoundingMode)
+    for pos, color in colors:
+        gradient.setColorAt(pos, color)
+    return QBrush(gradient)
+
+
+def text_gradient_brush(
+    grad: dict[str, Any],
+    color_resolver: Callable[[str], QColor],
+    rect: QRectF | None = None,
+) -> QBrush:
+    """Build a brush for a run gradient fill, spread over the box of what it fills.
+
+    ``rect`` is that box where it is known; only gradients along a path need it.
+    """
+    colors = _stop_colors(grad, color_resolver)
+    if grad.get("path"):
+        return _path_brush(grad, colors, rect)
     ang = math.radians(float(grad.get("ang", 0.0) or 0.0))
     dx, dy = math.cos(ang) * 0.5, math.sin(ang) * 0.5
     brush = QLinearGradient(0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy)
     brush.setCoordinateMode(QGradient.CoordinateMode.ObjectBoundingMode)
-    for pos, clr in grad.get("stops", []):
-        brush.setColorAt(max(0.0, min(1.0, float(pos))), color_resolver(str(clr)))
-    return brush
+    for pos, color in colors:
+        brush.setColorAt(pos, color)
+    return QBrush(brush)
+
+
+def text_outline_pen(
+    outline: dict[str, Any], color_resolver: Callable[[str], QColor], width: float
+) -> QPen:
+    """The pen for a run outline (``TextRun.outline``) that is ``width`` wide."""
+    color = QColor(color_resolver(str(outline.get("color"))))
+    alpha = float(outline.get("alpha", 1.0))
+    if alpha < 1.0:
+        color.setAlphaF(max(0.0, alpha))
+    pen = QPen(color, width)
+    pen.setJoinStyle(JOIN_STYLES.get(outline.get("join") or "", Qt.PenJoinStyle.RoundJoin))
+    dashes = DASH_PATTERNS.get(outline.get("dash") or "solid")
+    cap = outline.get("cap")
+    if dashes and width > 0.0:
+        pen.setCapStyle(CAP_STYLES.get(cap or "flat", Qt.PenCapStyle.FlatCap))
+        if cap in ("rnd", "sq"):
+            # Qt adds the caps to the dashes; in Office a dash is as long with its caps.
+            dashes = [
+                max(0.01, part - 1.0) if i % 2 == 0 else part + 1.0 for i, part in enumerate(dashes)
+            ]
+        pen.setDashPattern(dashes)
+    return pen
 
 
 def text_picture_brush(
@@ -88,4 +222,4 @@ def text_picture_brush(
     return brush
 
 
-__all__ = ["media_of", "text_picture_brush"]
+__all__ = ["media_of", "text_gradient_brush", "text_outline_pen", "text_picture_brush"]

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 from dataclasses import dataclass, field
@@ -193,8 +194,11 @@ class TextRun:
     # a:rPr a:gradFill text fill: {"stops": [[pos 0..1, colour], ...], "ang": degrees}.
     # ``color`` then holds a representative stop for places that paint one colour.
     # Picture-filled text (a:blipFill) has a "pic" there as well: {"media": key, "xml": markup}.
+    # See-through stops, paths and tiling are there too: see io.text_gradient_fill.
     grad: dict[str, Any] | None = None
-    # a:rPr a:ln glyph outline: {"w": width in points, "color": colour token or hex}.
+    # a:rPr a:ln glyph outline: {"w": width in points, "color": colour token or hex}, and
+    # where the file says so "alpha" (0..1), "cap", "dash" and "join" as DrawingML names them.
+    # {"none": True} is a:noFill: text that says it has no outline.
     outline: dict[str, Any] | None = None
     # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
     shadow_fx: Any = dataclasses.field(default=None, compare=False)
@@ -274,6 +278,9 @@ class TextRun:
                 "stops": [list(st) for st in self.grad.get("stops", [])],
                 "ang": self.grad.get("ang", 0.0),
             }
+            for key in ("alphas", "path", "focus", "tile", "xml"):
+                if self.grad.get(key):
+                    d["grad"][key] = copy.copy(self.grad[key])
             if self.grad.get("pic"):
                 d["grad"]["pic"] = dict(self.grad["pic"])
         if self.outline:
@@ -346,15 +353,55 @@ def _math_from_xml(xml: Any, size: Any) -> Any | None:
     return item
 
 
+#: The words a run outline may use, as ``a:ln`` has them.
+OUTLINE_CHOICES: dict[str, tuple[str, ...]] = {
+    "cap": ("rnd", "sq", "flat"),
+    "dash": (
+        "solid",
+        "dot",
+        "dash",
+        "lgDash",
+        "dashDot",
+        "lgDashDot",
+        "lgDashDotDot",
+        "sysDash",
+        "sysDot",
+        "sysDashDot",
+        "sysDashDotDot",
+    ),
+    "join": ("round", "bevel", "miter"),
+}
+
+
 def outline_from_dict(data: Any) -> dict[str, Any] | None:
-    """Validate a run outline dict (``{"w": pt, "color": str}``), or None."""
-    if not isinstance(data, dict) or not data.get("color"):
+    """Validate a run outline dict (see ``TextRun.outline``), or None."""
+    if not isinstance(data, dict) or not (data.get("color") or data.get("none")):
         return None
     try:
-        width = float(data.get("w", 0.75) or 0.75)
+        width = float(0.75 if data.get("w") is None else data["w"])
     except (TypeError, ValueError):
         width = 0.75
-    return {"w": max(0.0, width), "color": str(data["color"])}
+    outline: dict[str, Any] = {"w": max(0.0, width)}
+    if data.get("none"):
+        outline["none"] = True
+    else:
+        outline["color"] = str(data["color"])
+        try:
+            alpha = float(data.get("alpha", 1.0))
+        except (TypeError, ValueError):
+            alpha = 1.0
+        if 0.0 <= alpha < 1.0:
+            outline["alpha"] = alpha
+    for key, allowed in OUTLINE_CHOICES.items():
+        if data.get(key) in allowed:
+            outline[key] = data[key]
+    return outline
+
+
+def drawn_outline(run: Any) -> dict[str, Any] | None:
+    """The outline of ``run`` when there is one to see."""
+    outline = run.outline
+    return outline if outline and outline.get("color") and not outline.get("none") else None
 
 
 def grad_from_dict(data: Any) -> dict[str, Any] | None:
@@ -372,7 +419,9 @@ def grad_from_dict(data: Any) -> dict[str, Any] | None:
         ang = float(data.get("ang", 0.0) or 0.0)
     except (TypeError, ValueError):
         ang = 0.0
-    grad: dict[str, Any] = {"stops": stops, "ang": ang}
+    from atboffice.modules.presentation.io.text_gradient_fill import details_from_dict
+
+    grad: dict[str, Any] = {"stops": stops, "ang": ang, **details_from_dict(data, len(stops))}
     pic = data.get("pic")
     if isinstance(pic, dict) and pic.get("media") and pic.get("xml"):
         grad["pic"] = {"media": str(pic["media"]), "xml": str(pic["xml"])}

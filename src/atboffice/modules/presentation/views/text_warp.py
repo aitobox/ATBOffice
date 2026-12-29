@@ -12,15 +12,17 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtCore import QRectF
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QTransform
 
 from atboffice.drawing.scene3d import paint_extruded_text, turned_plane_transform
 from atboffice.drawing.scene3d_bevel import paint_bevel
 from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_lines
 from atboffice.modules.common.wordart_textpath import BOX_PRESETS, fitted_text_path, textpath_font
+from atboffice.modules.presentation.models.text import drawn_outline
 from atboffice.modules.presentation.views.text_picture_brush import (
     text_gradient_brush,
+    text_outline_pen,
     text_picture_brush,
 )
 from atboffice.utils.font_registry import slide_font_families
@@ -124,15 +126,17 @@ def paint_warped_text(
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
     brush = picture or QBrush(color)
     if picture is None and run.grad:
-        brush = QBrush(text_gradient_brush(run.grad, color_resolver))
+        brush = text_gradient_brush(run.grad, color_resolver)
+    outline = drawn_outline(run)
     for path in paths:  # a gradient runs over each line on its own, as in PowerPoint
+        if picture is None and run.grad and run.grad.get("path"):
+            brush = text_gradient_brush(run.grad, color_resolver, path.boundingRect())
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         painter.fillPath(path, brush)
         if scene3d:
             paint_bevel(painter, path, scene3d, None if picture or run.grad else color)
-        if run.outline:
-            width = float(run.outline.get("w", 0.75))
-            pen = QPen(color_resolver(str(run.outline.get("color"))), width)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        if outline:
+            pen = text_outline_pen(outline, color_resolver, float(outline.get("w", 0.75)))
             painter.strokePath(path, pen)
     painter.restore()
     return True

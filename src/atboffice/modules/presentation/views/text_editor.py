@@ -23,7 +23,6 @@ from PySide6.QtGui import (
     QGuiApplication,
     QKeyEvent,
     QPainter,
-    QPen,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
@@ -55,6 +54,7 @@ from atboffice.modules.presentation.models.text import (
     Paragraph,
     TextBody,
     TextRun,
+    drawn_outline,
     grad_from_dict,
     grad_mid_color,
     outline_from_dict,
@@ -80,6 +80,7 @@ from atboffice.modules.presentation.views.text_effects import (
 from atboffice.modules.presentation.views.text_picture_brush import (
     media_of,
     text_gradient_brush,
+    text_outline_pen,
     text_picture_brush,
 )
 from atboffice.modules.presentation.views.text_spacing import (
@@ -789,11 +790,11 @@ def _apply_run_cap_and_grad(
     if run.grad and not run.link:
         char_fmt.setForeground(picture_brush(run) or text_gradient_brush(run.grad, color_resolver))
         char_fmt.setProperty(PROP_TEXT_GRAD, json.dumps(run.grad))
+    outline = drawn_outline(run)
+    if outline:
+        width = pt_to_scene_pt(float(outline.get("w", 0.75)) * font_scale)
+        char_fmt.setTextOutline(text_outline_pen(outline, color_resolver, width))
     if run.outline:
-        width = pt_to_scene_pt(float(run.outline.get("w", 0.75)) * font_scale)
-        pen = QPen(color_resolver(str(run.outline.get("color"))), width)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        char_fmt.setTextOutline(pen)
         char_fmt.setProperty(PROP_TEXT_OUTLINE, json.dumps(run.outline))
 
 
