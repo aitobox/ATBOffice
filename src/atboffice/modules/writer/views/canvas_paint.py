@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from PySide6.QtCore import (
@@ -28,6 +28,7 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPolygonF,
+    QTextCharFormat,
     QTextLayout,
     QTextOption,
     QTransform,
@@ -74,6 +75,7 @@ from atboffice.modules.writer.views.caret_controller import (
 )
 from atboffice.modules.writer.views.line_geometry import (
     LineVisualGeometry,
+    rtl_base_portion,
     trim_trailing_blanks,
 )
 from atboffice.modules.writer.views.paragraph_frame import (
@@ -167,6 +169,9 @@ class _QtRtlLine:
 
     def ascent(self) -> float:
         return float(self._line.ascent())
+
+    def natural_width(self) -> float:
+        return float(self._line.naturalTextWidth())
 
     def draw(self, painter: QPainter, pos: QPointF) -> None:
         self._line.draw(painter, pos)
@@ -1116,16 +1121,17 @@ class CanvasPaintMixin:
         line_left_px = page_rect.left() + self.pt_to_px(start_x_pt)
 
         if geom.mode == "rtl":
-            rtl = geom.rtl_line
-            rep_po = next(
-                (po for po in geom.rtl_portions if po.type == PortionType.TEXT),
-                geom.rtl_portions[0],
-            )
-            font, _fm, pen_col = self._get_portion_font_and_metrics(rep_po)
-            painter.setFont(font)
-            painter.setPen(QPen(pen_col))
-            left_px = line_left_px + geom.rtl_left
-            rtl.draw(painter, QPointF(left_px, baseline_px - rtl.ascent()))
+            texts = [(geom.rtl_line, geom.rtl_left, geom.rtl_portions)]
+            if geom.rtl_label is not None:
+                slot, label_line, label_left = geom.rtl_label
+                texts.append((label_line, label_left, [slot.portion]))
+            for rtl, left, shown in texts:
+                if rtl is None:
+                    continue
+                font, _fm, pen_col = self._get_portion_font_and_metrics(rtl_base_portion(shown))
+                painter.setFont(font)
+                painter.setPen(QPen(pen_col))
+                rtl.draw(painter, QPointF(line_left_px + left, baseline_px - rtl.ascent()))
             for slot in geom.slots:
                 po_font, po_fm, po_col = self._get_portion_font_and_metrics(slot.portion)
                 x1 = line_left_px + slot.x
@@ -1337,22 +1343,73 @@ class CanvasPaintMixin:
             _font, fm, _color = self._get_portion_font_and_metrics(po)
             return fm.horizontalAdvance(text)
 
-        def rtl_layout(text: str, rep_po: Any, box_w: float) -> _QtRtlLine | None:
-            font, _fm, _color = self._get_portion_font_and_metrics(rep_po)
-            tl = self._text_layout(text, font)
-            opt = QTextOption(Qt.AlignmentFlag.AlignRight)
-            opt.setTextDirection(Qt.LayoutDirection.RightToLeft)
-            # Layout broke the line already; wrapping here would drop its last word (#795).
-            opt.setWrapMode(QTextOption.WrapMode.NoWrap)
-            tl.setTextOption(opt)
-            tl.beginLayout()
-            tline = tl.createLine()
-            if tline.isValid():
-                tline.setLineWidth(box_w)
-            tl.endLayout()
-            return _QtRtlLine(tl, tline) if tline.isValid() else None
+        return LineVisualGeometry(line, measure, self.pt_to_px(1.0), self._rtl_text_line)
 
-        return LineVisualGeometry(line, measure, self.pt_to_px(1.0), rtl_layout)
+    def _rtl_text_line(
+        self, portions: Sequence[Any], box_w: float, fill: float | None
+    ) -> _QtRtlLine | None:
+        """``portions`` as one right-to-left line, against the right side of ``box_w``."""
+        text = "".join(po.text for po in portions)
+        line = self._set_rtl_line(text, portions, box_w, 0.0)
+        gaps = len(re.findall(" +", text))  # Qt widens a run of spaces once
+        if line is None or fill is None or not gaps:
+            return line
+        return self._set_rtl_line(text, portions, box_w, (fill - line.natural_width()) / gaps)
+
+    def _set_rtl_line(
+        self, text: str, portions: Sequence[Any], box_w: float, word_spacing: float
+    ) -> _QtRtlLine | None:
+        def look(po: Any) -> tuple[QFont, QColor, float]:
+            font, _fm, color = self._get_portion_font_and_metrics(po)
+            if word_spacing:
+                font = QFont(font)
+                font.setWordSpacing(word_spacing)
+            return font, color, po.baseline_shift
+
+        base = look(rtl_base_portion(portions))
+        tl = self._text_layout(text, base[0])
+        # Only what differs gets a format, so that a line in one font is shaped as one piece.
+        formats: list[QTextLayout.FormatRange] = []
+        prev: tuple[QFont, QColor, float] | None = None
+        start = 0
+        for po in portions:
+            own = look(po)
+            if own == prev and own != base:
+                formats[-1].length += len(po.text)
+            elif own != base:
+                formats.append(self._rtl_format(start, len(po.text), *own))
+            prev = own
+            start += len(po.text)
+        if formats:
+            tl.setFormats(formats)
+        opt = QTextOption(Qt.AlignmentFlag.AlignRight)
+        opt.setTextDirection(Qt.LayoutDirection.RightToLeft)
+        # Layout broke the line already; wrapping here would drop its last word (#795).
+        opt.setWrapMode(QTextOption.WrapMode.NoWrap)
+        tl.setTextOption(opt)
+        tl.beginLayout()
+        tline = tl.createLine()
+        if tline.isValid():
+            tline.setLineWidth(box_w)
+        tl.endLayout()
+        return _QtRtlLine(tl, tline) if tline.isValid() else None
+
+    def _rtl_format(
+        self, start: int, length: int, font: QFont, color: QColor, shift_pt: float
+    ) -> QTextLayout.FormatRange:
+        """The look of one stretch of an RTL line, raised by ``shift_pt`` (#1199)."""
+        device = getattr(self, "_print_device", None) or self._screen_paint_device()
+        fmt = QTextCharFormat()
+        fmt.setFont(QFont(font, device) if device is not None else font)
+        fmt.setForeground(color)
+        if shift_pt:
+            metrics = self._metrics(font)
+            height = metrics.ascent() + metrics.descent()
+            if height > 0:  # Qt takes the offset in percent of the height of the font
+                fmt.setBaselineOffset(100.0 * self.pt_to_px(shift_pt) / height)
+        out = QTextLayout.FormatRange()
+        out.start, out.length, out.format = start, length, fmt
+        return out
 
     def _paint_page_background(self, painter: QPainter, rect: QRectF) -> None:
         """Fill ``rect`` with paper white and the document's ``w:background`` fill if active."""

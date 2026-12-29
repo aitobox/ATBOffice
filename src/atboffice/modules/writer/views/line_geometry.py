@@ -12,7 +12,7 @@ headless fallback), relative to the line's start x (``indent_left`` already appl
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -31,8 +31,9 @@ class RtlLine(Protocol):
     def xToCursor(self, x: float) -> int: ...  # noqa: N802 - Qt API name
 
 
-# Build the laid-out RTL text line for (full_text, representative_portion, box_width).
-RtlLayoutFn = Callable[[str, Any, float], "RtlLine | None"]
+# Build the RTL text line of some portions for (portions, box_width, fill). Each portion keeps
+# its own font and height above the baseline; ``fill`` is the width to spread the spaces to.
+RtlLayoutFn = Callable[[Sequence[Any], float, "float | None"], "RtlLine | None"]
 
 _TEXTUAL = (PortionType.TEXT, PortionType.BLANK)
 
@@ -48,6 +49,26 @@ class PortionSlot:
     gap_after: float = 0.0
     # Spread blank advance evenly over its characters instead of measuring them.
     stretched: bool = False
+
+
+def rtl_base_portion(portions: Sequence[Any]) -> Any:
+    """The portion whose font an RTL line has where no other is set: not a raised mark."""
+    texts = [po for po in portions if po.type == PortionType.TEXT] or portions
+    return next((po for po in texts if not po.baseline_shift), texts[0])
+
+
+def _split_list_label(portions: list[Any]) -> tuple[Any, list[Any]]:
+    """The number or bullet at the start of a line that a tab follows, and what is after it."""
+    if (
+        len(portions) > 1
+        and portions[0].type == PortionType.TEXT
+        and portions[0].text
+        and portions[0].length == 0
+        and portions[1].type == PortionType.TAB
+        and portions[1].length == 0
+    ):
+        return portions[0], portions[2:]
+    return None, portions
 
 
 def trim_trailing_blanks(portions: list[Any]) -> list[Any]:
@@ -78,6 +99,8 @@ class LineVisualGeometry:
         self.rtl_box_width = 0.0
         self._rtl_tail = 0.0
         self.rtl_portions: list[Any] = []
+        # The number of a list item, right of its text: its slot, line and the line's x.
+        self.rtl_label: tuple[PortionSlot, RtlLine, float] | None = None
         self._last_ink: Any = None
         self._build(rtl_layout)
 
@@ -115,26 +138,42 @@ class LineVisualGeometry:
         self._build_normal(portions, can_coalesce)
 
     def _build_rtl(self, portions: list[Any], rtl_layout: RtlLayoutFn) -> bool:
-        trimmed = trim_trailing_blanks(portions)
-        text_pts = [po for po in trimmed if po.type in _TEXTUAL]
-        if not text_pts or len(text_pts) != len(trimmed) or any(po.pieces for po in text_pts):
+        label, body = _split_list_label(portions)
+        text_pts = trim_trailing_blanks(body)
+        if label is not None and not text_pts:
+            text_pts = body  # an item without text still has its number on the right
+        if any(po.type not in _TEXTUAL or po.pieces for po in text_pts):
             return False
         full_text = "".join(po.text for po in text_pts)
-        if not full_text:
+        if not full_text and label is None:
             return False
-        rep = next((po for po in text_pts if po.type == PortionType.TEXT), text_pts[0])
+        right = self._k * self.line.width
+        if label is not None:
+            label_w = self._advance(label)
+            label_box = label_w + 8.0
+            label_line = rtl_layout([label], label_box, None)
+            if label_line is None:
+                return False
+            slot = PortionSlot(label, right - label_w, label_w)
+            label_left = right - label_box
+            right -= self._k * (label.width + portions[1].width)
         # Qt leaves the letter spacing after the last letter as well (#1159).
         tail = self._k * sum(getattr(po, "tail_spacing", 0.0) for po in text_pts)
         box_w = max(20.0, self._k * max(self.line.width, 10.0) + 8.0) + tail
-        tline = rtl_layout(full_text, rep, box_w)
-        if tline is None:
-            return False
+        if full_text:
+            spread = abs(getattr(self.line, "extra_space_per_blank", 0.0)) > 1e-6
+            tline = rtl_layout(text_pts, box_w, right if spread and right > 0.0 else None)
+            if tline is None:
+                return False
+            self.rtl_line = tline
         self.mode = "rtl"
-        self.rtl_line = tline
         self.rtl_box_width = box_w
         self._rtl_tail = tail
-        self.rtl_left = self._k * self.line.width - box_w + tail
+        self.rtl_left = right - box_w + tail
         self.rtl_portions = text_pts
+        if label is not None:
+            self.rtl_label = (slot, label_line, label_left)
+            self.slots.append(slot)
         char_pos = 0
         for po in text_pts:
             end = char_pos + len(po.text)
@@ -145,7 +184,8 @@ class LineVisualGeometry:
         return True
 
     def _rtl_x(self, index: int) -> float:
-        assert self.rtl_line is not None
+        if self.rtl_line is None:  # a list item without text: where its text would start
+            return self.rtl_box_width - self._rtl_tail
         res = self.rtl_line.cursorToX(index)
         x = float(res[0] if isinstance(res, tuple) else res)
         return min(x, self.rtl_box_width - self._rtl_tail) if self._rtl_tail else x
@@ -319,7 +359,8 @@ class LineVisualGeometry:
         if not self.slots:
             return 0
         if self.mode == "rtl":
-            assert self.rtl_line is not None
+            if self.rtl_line is None:
+                return int(self.slots[0].portion.char_offset)
             idx = int(self.rtl_line.xToCursor(x - self.rtl_left))
             for po in self.rtl_portions:
                 n = len(po.text)

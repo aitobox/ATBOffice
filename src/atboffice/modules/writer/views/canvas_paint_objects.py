@@ -827,7 +827,12 @@ class CanvasObjectPaintMixin:
     ) -> None:
         """Render the 2-inch footnote separator rule and footnote paragraph text."""
         # 1. Standard Word 2003 2-inch (144.0 pt) Footnote Separator Rule
-        sep_x = page_rect.left() + self.pt_to_px(page.body_left)
+        sep_left = page.body_left
+        first = next(iter(fn_area.fragments), None)
+        if first is not None and first.lines and first.lines[0].is_rtl:
+            # Over the start of the notes: at the right margin for right-to-left ones (#1199).
+            sep_left += page.body_width - fn_area.separator_width
+        sep_x = page_rect.left() + self.pt_to_px(sep_left)
         sep_y = page_rect.top() + self.pt_to_px(fn_area.y)
         sep_w = self.pt_to_px(fn_area.separator_width)
 
