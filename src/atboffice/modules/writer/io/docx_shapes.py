@@ -21,10 +21,13 @@ from atboffice.drawing.dml import (
     DmlFill,
     MediaResolver,
     child,
+    first_color,
     local_name,
     parse_fill,
     theme_map,
 )
+from atboffice.drawing.scene3d import with_isometric_turn
+from atboffice.drawing.scene3d_xml import parse_scene3d
 from atboffice.drawing.shape_style import (
     DmlLine,
     font_ref_color,
@@ -191,6 +194,9 @@ def parse_wsp(
             raw_data["glow"] = eff.glow
         if eff.inner_shadow is not None:
             raw_data["inner_shadow"] = eff.inner_shadow
+    solid = _solid(sp_pr, theme)
+    if solid is not None:
+        raw_data["scene3d"] = solid
     warp = _body_warp(body_pr)
     if warp is not None:
         raw_data["dml_text_warp"] = warp
@@ -223,6 +229,23 @@ def parse_wsp(
         chain=_parse_wsp_chain(wsp),
         raw_data=raw_data,
     )
+
+
+def _solid(sp_pr: ET.Element | None, theme: Mapping[str, str]) -> dict[str, Any] | None:
+    """The 3-D look of a shape (``a:scene3d`` and ``a:sp3d``, #1269); None for a flat one."""
+
+    def color_of(el: ET.Element) -> str | None:
+        found = first_color(el, theme)
+        return found[0] if found is not None else None
+
+    solid = parse_scene3d(sp_pr, color_of, keep_contour=True)
+    if solid is None:
+        return None
+    del solid["xml"]  # the drawing is saved from its own markup
+    zoom = _num(child(child(sp_pr, "scene3d"), "camera"), "zoom") / 100000.0
+    if zoom > 0.0:
+        solid["zoom"] = zoom
+    return with_isometric_turn(solid)
 
 
 def _body_warp(body_pr: ET.Element | None) -> dict[str, Any] | None:

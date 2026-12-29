@@ -62,6 +62,7 @@ from atboffice.modules.writer.layout.shape_text import (
 )
 from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
 from atboffice.modules.writer.models.drawing import ChartItem, ShapeItem
+from atboffice.modules.writer.views.shape_solid import ShapeSolid, shape_solid
 from atboffice.modules.writer.views.text_warp import paint_warped_text
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
@@ -252,6 +253,10 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
         path = flip_transform(w, h, shape.flip_h, shape.flip_v).map(path)
     path.translate(rect.left(), rect.top())
     is_open = shape.geometry in OPEN_GEOMETRIES
+    solid = None if is_open else shape_solid(shape, rect, scale)
+    if solid is not None:
+        _paint_solid(painter, shape, path, rect, scale, solid)
+        return
     pen = outline_pen(shape.line, scale)
     _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
     if not is_open:
@@ -259,6 +264,29 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     if pen.style() != Qt.PenStyle.NoPen:
         stroke_dml_path(painter, path, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
         _paint_arrow_heads(painter, shape, path, pen)
+
+
+def _paint_solid(
+    painter: QPainter,
+    shape: ShapeItem,
+    path: QPainterPath,
+    rect: QRectF,
+    scale: float,
+    solid: ShapeSolid,
+) -> None:
+    """Paint a shape with a 3-D look; ``path`` is its flat outline (#1269)."""
+    front, ground = solid.front(path), solid.ground(path)
+    if solid.is_wireframe:
+        _paint_shadow(painter, shape, ground, scale)  # as dark as that of the whole solid
+        solid.paint_wires(painter, front)
+        return
+    pen = outline_pen(shape.line, solid.scale)
+    _paint_shadow(painter, shape, ground, scale, pen=pen, rect=ground.boundingRect())
+    solid.paint_behind(painter, front, shape.fill, pen)
+    paint_dml_fill(painter, front, front.boundingRect(), shape.fill)
+    if pen.style() != Qt.PenStyle.NoPen:
+        stroke_dml_path(painter, front, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
+    solid.paint_rim(painter, front, shape.fill, pen)
 
 
 def _outline_area(path: QPainterPath, pen: QPen) -> QPainterPath:
