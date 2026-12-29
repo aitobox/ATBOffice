@@ -4249,6 +4249,7 @@ class DocxReader:
                     height_pt,
                     self.theme_colors,
                     smartart_text_colors(data_root, colors_root, self.theme_colors),
+                    self.theme_fonts,
                 )
                 if group is not None:
                     return group
@@ -4258,7 +4259,7 @@ class DocxReader:
                 if layout_text:
                     layout_id = ET.fromstring(layout_text).get("uniqueId", "") or ""
                 return smartart_from_data(
-                    data_root, layout_id, width_pt, height_pt, self.theme_colors
+                    data_root, layout_id, width_pt, height_pt, self.theme_colors, self.theme_fonts
                 )
         except ET.ParseError:
             return None

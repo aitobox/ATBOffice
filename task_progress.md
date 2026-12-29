@@ -12,8 +12,8 @@ Word pictures attached to the issues.
 | 2 | #1242 | no shadow through translucent fills | done |
 | 3 | #1243 | miter limit and glow of shapes | done |
 | 4 | #1244 | vertical text boxes that grow to fit | done |
-| 5 | #1245 | theme fonts of SmartArt text | open |
-| 6 | #1246 | width of math delimiters drawn as text | open |
+| 5 | #1245 | theme fonts of SmartArt text | done |
+| 6 | #1246 | width of math delimiters drawn as text | done |
 | 7 | #1247 | DrawingML WordArt warps | open |
 
 Notes:

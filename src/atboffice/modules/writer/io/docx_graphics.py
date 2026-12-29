@@ -36,6 +36,7 @@ from atboffice.drawing.shape_style import (
     resolve_shape_fill,
     resolve_shape_line,
 )
+from atboffice.modules.writer.io.docx_fonts import ThemeFonts
 from atboffice.modules.writer.io.docx_shapes import EMU_PER_PT, parse_xfrm
 from atboffice.modules.writer.models.document import BreakItem, Paragraph, Story, TabItem, TextItem
 from atboffice.modules.writer.models.drawing import ShapeChild, ShapeItem
@@ -203,8 +204,17 @@ def _add_bullet(
     para.runs[:0] = [TextItem(label, r_pr), TabItem(r_pr=r_pr)]
 
 
-def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Story | None:
-    """Convert a DrawingML ``txBody`` (``a:p`` paragraphs) into a writer :class:`Story`."""
+def dml_text_story(
+    tx_body: ET.Element | None,
+    theme: Mapping[str, str],
+    fonts: ThemeFonts | None = None,
+    font_slot: str = "",
+) -> Story | None:
+    """Convert a DrawingML ``txBody`` (``a:p`` paragraphs) into a writer :class:`Story`.
+
+    Text without a font of its own has the ``font_slot`` ("major" or "minor") one of ``fonts``,
+    and without these that of the document's default paragraph.
+    """
     if tx_body is None:
         return None
     blocks: list[Any] = []
@@ -251,7 +261,7 @@ def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Stor
             t = child(r, "t")
             if t is None or not t.text:
                 continue
-            para.runs.append(TextItem(t.text, _run_props(child(r, "rPr"), theme)))
+            para.runs.append(TextItem(t.text, _run_props(child(r, "rPr"), theme, fonts, font_slot)))
         if not para.runs and end_sz is not None:
             para.r_pr = RunProperties(sz=end_sz)
         elif para.runs:
@@ -276,8 +286,29 @@ def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Stor
     return Story(kind="textbox", blocks=blocks)
 
 
-def _run_props(r_pr: ET.Element | None, theme: Mapping[str, str]) -> RunProperties:
+def _set_theme_font(rp: RunProperties, fonts: ThemeFonts | None, slot: str) -> None:
+    """Give ``rp`` the "major" or "minor" fonts of the document's theme (#1245)."""
+    if fonts is None or slot not in ("major", "minor"):
+        return
+    if latin := fonts.resolve(f"{slot}HAnsi"):
+        rp.font = latin
+        rp.font_explicit = True
+    if east := fonts.resolve(f"{slot}EastAsia"):
+        rp.font_ea = east
+        rp.font_ea_explicit = True
+
+
+def _run_props(
+    r_pr: ET.Element | None,
+    theme: Mapping[str, str],
+    fonts: ThemeFonts | None = None,
+    font_slot: str = "",
+) -> RunProperties:
     rp = RunProperties(sz=18.0, color="auto")
+    latin = child(r_pr, "latin")
+    face = latin.get("typeface", "") if latin is not None else ""
+    # "+mj-lt" and "+mn-lt" name the slots of the theme.
+    _set_theme_font(rp, fonts, {"+mj": "major", "+mn": "minor"}.get(face[:3], font_slot))
     if r_pr is None:
         return rp
     try:
@@ -291,10 +322,9 @@ def _run_props(r_pr: ET.Element | None, theme: Mapping[str, str]) -> RunProperti
     color = first_color(child(r_pr, "solidFill"), theme)
     if color is not None:
         rp.color = color[0].lstrip("#").upper()
-    latin = child(r_pr, "latin")
-    face = latin.get("typeface", "") if latin is not None else ""
     if face and not face.startswith("+"):
         rp.font = face
+        rp.font_explicit = True
     return rp
 
 
@@ -304,7 +334,10 @@ def _run_props(r_pr: ET.Element | None, theme: Mapping[str, str]) -> RunProperti
 
 
 def _sp_to_shape(
-    sp: ET.Element, theme: Mapping[str, str], text_colors: Mapping[str, str] | None = None
+    sp: ET.Element,
+    theme: Mapping[str, str],
+    text_colors: Mapping[str, str] | None = None,
+    fonts: ThemeFonts | None = None,
 ) -> ShapeChild | None:
     sp_pr = child(sp, "spPr")
     xf = parse_xfrm(sp_pr)
@@ -313,7 +346,9 @@ def _sp_to_shape(
     style = child(sp, "style")
     geom, adj, custom = parse_shape_geometry(sp_pr)
     tx_body = child(sp, "txBody")
-    story = dml_text_story(tx_body, theme)
+    font_ref = child(style, "fontRef")
+    slot = (font_ref.get("idx") or "") if font_ref is not None else ""
+    story = dml_text_story(tx_body, theme, fonts, slot)
     body_pr = child(tx_body, "bodyPr")
 
     insets = [0.0, 0.0, 0.0, 0.0]
@@ -369,11 +404,12 @@ def smartart_from_drawing(
     height: float,
     theme: Mapping[str, str],
     text_colors: Mapping[str, str] | None = None,
+    fonts: ThemeFonts | None = None,
 ) -> ShapeItem | None:
     """Build a group :class:`ShapeItem` from a ``dsp:drawing`` part; ``None`` if empty.
 
     ``text_colors`` (from :func:`smartart_text_colors`) overrides each shape's ``fontRef``
-    text color by the shape's ``modelId``.
+    text color by the shape's ``modelId``. ``fonts`` are those of the document's theme.
     """
     normalize_percentages(drawing)
     tree = next((e for e in drawing.iter() if local_name(e.tag) == "spTree"), None)
@@ -383,7 +419,7 @@ def smartart_from_drawing(
     for sp in tree.iter():
         if local_name(sp.tag) != "sp":
             continue
-        ch = _sp_to_shape(sp, theme, text_colors)
+        ch = _sp_to_shape(sp, theme, text_colors, fonts)
         if ch is not None:
             group.children.append(ch)
     return group if group.children else None
@@ -394,11 +430,14 @@ def smartart_from_drawing(
 # ---------------------------------------------------------------------------
 
 
-def _text_story(lines: list[str], size: float, bullets: bool) -> Story:
+def _text_story(
+    lines: list[str], size: float, bullets: bool, fonts: ThemeFonts | None = None
+) -> Story:
     blocks = []
     for k, text in enumerate(lines):
         sub = bullets and k > 0
         rp = RunProperties(sz=round(size * (0.85 if sub else 1.0) * 2) / 2, color="FFFFFF")
+        _set_theme_font(rp, fonts, "minor")
         p_pr = ParagraphProperties(
             jc="left" if sub else "center",
             sp=SpacingProperties(before=0.0, after=0.0, line=0.95, line_rule="auto"),
@@ -415,6 +454,7 @@ def smartart_from_data(
     width: float,
     height: float,
     theme: Mapping[str, str],
+    fonts: ThemeFonts | None = None,
 ) -> ShapeItem | None:
     """Lay out a SmartArt data model without a stored drawing (``None`` if it has no nodes)."""
     boxes = layout_data_model(data, layout_id, width, height)
@@ -440,7 +480,7 @@ def smartart_from_data(
                 geometry=box.geometry,
                 fill=fill,
                 line=line,
-                story=_text_story(box.lines, box.font_size, box.bullets),
+                story=_text_story(box.lines, box.font_size, box.bullets, fonts),
                 insets=(4.0, 3.0, 4.0, 3.0),
                 v_anchor="ctr",
                 text_color="#FFFFFF",
