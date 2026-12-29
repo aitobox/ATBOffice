@@ -4189,8 +4189,16 @@ class DocxReader:
         self, content: ET.Element, width_pt: float, height_pt: float
     ) -> ChartItem | None:
         """``c:chart r:id`` -> :class:`ChartItem` (None keeps the picture fallback)."""
-        xml_text = self._read_xml_part(self._rel_part(_get_attr(content, "id")))
-        chart = read_chart(xml_text) if xml_text else None
+        chart_part = self._rel_part(_get_attr(content, "id"))
+        xml_text = self._read_xml_part(chart_part)
+
+        def part_of(r_id: str) -> bytes | None:
+            rels = self.pkg.get_relationships(chart_part)
+            rel = next((r for r in rels if r.id == r_id and not r.is_external), None)
+            path = rel.resolve_target(chart_part) if rel is not None else ""
+            return self.pkg.read_part(path) if path and self.pkg.has_part(path) else None
+
+        chart = read_chart(xml_text, part_of) if xml_text else None
         if chart is None:
             return None
         return ChartItem(width=width_pt, height=height_pt, chart=chart)

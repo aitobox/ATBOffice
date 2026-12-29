@@ -28,6 +28,8 @@ from atboffice.modules.presentation.chart.renderers.common import (
 _LABEL_WIDTH = 0.2
 # Slices narrower than this many degrees have no room for a label.
 _NARROW = 15.0
+#: The share of the plot area a pie takes where it is not laid out by hand.
+PIE_SHARE = 0.85
 
 
 @dataclass
@@ -81,7 +83,7 @@ def draw_pie_doughnut(
     if not rings:
         return
 
-    radius = min(plot_rect.width(), plot_rect.height()) / 2.0 * 0.85
+    radius = min(plot_rect.width(), plot_rect.height()) / 2.0 * PIE_SHARE
     # Only the outermost ring has room to be pulled apart, and Excel leaves the others whole.
     explode = max(0.0, min(400.0, float(rings[-1].expl or 0.0))) / 100.0
     if explode:

@@ -231,6 +231,8 @@ class ChartData:
     # bars of one category overlap (``c:overlap``), in percent of a bar; None: not stated
     gap_width: float | None = None
     overlap: float | None = None
+    # Shapes drawn on the chart, see ``user_shapes``; None: none
+    user_shapes: dict[str, Any] | None = None
     # The hole of a doughnut chart (``c:holeSize``), in percent of its width
     hole_size: float = 50.0
     # How blank points are drawn (``c:dispBlanksAs``): "gap", "span" or "zero"
@@ -340,6 +342,8 @@ class ChartData:
             d["gapWidth"] = self.gap_width
         if self.overlap is not None:
             d["overlap"] = self.overlap
+        if self.user_shapes:
+            d["userShapes"] = copy.deepcopy(self.user_shapes)
         if self.hole_size != 50.0:
             d["holeSize"] = self.hole_size
         if self.blanks != "gap":
@@ -389,6 +393,7 @@ class ChartData:
             bar_shape=str(data.get("barShape", "box")),
             gap_width=_percent(data.get("gapWidth"), 0.0, 500.0),
             overlap=_percent(data.get("overlap"), -100.0, 100.0),
+            user_shapes=copy.deepcopy(data.get("userShapes")) or None,
             hole_size=_percent(data.get("holeSize"), 1.0, 90.0) or 50.0,
             blanks=str(data.get("blanks") or "gap"),
             cat_groups=[

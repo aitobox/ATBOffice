@@ -690,6 +690,11 @@ class PptxWriter:
                     create_embedded_workbook,
                 )
                 from atboffice.modules.presentation.chart.model import ChartData
+                from atboffice.modules.presentation.chart.user_shapes import (
+                    CT_USER_SHAPES,
+                    REL_USER_SHAPES,
+                    user_shapes_part,
+                )
 
                 chart_part = f"ppt/charts/chart{c_idx}.xml"
                 c_rels = RelationshipBuilder()
@@ -699,7 +704,16 @@ class PptxWriter:
                 if behind is not None:
                     picture = self._write_image(*behind, image_content_type(behind[1]))
                     picture_rid = self._media_rel(c_rels, chart_part, REL_IMAGE, picture)
-                c_xml = chart_to_xml(c_data, picture_rid=picture_rid).encode("utf-8")
+                shapes_rid = ""
+                drawn = user_shapes_part(chart_dict.get("userShapes"))
+                if drawn is not None:
+                    self.pkg_writer.replace_part(
+                        f"ppt/drawings/chartShapes{c_idx}.xml", drawn, content_type=CT_USER_SHAPES
+                    )
+                    shapes_rid = c_rels.add(REL_USER_SHAPES, f"../drawings/chartShapes{c_idx}.xml")
+                c_xml = chart_to_xml(
+                    c_data, picture_rid=picture_rid, user_shapes_rid=shapes_rid
+                ).encode("utf-8")
                 self.pkg_writer.replace_part(
                     chart_part,
                     c_xml,
@@ -725,7 +739,7 @@ class PptxWriter:
                         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
                         f"../embeddings/Microsoft_Excel_Worksheet{c_idx}.xlsx",
                     )
-                if wb_bytes or picture_rid:
+                if wb_bytes or picture_rid or shapes_rid:
                     self.pkg_writer.replace_part(
                         f"ppt/charts/_rels/chart{c_idx}.xml.rels",
                         c_rels.to_xml(),

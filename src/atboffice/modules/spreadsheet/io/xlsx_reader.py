@@ -11,7 +11,7 @@ import logging
 import math
 import re
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -2630,6 +2630,7 @@ def _parse_worksheet_drawings(
                                         chart_bytes,
                                         worksheet_defaults=True,
                                         theme_accents=accents,
+                                        part_of=_chart_parts(zip_file, chart_target),
                                     )
                                     chart_dict = parsed_chart.to_dict()
                                     from atboffice.modules.spreadsheet.tools.chart_builder import (
@@ -2661,6 +2662,19 @@ def _parse_worksheet_drawings(
             sheet.drawings.append(obj)
             if uncached:
                 sheet.extra.setdefault(_UNCACHED_CHARTS, []).append(chart_dict)
+
+
+def _chart_parts(zip_file: zipfile.ZipFile, chart_part: str) -> Callable[[str], bytes | None]:
+    """Reads the parts a chart names by relationship id, such as the shapes drawn on it."""
+
+    def part_of(r_id: str) -> bytes | None:
+        folder, name = chart_part.rsplit("/", 1)
+        rel = _parse_rels(zip_file, f"{folder}/_rels/{name}.rels").get(r_id)
+        if rel is None or rel[1] not in zip_file.namelist():
+            return None
+        return zip_file.read(rel[1])
+
+    return part_of
 
 
 #: ``sheet.extra`` key, while a workbook is read: its charts that store no numbers.

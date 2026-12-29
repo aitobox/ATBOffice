@@ -4089,12 +4089,31 @@ def write_xlsx(
                     )
                 elif obj.kind == "chart":
                     from atboffice.modules.presentation.chart.io import chart_to_xml
+                    from atboffice.modules.presentation.chart.user_shapes import (
+                        CT_USER_SHAPES,
+                        REL_USER_SHAPES,
+                        user_shapes_part,
+                    )
 
                     chart_part = _unique_part("xl/charts/chart{}.xml", used_parts)
                     from atboffice.modules.spreadsheet.tools.chart_builder import series_refs
 
                     cdata = obj.chart_data or {}
-                    chart_xml_str = chart_to_xml(cdata, series_refs(cdata, workbook, sheet))
+                    drawn = user_shapes_part(cdata.get("userShapes"))
+                    chart_xml_str = chart_to_xml(
+                        cdata,
+                        series_refs(cdata, workbook, sheet),
+                        user_shapes_rid="rId1" if drawn else "",
+                    )
+                    if drawn:
+                        drawn_part = _unique_part("xl/drawings/drawing{}.xml", used_parts)
+                        pkg_writer.add_part(drawn_part, drawn, CT_USER_SHAPES)
+                        target = relative_part_uri(chart_part, drawn_part)
+                        pkg_writer.add_part(
+                            get_rels_path(chart_part),
+                            _relationships_xml([("rId1", REL_USER_SHAPES, target, "")]),
+                            CT_RELATIONSHIPS,
+                        )
                     pkg_writer.add_part(chart_part, chart_xml_str.encode("utf-8"), CT_CHART)
                     rid = _unique_id(used_drawing_rids)
                     chart_rids[obj.id] = rid

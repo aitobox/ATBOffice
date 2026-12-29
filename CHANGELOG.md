@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: SmartArt text shows its bullets and numbers (#1226).
 - **Quire (word processor)**: Text in formulas keeps its colour, and a formula with a space beside it stays in line instead of being centred (#1227).
 - **Quire (word processor)**: Acute, grave, ring and dot accents in formulas stand as close to the letter as the other accents (#1228).
+- **Ledger (spreadsheets)**: Data bars of ranges with negative numbers start at a dashed zero line: negative bars run to the left, in their own colours, and 0 has no bar (Epic #1231, #1232).
+- **Charts (all editors)**: A doughnut chart with several series shows a ring for each, with its labels, and its hole has the size the file gives it (#1233).
+- **Charts (all editors)**: The boxes files put behind chart titles and legends are painted and saved, so white text on them can be read (#1234).
+- **Ledger (spreadsheets)**: Captions of check boxes and option buttons are at the right, in the centre, at the top or at the bottom where the file says so (#1235).
+- **Charts (all editors)**: Text boxes and arrows drawn on a chart are shown, and stay when the chart is edited (#1236).
 
 ## [1.7.0] - 2026-12-27
 

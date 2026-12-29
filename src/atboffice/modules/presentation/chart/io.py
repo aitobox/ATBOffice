@@ -67,6 +67,7 @@ from atboffice.modules.presentation.chart.point_format import (
 )
 from atboffice.modules.presentation.chart.series_lines import parse_series_lines, series_lines_xml
 from atboffice.modules.presentation.chart.title_effects import parse_title_effects, title_run_xml
+from atboffice.modules.presentation.chart.user_shapes import PartOf, read_user_shapes
 from atboffice.modules.presentation.chart.value_format import (
     read_value_format,
     source_format,
@@ -126,6 +127,20 @@ def _box_props_xml(bg: dict[str, Any] | None, border: dict[str, Any] | None) -> 
     line = f"<a:ln{_line_width_xml(border)}>{_spec_fill_xml(border)}</a:ln>" if border else ""
     fill = _spec_fill_xml(bg)
     return f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
+
+
+def _plot_layout_xml(c: ChartData) -> str:
+    """``c:layout`` of a pie or doughnut, whose place matters to the shapes drawn on it."""
+    place = (c.user_shapes or {}).get("plot")
+    if not place:
+        return "<c:layout/>"
+    sizes = "".join(
+        f'<c:{name} val="{float(v):.15g}"/>' for name, v in zip("xywh", place, strict=True)
+    )
+    return (
+        '<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/>'
+        f'<c:yMode val="edge"/>{sizes}</c:manualLayout></c:layout>'
+    )
 
 
 def _legend_text_xml(ax: dict[str, Any]) -> str:
@@ -189,13 +204,15 @@ def chart_to_xml(
     refs: dict[str, Any] | None = None,
     *,
     picture_rid: str = "",
+    user_shapes_rid: str = "",
 ) -> str:
     """Serialize ChartData or dict into OpenXML DrawingML <c:chartSpace>.
 
     ``refs`` (``{"cat": f, "series": [{"name": f, "values": f}]}``) links the
     series to worksheet ranges: they are written as ``<c:f>`` with the current
     values as the cache, so Excel and our reader keep the chart live. ``picture_rid`` is the
-    relationship to the picture behind the chart, when it has one.
+    relationship to the picture behind the chart, when it has one, and ``user_shapes_rid``
+    that to the shapes drawn on it.
     """
     if isinstance(chart, dict):
         chart_obj = ChartData.from_dict(chart)
@@ -564,6 +581,9 @@ def chart_to_xml(
         end = "</c:plotArea>"
         plot_area = f"{plot_area.removesuffix(end)}<c:spPr>{plot_fill}</c:spPr>{end}"
 
+    if kind in ("pie", "doughnut"):
+        plot_area = plot_area.replace("<c:layout/>", _plot_layout_xml(c), 1)
+    drawn = f'<c:userShapes r:id="{html.escape(user_shapes_rid)}"/>' if user_shapes_rid else ""
     blanks = c.blanks if c.blanks in MODES else "gap"
     return (
         f"{XML_DECL}"
@@ -571,7 +591,7 @@ def chart_to_xml(
         f'<c:date1904 val="{epoch}"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
         f"<c:chart>{title_xml}{view3d_xml}{walls_xml(c)}{plot_area}{legend_xml}"
         f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="{blanks}"/></c:chart>'
-        f"{_chart_space_props_xml(c, picture_rid)}</c:chartSpace>"
+        f"{_chart_space_props_xml(c, picture_rid)}{drawn}</c:chartSpace>"
     )
 
 
@@ -1049,6 +1069,7 @@ def parse_chart_xml(
     theme_accents: Sequence[str] | None = None,
     auto_title: bool = False,
     picture_of: PictureOf | None = None,
+    part_of: PartOf | None = None,
 ) -> ChartData:
     """Parse a DrawingML <c:chartSpace> XML string or bytes into ChartData.
 
@@ -1058,7 +1079,8 @@ def parse_chart_xml(
     chart area without a fill of its own transparent, as Word does (#868).
     ``theme_accents`` (accent1..accent6 as "#RRGGBB") resolve series scheme colours
     and colour series that set none. ``picture_of`` gives the pictures the chart's own
-    relationships name; without it a picture behind the chart is left out.
+    relationships name; without it a picture behind the chart is left out. ``part_of``
+    gives any other part they name; without it the shapes drawn on the chart are left out.
     """
     if isinstance(xml_content, str):
         xml_text = xml_content
@@ -1484,6 +1506,8 @@ def parse_chart_xml(
             chart.bg = parsed_space_bg
     if not worksheet_defaults:
         chart.border = _stated_border(root.find("c:spPr/a:ln", ns), ns, dml_theme)
+    if part_of is not None:
+        chart.user_shapes = read_user_shapes(root, dml_theme, part_of)
     return chart
 
 

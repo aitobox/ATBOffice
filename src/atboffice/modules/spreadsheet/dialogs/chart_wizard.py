@@ -833,6 +833,8 @@ class ChartWizardDialog(QDialog):
             for i, ser in enumerate(chart_data["series"]):
                 if i < len(old) and old[i].get("color"):
                     ser["color"] = old[i]["color"]
+            if drawn := (self.edit_chart.chart_data or {}).get("userShapes"):
+                chart_data["userShapes"] = drawn  # what was drawn on the chart stays there
             self.edit_chart.chart_data = chart_data
             if self.chart_title:
                 self.edit_chart.name = self.chart_title

@@ -67,6 +67,7 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_surface,
 )
 from atboffice.modules.presentation.chart.renderers.line_area import line_marker, line_on_edges
+from atboffice.modules.presentation.chart.renderers.pie_doughnut import PIE_SHARE
 from atboffice.modules.presentation.chart.renderers.radar import radar_marker
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
@@ -90,6 +91,7 @@ from atboffice.modules.presentation.chart.upright_labels import (
     stands_labels,
     upright_height,
 )
+from atboffice.modules.presentation.chart.user_shapes import paint_user_shapes, plot_place
 from atboffice.modules.presentation.chart.value_format import source_format, value_text
 
 
@@ -414,6 +416,12 @@ class ChartPainter:
             )
         else:
             plot_rect = plot_area
+            own_place = plot_place(chart.user_shapes, bounds)
+            if own_place is not None and kind in ("pie", "doughnut"):
+                # The shapes drawn on the chart point at a pie of this very size.
+                own_size = own_place.size() / PIE_SHARE
+                plot_rect = QRectF(own_place.topLeft(), own_size)
+                plot_rect.moveCenter(own_place.center())
 
         # 6. Dispatch Plot Rendering
         if kind in ("col", "colStacked", "colPct") and not deep_columns:
@@ -440,6 +448,7 @@ class ChartPainter:
         draw_analysis(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)
+        paint_user_shapes(painter, chart.user_shapes, bounds)
 
         painter.restore()
 

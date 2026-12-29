@@ -16,7 +16,7 @@ from __future__ import annotations
 import copy
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
@@ -68,11 +68,11 @@ def normalize_percentages(root: ET.Element) -> ET.Element:
 # ---------------------------------------------------------------------------
 
 
-def read_chart(xml_text: str) -> Any | None:
+def read_chart(xml_text: str, part_of: Callable[[str], bytes | None] | None = None) -> Any | None:
     """Parse chart part XML (namespaces already transitional) into ``ChartData``.
 
     Returns ``None`` when the part has no ``c:chart`` (the shared parser would
-    otherwise invent a sample chart).
+    otherwise invent a sample chart). ``part_of`` gives the parts the chart names.
     """
     from atboffice.modules.presentation.chart.io import parse_chart_xml
 
@@ -86,7 +86,9 @@ def read_chart(xml_text: str) -> Any | None:
     try:
         # Word draws an embedded chart like a worksheet chart, with a thin grey border and
         # the automatic title, but shows the page through an area without a fill (#868).
-        data = parse_chart_xml(xml_text, worksheet_defaults=True, implicit_fill=False)
+        data = parse_chart_xml(
+            xml_text, worksheet_defaults=True, implicit_fill=False, part_of=part_of
+        )
     except Exception:
         return None
     # Office auto title: a title element without text on a one-series chart shows the
