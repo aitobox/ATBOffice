@@ -13,7 +13,7 @@ import posixpath
 import re
 from typing import Any
 
-from atboffice.drawing.diagram_text import diagram_text_frame
+from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
 from atboffice.drawing.scene3d import is_wireframe
@@ -1467,12 +1467,19 @@ class PptxShapeParserMixin:
                             else (top, right, bottom, left)
                         )
                     else:
-                        kid.text.insets = (
+                        insets = (
                             max(0.0, (tx - kid.x) + l_ins),
                             max(0.0, (ty - kid.y) + t_ins),
                             max(0.0, (kid.x + kid.w) - (tx + tw) + r_ins),
                             max(0.0, (kid.y + kid.h) - (ty + th) + b_ins),
                         )
+                        if is_half_turn(trot) and kid.text.body_rot is None:
+                            # Text turned back half round, so that it reads level (#1207).
+                            kid.text.body_rot = 180.0
+                            if is_half_turn(kid.rot):
+                                # txXfrm is where the text is seen; the shape's sides are turned.
+                                insets = (insets[2], insets[3], insets[0], insets[1])
+                        kid.text.insets = insets
 
             if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4:
                 new_kx = round(x + (kid.x - chx) * sx, 2)

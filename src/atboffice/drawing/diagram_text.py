@@ -9,13 +9,19 @@ Box = tuple[float, float, float, float]  # x, y, width, height
 Insets = tuple[float, float, float, float]  # left, top, right, bottom
 
 
+def is_half_turn(rotation: float) -> bool:
+    """True for text or a shape turned upside down, in degrees."""
+    return round(rotation) % 360 == 180
+
+
 def diagram_text_frame(shape: Box, text: Box, rotation: float) -> tuple[str | None, Insets]:
     """Text direction and extra insets that put ``text`` inside ``shape``.
 
     ``rotation`` (degrees) turns the text against its shape: Office turns a trapezoid on
     its side and its text back, so that the text still reads level. A quarter turn is the
     ``vert`` or ``vert270`` text direction, and the insets are those of the turned box.
-    Any other angle keeps the shape's direction (None).
+    Any other angle keeps the shape's direction (None); there is no text direction for text
+    turned half round (:func:`is_half_turn`), so the caller turns that itself.
     """
     x, y, w, h = shape
     tx, ty, tw, th = text
