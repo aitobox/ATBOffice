@@ -142,6 +142,11 @@ def test_right_to_left_starts_at_the_top_right() -> None:
     relayout(diagram)
     first = next(k for k in diagram.kids if k.sa["item"] == "n0" and k.sa["role"] == "node")
     assert _center(first)[0] > _center(diagram)[0]
+    for kid in diagram.kids:
+        if kid.poly:  # its points move along with its box and are not flipped once more
+            xs = [x for x, _y in kid.poly]
+            assert (min(xs), max(xs)) == pytest.approx((kid.x, kid.x + kid.w))
+            assert not kid.flip_h
 
 
 def test_it_is_known_but_not_offered_as_a_cycle() -> None:

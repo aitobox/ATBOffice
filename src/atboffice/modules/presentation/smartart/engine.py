@@ -146,6 +146,8 @@ def mirror_shapes(shapes: list[dict[str, Any]], box: dict[str, float]) -> None:
         if s.get("path"):  # its points are places on the slide, like the box
             s["path"] = [[2.0 * left + width - px, py] for px, py in s["path"]]
             s["x"] = min(px for px, _py in s["path"])
+        elif s.get("poly"):  # so are the corners of a polygon
+            s["poly"] = [[2.0 * left + width - px, py] for px, py in s["poly"]]
         else:
             s["flipH"] = not s.get("flipH", False)
         if s.get("rot"):
