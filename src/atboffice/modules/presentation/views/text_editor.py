@@ -509,6 +509,16 @@ def keep_bullets_inline(doc: QTextDocument, bullets: dict[int, int]) -> None:
         cursor.endEditBlock()
 
 
+def empty_paragraph_size(para: Paragraph, default: float) -> float:
+    """The size of a paragraph without runs, from its ``a:endParaRPr`` (#1209).
+
+    ``default`` is that of one whose end says none, and of paragraphs with text.
+    """
+    size = None if para.runs else para.end_props.get("sz")
+    valid = isinstance(size, (int, float)) and math.isfinite(size) and size > 0.0
+    return float(size) if valid else default
+
+
 def fit_single_line_heights(doc: QTextDocument, paragraphs: list[Paragraph]) -> None:
     """Give a one-line paragraph the height of its largest run, as PowerPoint does (#954).
 
@@ -640,7 +650,7 @@ def measure_text_body_height(
         first_run_sz = (
             para.runs[0].size
             if (para.runs and para.runs[0].size is not None)
-            else BODY_SIZES[level]
+            else empty_paragraph_size(para, BODY_SIZES[level])
         ) * font_scale
         ln_spc = para.props.get("lnSpc")
         if ln_spc and isinstance(ln_spc, dict):
@@ -693,7 +703,9 @@ def measure_text_body_height(
             fam = run.font or "Tahoma"
             _set_run_families(char_fmt, fam)
 
-            sz = (run.size if run.size is not None else BODY_SIZES[level]) * font_scale
+            sz = (
+                run.size if run.size is not None else empty_paragraph_size(para, BODY_SIZES[level])
+            ) * font_scale
             char_fmt.setFontPointSize(pt_to_scene_pt(sz))
             if run.bold:
                 char_fmt.setFontWeight(QFont.Weight.Bold)
@@ -1189,6 +1201,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     (
                         p.level,
                         tuple((r.size, r.bold, r.font, r.spc, len(r.text)) for r in p.runs),
+                        empty_paragraph_size(p, 0.0),
                     )
                     for p in text_body.paragraphs
                 )
@@ -1318,7 +1331,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             first_run_sz = (
                 para.runs[0].size
                 if (para.runs and para.runs[0].size is not None)
-                else (BODY_SIZES[level] if para.runs else fallback_sz)
+                else (BODY_SIZES[level] if para.runs else empty_paragraph_size(para, fallback_sz))
             ) * font_scale
             ln_spc = para.props.get("lnSpc")
             if ln_spc and isinstance(ln_spc, dict):
@@ -1381,7 +1394,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 fam = run.font or "Tahoma"
                 _set_run_families(char_fmt, fam)
 
-                sz = (run.size if run.size is not None else fallback_sz) * font_scale
+                sz = (
+                    run.size if run.size is not None else empty_paragraph_size(para, fallback_sz)
+                ) * font_scale
                 char_fmt.setFontPointSize(pt_to_scene_pt(sz))
                 if run.bold:
                     char_fmt.setFontWeight(QFont.Weight.Bold)
@@ -1704,7 +1719,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             first_run_sz = (
                 para.runs[0].size
                 if (para.runs and para.runs[0].size is not None)
-                else (BODY_SIZES[level] if para.runs else fallback_sz)
+                else (BODY_SIZES[level] if para.runs else empty_paragraph_size(para, fallback_sz))
             ) * font_scale
             ln_spc = para.props.get("lnSpc")
             if ln_spc and isinstance(ln_spc, dict):
@@ -1759,7 +1774,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 family = run.font or "Tahoma"
                 _set_run_families(char_fmt, family)
 
-                logical_sz = run.size if run.size is not None else fallback_sz
+                logical_sz = (
+                    run.size if run.size is not None else empty_paragraph_size(para, fallback_sz)
+                )
                 sz = logical_sz * font_scale
                 char_fmt.setFontPointSize(pt_to_scene_pt(sz))
                 char_fmt.setProperty(PROP_LOGICAL_FONT_SIZE, round(float(logical_sz), 2))
