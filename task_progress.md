@@ -32,3 +32,4 @@ Notes:
   only the overlap could be checked against the issue.
 - #1247: all lines fill the box as one block, as in the Word picture. Lectern still stretches each
   line on its own. All letters have the look of the first ones, as in Lectern.
+- #1247: a box with tracked changes or a picture in its text is still drawn unbent.

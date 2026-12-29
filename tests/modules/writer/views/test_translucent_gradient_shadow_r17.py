@@ -61,3 +61,16 @@ def test_opaque_fills_keep_their_shadow(qapp: Any) -> None:
     rect = QRectF(0, 0, 10, 10)
     for fill in (_gradient(1.0), DmlFill(color="#FF0000"), DmlFill(kind="none"), None):
         assert shadow_brush(fill, QColor("black"), rect) is None
+
+
+def test_the_outline_of_a_clear_shape_keeps_its_shadow(qapp: Any) -> None:
+    shape = ShapeItem(width=150, height=130, geometry="rect", fill=DmlFill(alpha=0.0))
+    shape.line = DmlLine(visible=True, color="#0000FF", width=4.0)
+    shape.raw_data = {"shadow": {**SHADOW, "dist": 12.0, "angle": 0.0, "blur": 0.0}}
+    image = QImage(220, 200, QImage.Format.Format_ARGB32)
+    image.fill(QColor("white"))
+    painter = QPainter(image)
+    paint_shape(painter, shape, QRectF(25, 35, 150, 130), 1.0)
+    painter.end()
+    assert image.pixelColor(187, 100).red() < 140  # of the right edge
+    assert image.pixelColor(100, 100).red() > 250  # nothing under the clear fill

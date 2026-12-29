@@ -22,8 +22,9 @@ from atboffice.modules.common.wordart_textpath import (
     fitted_text_path,
     textpath_font,
 )
+from atboffice.modules.writer.layout.portions import PortionType
 from atboffice.modules.writer.layout.shape_text import layout_shape_text
-from atboffice.modules.writer.models.document import Paragraph, plain_text
+from atboffice.modules.writer.models.document import Paragraph
 from atboffice.modules.writer.models.drawing import ShapeItem
 from atboffice.utils.font_registry import document_font_families
 
@@ -59,7 +60,7 @@ def paint_warped_text(
     """Draw the text of ``shape`` along its warp; False when it is to be drawn as plain text.
 
     That is the text of a shape without a warp there is a geometry for, and text that holds
-    a table or runs from top to bottom.
+    a table, a picture or tracked changes or runs from top to bottom.
     """
     raw = getattr(shape, "raw_data", None)
     spec = raw.get("dml_text_warp") if isinstance(raw, dict) else None
@@ -69,19 +70,32 @@ def paint_warped_text(
         return False
     if not all(isinstance(block, Paragraph) for block in shape.story.blocks):
         return False
-    # Laid out, the letters have the font and the colour of their styles.
-    laid = [
-        (block.layout, portion)
-        for block in layout_shape_text(shape, doc)
-        for portion in block.layout.portions
-        if portion.type.value == "text" and portion.text.strip()
-    ]
-    text = "\n".join(plain_text(p) for p in shape.story.blocks)
-    if not laid or not text.strip():
+    # Laid out, the letters have the font and the colour of their styles, and text that is
+    # hidden is left out.
+    blocks = layout_shape_text(shape, doc)
+    portions = [portion for block in blocks for portion in block.layout.portions]
+    if any(p.type == PortionType.GRAPHIC or p.revised for p in portions):
+        return False  # pictures cannot be bent, and tracked changes are to be seen
+    lines: list[str] = []
+    before: Any = None
+    broken = False
+    for block in blocks:
+        written = "".join(
+            p.text if p.type in (PortionType.TEXT, PortionType.BLANK) else " " * bool(p.width)
+            for p in block.layout.portions
+            if p.type != PortionType.MARK
+        )
+        if lines and block.para is before and not broken:
+            lines[-1] += written
+        else:
+            lines.append(written)
+        before = block.para
+        broken = any(p.type == PortionType.BREAK for p in block.layout.portions)
+    shown = [p for p in portions if p.type == PortionType.TEXT and p.text.strip()]
+    if not shown:
         return False
-    line, look = laid[0]
-    if look.caps:
-        text = text.upper()
+    line, look = blocks[0].layout, shown[0]
+    text = "\n".join(lines)
     align = {"center": "ctr", "right": "r", "end": "r"}.get(line.jc, "l")
     preset, guides = str(spec["preset"]), spec["guides"]
     left, top, right, bottom = (inset * scale for inset in shape.insets)

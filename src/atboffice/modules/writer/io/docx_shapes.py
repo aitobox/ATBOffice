@@ -235,7 +235,9 @@ def _body_warp(body_pr: ET.Element | None) -> dict[str, Any] | None:
     av_lst = child(el, "avLst")
     for gd in av_lst if av_lst is not None else ():
         try:
-            guides[gd.get("name", "")] = float((gd.get("fmla") or "").removeprefix("val "))
+            value = float((gd.get("fmla") or "").removeprefix("val "))
+            if math.isfinite(value):
+                guides[gd.get("name", "")] = value
         except ValueError:
             logger.debug("Ignoring a text warp guide that is not a value", exc_info=True)
     return {"preset": preset, "guides": guides}

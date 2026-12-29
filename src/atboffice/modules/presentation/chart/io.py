@@ -15,7 +15,13 @@ from dataclasses import replace
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
-from atboffice.drawing.dml import SCHEME_ALIASES, parse_fill_element, resolve_color, theme_map
+from atboffice.drawing.dml import (
+    SCHEME_ALIASES,
+    first_color,
+    parse_fill_element,
+    resolve_color,
+    theme_map,
+)
 from atboffice.drawing.dml_painter import DASH_PATTERNS
 from atboffice.modules.presentation.chart.analysis_xml import (
     analysis_xml,
@@ -765,13 +771,17 @@ def _series_border(
         return None
     if line.find("a:noFill", ns) is not None:
         return {"t": "none"}
-    spec = _stated_border(line, ns, theme)
-    if spec is not None:
-        name = str(spec["c"])
-        spec["c"] = theme.get(SCHEME_ALIASES.get(name, name), name)
-        dash = line.find("a:prstDash", ns)
-        if dash is not None and dash.get("val", "solid") in DASH_PATTERNS:
-            spec["dash"] = dash.get("val", "solid")
+    found = first_color(line.find("a:solidFill", ns), theme)
+    if found is None:
+        return None
+    spec: dict[str, Any] = {"c": found[0]}
+    if found[1] < 1.0:
+        spec["a"] = found[1]
+    width = safe_size(line.get("w", "9525"))
+    spec["w"] = width / 12700.0 if width else 0.75
+    dash = line.find("a:prstDash", ns)
+    if dash is not None and dash.get("val", "solid") in DASH_PATTERNS:
+        spec["dash"] = dash.get("val", "solid")
     return spec
 
 

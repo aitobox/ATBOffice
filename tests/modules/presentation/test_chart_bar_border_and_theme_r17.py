@@ -119,3 +119,19 @@ def test_only_bars_have_the_outline(qapp: Any) -> None:
 
 def test_a_chart_without_a_document_theme_keeps_the_built_in_colours(qapp: Any) -> None:
     assert read_chart(_chart_xml([""])).series[0].color == ""
+
+
+@pytest.mark.parametrize(
+    ("color", "want"),
+    [
+        ('<a:prstClr val="black"/>', {"c": "#000000", "w": 1.0}),
+        ('<a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr>',
+         {"c": "#FF0000", "a": 0.5, "w": 1.0}),
+        ('<a:schemeClr val="phClr"/>', None),
+    ],
+)  # fmt: skip
+def test_any_kind_of_colour(qapp: Any, color: str, want: dict[str, Any] | None) -> None:
+    line = f'<a:ln w="12700"><a:solidFill>{color}</a:solidFill></a:ln>'
+    chart = parse_chart_xml(_chart_xml([line]))
+    assert chart.series[0].border == want
+    assert parse_chart_xml(chart_to_xml(chart)).series[0].border == want

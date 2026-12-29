@@ -261,6 +261,15 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
         _paint_arrow_heads(painter, shape, path, pen)
 
 
+def _outline_area(path: QPainterPath, pen: QPen) -> QPainterPath:
+    """What ``pen`` covers along ``path``, without its dashes."""
+    stroker = QPainterPathStroker()
+    stroker.setWidth(pen.widthF())
+    stroker.setJoinStyle(pen.joinStyle())
+    stroker.setMiterLimit(pen.miterLimit())
+    return stroker.createStroke(path)
+
+
 def _paint_shadow(
     painter: QPainter,
     shape: ShapeItem,
@@ -285,6 +294,15 @@ def _paint_shadow(
         blur = float(spec.get("blur", 0.0)) * scale
         color = _color(str(spec["color"]), float(spec["alpha"]))
         dx, dy = dist * math.cos(rad), dist * math.sin(rad)
+        see_through = None
+        if rect is not None and not is_open:
+            see_through = shadow_brush(shape.fill, color, rect.translated(dx, dy))
+        if see_through is not None and pen is not None and pen.style() != Qt.PenStyle.NoPen:
+            # The outline casts the shadow its fill does not.
+            shade = QColor(color)
+            shade.setAlphaF(color.alphaF() * pen.color().alphaF())
+            outline = _outline_area(path, pen)
+            paint_blurred_path_effect(painter, outline, shade, blur, offset_x=dx, offset_y=dy)
         paint_blurred_path_effect(
             painter,
             path,
@@ -294,9 +312,7 @@ def _paint_shadow(
             offset_y=dy,
             is_open=is_open,
             pen_width_px=pen_w,
-            brush=None
-            if rect is None or is_open
-            else shadow_brush(shape.fill, color, rect.translated(dx, dy)),
+            brush=see_through,
         )
 
     raw = getattr(shape, "raw_data", None)
@@ -306,11 +322,7 @@ def _paint_shadow(
         g_col = _color(str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
         if pen is not None and pen.style() != Qt.PenStyle.NoPen and not is_open:
             # The glow begins where the outline ends.
-            stroker = QPainterPathStroker()
-            stroker.setWidth(pen.widthF())
-            stroker.setJoinStyle(pen.joinStyle())
-            stroker.setMiterLimit(pen.miterLimit())
-            path = path.united(stroker.createStroke(path))
+            path = path.united(_outline_area(path, pen))
         paint_glow(painter, path, g_col, g_rad, is_open=is_open, line_width=pen_w)
 
 

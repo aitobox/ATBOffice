@@ -145,7 +145,9 @@ def test_the_warp_is_saved(qapp: Any, tmp_path: Path) -> None:
 
 
 def test_a_guide_that_is_no_value_is_left_out(qapp: Any, tmp_path: Path) -> None:
-    bad = _warp("textWave1", '<a:gd name="adj1" fmla="*/ w 1 2"/>')
+    bad = _warp(
+        "textWave1", '<a:gd name="adj1" fmla="*/ w 1 2"/><a:gd name="adj2" fmla="val nan"/>'
+    )
     shape = _shape(read_docx(_docx(tmp_path / "a.docx", bad)))
     assert shape.raw_data["dml_text_warp"] == {"preset": "textWave1", "guides": {}}
 
@@ -159,3 +161,28 @@ def test_lines_of_a_block_keep_their_distance(qapp: Any) -> None:
     first = max(r.bottom() for r in rects if r.center().y() < 50)
     second = min(r.top() for r in rects if r.center().y() > 50)
     assert second - first > 20
+
+
+def test_hidden_text_is_not_drawn(qapp: Any, tmp_path: Path) -> None:
+    hidden = "Shown</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>HIDDEN"
+    want = _paint(_docx(tmp_path / "a.docx", _warp("textPlain"), ("Shown",)))[0]
+    assert _paint(_docx(tmp_path / "b.docx", _warp("textPlain"), (hidden,)))[0] == want
+
+
+def test_tracked_changes_are_drawn_as_plain_text(qapp: Any, tmp_path: Path) -> None:
+    deleted = (
+        'Shown</w:t></w:r><w:del w:id="1" w:author="A"><w:r><w:delText>GONE</w:delText></w:r>'
+        "</w:del><w:r><w:t>."
+    )
+    assert _paint(_docx(tmp_path / "a.docx", _warp("textPlain"), (deleted,)))[1]
+
+
+def test_a_paragraph_that_wraps_stays_one_line(qapp: Any, tmp_path: Path) -> None:
+    long = "words " * 30 + "end"
+    image, plain = _paint(_docx(tmp_path / "a.docx", _warp("textPlain"), (long,)))
+    assert not plain
+    rows = [
+        any(image.pixelColor(x, y).lightness() < 200 for x in range(image.width()))
+        for y in range(20, 20 + HEIGHT)
+    ]
+    assert all(rows[3:-3])  # no gap between lines
