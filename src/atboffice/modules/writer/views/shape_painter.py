@@ -59,12 +59,12 @@ from atboffice.modules.writer.layout.shape_text import (
 )
 from atboffice.modules.writer.layout.shape_text import text_clip
 from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
-from atboffice.modules.writer.models.drawing import ShapeItem
+from atboffice.modules.writer.models.drawing import ChartItem, ShapeItem
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
 LinePainter = Callable[[QPainter, QPointF, Any, float, float], None]
-# (painter, shape, device rect) -> None, for picture members of groups
-ImagePainter = Callable[[QPainter, ShapeItem, QRectF], None]
+# (painter, item, device rect) -> None, for picture and chart members of groups
+ImagePainter = Callable[[QPainter, ShapeItem | ChartItem, QRectF], None]
 
 
 def _color(hex_color: str, alpha: float = 1.0) -> QColor:
@@ -148,7 +148,7 @@ def paint_shape(
                     child_rect.moveLeft(2 * rect.left() + rect.width() - child_rect.right())
                 if shape.flip_v:
                     child_rect.moveTop(2 * rect.top() + rect.height() - child_rect.bottom())
-                if ch.item.image_part and not ch.item.children:
+                if isinstance(ch.item, ChartItem) or (ch.item.image_part and not ch.item.children):
                     if paint_image is not None:
                         paint_image(painter, ch.item, child_rect)
                     continue

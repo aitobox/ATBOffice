@@ -130,7 +130,7 @@ def set_object_size(session: DocumentSession, params: ObjectSizeParams) -> dict[
 def _scale_members(group: ShapeItem, sx: float, sy: float) -> None:
     for child in group.children:
         child.x, child.y = child.x * sx, child.y * sy
-        if child.item.children:
+        if isinstance(child.item, ShapeItem) and child.item.children:
             _scale_members(child.item, sx, sy)
         child.item.width *= sx
         child.item.height *= sy

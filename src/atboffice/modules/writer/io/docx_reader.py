@@ -4146,6 +4146,7 @@ class DocxReader:
                     self._blip_part,
                     media_resolver=self._resolve_rel_bytes,
                     theme_fmt=self.theme_fmt,
+                    resolve_frame=self._parse_drawing_shape,
                 )
         except Exception:
             return None

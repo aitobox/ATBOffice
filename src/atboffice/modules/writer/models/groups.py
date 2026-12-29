@@ -12,6 +12,7 @@ from typing import Any
 from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.models.drawing import (
+    ChartItem,
     FloatProperties,
     PictureItem,
     PositionH,
@@ -59,9 +60,9 @@ def as_member(item: Any) -> ShapeItem:
     return shape
 
 
-def as_object(member: ShapeItem) -> PictureItem:
+def as_object(member: ShapeItem | ChartItem) -> PictureItem:
     """The reverse of :func:`as_member`, for a member that leaves its group."""
-    if not member.image_part or member.children:
+    if isinstance(member, ChartItem) or not member.image_part or member.children:
         return member
     picture = PictureItem(**_fields(member))
     if member.line is not None and member.line.visible:

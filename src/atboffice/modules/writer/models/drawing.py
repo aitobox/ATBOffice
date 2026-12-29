@@ -327,12 +327,17 @@ class ChartItem(PictureItem):
         self.t = "chart"
         self.chart = chart
 
+    @property
+    def is_invisible(self) -> bool:
+        """A chart always shows, as a member of a group too (#1223)."""
+        return False
+
 
 @dataclass
 class ShapeChild:
     """A member of a group shape, placed in the group's box (points, unrotated)."""
 
-    item: ShapeItem
+    item: ShapeItem | ChartItem
     x: float = 0.0
     y: float = 0.0
 

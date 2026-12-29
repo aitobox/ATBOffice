@@ -191,6 +191,13 @@ def split_group_xml(group: ShapeItem) -> list[str | None]:
         return none
     members = [m for m in wgp if m.tag in _MEMBER_TAGS or ET.QName(m).localname == "cxnSp"]
     if len(members) != len(group.children):
+        # Charts and diagrams are members as well, once they could be read (#1223).
+        members = [
+            m
+            for m in wgp
+            if m.tag in _MEMBER_TAGS or ET.QName(m).localname in ("cxnSp", "graphicFrame")
+        ]
+    if len(members) != len(group.children):
         logger.warning("Group %s has members Quire does not show; rebuilding them", group.name)
         return none
     container = next(
@@ -209,16 +216,21 @@ def split_group_xml(group: ShapeItem) -> list[str | None]:
         for inherited in list(member.iter(_a("grpFill"))):
             if group_fill is not None:
                 inherited.getparent().replace(inherited, copy.deepcopy(group_fill))
-        _place(member, 0.0, 0.0, child.item.width, child.item.height)
+        if member.tag == _wpg("graphicFrame"):
+            framed = next(member.iter(_a("graphicData")))
+            data.set("uri", framed.get("uri", ""))
+            data.extend(list(framed))
+        else:
+            _place(member, 0.0, 0.0, child.item.width, child.item.height)
+            data.append(member)
         if member.tag == _wpg("grpSp"):
             member.tag = _wpg("wgp")
             head = member.find(_wpg("cNvPr"))
             if head is not None:
                 member.remove(head)
             data.set("uri", NS_WPG)
-        else:
+        elif member.tag != _wpg("graphicFrame"):
             data.set("uri", NS_PIC if member.tag == f"{{{NS_PIC}}}pic" else NS_WPS)
-        data.append(member)
         extent = own.find(f"{{{NS_WP}}}extent")
         if extent is not None:
             extent.set("cx", _emu(child.item.width))

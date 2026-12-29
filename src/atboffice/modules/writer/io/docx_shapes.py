@@ -41,7 +41,12 @@ from atboffice.modules.writer.io.vml_style import (
 )
 from atboffice.modules.writer.io.vml_textpath import parse_textpath_fit, preset_code
 from atboffice.modules.writer.models.document import Paragraph, Story, TextItem
-from atboffice.modules.writer.models.drawing import LinkedTextBoxChain, ShapeChild, ShapeItem
+from atboffice.modules.writer.models.drawing import (
+    ChartItem,
+    LinkedTextBoxChain,
+    ShapeChild,
+    ShapeItem,
+)
 from atboffice.modules.writer.models.properties import RunProperties
 from atboffice.vfs import etree as ET
 
@@ -52,6 +57,9 @@ DEFAULT_INSETS = (7.2, 3.6, 7.2, 3.6)
 CollectBlocks = Callable[[ET.Element, list[Any]], None]
 # Picture resolver: (pic element) -> word/ part path ("" if none). Supplied by DocxReader.
 ResolveBlip = Callable[[ET.Element], str]
+# Graphic frame resolver: (graphicFrame element, width, height) -> chart or diagram item, None
+# when it cannot be shown. Supplied by DocxReader.
+ResolveFrame = Callable[[ET.Element, float, float], "ShapeItem | ChartItem | None"]
 
 
 def load_theme_colors(theme_xml: bytes | None) -> dict[str, str]:
@@ -251,6 +259,7 @@ def parse_group(
     group_fill: DmlFill | None = None,
     media_resolver: MediaResolver | None = None,
     theme_fmt: Mapping[str, list[ET.Element]] | None = None,
+    resolve_frame: ResolveFrame | None = None,
 ) -> ShapeItem:
     """Parse ``wpg:wgp`` / ``wpg:grpSp`` / ``wpc:wpc`` into a group :class:`ShapeItem`.
 
@@ -283,14 +292,22 @@ def parse_group(
 
     for c in grp:
         name = local_name(c.tag)
-        if name not in ("wsp", "pic", "grpSp", "wgp", "cxnSp"):
+        if name not in ("wsp", "pic", "grpSp", "wgp", "cxnSp", "graphicFrame"):
             continue
-        sp_pr = child(c, "spPr") if name not in ("grpSp", "wgp") else child(c, "grpSpPr")
-        cx = parse_xfrm(sp_pr)
+        if name == "graphicFrame":
+            cx = parse_xfrm(c)  # a frame holds its xfrm itself (#1223)
+        else:
+            cx = parse_xfrm(child(c, "grpSpPr" if name in ("grpSp", "wgp") else "spPr"))
         if cx is None:
             continue
         cw, chh = cx.w * sx, cx.h * sy
-        if name in ("grpSp", "wgp"):
+        item: ShapeItem | ChartItem
+        if name == "graphicFrame":
+            framed = resolve_frame(c, cw, chh) if resolve_frame is not None else None
+            if framed is None:
+                continue
+            item = framed
+        elif name in ("grpSp", "wgp"):
             item = parse_group(
                 c,
                 cw,
@@ -301,6 +318,7 @@ def parse_group(
                 fill_ctx,
                 media_resolver=media_resolver,
                 theme_fmt=theme_fmt,
+                resolve_frame=resolve_frame,
             )
         elif name == "pic":
             item = _parse_pic_child(c, cw, chh, resolve)
@@ -322,7 +340,7 @@ def parse_group(
     return group
 
 
-def _read_identity(member: ET.Element, item: ShapeItem) -> None:
+def _read_identity(member: ET.Element, item: ShapeItem | ChartItem) -> None:
     """Name and visibility of a group member, from its ``cNvPr`` (#871)."""
     holder = child(member, "nvPicPr") if local_name(member.tag) == "pic" else member
     c_nv_pr = child(holder, "cNvPr")
