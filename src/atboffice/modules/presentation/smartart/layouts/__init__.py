@@ -49,6 +49,8 @@ from atboffice.modules.presentation.smartart.layouts.pyramid_layouts import (
     make_pyramid_list,
 )
 from atboffice.modules.presentation.smartart.layouts.relationship_layouts import (
+    make_diverging_radial,
+    make_equation,
     make_funnel,
     make_linear_venn,
     make_target,
@@ -307,6 +309,20 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "desc": "Four quarters of a circle, each with its sub-items on a card in the corner.",
         "make": make_cycle_matrix,
     },
+    {
+        "id": "equation1",
+        "name": "Equation",
+        "cat": "relationship",
+        "desc": "Circles joined by plus signs that lead to a result.",
+        "make": make_equation,
+    },
+    {
+        "id": "radial5",
+        "name": "Diverging Radial",
+        "cat": "relationship",
+        "desc": "Arrows from a central idea to the items around it.",
+        "make": make_diverging_radial,
+    },
 ]
 
 
@@ -353,6 +369,8 @@ __all__ = [
     "make_target",
     "make_linear_venn",
     "make_funnel",
+    "make_equation",
+    "make_diverging_radial",
     # Matrix (1)
     "make_cycle_matrix",
     "make_matrix",

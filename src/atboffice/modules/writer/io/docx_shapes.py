@@ -195,7 +195,7 @@ def parse_wsp(
             raw_data["glow"] = eff.glow
         if eff.inner_shadow is not None:
             raw_data["inner_shadow"] = eff.inner_shadow
-    solid = _solid(sp_pr, theme)
+    solid = parse_solid(sp_pr, theme)
     if solid is not None:
         raw_data["scene3d"] = solid
     warp = _body_warp(body_pr)
@@ -232,7 +232,7 @@ def parse_wsp(
     )
 
 
-def _solid(sp_pr: ET.Element | None, theme: Mapping[str, str]) -> dict[str, Any] | None:
+def parse_solid(sp_pr: ET.Element | None, theme: Mapping[str, str]) -> dict[str, Any] | None:
     """The 3-D look of a shape (``a:scene3d`` and ``a:sp3d``, #1269); None for a flat one."""
 
     def color_of(el: ET.Element) -> str | None:

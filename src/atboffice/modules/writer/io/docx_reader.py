@@ -18,6 +18,7 @@ from atboffice.drawing.diagram_data import drawing_rel_id, smartart_text_colors
 from atboffice.modules.writer.io.comment_marks import LIFT, tuck_comment_marks
 from atboffice.modules.writer.io.docx_fonts import ThemeFonts, parse_theme_fonts
 from atboffice.modules.writer.io.docx_graphics import (
+    DiagramLook,
     read_chart,
     smartart_from_data,
     smartart_from_drawing,
@@ -4213,6 +4214,15 @@ class DocxReader:
             return None
         return ChartItem(width=width_pt, height=height_pt, chart=chart)
 
+    def _read_diagram_part(self, content: ET.Element, name: str) -> ET.Element | None:
+        """The part of a diagram that attribute ``name`` of ``dgm:relIds`` leads to."""
+        text = self._read_xml_part(self._rel_part(_get_attr(content, name)))
+        try:
+            return ET.fromstring(text) if text else None
+        except ET.ParseError:
+            logger.debug("Ignoring a malformed SmartArt part", exc_info=True)
+            return None
+
     def _parse_smartart_frame(
         self, content: ET.Element, width_pt: float, height_pt: float
     ) -> ShapeItem | None:
@@ -4258,8 +4268,19 @@ class DocxReader:
                 layout_text = self._read_xml_part(self._rel_part(_get_attr(content, "lo")))
                 if layout_text:
                     layout_id = ET.fromstring(layout_text).get("uniqueId", "") or ""
+                look = DiagramLook(
+                    self._read_diagram_part(content, "cs"),
+                    self._read_diagram_part(content, "qs"),
+                    self.theme_fmt,
+                )
                 return smartart_from_data(
-                    data_root, layout_id, width_pt, height_pt, self.theme_colors, self.theme_fonts
+                    data_root,
+                    layout_id,
+                    width_pt,
+                    height_pt,
+                    self.theme_colors,
+                    self.theme_fonts,
+                    look,
                 )
         except ET.ParseError:
             return None

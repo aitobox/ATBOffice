@@ -16,6 +16,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from atboffice.drawing.diagram_data import (
+    DiagramBox,
+    diagram_color,
     drawing_rel_id,
     layout_data_model,
     smartart_text_colors,
@@ -121,7 +123,8 @@ def _diagram_shapes(
     if not shapes and data is not None:
         layout = _part(ctx, named.get("lo"))
         layout_id = layout.get("uniqueId", "") if layout is not None else ""
-        shapes = _laid_out_shapes(data, layout_id, ctx.theme, width, height)
+        colors_part = _part(ctx, named.get("cs"))
+        shapes = _laid_out_shapes(data, layout_id, ctx.theme, width, height, colors_part)
     backdrop = _backdrop(data, ctx)
     if backdrop is not None:
         shapes.insert(0, backdrop)
@@ -186,10 +189,33 @@ def _drawing_shape(
     return obj
 
 
+def _style_shape(
+    obj: FloatingObject, box: DiagramBox, colors: ET.Element | None, theme: Mapping[str, str]
+) -> None:
+    """Turn and colour a shape whose style in the diagram is known (#1273)."""
+    fill = diagram_color(colors, box.style, "fill", box.index, box.count, theme)
+    obj.rotation = box.rotation
+    if fill is not None:
+        obj.fill_color, obj.fill_alpha = fill
+    if box.is_bare:
+        obj.kind, obj.fill_alpha, obj.line_visible = "text", 0.0, False
+    on_list = box.style == "alignAccFollowNode1"  # pale, so that its text is dark
+    text = diagram_color(colors, box.style, "txFill", box.index, box.count, theme)
+    default = theme.get("dk1", "#000000") if on_list else "#FFFFFF"
+    obj.text_color = text[0] if text is not None else default
+    if box.bullets and box.first_bullet == 0:
+        obj.text_align = "left"
+
+
 def _laid_out_shapes(
-    data: ET.Element, layout_id: str, theme: Mapping[str, str], width: float, height: float
+    data: ET.Element,
+    layout_id: str,
+    theme: Mapping[str, str],
+    width: float,
+    height: float,
+    colors: ET.Element | None = None,
 ) -> list[FloatingObject]:
-    """Shapes for a diagram without a stored drawing."""
+    """Shapes for a diagram without a stored drawing, in the ``colors`` it names."""
     pt = EMU_PER_PT / EMU_PER_PX  # pixels in a point
     accent = theme.get("accent1", "#4F81BD")
     out = []
@@ -208,13 +234,16 @@ def _laid_out_shapes(
         obj.line_color = "#FFFFFF"
         obj.line_width = 1.5 * pt
         obj.text = "\n".join(
-            f"• {text}" if box.bullets and i else text for i, text in enumerate(box.lines)
+            f"• {text}" if box.bullets and i >= box.first_bullet else text
+            for i, text in enumerate(box.lines)
         )
         obj.text_color = "#FFFFFF"
         obj.font_size = max(6, round(box.font_size))
         obj.text_align = "center"
         obj.text_valign = "center"
         obj.text_insets = (5, 4, 5, 4)
+        if box.style:
+            _style_shape(obj, box, colors, theme)
         out.append(obj)
     return out
 
