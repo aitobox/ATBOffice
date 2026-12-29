@@ -65,10 +65,13 @@ def _cell_image(qtbot, book: WorkbookModel, row: int, col: int) -> QImage:
 
 
 def _columns(img: QImage, wanted) -> list[int]:
-    """The columns that have a pixel for which ``wanted`` holds."""
+    """The columns beside the axis that have a pixel for which ``wanted`` holds.
+
+    The number at the right is left out: subpixel rendering gives its edges a colour.
+    """
     return [
         x
-        for x in range(img.width())
+        for x in range(img.width() // 2)
         if any(wanted(img.pixelColor(x, y)) for y in range(2, img.height() - 2))
     ]
 
