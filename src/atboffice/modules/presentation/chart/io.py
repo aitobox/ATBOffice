@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
-from atboffice.drawing.dml import parse_fill_element, resolve_color, theme_map
+from atboffice.drawing.dml import SCHEME_ALIASES, parse_fill_element, resolve_color, theme_map
 from atboffice.modules.presentation.chart.analysis_xml import (
     analysis_xml,
     parse_error_bars,
@@ -121,6 +121,35 @@ def _spec_fill_xml(spec: dict[str, Any] | None) -> str:
     return f"<a:solidFill>{fill}</a:solidFill>"
 
 
+def _box_props_xml(bg: dict[str, Any] | None, border: dict[str, Any] | None) -> str:
+    """``c:spPr`` with the fill and outline of a title or legend; empty without either."""
+    line = f"<a:ln{_line_width_xml(border)}>{_spec_fill_xml(border)}</a:ln>" if border else ""
+    fill = _spec_fill_xml(bg)
+    return f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
+
+
+def _legend_text_xml(ax: dict[str, Any]) -> str:
+    """``c:txPr`` with the size and colour the legend states for its text (#1234)."""
+    size, color = safe_size(ax.get("legendSize")), ax.get("legendColor")
+    if size is None and not color:
+        return ""
+    sz = f' sz="{round(size * 100)}"' if size is not None else ""
+    fill = ""
+    if color:
+        name = str(color)
+        color_xml = _spec_color_xml(name) if name[:1] == "#" else f'<a:schemeClr val="{name}"/>'
+        fill = f"<a:solidFill>{color_xml}</a:solidFill>"
+    return (
+        f"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{sz}>{fill}</a:defRPr></a:pPr>"
+        '<a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+    )
+
+
+def _line_width_xml(border: dict[str, Any]) -> str:
+    """The ``w`` attribute of an ``a:ln``, where the outline states its width."""
+    return f' w="{round(float(border["w"]) * 12700)}"' if border.get("w") else ""
+
+
 def _chart_space_props_xml(c: ChartData, picture_rid: str = "") -> str:
     """The chart area's fill and border (``c:spPr``) and the size of all text (``c:txPr``).
 
@@ -134,8 +163,7 @@ def _chart_space_props_xml(c: ChartData, picture_rid: str = "") -> str:
     if c.border:
         # A chart that names its border and no fill has none.
         fill = fill or "<a:noFill/>"
-        width = f' w="{round(float(c.border["w"]) * 12700)}"' if c.border.get("w") else ""
-        line = f"<a:ln{width}>{_spec_fill_xml(c.border)}</a:ln>"
+        line = f"<a:ln{_line_width_xml(c.border)}>{_spec_fill_xml(c.border)}</a:ln>"
     sp_pr = f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
     if not c.fsz_own:
         return sp_pr
@@ -196,7 +224,8 @@ def chart_to_xml(
             )
         title_xml = (
             f"<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>"
-            f'{"".join(para_xmls)}</c:rich></c:tx><c:overlay val="0"/></c:title>'
+            f'{"".join(para_xmls)}</c:rich></c:tx><c:overlay val="0"/>'
+            f"{_box_props_xml(c.title_bg, c.title_border)}</c:title>"
             f'<c:autoTitleDeleted val="0"/>'
         )
     else:
@@ -205,7 +234,10 @@ def chart_to_xml(
     # Legend XML
     legend_xml = ""
     if c.legend and c.legend != "none":
-        legend_xml = f'<c:legend><c:legendPos val="{c.legend}"/><c:overlay val="0"/></c:legend>'
+        legend_xml = (
+            f'<c:legend><c:legendPos val="{c.legend}"/><c:overlay val="0"/>'
+            f"{_box_props_xml(c.legend_bg, c.legend_border)}{_legend_text_xml(c.ax)}</c:legend>"
+        )
 
     # Categories XML for a series
     refs = refs or {}
@@ -700,6 +732,22 @@ def _stated_border(
     return spec
 
 
+def _read_box(
+    el: ET.Element | None, ns: dict[str, str], theme: dict[str, str]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Fill and outline of the box around a title or legend (#1234)."""
+    sp_pr = el.find("c:spPr", ns) if el is not None else None
+    if sp_pr is None:
+        return None, None
+    fill = _parse_sp_fill_spec(sp_pr, ns, theme)
+    border = _stated_border(sp_pr.find("a:ln", ns), ns, theme)
+    for spec in (fill, border):
+        if spec is not None:  # a plain theme colour is only named
+            name = str(spec.get("c"))
+            spec["c"] = theme.get(SCHEME_ALIASES.get(name, name), name)
+    return fill, border
+
+
 def _apply_worksheet_defaults(
     chart: ChartData,
     root: ET.Element,
@@ -826,6 +874,18 @@ def _parse_gap(el: ET.Element | None, key: str) -> dict[str, float]:
         return {}
 
 
+def _parse_hole_size(plot: ET.Element | None, ns: dict[str, str]) -> float:
+    """Percent of a doughnut chart its hole takes, from ``c:holeSize``; 50 when not stated."""
+    el = plot.find("c:holeSize", ns) if plot is not None else None
+    try:
+        # A percent sign is allowed.
+        size = float(el.get("val", "50").rstrip("%")) if el is not None else 50.0
+    except ValueError:
+        logger.debug("Ignoring a malformed doughnut hole size", exc_info=True)
+        return 50.0
+    return max(1.0, min(90.0, size))
+
+
 def _parse_overlap(el: ET.Element | None) -> float | None:
     """Percent a bar covers of its neighbour, from ``c:overlap``; None when not stated."""
     try:
@@ -874,18 +934,6 @@ def _parse_view3d(
     }
     # Without right-angle axes (an absent rAngAx is off) Office draws the chart in
     # perspective (#770); the keys are only kept then.
-def _parse_hole_size(plot: ET.Element | None, ns: dict[str, str]) -> float:
-    """Percent of a doughnut chart its hole takes, from ``c:holeSize``; 50 when not stated."""
-    el = plot.find("c:holeSize", ns) if plot is not None else None
-    try:
-        # A percent sign is allowed.
-        size = float(el.get("val", "50").rstrip("%")) if el is not None else 50.0
-    except ValueError:
-        logger.debug("Ignoring a malformed doughnut hole size", exc_info=True)
-        return 50.0
-    return max(1.0, min(90.0, size))
-
-
     r_ang = v3.find("c:rAngAx", ns) if v3 is not None else None
     if r_ang is None or (r_ang.get("val") or "1") not in ("1", "true"):
         out["rAngAx"] = False
@@ -1411,12 +1459,16 @@ def parse_chart_xml(
         # once the chart is made a clustered one.
         if kind in ("col", "bar", "combo"):
             chart.overlap = _parse_overlap(bars.find("c:overlap", ns))
+    if kind == "doughnut":
+        chart.hole_size = _parse_hole_size(chart_type_elem, ns)
     parse_series_lines(chart, plot_elem, ns)
     lift_common_labels(chart)
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
         chart.bar_shape = str(shape_el.get("val"))
     if title_elem is not None:
         chart.title_tx = _title_text_props(title_elem, ns, dml_theme)
+        chart.title_bg, chart.title_border = _read_box(title_elem, ns, dml_theme)
+    chart.legend_bg, chart.legend_border = _read_box(legend_elem, ns, dml_theme)
     if worksheet_defaults:
         _apply_worksheet_defaults(
             chart, root, chart_elem, ns, dml_theme, implicit_fill=implicit_fill
@@ -1459,8 +1511,6 @@ def _read_value_formats(
             ax_styles.setdefault(key, {}).update(look)
 
 
-    if kind == "doughnut":
-        chart.hole_size = _parse_hole_size(chart_type_elem, ns)
 def _series_number(ser: ET.Element, ns: dict[str, str], default: int) -> int:
     """The number (``c:idx``) a series has in its chart, by which Office colours it."""
     el = ser.find("c:idx", ns)

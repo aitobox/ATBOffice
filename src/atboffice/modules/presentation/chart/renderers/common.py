@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -275,11 +275,13 @@ def draw_legend(
     chart_rect: QRectF,
     font_size: float = 9.0,
     text_color: QColor | None = None,
+    paint_box: Callable[[QRectF], None] | None = None,
 ) -> QRectF:
     """Draw chart legend and return the remaining area for the plot.
 
     legend_pos: 'r' (Right), 'b' (Bottom), 't' (Top), 'l' (Left), 'none'.
     An item may name a marker symbol third; it is drawn in place of the square swatch.
+    ``paint_box`` paints the box of a legend that has one into the rectangle around its items.
     """
     top_aligned = legend_pos == "tr"  # Excel's "corner": right side, at the top
     if top_aligned:
@@ -333,6 +335,10 @@ def draw_legend(
             else max(leg_rect.top() + pad, leg_rect.center().y() - total_h / 2.0)
         )
         x0 = leg_rect.left() + pad
+        if paint_box is not None:
+            edge = gap + max(0.0, text_h - sw_size) / 2.0
+            box = QRectF(leg_rect.left(), cur_y - edge, leg_w, total_h - gap + 2.0 * edge)
+            paint_box(box.intersected(leg_rect))
 
         # Entries that do not fit are left out, as in Office: a chart can have hundreds.
         painter.save()
@@ -375,6 +381,11 @@ def draw_legend(
         total_w = sum(item_widths) + max(0, len(items) - 1) * item_spacing
         cur_x = max(leg_rect.left() + pad, leg_rect.center().x() - total_w / 2.0)
         cur_y = leg_rect.center().y() - sw_size / 2.0
+        if paint_box is not None:
+            box_h = max(sw_size, text_h) + gap * 2.0
+            top = leg_rect.center().y() - box_h / 2.0
+            box = QRectF(cur_x - pad, top, total_w + pad * 2.0, box_h)
+            paint_box(box.intersected(chart_rect))
 
         for (name, col, *sym), iw in zip(items, item_widths, strict=False):
             _draw_swatch(painter, QRectF(cur_x, cur_y, sw_w, sw_size), col, sym)

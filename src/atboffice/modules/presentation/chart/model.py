@@ -201,6 +201,11 @@ class ChartData:
     bg: dict[str, Any] | None = None
     plot_bg: dict[str, Any] | None = None
     border: dict[str, Any] | None = None
+    # The boxes around the title and the legend, like ``bg`` and ``border``; None: no box
+    title_bg: dict[str, Any] | None = None
+    title_border: dict[str, Any] | None = None
+    legend_bg: dict[str, Any] | None = None
+    legend_border: dict[str, Any] | None = None
     pie_colors: list[str] = field(default_factory=list)
     embedded_workbook: bytes | None = None
     # 3-D view of a bar3DChart or pie3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
@@ -226,13 +231,13 @@ class ChartData:
     # bars of one category overlap (``c:overlap``), in percent of a bar; None: not stated
     gap_width: float | None = None
     overlap: float | None = None
+    # The hole of a doughnut chart (``c:holeSize``), in percent of its width
+    hole_size: float = 50.0
     # How blank points are drawn (``c:dispBlanksAs``): "gap", "span" or "zero"
     blanks: str = "gap"
 
     def title_size(self) -> float:
         """The title's size in points: its own, 120% of the size the chart states for all
-    # The hole of a doughnut chart (``c:holeSize``), in percent of its width
-    hole_size: float = 50.0
         its text, or Office's 18 where the file states neither."""
         own = safe_size(self.title_tx.get("sz"))
         if own is not None:
@@ -297,6 +302,14 @@ class ChartData:
             d["plotBg"] = copy.deepcopy(self.plot_bg)
         if self.border:
             d["border"] = copy.deepcopy(self.border)
+        if self.title_bg:
+            d["titleBg"] = copy.deepcopy(self.title_bg)
+        if self.title_border:
+            d["titleBorder"] = copy.deepcopy(self.title_border)
+        if self.legend_bg:
+            d["legendBg"] = copy.deepcopy(self.legend_bg)
+        if self.legend_border:
+            d["legendBorder"] = copy.deepcopy(self.legend_border)
         if self.grid_x:
             d["gridX"] = True
         if self.pie_colors:
@@ -327,6 +340,8 @@ class ChartData:
             d["gapWidth"] = self.gap_width
         if self.overlap is not None:
             d["overlap"] = self.overlap
+        if self.hole_size != 50.0:
+            d["holeSize"] = self.hole_size
         if self.blanks != "gap":
             d["blanks"] = self.blanks
         if self.cat_groups:
@@ -340,8 +355,6 @@ class ChartData:
         raw_series = data.get("series", [])
         series = [SeriesData.from_dict(s) for s in raw_series]
         return cls(
-        if self.hole_size != 50.0:
-            d["holeSize"] = self.hole_size
             v=int(data.get("v", 2)),
             kind=str(data.get("kind", "col")),
             title=str(data.get("title", "")),
@@ -358,6 +371,10 @@ class ChartData:
             bg=copy.deepcopy(data.get("bg")),
             plot_bg=copy.deepcopy(data.get("plotBg")),
             border=copy.deepcopy(data.get("border")),
+            title_bg=copy.deepcopy(data.get("titleBg")),
+            title_border=copy.deepcopy(data.get("titleBorder")),
+            legend_bg=copy.deepcopy(data.get("legendBg")),
+            legend_border=copy.deepcopy(data.get("legendBorder")),
             pie_colors=list(data.get("pieColors", [])),
             embedded_workbook=data.get("embedded_workbook"),
             view3d=dict(data["view3D"]) if data.get("view3D") else None,
@@ -372,10 +389,10 @@ class ChartData:
             bar_shape=str(data.get("barShape", "box")),
             gap_width=_percent(data.get("gapWidth"), 0.0, 500.0),
             overlap=_percent(data.get("overlap"), -100.0, 100.0),
+            hole_size=_percent(data.get("holeSize"), 1.0, 90.0) or 50.0,
             blanks=str(data.get("blanks") or "gap"),
             cat_groups=[
                 [(int(i), str(label)) for i, label in level]
                 for level in data.get("catGroups", []) or []
             ],
         )
-            hole_size=_percent(data.get("holeSize"), 1.0, 90.0) or 50.0,

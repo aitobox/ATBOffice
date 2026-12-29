@@ -9,7 +9,7 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 |---|---|---|---|
 | 1 | #1232 | data bars of negative numbers, zero axis | done |
 | 2 | #1233 | all rings of a doughnut chart | done |
-| 3 | #1234 | fill and border of chart titles and legends | open |
+| 3 | #1234 | fill and border of chart titles and legends | done |
 | 4 | #1235 | alignment of check box and option button captions | open |
 | 5 | #1236 | shapes drawn on a chart (`c:userShapes`) | open |
 
