@@ -11,7 +11,6 @@ the run another fill replaces ``grad`` and so drops the markup too, as with pict
 
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from typing import Any
@@ -63,8 +62,7 @@ def gradient_details(fill: Any, alphas: list[float]) -> dict[str, Any]:
     """What to add to the run gradient of ``fill``; ``alphas`` are those of its stops."""
     if _is_plain(fill):
         return {}
-    kept = copy.deepcopy(fill)
-    details: dict[str, Any] = {"xml": ET.tostring(kept, encoding="unicode", with_tail=False)}
+    details: dict[str, Any] = {"xml": ET.tostring(fill, encoding="unicode", with_tail=False)}
     if any(alpha < 1.0 for alpha in alphas):
         details["alphas"] = list(alphas)
     path = fill.find(f"{{{NS_A}}}path")
