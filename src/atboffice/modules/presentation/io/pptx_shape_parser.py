@@ -46,6 +46,7 @@ from atboffice.modules.presentation.io.pptx_common import (
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
 from atboffice.modules.presentation.io.pptx_text_parser import _settle_bullet_color
 from atboffice.modules.presentation.io.source_cells import (
+    CELL_DIRECTIONS,
     frame_extensions,
     note_cell,
     table_property_extras,
@@ -1586,6 +1587,8 @@ class PptxShapeParserMixin:
                 tc_pr = _get_child(tc_elem, "tcPr")
                 if _get_attr(tc_pr, "anchor") in ("ctr", "b"):
                     cell_text.anchor = _get_attr(tc_pr, "anchor")
+                if _get_attr(tc_pr, "vert") in CELL_DIRECTIONS and cell_text.vert in (None, "horz"):
+                    cell_text.vert = _get_attr(tc_pr, "vert")
                 fill, bd, own = tstyles.parse_cell_properties(tc_pr, cell_color, line_of)
                 cell: dict[str, Any] = {
                     "tx": cell_text,

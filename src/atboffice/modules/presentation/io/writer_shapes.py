@@ -14,7 +14,7 @@ from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
 from atboffice.modules.presentation.io.group_space import child_space, writing_members
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
-from atboffice.modules.presentation.io.source_cells import kept_cell_properties
+from atboffice.modules.presentation.io.source_cells import cell_direction, kept_cell_properties
 from atboffice.modules.presentation.io.source_objects import OBJECT_FRAMES
 from atboffice.modules.presentation.io.table_row_heights import (
     stored_frame_height,
@@ -184,6 +184,8 @@ def _new_cell_properties_xml(cell: dict, design: DesignTemplate | None) -> str:
         f' {name}="{pt_to_emu(value)}"'
         for name, value in zip(("marL", "marT", "marR", "marB"), cell.get("mar") or ())
     )
+    vert = cell_direction(cell)
+    attrs += f' vert="{vert}"' if vert else ""
     attrs += f' anchor="{anchor}"' if anchor in ("ctr", "b") else ""
     return f"<a:tcPr{attrs}>{''.join(parts)}</a:tcPr>" if parts else f"<a:tcPr{attrs}/>"
 
@@ -243,13 +245,16 @@ def table_to_xml(
         h_emu = pt_to_emu(stored_row_height(r))
         cells_xml: list[str] = []
         for c in r.get("cells", []):
-            tx_xml = text_body_to_xml(c.get("tx"), design=design, tag="a:txBody", lang=lang)
+            tc_pr = _cell_properties_xml(c, design)
+            tx = c.get("tx")
+            if tx and cell_direction(c) and ' vert="' in tc_pr.split(">", 1)[0]:
+                tx = replace(tx, vert=None)  # a cell's direction stands in its a:tcPr
+            tx_xml = text_body_to_xml(tx, design=design, tag="a:txBody", lang=lang)
             if not tx_xml:
                 tx_xml = (
                     "<a:txBody><a:bodyPr/><a:lstStyle/>"
                     '<a:p><a:endParaRPr lang="en-US"/></a:p></a:txBody>'
                 )
-            tc_pr = _cell_properties_xml(c, design)
             cells_xml.append(f"<a:tc{_cell_attrs(c)}>{tx_xml}{tc_pr}</a:tc>")
         rows_xml.append(f'<a:tr h="{h_emu}">{"".join(cells_xml)}</a:tr>')
 

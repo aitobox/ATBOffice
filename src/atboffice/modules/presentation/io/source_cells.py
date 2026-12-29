@@ -26,9 +26,19 @@ _R = f"{{{NS_R}}}"
 
 BORDERS = {"l": "lnL", "r": "lnR", "t": "lnT", "b": "lnB"}
 _FILLS = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
+#: Values of ``a:tcPr/@vert`` that turn or stack the text of a cell.
+CELL_DIRECTIONS = frozenset(
+    {"eaVert", "vert", "vert270", "wordArtVert", "wordArtVertRtl", "mongolianVert"}
+)
 _MARGINS = ("marL", "marT", "marR", "marB")
 #: CT_TableCellProperties, in schema order.
 _ORDER = (*BORDERS.values(), "lnTlToBr", "lnBlToTr", "cell3D", *_FILLS, "headers", "extLst")
+
+
+def cell_direction(cell: dict[str, Any]) -> str | None:
+    """The text direction of ``cell`` as ``a:tcPr`` names it; None for horizontal text."""
+    vert = getattr(cell.get("tx"), "vert", None)
+    return vert if vert in CELL_DIRECTIONS else None
 
 
 def own_look(cell: dict[str, Any]) -> dict[str, Any]:
@@ -42,6 +52,7 @@ def own_look(cell: dict[str, Any]) -> dict[str, Any]:
     look["fill"] = cell.get("fill") if own.get("fill") else None
     look["mar"] = list(cell.get("mar") or ())
     look["anchor"] = anchor if anchor in ("ctr", "b") else None
+    look["vert"] = cell_direction(cell)
     return look
 
 
@@ -85,6 +96,8 @@ def kept_cell_properties(cell: dict[str, Any], write: Callable[[dict[str, Any]],
     attrs = list(_MARGINS) if look["mar"] != loaded["mar"] else []
     if look["anchor"] != loaded["anchor"]:
         attrs.append("anchor")
+    if look["vert"] != loaded.get("vert"):
+        attrs.append("vert")
     for name in attrs:
         root.attrib.pop(name, None)
         if name in new.attrib:
