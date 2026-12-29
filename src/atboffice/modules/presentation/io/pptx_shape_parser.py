@@ -2258,7 +2258,7 @@ class PptxShapeParserMixin:
         glow_el = _get_child(effect_lst, "glow")
         if glow_el is None:
             return None
-        rad = emu_to_pt(_get_attr(glow_el, "rad"), default=4.0)
+        rad = emu_to_pt(_get_attr(glow_el, "rad"), default=0.0)  # the schema's default
         clr, alpha = self._effect_color(glow_el, theme_colors, clr_map, clr_map_ovr)
         if not clr:
             clr = self._extract_color(glow_el) or "#FFC000"

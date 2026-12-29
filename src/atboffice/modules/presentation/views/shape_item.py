@@ -70,7 +70,7 @@ from atboffice.modules.presentation.models.designs import (
     split_color_token,
 )
 from atboffice.modules.presentation.models.layouts import PROMPTS
-from atboffice.modules.presentation.models.shape import Shadow, Shape
+from atboffice.modules.presentation.models.shape import Shadow, Shape, glow_radius
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.models.theme_effects import theme_shadow
 from atboffice.modules.presentation.views.geometry_helper import (
@@ -752,8 +752,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                     pen_width_px=eff_lw,
                 )
             glow = getattr(self.model, "glow", None)
-            if isinstance(glow, dict):
-                g_rad = float(glow.get("rad", 4.0) or 4.0)
+            g_rad = glow_radius(glow) if isinstance(glow, dict) else 0.0
+            if g_rad > 0.0:
                 g_col = self._effect_color(str(glow.get("color", "#FFC000")))
                 g_col.setAlphaF(max(0.0, min(1.0, float(glow.get("alpha", 0.6)))))
                 paint_glow(painter, sh_path, g_col, g_rad, is_open=is_open, line_width=eff_lw)
