@@ -26,6 +26,7 @@ from atboffice.drawing.scene3d import (
     turned_plane_transform,
 )
 from atboffice.drawing.scene3d_bevel import paint_bevel
+from atboffice.drawing.text_painter import scaled_solid
 
 #: Word draws the edges of a wireframe with a thin black line, whatever the outline is.
 _WIRE = 0.75
@@ -102,11 +103,10 @@ class ShapeSolid:
         opaque = kind == "solid" and float(getattr(fill, "alpha", 1.0)) >= 1.0
         stroked = pen.style() != Qt.PenStyle.NoPen
         plain = pen.style() == Qt.PenStyle.SolidLine and pen.color().alpha() == 255
-        sized = {**bevel, **{k: float(bevel[k]) * self.scale for k in ("w", "h")}}
         paint_bevel(
             painter,
             front,
-            {**self.scene3d, "bevel_t": sized},
+            scaled_solid(self.scene3d, self.scale),
             QColor(fill.color) if opaque else None,
             pen.color() if stroked and plain else None,
             pen.widthF() if stroked else 0.0,

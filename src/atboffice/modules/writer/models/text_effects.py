@@ -16,6 +16,7 @@ from functools import lru_cache
 from typing import Any
 
 from atboffice.drawing.dml import DmlFill, child, first_color, parse_fill_element
+from atboffice.drawing.scene3d_xml import parse_scene3d
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,9 @@ W14_ORDER = (
     "numSpacing",
     "stylisticSets",
     "cntxtAlts",
+)
+_DRAWN = frozenset(
+    {"glow", "shadow", "reflection", "textOutline", "textFill", "scene3d", "props3d"}
 )
 #: Outline of letters that had none, in points.
 OUTLINE_WIDTH = 0.75
@@ -97,6 +101,28 @@ def _outline(raw: Any, el: Any, theme: Mapping[str, str]) -> dict[str, Any] | No
     return line
 
 
+def _solid(look: Any, scene: Any, theme: Mapping[str, str]) -> dict[str, Any] | None:
+    """The contour and the bevel of ``w14:props3d`` under the light of ``w14:scene3d`` (#1274).
+
+    Word shows letters from the front, so that no side of them is seen.
+    """
+    holder = ET.Element("spPr")
+    for name, el in (("scene3d", scene), ("sp3d", look)):
+        if el is not None:
+            part = ET.SubElement(holder, name, dict(el.attrib))
+            part.extend(el)
+
+    def color_of(el: Any) -> str | None:
+        found = first_color(el, theme)
+        return found[0] if found is not None else None
+
+    solid = parse_scene3d(holder, color_of, keep_contour=True)
+    if solid is None or not solid.keys() & {"contour_w", "bevel_t"}:
+        return None
+    del solid["xml"]
+    return solid
+
+
 def _color(el: Any, theme: Mapping[str, str]) -> dict[str, Any]:
     found = first_color(el, theme) or ("#000000", 1.0)
     return {"color": found[0], "alpha": found[1]}
@@ -119,8 +145,9 @@ def _perspective(raw: Any) -> dict[str, Any]:
 def _parse(items: tuple[tuple[str, str], ...], theme: tuple[tuple[str, str], ...]) -> dict:
     colors = dict(theme)
     out: dict[str, Any] = {}
+    scene = look = None
     for name, xml in items:
-        if name not in ("glow", "shadow", "reflection", "textOutline", "textFill"):
+        if name not in _DRAWN:
             continue
         try:
             raw = ET.fromstring(xml)
@@ -152,10 +179,17 @@ def _parse(items: tuple[tuple[str, str], ...], theme: tuple[tuple[str, str], ...
             line = _outline(raw, el, colors)
             if line is not None:
                 out["line"] = line
+        elif name == "scene3d":
+            scene = el
+        elif name == "props3d":
+            look = el
         elif name == "textFill" and len(el):
             fill = parse_fill_element(el[0], colors)
             if fill is not None:
                 out["fill"] = fill
+    solid = _solid(look, scene, colors) if look is not None else None
+    if solid is not None:
+        out["solid"] = solid
     fill = out.get("fill")
     if len(out) == 1 and fill is not None and fill.kind == "solid" and fill.alpha >= 1.0:
         return {}  # the plain text colour, which w:color gives too
@@ -163,7 +197,8 @@ def _parse(items: tuple[tuple[str, str], ...], theme: tuple[tuple[str, str], ...
 
 
 def text_effects(w14: dict[str, str] | None, theme: Mapping[str, str] | None = None) -> dict:
-    """The effects Quire draws, as ``fill``, ``line``, ``shadow``, ``glow``, ``reflection``.
+    """The effects Quire draws: ``fill``, ``line``, ``shadow``, ``glow``, ``reflection`` and
+    ``solid``, the 3-D look as :func:`parse_scene3d` gives it.
 
     The result is cached: do not change it.
     """

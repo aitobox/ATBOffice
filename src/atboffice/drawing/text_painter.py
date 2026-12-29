@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QTransform
 
 from atboffice.drawing.dml_painter import (
@@ -22,6 +22,7 @@ from atboffice.drawing.dml_painter import (
     stroke_dml_path,
 )
 from atboffice.drawing.effect_painter import Reflection, paint_glow, paint_reflection
+from atboffice.drawing.scene3d_bevel import paint_bevel
 
 
 def paint_outer_effects(
@@ -119,8 +120,11 @@ def paint_text_path(
 def _paint_letters(
     painter: QPainter, path: QPainterPath, eff: Mapping[str, Any], color: str
 ) -> None:
-    """The fill and the outline of ``path``."""
+    """The fill and the outline of ``path``, between its contour and the light on its bevel."""
     fill, line = eff.get("fill"), eff.get("line")
+    solid = eff.get("solid")
+    if solid:
+        _paint_contour(painter, path, solid, line, is_opaque=_is_opaque(fill))
     under = bool(line and line.get("under")) and _is_opaque(fill)
     if under:
         _stroke_outline(painter, path, line)
@@ -130,6 +134,44 @@ def _paint_letters(
         painter.fillPath(path, QColor(color))
     if line and not under:
         _stroke_outline(painter, path, line)
+    if solid:
+        plain = fill is None or (fill.kind == "solid" and fill.alpha >= 1.0)
+        paint_bevel(painter, path, solid, QColor(fill.color if fill else color) if plain else None)
+
+
+def scaled_solid(solid: Mapping[str, Any], scale: float) -> dict[str, Any]:
+    """The 3-D look of letters with its contour and bevel in device units, ``scale`` to a point."""
+    out = dict(solid)
+    if "contour_w" in out:
+        out["contour_w"] = float(out["contour_w"]) * scale
+    if isinstance(out.get("bevel_t"), Mapping):
+        out["bevel_t"] = {
+            k: float(v) * scale if k in ("w", "h") else v for k, v in out["bevel_t"].items()
+        }
+    return out
+
+
+def _paint_contour(
+    painter: QPainter,
+    path: QPainterPath,
+    solid: Mapping[str, Any],
+    line: Mapping[str, Any] | None,
+    *,
+    is_opaque: bool,
+) -> None:
+    """The contour of 3-D letters (#1274), which lies round them and their outline."""
+    width, color = float(solid.get("contour_w", 0.0)), solid.get("contour_color")
+    if width <= 0.0 or not color:
+        return
+    outline = float(line.get("width", 0.0) or 0.0) if line else 0.0
+    painter.save()
+    if not is_opaque:  # what lies behind the letters would show through them
+        around = QPainterPath()
+        around.addRect(path.boundingRect().adjusted(*(v * 2.0 * width for v in (-1, -1, 1, 1))))
+        painter.setClipPath(around.subtracted(path), Qt.ClipOperation.IntersectClip)
+    pen = QPen(QColor(str(color)), 2.0 * width + outline, j=Qt.PenJoinStyle.RoundJoin)
+    painter.strokePath(path, pen)
+    painter.restore()
 
 
 def _is_opaque(fill: Any) -> bool:
