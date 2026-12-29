@@ -47,6 +47,27 @@ def _pinned(adj: dict[str, Any], key: str, default: float, low: float, high: flo
     return max(low, min(high, value)) if math.isfinite(value) else default
 
 
+def _funnel(w: float, h: float) -> QPainterPath:
+    """``funnel`` of ECMA-376: a cup tapering down from a rim one sees into (#1216).
+
+    The outline leaves the rim 8 degrees below its widest place, and meets the round bottom,
+    a quarter as large, at the same angle. The opening is a hole.
+    """
+    lean = 8.0
+    rx, ry = w / 2.0, h / 4.0
+    foot_rx, foot_ry = rx / 4.0, ry / 4.0
+    rim = min(w, h) / 20.0
+    path = QPainterPath()
+    path.arcMoveTo(0.0, 0.0, w, 2.0 * ry, 180.0 + lean)
+    path.arcTo(0.0, 0.0, w, 2.0 * ry, 180.0 + lean, -(180.0 + 2.0 * lean))
+    path.arcTo(
+        rx - foot_rx, h - 2.0 * foot_ry, 2.0 * foot_rx, 2.0 * foot_ry, -lean, -(180.0 - 2.0 * lean)
+    )
+    path.closeSubpath()
+    path.addEllipse(rim, rim, w - 2.0 * rim, 2.0 * (ry - rim))
+    return path
+
+
 def _equal_sign(w: float, h: float, adj: dict[str, Any], crossed: bool) -> QPainterPath:
     """``mathEqual`` and ``mathNotEqual`` with the guides of ECMA-376 (#1145).
 
@@ -421,17 +442,7 @@ def build_basic_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
         return path
 
     if geom == "funnel":
-        return _poly(
-            path,
-            [
-                (0.0, 0.0),
-                (w, 0.0),
-                (w * 0.62, h * 0.55),
-                (w * 0.62, h),
-                (w * 0.38, h * 0.88),
-                (w * 0.38, h * 0.55),
-            ],
-        )
+        return _funnel(w, h)
 
     if geom in ("gear6", "gear9"):
         teeth = 6 if geom == "gear6" else 9

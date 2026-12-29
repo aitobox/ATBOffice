@@ -144,7 +144,7 @@ def _patch_pptx(src: Path, edits: dict[str, callable]) -> bytes:
     return out.getvalue()
 
 
-def test_unknown_style_id_falls_back_to_default():
+def test_unknown_style_id_does_not_take_the_default_style():
     data = _patch_pptx(
         POI,
         {
@@ -156,8 +156,12 @@ def test_unknown_style_id_falls_back_to_default():
     pres = read_pptx(io.BytesIO(data))
     tbl = _tables(pres)[0].tbl
     assert tbl["style_id"] == "{00000000-DEAD-BEEF-0000-000000000000}"
-    run = _run(_cell(tbl, 0, 0))
-    assert run.color.upper() == "#FFFF00" and run.bold  # def style from tableStyles.xml
+    head = _cell(tbl, 0, 0)
+    run = _run(head)
+    # Lines and plain text, not the yellow bold header of the file's default style (#1212)
+    assert run.color == "tx1" and not run.bold
+    assert head["fill"]["t"] == "none"
+    assert head["bd"]["t"]["c"] == "tx1"
 
 
 def test_missing_table_styles_part_uses_builtin():

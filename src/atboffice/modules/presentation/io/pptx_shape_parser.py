@@ -11,6 +11,7 @@ import logging
 import math
 import posixpath
 import re
+from collections.abc import Callable
 from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
@@ -45,6 +46,7 @@ from atboffice.modules.presentation.io.pptx_common import (
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
 from atboffice.modules.presentation.io.pptx_text_parser import _settle_bullet_color
 from atboffice.modules.presentation.io.source_cells import (
+    CELL_DIRECTIONS,
     frame_extensions,
     note_cell,
     table_property_extras,
@@ -1002,7 +1004,10 @@ class PptxShapeParserMixin:
                             else None
                         )
                         chart_obj = parse_chart_xml(
-                            chart_bytes, theme_accents=accents, auto_title=True
+                            chart_bytes,
+                            theme_accents=accents,
+                            auto_title=True,
+                            picture_of=self._picture_reader(chart_path, chart_rels),
                         )
 
                         # Look for embedded workbook in chart rels
@@ -1582,6 +1587,8 @@ class PptxShapeParserMixin:
                 tc_pr = _get_child(tc_elem, "tcPr")
                 if _get_attr(tc_pr, "anchor") in ("ctr", "b"):
                     cell_text.anchor = _get_attr(tc_pr, "anchor")
+                if _get_attr(tc_pr, "vert") in CELL_DIRECTIONS and cell_text.vert in (None, "horz"):
+                    cell_text.vert = _get_attr(tc_pr, "vert")
                 fill, bd, own = tstyles.parse_cell_properties(tc_pr, cell_color, line_of)
                 cell: dict[str, Any] = {
                     "tx": cell_text,
@@ -1917,6 +1924,20 @@ class PptxShapeParserMixin:
         if paths:
             return {"paths": paths}
         return None
+
+    def _picture_reader(self, owner: str, rels: Any) -> Callable[[str], tuple[bytes, str] | None]:
+        """Reads the embedded pictures of part ``owner`` by relationship id."""
+        by_id = {rel.id: rel for rel in rels}
+
+        def picture_of(r_id: str) -> tuple[bytes, str] | None:
+            rel = by_id.get(r_id)
+            if rel is None or rel.is_external:
+                return None
+            path = _resolve_path(owner, rel.target)
+            data = self._read_media_part(path)
+            return (data, path.rsplit(".", 1)[-1].lower()) if data else None
+
+        return picture_of
 
     def _parse_blip_fill(
         self,
@@ -2522,6 +2543,10 @@ def smartart_text_fills(
     ``dgm:txFillClrLst`` of the point's ``presStyleLbl``), not from the cached
     drawing's ``fontRef``, which can name the box colour itself (tdf#93830: white
     ``lt1`` text on white ``lt1`` boxes that PowerPoint shows in ``dk1``).
+
+    Some layouts split a node into a shape and its text, ``level`` and ``levelTx`` of a
+    pyramid. The drawing has one shape for both, under the id of the first; when that has no
+    text colour of its own, the one of the text point counts (#1213).
     """
     if data is None or colors is None:
         return {}
@@ -2535,12 +2560,16 @@ def smartart_text_fills(
     if not tx_fill:
         return {}
     out: dict[str, ET.Element] = {}
+    named: dict[tuple[str, str], str] = {}  # (node, presName) -> presentation point
     for pt in data.iter():
         if _local_tag(pt.tag) != "pt" or pt.get("type") != "pres":
             continue
         pr_set = _get_child(pt, "prSet")
         if pr_set is None:
             continue
+        node, name = pr_set.get("presAssocID", ""), pr_set.get("presName", "")
+        if node and name:
+            named[node, name] = pt.get("modelId", "")
         lst = tx_fill.get(pr_set.get("presStyleLbl", "") or "")
         if lst is None:
             continue
@@ -2552,6 +2581,10 @@ def smartart_text_fills(
         entry = _pick_clr_list_entry(lst, idx, cnt)
         if entry is not None:
             out[pt.get("modelId", "")] = entry
+    for (node, name), model_id in named.items():
+        text_point = named.get((node, f"{name}Tx"), "")
+        if model_id not in out and text_point in out:
+            out[model_id] = out[text_point]
     return out
 
 

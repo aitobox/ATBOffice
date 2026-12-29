@@ -1010,43 +1010,13 @@ def center_unwrapped_lines(doc: QTextDocument, box_w: float) -> float:
     return -shift
 
 
-def balance_column_height(doc: QTextDocument, col_w: float, max_h: float, num_cols: int) -> float:
-    """Return the balanced column height for a multi-column text body.
+def fill_columns(doc: QTextDocument, col_w: float, height: float) -> None:
+    """Break ``doc`` into columns as PowerPoint does: each is filled before the next begins.
 
-    Matches the reference renderer's CSS ``column-count`` (``column-fill:
-    balance``): the smallest height at which the text fits in ``num_cols``
-    columns, capped at ``max_h``. Leaves ``doc`` paginated at that height.
+    PowerPoint does not even the columns out (#1217). Each page of ``doc`` is one column.
     """
     doc.setTextWidth(col_w)
-    doc.setPageSize(QSizeF(col_w, max_h))
-    if num_cols <= 1 or doc.pageCount() > num_cols:
-        return max_h  # one column, or the text overflows every column anyway
-    # Content height when laid out as a single tall column.
-    doc.setPageSize(QSizeF(col_w, -1.0))
-    content_h = doc.size().height()
-    # A column must hold at least its tallest line, or that line is split.
-    tallest = 1.0
-    block = doc.begin()
-    while block.isValid():
-        layout = block.layout()
-        for i in range(layout.lineCount()):
-            tallest = max(tallest, layout.lineAt(i).height())
-        block = block.next()
-    lo = min(max_h, max(tallest, content_h / num_cols))
-    hi = max_h
-    doc.setPageSize(QSizeF(col_w, lo))
-    if doc.pageCount() <= num_cols:
-        hi = lo
-    else:
-        while hi - lo > 0.5:
-            mid = (lo + hi) / 2.0
-            doc.setPageSize(QSizeF(col_w, mid))
-            if doc.pageCount() <= num_cols:
-                hi = mid
-            else:
-                lo = mid
-    doc.setPageSize(QSizeF(col_w, hi))
-    return hi
+    doc.setPageSize(QSizeF(col_w, height))
 
 
 class ShapeTextEditorItem(QGraphicsTextItem):
@@ -1520,7 +1490,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
             if num_cols > 1:
                 col_w = max(10.0, (avail_w - (num_cols - 1) * col_gap) / num_cols)
-                col_h = balance_column_height(target_doc, col_w, avail_h, num_cols)
+                col_h = avail_h
+                fill_columns(target_doc, col_w, col_h)
                 for c in range(min(num_cols, target_doc.pageCount())):
                     col_x = (
                         (num_cols - 1 - c) * (col_w + col_gap) if rtl_col else c * (col_w + col_gap)
