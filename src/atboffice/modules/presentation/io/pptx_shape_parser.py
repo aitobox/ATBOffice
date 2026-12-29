@@ -11,6 +11,7 @@ import logging
 import math
 import posixpath
 import re
+from collections.abc import Callable
 from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
@@ -1002,7 +1003,10 @@ class PptxShapeParserMixin:
                             else None
                         )
                         chart_obj = parse_chart_xml(
-                            chart_bytes, theme_accents=accents, auto_title=True
+                            chart_bytes,
+                            theme_accents=accents,
+                            auto_title=True,
+                            picture_of=self._picture_reader(chart_path, chart_rels),
                         )
 
                         # Look for embedded workbook in chart rels
@@ -1917,6 +1921,20 @@ class PptxShapeParserMixin:
         if paths:
             return {"paths": paths}
         return None
+
+    def _picture_reader(self, owner: str, rels: Any) -> Callable[[str], tuple[bytes, str] | None]:
+        """Reads the embedded pictures of part ``owner`` by relationship id."""
+        by_id = {rel.id: rel for rel in rels}
+
+        def picture_of(r_id: str) -> tuple[bytes, str] | None:
+            rel = by_id.get(r_id)
+            if rel is None or rel.is_external:
+                return None
+            path = _resolve_path(owner, rel.target)
+            data = self._read_media_part(path)
+            return (data, path.rsplit(".", 1)[-1].lower()) if data else None
+
+        return picture_of
 
     def _parse_blip_fill(
         self,

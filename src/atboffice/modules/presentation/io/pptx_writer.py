@@ -691,8 +691,15 @@ class PptxWriter:
                 )
                 from atboffice.modules.presentation.chart.model import ChartData
 
-                c_xml = chart_to_xml(c_data).encode("utf-8")
                 chart_part = f"ppt/charts/chart{c_idx}.xml"
+                c_rels = RelationshipBuilder()
+                picture_rid = ""
+                chart_dict = c_data.to_dict() if isinstance(c_data, ChartData) else c_data
+                behind = decode_data_uri(str((chart_dict.get("bg") or {}).get("src") or ""))
+                if behind is not None:
+                    picture = self._write_image(*behind, image_content_type(behind[1]))
+                    picture_rid = self._media_rel(c_rels, chart_part, REL_IMAGE, picture)
+                c_xml = chart_to_xml(c_data, picture_rid=picture_rid).encode("utf-8")
                 self.pkg_writer.replace_part(
                     chart_part,
                     c_xml,
@@ -714,11 +721,11 @@ class PptxWriter:
                         wb_bytes,
                         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     )
-                    c_rels = RelationshipBuilder()
                     c_rels.add(
                         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
                         f"../embeddings/Microsoft_Excel_Worksheet{c_idx}.xlsx",
                     )
+                if wb_bytes or picture_rid:
                     self.pkg_writer.replace_part(
                         f"ppt/charts/_rels/chart{c_idx}.xml.rels",
                         c_rels.to_xml(),

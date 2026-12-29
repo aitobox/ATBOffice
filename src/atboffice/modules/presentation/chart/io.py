@@ -52,6 +52,12 @@ from atboffice.modules.presentation.chart.model import (
     SeriesData,
     safe_size,
 )
+from atboffice.modules.presentation.chart.picture_fill import (
+    PictureOf,
+    is_picture,
+    picture_fill_xml,
+    read_picture_fill,
+)
 from atboffice.modules.presentation.chart.point_format import (
     labels_xml,
     lift_common_labels,
@@ -115,14 +121,21 @@ def _spec_fill_xml(spec: dict[str, Any] | None) -> str:
     return f"<a:solidFill>{fill}</a:solidFill>"
 
 
-def _chart_space_props_xml(c: ChartData) -> str:
-    """The chart area's fill and border (``c:spPr``) and the size of all text (``c:txPr``)."""
-    fill = _spec_fill_xml(c.bg)
+def _chart_space_props_xml(c: ChartData, picture_rid: str = "") -> str:
+    """The chart area's fill and border (``c:spPr``) and the size of all text (``c:txPr``).
+
+    ``picture_rid`` names the picture behind the chart; without it that is left out.
+    """
+    if c.bg and is_picture(c.bg):
+        fill = picture_fill_xml(c.bg, picture_rid) if picture_rid else ""
+    else:
+        fill = _spec_fill_xml(c.bg)
     line = ""
     if c.border:
-        # Only charts read from a worksheet name their border, and there no fill is "no fill".
+        # A chart that names its border and no fill has none.
         fill = fill or "<a:noFill/>"
-        line = f"<a:ln>{_spec_fill_xml(c.border)}</a:ln>"
+        width = f' w="{round(float(c.border["w"]) * 12700)}"' if c.border.get("w") else ""
+        line = f"<a:ln{width}>{_spec_fill_xml(c.border)}</a:ln>"
     sp_pr = f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
     if not c.fsz_own:
         return sp_pr
@@ -143,12 +156,18 @@ def _marker_xml(s: SeriesData) -> str:
     return f'<c:marker><c:symbol val="{html.escape(symbol)}"/>{size_xml}</c:marker>'
 
 
-def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None = None) -> str:
+def chart_to_xml(
+    chart: ChartData | dict[str, Any],
+    refs: dict[str, Any] | None = None,
+    *,
+    picture_rid: str = "",
+) -> str:
     """Serialize ChartData or dict into OpenXML DrawingML <c:chartSpace>.
 
     ``refs`` (``{"cat": f, "series": [{"name": f, "values": f}]}``) links the
     series to worksheet ranges: they are written as ``<c:f>`` with the current
-    values as the cache, so Excel and our reader keep the chart live.
+    values as the cache, so Excel and our reader keep the chart live. ``picture_rid`` is the
+    relationship to the picture behind the chart, when it has one.
     """
     if isinstance(chart, dict):
         chart_obj = ChartData.from_dict(chart)
@@ -520,7 +539,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         f'<c:date1904 val="{epoch}"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
         f"<c:chart>{title_xml}{view3d_xml}{walls_xml(c)}{plot_area}{legend_xml}"
         f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="{blanks}"/></c:chart>'
-        f"{_chart_space_props_xml(c)}</c:chartSpace>"
+        f"{_chart_space_props_xml(c, picture_rid)}</c:chartSpace>"
     )
 
 
@@ -663,6 +682,22 @@ def _title_shadow(
         "color": color,
         "alpha": alpha,
     }
+
+
+def _stated_border(
+    line: ET.Element | None, ns: dict[str, str], theme: dict[str, str]
+) -> dict[str, Any] | None:
+    """Colour and width in points (``w``) of a chart area's outline; None without a colour."""
+    solid = line.find("a:solidFill", ns) if line is not None else None
+    spec = _color_of(solid, ns, theme) if solid is not None else None
+    if line is None or spec is None:
+        return None
+    if str(spec["c"]).startswith("accent"):
+        spec["c"] = theme.get(spec["c"], spec["c"])
+    # 9525 EMU is the width of an outline that names none.
+    width = safe_size(line.get("w", "9525"))
+    spec["w"] = width / 12700.0 if width else 0.75
+    return spec
 
 
 def _apply_worksheet_defaults(
@@ -953,6 +988,7 @@ def parse_chart_xml(
     implicit_fill: bool = True,
     theme_accents: Sequence[str] | None = None,
     auto_title: bool = False,
+    picture_of: PictureOf | None = None,
 ) -> ChartData:
     """Parse a DrawingML <c:chartSpace> XML string or bytes into ChartData.
 
@@ -961,7 +997,8 @@ def parse_chart_xml(
     applies only the automatic title (PowerPoint). ``implicit_fill`` off leaves a
     chart area without a fill of its own transparent, as Word does (#868).
     ``theme_accents`` (accent1..accent6 as "#RRGGBB") resolve series scheme colours
-    and colour series that set none.
+    and colour series that set none. ``picture_of`` gives the pictures the chart's own
+    relationships name; without it a picture behind the chart is left out.
     """
     if isinstance(xml_content, str):
         xml_text = xml_content
@@ -1375,9 +1412,14 @@ def parse_chart_xml(
     elif auto_title:
         _resolve_auto_title(chart, chart_elem, ns)
     if not worksheet_defaults and chart.bg is None:
-        parsed_space_bg = _parse_sp_fill_spec(root.find("c:spPr", ns), ns, dml_theme)
+        space_pr = root.find("c:spPr", ns)
+        parsed_space_bg = _parse_sp_fill_spec(space_pr, ns, dml_theme)
+        if parsed_space_bg is None and picture_of is not None:
+            parsed_space_bg = read_picture_fill(space_pr, ns, picture_of)
         if parsed_space_bg is not None:
             chart.bg = parsed_space_bg
+    if not worksheet_defaults:
+        chart.border = _stated_border(root.find("c:spPr/a:ln", ns), ns, dml_theme)
     return chart
 
 

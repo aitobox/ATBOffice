@@ -32,6 +32,7 @@ from atboffice.modules.presentation.chart.date_labels import (
     turns_date_labels,
 )
 from atboffice.modules.presentation.chart.model import ChartData
+from atboffice.modules.presentation.chart.picture_fill import is_picture, paint_picture_fill
 from atboffice.modules.presentation.chart.renderers import (
     draw_areas,
     draw_bars,
@@ -93,7 +94,7 @@ from atboffice.modules.presentation.chart.value_format import source_format, val
 
 def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
     """Build a QBrush from a solid or gradient chart background spec."""
-    if not spec or spec.get("t") == "none":
+    if not spec or spec.get("t") == "none" or is_picture(spec):
         return QBrush(Qt.BrushStyle.NoBrush)
     if spec.get("t") == "grad" and spec.get("stops"):
         stops = [
@@ -119,7 +120,7 @@ def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
 
 def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
     """Return True when the chart background fill is dark enough to need light text."""
-    if not spec or spec.get("t") == "none":
+    if not spec or spec.get("t") == "none" or is_picture(spec):
         return False
     col: QColor | None = None
     if spec.get("t") == "grad" and spec.get("stops"):
@@ -225,11 +226,14 @@ class ChartPainter:
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
         # 1. Background & Border
+        if chart.bg and is_picture(chart.bg):
+            paint_picture_fill(painter, chart.bg, bounds)
         painter.setBrush(_fill_brush_for_spec(chart.bg, bounds))
 
         if chart.border and chart.border.get("t") != "none":
             border_col = resolve_color(chart.border.get("c"), "#D9D9D9")
-            painter.setPen(QPen(border_col, 1.0))
+            own_width = float(chart.border.get("w") or 0.0) * PX_PER_PT
+            painter.setPen(QPen(border_col, own_width or 1.0))
         else:
             painter.setPen(Qt.PenStyle.NoPen)
 
