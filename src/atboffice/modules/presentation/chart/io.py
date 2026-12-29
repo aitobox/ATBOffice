@@ -460,7 +460,7 @@ def chart_to_xml(
     elif kind == "doughnut":
         plot_type = (
             f'<c:doughnutChart><c:varyColors val="1"/>'
-            f'{all_ser}<c:holeSize val="50"/></c:doughnutChart>'
+            f'{all_ser}<c:holeSize val="{round(c.hole_size)}"/></c:doughnutChart>'
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}</c:plotArea>"
     elif kind == "scatter":
@@ -874,6 +874,18 @@ def _parse_view3d(
     }
     # Without right-angle axes (an absent rAngAx is off) Office draws the chart in
     # perspective (#770); the keys are only kept then.
+def _parse_hole_size(plot: ET.Element | None, ns: dict[str, str]) -> float:
+    """Percent of a doughnut chart its hole takes, from ``c:holeSize``; 50 when not stated."""
+    el = plot.find("c:holeSize", ns) if plot is not None else None
+    try:
+        # A percent sign is allowed.
+        size = float(el.get("val", "50").rstrip("%")) if el is not None else 50.0
+    except ValueError:
+        logger.debug("Ignoring a malformed doughnut hole size", exc_info=True)
+        return 50.0
+    return max(1.0, min(90.0, size))
+
+
     r_ang = v3.find("c:rAngAx", ns) if v3 is not None else None
     if r_ang is None or (r_ang.get("val") or "1") not in ("1", "true"):
         out["rAngAx"] = False
@@ -1447,6 +1459,8 @@ def _read_value_formats(
             ax_styles.setdefault(key, {}).update(look)
 
 
+    if kind == "doughnut":
+        chart.hole_size = _parse_hole_size(chart_type_elem, ns)
 def _series_number(ser: ET.Element, ns: dict[str, str], default: int) -> int:
     """The number (``c:idx``) a series has in its chart, by which Office colours it."""
     el = ser.find("c:idx", ns)

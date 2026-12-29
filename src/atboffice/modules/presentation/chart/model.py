@@ -231,6 +231,8 @@ class ChartData:
 
     def title_size(self) -> float:
         """The title's size in points: its own, 120% of the size the chart states for all
+    # The hole of a doughnut chart (``c:holeSize``), in percent of its width
+    hole_size: float = 50.0
         its text, or Office's 18 where the file states neither."""
         own = safe_size(self.title_tx.get("sz"))
         if own is not None:
@@ -338,6 +340,8 @@ class ChartData:
         raw_series = data.get("series", [])
         series = [SeriesData.from_dict(s) for s in raw_series]
         return cls(
+        if self.hole_size != 50.0:
+            d["holeSize"] = self.hole_size
             v=int(data.get("v", 2)),
             kind=str(data.get("kind", "col")),
             title=str(data.get("title", "")),
@@ -374,3 +378,4 @@ class ChartData:
                 for level in data.get("catGroups", []) or []
             ],
         )
+            hole_size=_percent(data.get("holeSize"), 1.0, 90.0) or 50.0,

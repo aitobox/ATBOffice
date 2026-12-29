@@ -12,7 +12,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
 
-from atboffice.modules.presentation.chart.model import ChartData
+from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
     chart_font,
@@ -70,29 +70,51 @@ def draw_pie_doughnut(
     plot_rect: QRectF,
     bounds: QRectF | None = None,
 ) -> None:
-    """Render Pie or Doughnut chart; ``bounds`` is the whole chart, where labels may stand."""
+    """Render Pie or Doughnut chart; ``bounds`` is the whole chart, where labels may stand.
+
+    A pie shows its first series, a doughnut one ring for each, the first innermost.
+    """
     series = chart.series or []
-    if not series:
+    if chart.kind != "doughnut":
+        series = series[:1]
+    rings = [s for s in series if s.vals]
+    if not rings:
         return
 
-    s0 = series[0]
-    vals = s0.vals
-    if not vals:
+    radius = min(plot_rect.width(), plot_rect.height()) / 2.0 * 0.85
+    # Only the outermost ring has room to be pulled apart, and Excel leaves the others whole.
+    explode = max(0.0, min(400.0, float(rings[-1].expl or 0.0))) / 100.0
+    if explode:
+        radius /= 1.0 + explode  # leave room for the pulled-out slices
+    if chart.kind != "doughnut":
+        _draw_ring(painter, chart, rings[0], plot_rect, (0.0, radius), explode, bounds)
         return
+    hole = radius * chart.hole_size / 100.0
+    width = (radius - hole) / len(rings)
+    for i, ring in enumerate(rings):
+        last = i == len(rings) - 1
+        span = (hole + width * i, radius if last else hole + width * (i + 1))
+        _draw_ring(painter, chart, ring, plot_rect, span, explode if last else 0.0, bounds)
 
+
+def _draw_ring(
+    painter: QPainter,
+    chart: ChartData,
+    series: SeriesData,
+    plot_rect: QRectF,
+    radii: tuple[float, float],
+    explode: float,
+    bounds: QRectF | None,
+) -> None:
+    """Draw the slices and labels of one series between the two ``radii``."""
+    inner_radius, radius = radii
+    vals = series.vals
     total = sum(max(0.0, v) for v in vals)
     if total <= 0:
         total = 1.0
 
     is_doughnut = chart.kind == "doughnut"
-    hole_ratio = 0.5 if is_doughnut else 0.0
-
     center = plot_rect.center()
-    radius = min(plot_rect.width(), plot_rect.height()) / 2.0 * 0.85
-    explode = max(0.0, min(400.0, float(s0.expl or 0.0))) / 100.0
-    if explode:
-        radius /= 1.0 + explode  # leave room for the pulled-out slices
-    inner_radius = radius * hole_ratio
     # 3-D pie: a disc of some height, seen from ``rotX`` degrees above its edge.
     tilt, rim, turn = 1.0, 0.0, 0.0
     if chart.view3d and not is_doughnut:
@@ -140,7 +162,7 @@ def draw_pie_doughnut(
     for piece in order:
         if rim and explode:
             _draw_sides(painter, chart, piece, radius, tilt, rim)
-        col = slice_color(chart, piece.index)
+        col = slice_color(chart, piece.index, series)
         painter.setPen(QPen(col, 0.5) if rim else QPen(QColor("#FFFFFF"), 1.5))
         painter.setBrush(QBrush(col))
         painter.drawPath(piece.path)
@@ -150,7 +172,7 @@ def draw_pie_doughnut(
     painter.setFont(font)
     labels = []
     for piece in slices:
-        label = _label(painter, chart, piece, radius, inner_radius, tilt, total, bounds)
+        label = _label(painter, chart, series, piece, radius, inner_radius, tilt, total, bounds)
         if label is not None:
             labels.append(label)
     _draw_labels(painter, labels, radius, tilt, bounds)
@@ -186,6 +208,7 @@ def _draw_sides(
 def _label(
     painter: QPainter,
     chart: ChartData,
+    series: SeriesData,
     piece: _Slice,
     radius: float,
     inner_radius: float,
@@ -194,14 +217,14 @@ def _label(
     bounds: QRectF | None,
 ) -> _Label | None:
     """The label of a slice where Office puts it by default, or was told to."""
-    series = chart.series[0]
     fmt = label_for(chart, series, piece.index)
     if fmt is None:
         return None
     is_doughnut = chart.kind == "doughnut"
     own = (((series.lbl or {}).get("pts")) or {}).get(str(piece.index))
     narrow = piece.span <= _NARROW
-    if is_doughnut and narrow and own is None:
+    several = is_doughnut and len(chart.series) > 1
+    if is_doughnut and narrow and own is None and not several:
         return None  # the ring has no room, and Office puts no label outside it
     pos = fmt.get("pos")
     moved = bounds is not None and _moved(fmt)
@@ -216,6 +239,10 @@ def _label(
     if bounds is not None and not is_doughnut:
         lines = wrap_text(text, font, bounds.width() * _LABEL_WIDTH) or lines
     w, h = label_size(font, lines)
+    if several and narrow and own is None:
+        # Excel labels the narrow slices too; those the text would not fit in stay without.
+        if math.radians(piece.span) * (radius + inner_radius) / 2.0 < min(w, h):
+            return None
 
     cos, sin = math.cos(piece.middle), math.sin(piece.middle)
     if outside:

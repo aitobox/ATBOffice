@@ -100,11 +100,16 @@ def point_color(series: SeriesData, si: int, ci: int) -> QColor:
     return resolve_color(own) if own else get_series_color(series, si)
 
 
-def slice_color(chart: Any, ci: int) -> QColor:
-    """Colour of pie slice ``ci``, shared by the slice and its legend key (#868)."""
+def slice_color(chart: Any, ci: int, series: SeriesData | None = None) -> QColor:
+    """Colour of pie slice ``ci``, shared by the slice and its legend key (#868).
+
+    ``series`` is the ring of a doughnut chart the slice is in, by default the first.
+    """
     if ci < len(chart.pie_colors or []):
         return resolve_color(chart.pie_colors[ci])
-    own = chart.series[0].point_colors.get(ci) if chart.series else None
+    if series is None and chart.series:
+        series = chart.series[0]
+    own = series.point_colors.get(ci) if series is not None else None
     return resolve_color(own) if own else QColor(CH_PALETTE[ci % len(CH_PALETTE)])
 
 
