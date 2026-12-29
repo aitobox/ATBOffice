@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -31,7 +32,11 @@ from atboffice.modules.writer.layout.float_anchor import (
     keep_apart,
 )
 from atboffice.modules.writer.layout.float_reflow_passes import EarlyFloats, settle_floats
-from atboffice.modules.writer.layout.note_marks import note_marks, refresh_note_marks
+from atboffice.modules.writer.layout.note_marks import (
+    note_marks,
+    refresh_note_marks,
+    renumber_by_page,
+)
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
@@ -126,9 +131,20 @@ def _ordinal_suffix(n: int) -> str:
     return "th"
 
 
-def format_number(n: int, fmt: str = "decimal") -> str:
-    """Format an integer according to Word numbering format specifications."""
+def zero_padded_width(pattern: str | None) -> int:
+    """Digits of a ``w:format`` such as ``0001, 0002, 0003, ...``; 0 for any other."""
+    first = str(pattern or "").split(",", 1)[0].strip()
+    return len(first) if re.fullmatch("0+1", first) else 0
+
+
+def format_number(n: int, fmt: str = "decimal", pattern: str | None = None) -> str:
+    """Format an integer according to Word numbering format specifications.
+
+    ``pattern`` is the ``w:format`` of the format ``custom``.
+    """
     fmt = str(fmt or "decimal").lower()
+    if fmt == "custom":
+        return str(n).zfill(zero_padded_width(pattern))
     if fmt in ("upperroman", "roman"):
         return _to_roman(n)
     if fmt == "lowerroman":
@@ -1466,6 +1482,7 @@ def _numbering_fp(numbering: Any) -> Any:
                         ok,
                         ov.get("start"),
                         ov.get("fmt"),
+                        ov.get("format"),
                         ov.get("text"),
                     )
                     if isinstance(ov, dict)
@@ -1488,6 +1505,7 @@ def _numbering_fp(numbering: Any) -> Any:
                     (
                         lv.get("start"),
                         lv.get("fmt"),
+                        lv.get("format"),
                         lv.get("text"),
                         lv.get("suff"),
                         lv.get("tab_pos"),
@@ -4254,6 +4272,10 @@ def _web_layout(doc: Document, sect_list: list[dict[str, Any]]) -> list[dict[str
     return out
 
 
+#: Layouts that may follow the first one until the footnote numbers of each page settle.
+_MAX_NOTE_PASSES = 3
+
+
 def paginate_document(
     doc: Document,
     max_passes: int = 4,
@@ -4271,7 +4293,30 @@ def paginate_document(
     When ``prev_result`` and ``dirty_para_ids`` are supplied for a localized edit,
     attempts O(1)-page incremental splicing before falling back to cache-accelerated
     full pagination.
+
+    Footnotes that restart on each page are numbered by the pages of the layout; when that
+    changes a mark, the document is laid out again.
     """
+    t0 = time.perf_counter()
+    res = _paginate_with_marks(
+        doc, max_passes, prev_result=prev_result, dirty_para_ids=dirty_para_ids
+    )
+    for _ in range(_MAX_NOTE_PASSES):
+        if not renumber_by_page(doc, res.pages):
+            break
+        res = _paginate_with_marks(doc, max_passes)
+        res.duration_ms = (time.perf_counter() - t0) * 1000.0
+    return res
+
+
+def _paginate_with_marks(
+    doc: Document,
+    max_passes: int,
+    *,
+    prev_result: PaginationResult | None = None,
+    dirty_para_ids: set[int] | None = None,
+) -> PaginationResult:
+    """:func:`paginate_document` with the note marks as they are counted now."""
     t0 = time.perf_counter()
     from atboffice.modules.writer.models.document import reindex
     from atboffice.modules.writer.models.field import LAYOUT_FIELD_TYPES, update_fields

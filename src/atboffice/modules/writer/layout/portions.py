@@ -850,6 +850,8 @@ def num_level_def(doc: Any, num_id: str | int, lvl: int) -> dict[str, Any]:
         for k in ("start", "fmt", "text"):
             if k in ov and ov[k] is not None:
                 merged[k] = ov[k]
+        if ov.get("fmt") is not None:  # the w:format goes with the w:numFmt it is on
+            merged["format"] = ov.get("format")
         return merged
     return base
 
@@ -976,7 +978,7 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
                 is_lgl = bool(lv_def.get("is_lgl"))
                 sub_fmt = "decimal" if (is_lgl and k < lvl) else ld.get("fmt", "decimal")
                 val = c[k] if c[k] is not None else start_of(k)
-                return format_number(val, sub_fmt)
+                return format_number(val, sub_fmt, ld.get("format"))
 
             text = re.sub(r"%(\d)", repl, raw_pattern)
             # Remove any trailing unmatched percent tokens
@@ -1006,6 +1008,16 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
         for child in getattr(item, "children", None) or ():
             walk_shape(getattr(child, "item", child))
 
+    def clear_hidden(blocks: list[Any]) -> None:
+        for b in blocks:
+            if isinstance(b, Paragraph):
+                b.label = ""
+                b._lists_checked = True
+            else:
+                for r in getattr(b, "rows", []):
+                    for cell in getattr(r, "cells", []):
+                        clear_hidden(getattr(cell, "blocks", []))
+
     def walk_blocks(blocks: list[Any]) -> None:
         for b in blocks:
             if isinstance(b, Paragraph):
@@ -1017,6 +1029,11 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             elif hasattr(b, "rows"):
                 for r in getattr(b, "rows", []):
                     for cell in getattr(r, "cells", []):
+                        if getattr(cell.tc_pr, "v_merge", None) == "continue":
+                            # Word neither shows nor counts what is in the covered part of
+                            # a merged cell (#1200).
+                            clear_hidden(getattr(cell, "blocks", []))
+                            continue
                         walk_blocks(getattr(cell, "blocks", []))
 
     with style_resolution_scope(doc):
@@ -2519,6 +2536,7 @@ def layout_paragraph(
     tab_pitch = default_tab_pitch(d)
     label_tab_pos: float | None = None
     lvl_jc = "left"
+    in_list = False
     num = getattr(p_pr, "num", None)
     if (
         num is not None
@@ -2526,6 +2544,7 @@ def layout_paragraph(
         and str(getattr(num, "id", "0")) not in ("0", "")
     ):
         lvl_def = num_level_def(d, num.id, num.lvl if num.lvl is not None else 0)
+        in_list = bool(lvl_def)
         if isinstance(lvl_def, dict):
             if lvl_def.get("tab_pos") is not None:
                 label_tab_pos = float(lvl_def["tab_pos"])
@@ -2549,6 +2568,10 @@ def layout_paragraph(
         # Right/center-aligned list labels hang left of the number position (Word / render.js)
         lbl_w = portions[0].width
         ind_first -= lbl_w if lvl_jc == "right" else (lbl_w / 2.0)
+
+    # The indents of a right-to-left list count from the right margin, where its numbers are
+    # (#1202). Tab stops keep counting from the side the line starts on.
+    from_right = bool(getattr(p_pr, "bidi", False)) and in_list
 
     first_line_available = max(10.0, container_width - ind_left - ind_right - ind_first)
     subsequent_line_available = max(10.0, container_width - ind_left - ind_right)
@@ -2612,6 +2635,9 @@ def layout_paragraph(
         nonlocal cur_line_top, row_seg_count, row_seg_index
         base_avail = first_line_available if line_idx == 0 else subsequent_line_available
         base_indent = ind_left + (ind_first if line_idx == 0 else 0.0)
+        end_indent = ind_right
+        if from_right:
+            base_indent, end_indent = end_indent, base_indent
 
         if not has_floats:
             return base_avail, base_indent
@@ -2655,7 +2681,7 @@ def layout_paragraph(
                 else:
                     # The indent counts from the paragraph's own edge, not from the object.
                     line_left = max(seg_l, col_left + base_indent)
-                line_right = min(seg_r, col_left + container_width - ind_right)
+                line_right = min(seg_r, col_left + container_width - end_indent)
                 avail_w = max(10.0, line_right - line_left)
                 indent_l = max(0.0, line_left - col_left)
                 return avail_w, indent_l
@@ -2708,7 +2734,7 @@ def layout_paragraph(
         return total
 
     def target_indent_left() -> float:
-        if not has_floats:
+        if not has_floats or from_right:
             return ind_left + (ind_first if line_idx == 0 else 0.0)
         _, ind = get_line_constraints()
         return ind
@@ -2721,7 +2747,7 @@ def layout_paragraph(
         tab_overhang_limit = 0.0
         if not has_floats:
             avail_w = first_line_available if line_idx == 0 else subsequent_line_available
-            indent_l = ind_left + (ind_first if line_idx == 0 else 0.0)
+            indent_l = ind_right if from_right else target_indent_left()
         else:
             avail_w, indent_l = get_line_constraints()
 
@@ -2815,6 +2841,10 @@ def layout_paragraph(
                     # Spaces were narrowed to fit the last word: mark the line as
                     # justified so it is drawn to the margin, not at natural widths.
                     extra_per_blank = -squeezed_by / float(len(blank_portions))
+            if is_bidi_p and slack > 0.0 and not extra_per_blank and not extra_per_cjk_gap:
+                # Nothing to spread: the line stays on the side it starts on (#1202).
+                resolved_jc = "right"
+                indent_l += slack
         elif line_jc == "center":
             resolved_jc = "center"
             indent_l += slack / 2.0
@@ -2902,7 +2932,7 @@ def layout_paragraph(
             is_last_line=is_last,
             is_hard_break=is_hard,
             indent_left=indent_l,
-            indent_right=ind_right,
+            indent_right=target_indent_left() if from_right else ind_right,
             extra_space_per_blank=extra_per_blank,
             extra_space_per_cjk_gap=extra_per_cjk_gap,
             is_rtl=is_bidi_p,

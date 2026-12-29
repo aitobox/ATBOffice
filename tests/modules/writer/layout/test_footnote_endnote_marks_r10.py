@@ -106,7 +106,9 @@ def test_the_mark_of_a_note_is_raised_and_small() -> None:
 )
 def test_formats_of_the_document_and_the_section(kind: str, fmt: str | None, want: str) -> None:
     tag = "endnote" if kind == "en" else "footnote"
-    by_section, by_settings = _doc(kind, "3"), _doc(kind, "3")
+    by_section, by_settings = (_doc(kind, "3") for _ in range(2))
+    for doc in (by_section, by_settings):  # the third note of the document (#1198)
+        doc.keep["note_counting"] = {kind: {"start": 3}}
     if fmt is not None:
         by_section.sect.kept_xml[f"{tag}Pr"] = _note_pr(tag, fmt)
         by_settings.keep["note_formats"] = {kind: fmt}
@@ -163,7 +165,8 @@ def test_only_the_first_part_of_a_broken_paragraph_has_the_mark() -> None:
 
 @pytest.mark.parametrize("bidi", [False, True])
 def test_a_long_mark_is_one_character_to_the_caret(qtbot: Any, bidi: bool) -> None:
-    doc = _doc("en", "8")  # viii
+    doc = _doc("en", "8")
+    doc.keep["note_counting"] = {"en": {"start": 8}}  # viii
     para = doc.main.blocks[0]
     para.p_pr.bidi = bidi
     para.runs.append(TextItem(" after"))

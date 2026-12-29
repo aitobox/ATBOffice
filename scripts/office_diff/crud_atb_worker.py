@@ -37,6 +37,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
+#: Quire's own action ids for the row steps of a Word scenario (#1203).
+WORD_TABLE_ROW_ACTIONS = {
+    "table_insert_row": "tbl_insert_row_below",
+    "table_delete_row": "tbl_delete_row",
+}
+
+
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="ATBOffice interactive GUI CRUD worker")
     p.add_argument("--app", required=True, choices=("word", "excel", "powerpoint"))
@@ -220,9 +227,13 @@ def main() -> int:
             try:
                 ok = bool(reg.trigger_action(action_id))
                 drain_event_loop(4)
-                return ok
             except Exception:
                 return False
+            if not ok and not reg.has_action(action_id):
+                # A misspelt id must not look like a command that did nothing (#1203). Ids
+                # with a handler and no action, such as Ledger's deleteRows, are triggered.
+                raise LookupError(f"unknown_action:{action_id}")
+            return ok
         act = reg.get_action(action_id) if hasattr(reg, "get_action") else None
         if act is not None:
             try:
@@ -874,9 +885,7 @@ def main() -> int:
                     return
                 before_rows = len(tbl.rows)
                 _wd_place_caret_in_para(cell_para, 0)
-                action_id = (
-                    "table_insert_row_below" if op == "table_insert_row" else "table_delete_row"
-                )
+                action_id = WORD_TABLE_ROW_ACTIONS[op]
                 _trigger_action(win, action_id)
                 drain_event_loop(5)
                 after_rows = len(tbl.rows)

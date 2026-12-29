@@ -121,6 +121,8 @@ NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 NS_WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
 NS_XML = "http://www.w3.org/XML/1998/namespace"
+NS_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+NS_W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
 
 CT_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 CT_DOCM = "application/vnd.ms-word.document.macroEnabled.main+xml"
@@ -190,11 +192,11 @@ ET.register_namespace("a", NS_A)
 ET.register_namespace("pic", NS_PIC)
 ET.register_namespace("wps", NS_WPS)
 ET.register_namespace("wpg", "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup")
-ET.register_namespace("mc", "http://schemas.openxmlformats.org/markup-compatibility/2006")
+ET.register_namespace("mc", NS_MC)
 ET.register_namespace("v", "urn:schemas-microsoft-com:vml")
 ET.register_namespace("o", "urn:schemas-microsoft-com:office:office")
 ET.register_namespace("w10", "urn:schemas-microsoft-com:office:word")
-ET.register_namespace("w14", "http://schemas.microsoft.com/office/word/2010/wordml")
+ET.register_namespace("w14", NS_W14)
 ET.register_namespace("w15", "http://schemas.microsoft.com/office/word/2012/wordml")
 
 
@@ -3297,8 +3299,7 @@ class DocxWriter:
                 lvl_el.set(_w("ilvl"), str(lvl.get("ilvl", idx)))
                 st = ET.SubElement(lvl_el, _w("start"))
                 st.set(_w("val"), str(lvl.get("start", 1)))
-                fmt = ET.SubElement(lvl_el, _w("numFmt"))
-                fmt.set(_w("val"), str(lvl.get("fmt") or "decimal"))
+                _add_level_num_fmt(lvl_el, lvl)
                 txt = ET.SubElement(lvl_el, _w("lvlText"))
                 txt.set(_w("val"), str(lvl.get("text") or f"%{idx + 1}."))
                 jc = ET.SubElement(lvl_el, _w("lvlJc"))
@@ -3318,6 +3319,20 @@ class DocxWriter:
             ref_el.set(_w("val"), str(num_def.get("abs") or "0"))
 
         return serialize_xml(root, standalone=True)
+
+
+def _add_level_num_fmt(lvl_el: ET.Element, lvl: dict[str, Any]) -> None:
+    """Add the ``w:numFmt`` of a list level, a custom one as Word 2010 writes it (#1201)."""
+    fmt, pattern = str(lvl.get("fmt") or "decimal"), lvl.get("format")
+    if fmt == "custom" and pattern:
+        alternate = ET.SubElement(lvl_el, f"{{{NS_MC}}}AlternateContent")
+        choice = ET.SubElement(alternate, f"{{{NS_MC}}}Choice", nsmap={"w14": NS_W14})
+        choice.set("Requires", "w14")
+        custom = ET.SubElement(choice, _w("numFmt"))
+        custom.set(_w("val"), fmt)
+        custom.set(_w("format"), str(pattern))
+        lvl_el, fmt = ET.SubElement(alternate, f"{{{NS_MC}}}Fallback"), "decimal"
+    ET.SubElement(lvl_el, _w("numFmt")).set(_w("val"), fmt)
 
 
 def _doc_grid_attrs(grid: DocGridProperties) -> dict[str, str] | None:
