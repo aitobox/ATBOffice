@@ -67,6 +67,9 @@ def _pick_list_color(lst: ET.Element, idx: int, count: int, theme: Mapping[str, 
     return colors[min(max(idx, 0), n - 1)]
 
 
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
 def _between(a: str, b: str, t: float) -> str:
     """The colour ``t`` of the way from ``a`` to ``b``, by hue, saturation and lightness."""
     one, other = (
@@ -101,7 +104,9 @@ def diagram_color(
     found = [
         res
         for el in (listed if listed is not None else ())
-        if local_name(el.tag) in COLOR_TAGS and (res := resolve_color(el, theme)) is not None
+        if local_name(el.tag) in COLOR_TAGS
+        and (res := resolve_color(el, theme)) is not None
+        and _HEX_COLOR.fullmatch(res[0])
     ]
     if not found or listed is None:
         return None

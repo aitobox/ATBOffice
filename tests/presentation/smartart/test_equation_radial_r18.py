@@ -215,3 +215,12 @@ def test_text_is_as_large_as_it_fits() -> None:
     assert common_font_size([(["1"], 43.3, 43.3)]) == pytest.approx(34.0, abs=1.0)
     assert common_font_size([(["a very long text"], 43.3, 43.3)]) < 13.0
     assert common_font_size([]) == 65.0
+
+
+def test_a_malformed_colour_is_left_out() -> None:
+    colors = ET.fromstring(
+        f'<dgm:colorsDef {NS}><dgm:styleLbl name="node1"><dgm:fillClrLst>'
+        '<a:srgbClr val="ZZZZZZ"/><a:srgbClr val="112233"/></dgm:fillClrLst></dgm:styleLbl>'
+        "</dgm:colorsDef>"
+    )
+    assert diagram_color(colors, "node1", "fill", 1, 3, THEME) == ("#112233", 1.0)
