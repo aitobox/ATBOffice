@@ -33,6 +33,7 @@ from atboffice.drawing.dml_painter import (
     paint_dml_fill,
     stroke_dml_path,
 )
+from atboffice.drawing.effect_painter import shadow_brush
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.common.wordart_textpath import fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.geometry_helper import (
@@ -249,7 +250,7 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     path.translate(rect.left(), rect.top())
     is_open = shape.geometry in OPEN_GEOMETRIES
     pen = outline_pen(shape.line, scale)
-    _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen)
+    _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
     if not is_open:
         paint_dml_fill(painter, path, rect, shape.fill)
     if pen.style() != Qt.PenStyle.NoPen:
@@ -265,8 +266,12 @@ def _paint_shadow(
     *,
     is_open: bool = False,
     pen: QPen | None = None,
+    rect: QRectF | None = None,
 ) -> None:
-    """Drop shadow (``a:outerShdw``) and glow (``a:glow``) under the shape outline."""
+    """Drop shadow (``a:outerShdw``) and glow (``a:glow``) under the shape outline.
+
+    With ``rect``, that of the shape, its fill weakens the shadow where it is see-through.
+    """
     from atboffice.modules.writer.views.picture_effects import shadow_spec
 
     pen_w = pen.widthF() if (pen is not None and pen.style() != Qt.PenStyle.NoPen) else 1.0
@@ -276,15 +281,19 @@ def _paint_shadow(
         dist = float(spec["dist"]) * scale
         blur = float(spec.get("blur", 0.0)) * scale
         color = _color(str(spec["color"]), float(spec["alpha"]))
+        dx, dy = dist * math.cos(rad), dist * math.sin(rad)
         paint_blurred_path_effect(
             painter,
             path,
             color,
             blur,
-            offset_x=dist * math.cos(rad),
-            offset_y=dist * math.sin(rad),
+            offset_x=dx,
+            offset_y=dy,
             is_open=is_open,
             pen_width_px=pen_w,
+            brush=None
+            if rect is None or is_open
+            else shadow_brush(shape.fill, color, rect.translated(dx, dy)),
         )
 
     raw = getattr(shape, "raw_data", None)

@@ -367,8 +367,13 @@ def paint_blurred_path_effect(
     is_open: bool = False,
     pen_width_px: float = 1.0,
     expand_px: float = 0.0,
+    brush: QBrush | None = None,
 ) -> None:
-    """Paint a blurred outer shadow or glow halo for ``path``."""
+    """Paint a blurred outer shadow or glow halo for ``path``.
+
+    ``brush`` fills a closed path in place of ``color``.
+    """
+    fill = brush if brush is not None else QBrush(color)
     shifted = path.translated(offset_x, offset_y)
     if blur_px <= 0.6 and expand_px <= 0.1:
         painter.save()
@@ -378,7 +383,7 @@ def paint_blurred_path_effect(
             painter.drawPath(shifted)
         else:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(color))
+            painter.setBrush(fill)
             painter.drawPath(shifted)
         painter.restore()
         return
@@ -393,7 +398,7 @@ def paint_blurred_path_effect(
     if iw > 1600 or ih > 1600:
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(color))
+        painter.setBrush(fill)
         painter.drawPath(shifted)
         painter.restore()
         return
@@ -412,7 +417,7 @@ def paint_blurred_path_effect(
             Qt.PenJoinStyle.RoundJoin,
         )
         ip.setPen(pen_glow)
-        ip.setBrush(Qt.BrushStyle.NoBrush if is_open else QBrush(color))
+        ip.setBrush(Qt.BrushStyle.NoBrush if is_open else fill)
         ip.drawPath(shifted)
     elif is_open:
         ip.setPen(QPen(color, max(1.0, pen_width_px)))
@@ -420,7 +425,7 @@ def paint_blurred_path_effect(
         ip.drawPath(shifted)
     else:
         ip.setPen(Qt.PenStyle.NoPen)
-        ip.setBrush(QBrush(color))
+        ip.setBrush(fill)
         ip.drawPath(shifted)
     ip.end()
 

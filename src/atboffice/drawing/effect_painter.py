@@ -15,7 +15,11 @@ from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
 from atboffice.drawing.dml import first_color
-from atboffice.drawing.dml_painter import blur_qimage, paint_blurred_path_effect
+from atboffice.drawing.dml_painter import (
+    blur_qimage,
+    build_gradient_brush,
+    paint_blurred_path_effect,
+)
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -136,6 +140,29 @@ def paint_glow(
         pen_width_px=0.0,
         expand_px=reach,
     )
+
+
+def shadow_brush(fill: Any, color: QColor, rect: QRectF) -> QBrush | None:
+    """What the shadow of a see-through ``fill`` in ``rect`` is painted with (#1242).
+
+    As in Word, a fill casts as much shadow at each spot as it is opaque there. None for any
+    other fill, whose shadow has one ``color`` all over.
+    """
+    kind = getattr(fill, "kind", "none")
+    if kind == "solid" and fill.alpha < 1.0:
+        shade = QColor(color)
+        shade.setAlphaF(color.alphaF() * max(0.0, fill.alpha))
+        return QBrush(shade)
+    if kind == "gradient" and any(alpha < 1.0 for _pos, _color, alpha in fill.stops):
+        name, opacity = color.name(), color.alphaF()
+        return build_gradient_brush(
+            [(pos, name, alpha * opacity) for pos, _color, alpha in fill.stops],
+            rect,
+            angle=fill.angle,
+            grad_type=fill.grad_type or "lin",
+            fill_to_rect=fill.fill_to_rect,
+        )
+    return None
 
 
 def soft_edge_of(effects: Mapping[str, str] | None) -> float | None:
@@ -286,5 +313,6 @@ __all__ = [
     "paint_reflection",
     "paint_soft_edge_shape",
     "reflection_of",
+    "shadow_brush",
     "soft_edge_of",
 ]
