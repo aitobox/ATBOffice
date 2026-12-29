@@ -43,6 +43,7 @@ from atboffice.drawing.effect_painter import (
     Reflection,
     paint_glow,
     paint_reflection,
+    paint_soft_edge_line,
     paint_soft_edge_shape,
     reflection_of,
     soft_edge_of,
@@ -793,7 +794,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 and line_obj.type != "none"
                 and (line_obj.head or line_obj.tail)
             ):
-                self._paint_line_ends(painter, path, line_obj, line_pen)
+                self._paint_line_ends(painter, path, line_obj, line_pen, self.model)
 
         # 3. Draw inner text if present and not currently being edited
         if not self.is_editing_text and self.model.text and self.model.text.plain_text.strip():
@@ -805,7 +806,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             def mirrored(canvas: QPainter) -> None:
                 self._paint_soft_body(canvas, path, w, h, fill_obj, line_pen, self.model)
                 if line_obj is not None and (line_obj.head or line_obj.tail):
-                    self._paint_line_ends(canvas, path, line_obj, line_pen)
+                    self._paint_line_ends(canvas, path, line_obj, line_pen, self.model)
                 text = self.model.text
                 if text and text.plain_text.strip() and not self.is_editing_text:
                     self._paint_text(canvas, w, h)
@@ -985,8 +986,17 @@ class ShapeGraphicsItem(QGraphicsObject):
             if pen is not None:
                 paint_wireframe(painter, path, scene3d, pen)
             return
-        # A line would vanish, and a solid's sides lie outside its outline.
-        if radius is None or is_open or getattr(shape, "scene3d", None):
+        if radius is not None and is_open:
+            head, tail = (getattr(shape.line, end, None) for end in ("head", "tail"))
+
+            def draw_line(canvas: QPainter) -> None:
+                self._paint_fill_and_line(canvas, path, w, h, fill_obj, line_pen, shape)
+                paint_dml_arrow_heads(canvas, path, line_pen, head, tail)
+
+            paint_soft_edge_line(painter, path, radius, line_pen, draw_line, head, tail)
+            return
+        # A solid's sides lie outside its outline.
+        if radius is None or getattr(shape, "scene3d", None):
             self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen, shape)
             if not is_open:
                 self._paint_bevel(painter, path, fill_obj, line_pen, shape)
@@ -1487,9 +1497,13 @@ class ShapeGraphicsItem(QGraphicsObject):
         painter.restore()
 
     def _paint_line_ends(
-        self, painter: QPainter, path: QPainterPath, line_obj: Any, pen: QPen
+        self, painter: QPainter, path: QPainterPath, line_obj: Any, pen: QPen, shape: Shape
     ) -> None:
         """Draw DrawingML head/tail arrowheads at the ends of an open path."""
+        if soft_edge_of(shape.effects) is not None and (
+            shape.is_connector or shape.geom in OPEN_GEOMETRIES
+        ):
+            return  # ``_paint_soft_body`` fades them together with the line
         paint_dml_arrow_heads(
             painter,
             path,
@@ -2112,7 +2126,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                     and line_obj.type != "none"
                     and (line_obj.head or line_obj.tail)
                 ):
-                    self._paint_line_ends(painter, path, line_obj, line_pen)
+                    self._paint_line_ends(painter, path, line_obj, line_pen, kid)
 
                 kid_reflection = reflection_of(kid.effects) if kid_has_body else None
                 if kid_reflection is not None:

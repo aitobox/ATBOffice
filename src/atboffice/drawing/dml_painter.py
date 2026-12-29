@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -260,23 +261,13 @@ def stroke_dml_path(
     painter.restore()
 
 
-def paint_dml_arrow_heads(
-    painter: QPainter,
-    path: QPainterPath,
-    pen: QPen,
-    head: dict[str, Any] | None,
-    tail: dict[str, Any] | None,
-) -> None:
-    """Paint DrawingML ``headEnd`` and ``tailEnd`` markers along ``path``."""
+def _arrow_markers(
+    path: QPainterPath, width: float, head: dict[str, Any] | None, tail: dict[str, Any] | None
+) -> Iterator[tuple[QPainterPath, bool]]:
+    """The markers at the ends of ``path`` for a line of ``width``, and whether each is filled."""
     if path.isEmpty() or path.elementCount() < 2:
         return
-    if pen.style() == Qt.PenStyle.NoPen:
-        return
-    lw = max(1.0, pen.widthF())
     size_map = {"sm": 2.0, "med": 3.0, "lg": 5.0}
-    painter.save()
-    painter.setPen(QPen(pen.color(), lw))
-    painter.setBrush(QBrush(pen.color()))
     for end, pct, toward in ((head, 0.0, 0.02), (tail, 1.0, 0.98)):
         if not isinstance(end, dict) or end.get("type") in (None, "none"):
             continue
@@ -287,8 +278,8 @@ def paint_dml_arrow_heads(
         if length < 1e-6:
             continue
         ux, uy = dx / length, dy / length
-        alen = lw * size_map.get(str(end.get("len", "med")), 3.0) + 4.0
-        awid = lw * size_map.get(str(end.get("w", "med")), 3.0) / 2.0 + 2.5
+        alen = width * size_map.get(str(end.get("len", "med")), 3.0) + 4.0
+        awid = width * size_map.get(str(end.get("w", "med")), 3.0) / 2.0 + 2.5
         base = QPointF(tip.x() - ux * alen, tip.y() - uy * alen)
         left = QPointF(base.x() - uy * awid, base.y() + ux * awid)
         right = QPointF(base.x() + uy * awid, base.y() - ux * awid)
@@ -303,7 +294,6 @@ def paint_dml_arrow_heads(
             marker.lineTo(right)
             marker.closeSubpath()
         elif kind == "arrow":
-            painter.setBrush(Qt.BrushStyle.NoBrush)
             marker.moveTo(left)
             marker.lineTo(tip)
             marker.lineTo(right)
@@ -315,9 +305,48 @@ def paint_dml_arrow_heads(
                 marker.lineTo(notch)
             marker.lineTo(right)
             marker.closeSubpath()
+        yield marker, kind != "arrow"
+
+
+def paint_dml_arrow_heads(
+    painter: QPainter,
+    path: QPainterPath,
+    pen: QPen,
+    head: dict[str, Any] | None,
+    tail: dict[str, Any] | None,
+) -> None:
+    """Paint DrawingML ``headEnd`` and ``tailEnd`` markers along ``path``."""
+    if pen.style() == Qt.PenStyle.NoPen:
+        return
+    lw = max(1.0, pen.widthF())
+    painter.save()
+    painter.setPen(QPen(pen.color(), lw))
+    for marker, filled in _arrow_markers(path, lw, head, tail):
+        painter.setBrush(QBrush(pen.color()) if filled else QBrush(Qt.BrushStyle.NoBrush))
         painter.drawPath(marker)
-        painter.setBrush(QBrush(pen.color()))
     painter.restore()
+
+
+def dml_line_outline(
+    path: QPainterPath,
+    pen: QPen,
+    head: dict[str, Any] | None = None,
+    tail: dict[str, Any] | None = None,
+) -> QPainterPath:
+    """The area an undashed line along ``path`` covers together with its arrowheads."""
+    stroker = QPainterPathStroker()
+    stroker.setWidth(pen.widthF())
+    stroker.setCapStyle(pen.capStyle())
+    stroker.setJoinStyle(pen.joinStyle())
+    stroker.setMiterLimit(pen.miterLimit())
+    outline = stroker.createStroke(path).simplified()
+    lw = max(1.0, pen.widthF())
+    marker_stroker = QPainterPathStroker(QPen(pen.color(), lw))
+    for marker, filled in _arrow_markers(path, lw, head, tail):
+        outline = outline.united(marker_stroker.createStroke(marker))
+        if filled:
+            outline = outline.united(marker)
+    return outline
 
 
 def blur_qimage(img: QImage, radius_px: float) -> QImage:

@@ -18,6 +18,7 @@ from atboffice.drawing.dml import first_color
 from atboffice.drawing.dml_painter import (
     blur_qimage,
     build_gradient_brush,
+    dml_line_outline,
     paint_blurred_path_effect,
 )
 from atboffice.vfs import etree as ET
@@ -238,6 +239,25 @@ def paint_soft_edge_shape(
     painter.restore()
 
 
+def paint_soft_edge_line(
+    painter: QPainter,
+    path: QPainterPath,
+    radius: float,
+    pen: QPen,
+    draw: Callable[[QPainter], None],
+    head: dict[str, Any] | None = None,
+    tail: dict[str, Any] | None = None,
+) -> None:
+    """What ``draw`` paints for the open line ``path``, fading out towards the line's edges.
+
+    PowerPoint shows nothing of a line, nor of its arrowheads, when its soft edge reaches
+    the middle of the line (#1254).
+    """
+    if pen.style() == Qt.PenStyle.NoPen or pen.widthF() / 2.0 <= radius:
+        return
+    paint_soft_edge_shape(painter, dml_line_outline(path, pen, head, tail), radius, draw)
+
+
 def _device_scale(painter: QPainter) -> float:
     matrix = painter.deviceTransform()
     return math.sqrt(abs(matrix.determinant())) or 1.0
@@ -311,6 +331,7 @@ __all__ = [
     "glow_of",
     "paint_glow",
     "paint_reflection",
+    "paint_soft_edge_line",
     "paint_soft_edge_shape",
     "reflection_of",
     "shadow_brush",
