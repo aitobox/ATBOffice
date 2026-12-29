@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Text boxes with vertical text that grow to fit it show all their lines (#1244).
 - **Quire (word processor)**: SmartArt text has the font of the document's theme and is no longer cut off (#1245).
 - **Quire (word processor)**: Delimiters such as ∥ and 〈 〉 in formulas do not run into what they enclose (#1246).
+- **Lectern (presentations)**: Shapes filled with a picture keep and show its recolouring, such as grayscale or black and white, and its crop (Epic #1248, #1249).
+- **Lectern (presentations)**: Charts of Office 2016, such as a waterfall, are still charts after the slide is saved; only their preview picture was left (#1250).
+- **Lectern (presentations)**: A SmartArt Cycle Matrix without a stored drawing is laid out as in PowerPoint, with four quarters and a card of bullets for each (#1251).
+- **Lectern and Quire**: Each paragraph of WordArt round a circle has a circle of its own (#1252).
+- **Lectern (presentations)**: A paragraph that says it has no bullet no longer inherits one, also after its text is edited (#1253).
+- **Lectern (presentations)**: A soft edge fades lines and their arrowheads too; a thin line with a wide soft edge is not seen, as in PowerPoint (#1254).
 
 ## [1.7.0] - 2026-12-27
 

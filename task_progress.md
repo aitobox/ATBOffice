@@ -1,35 +1,29 @@
-# Epic #1240: Word vs. Quire, Round 17
+# Epic #1248: PowerPoint vs. Lectern, Round 17
 
-**Branch:** `agent/epic-1240-word-craft-diff-r17` (base `main@7be92ab`)
+**Branch:** `agent/epic-1248-powerpoint-craft-diff-r17` (base `main@b1acd48`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the files they link are the
-specification. The paired `WINWORD.EXE` scenarios cannot run here; renders are compared with the
-Word pictures attached to the issues.
+specification. The paired `POWERPNT.EXE` scenarios cannot run here; renders are compared with the
+PowerPoint pictures attached to the issues.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1241 | theme colours and series borders of bar charts | done |
-| 2 | #1242 | no shadow through translucent fills | done |
-| 3 | #1243 | miter limit and glow of shapes | done |
-| 4 | #1244 | vertical text boxes that grow to fit | done |
-| 5 | #1245 | theme fonts of SmartArt text | done |
-| 6 | #1246 | width of math delimiters drawn as text | done |
-| 7 | #1247 | DrawingML WordArt warps | done |
+| 1 | #1249 | recolouring and crop of picture fills | done |
+| 2 | #1250 | ChartEx charts in `mc:AlternateContent` | done |
+| 3 | #1251 | SmartArt Cycle Matrix | done |
+| 4 | #1252 | WordArt of several lines round a circle | done |
+| 5 | #1253 | `<a:buNone/>` on a paragraph | done |
+| 6 | #1254 | soft edges of connectors | done |
 
 Notes:
-- #1241: the outline is kept in `SeriesData.border`, not `SeriesData.line` as the issue proposes.
-  `line` is what line and scatter charts draw, so a bar chart with `<a:ln><a:noFill/>` (Office's
-  default) would lose its lines when a person makes it a line chart.
-- #1242: the shadow is not cut out from under a see-through fill but is as weak as the fill, inside
-  and outside the shape. That gives the colours of the Word picture (`#E7E7BE` in the middle of the
-  star); without any shadow it would be `#FFFFD6`.
-- #1243: the spike came from segments 0.0003 pt long in the path of `blockArc`, not from the miter
-  limit, which is honoured all the same. The glow starts at the outer edge of the outline.
-- #1244: the box keeps its left edge and grows to the right, as in the Word picture (the issue text
-  says to the left). The width in the file is written back unless a person changes it.
-- #1246: a delimiter drawn as a character takes the width of the character, a narrow one too, so
-  `|4|` is no longer wider on one side. The Word picture of this sample shows the page at 10 %, so
-  only the overlap could be checked against the issue.
-- #1247: all lines fill the box as one block, as in the Word picture. Lectern still stretches each
-  line on its own. All letters have the look of the first ones, as in Lectern.
-- #1247: a box with tracked changes or a picture in its text is still drawn unbent.
+- #1249: a duotone is kept in the file but not painted, as for pictures. A rectangle whose picture is
+  recoloured or cropped stays a filled shape; it is not turned into a picture on load. Extensions that
+  name another part (the SVG of a picture) are left out, their relationship is not carried over.
+- #1250: works for charts straight on the slide. A chart that is moved or resized in Lectern, or one in
+  a group, is still written as its preview picture, like all other `mc:AlternateContent`.
+- #1251: the layout is `cycle4` in the file; the proportions are those of its definition. Own fill and
+  line colours of nodes are shown for this layout only.
+- #1252: in the PowerPoint picture the last line stands on the ellipse of the box and the first one
+  outside it, not the other way round as the issue proposes. Text without a size (`fromWordArt`) is
+  stacked inwards; there is no picture of that case. VML WordArt still joins its lines.
+- #1254: arrowheads of thick lines fade together with the line. There is no picture of a thick one.
