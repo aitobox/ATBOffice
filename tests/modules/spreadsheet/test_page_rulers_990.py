@@ -154,6 +154,7 @@ def _margin_texts(grid, monkeypatch: pytest.MonkeyPatch) -> list[tuple[QRect, st
 
 def test_only_pages_without_data_ask_for_it(view, monkeypatch: pytest.MonkeyPatch) -> None:
     grid = view.grid
+    grid.selection.select_cell(0, grid.geometry_mapper.cols.starts[1])  # only the page in use
     drawn = _margin_texts(grid, monkeypatch)
     second = grid.cell_rect(0, grid.geometry_mapper.cols.starts[1])
     prompts = [rect for rect, text in drawn if text == "单击可添加数据"]
@@ -173,6 +174,7 @@ def test_no_prompt_over_cells_outside_the_print_area(view, monkeypatch) -> None:
     def prompts() -> int:
         return sum(text == "单击可添加数据" for _r, text in _margin_texts(grid, monkeypatch))
 
+    grid.selection.select_cell(0, second)
     assert prompts() == 1
     grid.model.set_cell_value(4, second + 1, "outside")
     assert prompts() == 0

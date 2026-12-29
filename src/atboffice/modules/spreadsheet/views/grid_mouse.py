@@ -570,6 +570,8 @@ class GridMouseMixin:
             else:
                 self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
 
+            self._track_blank_page(self._last_mouse_pos)
+
             # Check comment tooltip hover and callout card
             if hit.row is not None and hit.col is not None:
                 # Any part of a merged cell shows the comment, which its first cell holds.
@@ -819,6 +821,7 @@ class GridMouseMixin:
 
     def leaveEvent(self, event: Any) -> None:
         """Clear comment hover callout when mouse leaves the viewport."""
+        self._track_blank_page(None)
         if self._hover_comment_cell is not None:
             self._hover_comment_cell = None
             self.viewport().update()
