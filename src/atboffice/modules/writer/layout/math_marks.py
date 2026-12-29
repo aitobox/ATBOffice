@@ -117,6 +117,20 @@ def _breve(p: QPainterPath, w: float, h: float) -> None:
     p.quadTo(w / 2.0, h * 2.0, w, 0.0)
 
 
+def _acute(p: QPainterPath, w: float, h: float) -> None:
+    p.moveTo(w * 0.25, h)
+    p.lineTo(w * 0.75, 0.0)
+
+
+def _grave(p: QPainterPath, w: float, h: float) -> None:
+    p.moveTo(w * 0.25, 0.0)
+    p.lineTo(w * 0.75, h)
+
+
+def _ring(p: QPainterPath, w: float, h: float) -> None:
+    p.addEllipse((w - h) / 2.0, 0.0, h, h)
+
+
 _Draw = Callable[[QPainterPath, float, float], None]
 
 # Marks that stretch over the whole formula. A mark listed as opening downward (above the
@@ -148,6 +162,23 @@ _NARROW: dict[str, tuple[_Draw, float, float]] = {
     "~": (_tilde, 0.45, 0.1),
     "\u0306": (_breve, 0.4, 0.12),
     "\u0304": (_line, 0.4, 0.1),
+    "\u0301": (_acute, 0.28, 0.14),
+    "\u0300": (_grave, 0.28, 0.14),
+    "\u030a": (_ring, 0.25, 0.16),
+}
+# Accents a file gives as a character of its own rather than a combining one (#1228).
+_COMBINING = {
+    "\u00b4": "\u0301",
+    "\u02ca": "\u0301",
+    "`": "\u0300",
+    "\u02cb": "\u0300",
+    "\u02da": "\u030a",
+    "\u02d9": "\u0307",
+    "\u00a8": "\u0308",
+    "\u02c6": "\u0302",
+    "\u02c7": "\u030c",
+    "\u02d8": "\u0306",
+    "\u02dc": "\u0303",
 }
 _DOTS = {"\u0307": 1, "\u0308": 2, "\u20db": 3}
 
@@ -179,6 +210,7 @@ def _text_box(text: str, font_sz: float, font_fam: str) -> MathLayoutBox:
 
 def _mark(ch: str, width: float, font_sz: float, font_fam: str) -> MathLayoutBox:
     """The mark ``ch`` for a formula ``width`` points wide."""
+    ch = _COMBINING.get(ch, ch)
     wide = _WIDE.get(_TURNED.get(ch, ch))
     path = QPainterPath()
     if wide is not None:
