@@ -108,7 +108,7 @@ def draw_analysis(painter: QPainter, chart: Any, plot: QRectF) -> None:
             return
         sx, sy = scales
     else:
-        values = [v for s in chart.series for v in s.vals]
+        values = [v for s in chart.series for v in s.shown_vals()]
         if not values:
             return
         lo, hi = min(values), max(values)
@@ -154,7 +154,11 @@ def draw_analysis(painter: QPainter, chart: Any, plot: QRectF) -> None:
     share, bar_part, step_part = flat_bar_layout(chart, n_series)
     for si, series in enumerate(chart.series):
         ys = list(series.vals)
-        xs = series_xs(series)[: len(ys)] if sx is not None else [i + 1.0 for i in range(len(ys))]
+        if sx is not None:
+            xs = series_xs(series)[: len(ys)]
+        else:
+            shown = [i for i in range(min(n_cats, len(ys))) if i not in series.gaps]
+            ys, xs = [ys[i] for i in shown], [i + 1.0 for i in shown]
         color = get_series_color(series, si).darker(130)
         # The middle of this series' bar within its category.
         shift = 0.0

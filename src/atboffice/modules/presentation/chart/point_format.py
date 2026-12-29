@@ -184,6 +184,8 @@ def lift_common_labels(chart: Any) -> None:
 
 def label_for(chart: Any, series: Any, ci: int) -> dict[str, Any] | None:
     """The format of the label on point ``ci``, or None when it has no label."""
+    if ci in series.gaps:
+        return None
     base = dict(series.lbl or {})
     pts = base.pop("pts", None) or {}
     if not chart.labels and not base.get("show") and not pts:

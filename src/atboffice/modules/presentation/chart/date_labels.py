@@ -39,7 +39,10 @@ def turns_date_labels(
     A date has no spaces to wrap at, so side by side they would run into each other. Where
     many dates are shown every k-th one is, and a low chart has no room for turned ones.
     """
-    if (chart.ax.get("c") or {}).get("delete") or chart.data_table or not widths:
+    axis = chart.ax.get("c") or {}
+    if axis.get("rot") is not None:  # the file says how they are turned
+        return False
+    if axis.get("delete") or chart.data_table or not widths:
         return False
     if len(widths) > _MOST or not all(_DATE.fullmatch(str(c)) for c in chart.cats):
         return False

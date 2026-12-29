@@ -55,7 +55,7 @@ def draw_stock(painter: QPainter, chart: ChartData, plot_rect: QRectF) -> None:
     n_cats = len(chart.cats or [])
     if len(series) < 2 or n_cats == 0:
         return
-    vals = [v for s in series for v in s.vals]
+    vals = [v for s in series for v in s.shown_vals()]
     lo, hi = _value_scale(chart, vals, plot_rect.height())
     span = (hi - lo) or 1.0
 
@@ -65,12 +65,12 @@ def draw_stock(painter: QPainter, chart: ChartData, plot_rect: QRectF) -> None:
     tick = max(3.0, plot_rect.width() / max(1, n_cats) * 0.15)
     painter.setPen(QPen(get_series_color(series[0], 0), 1.5))
     for ci in range(n_cats):
-        points = [s.vals[ci] for s in series[:2] if ci < len(s.vals)]
+        points = [s.vals[ci] for s in series[:2] if ci < len(s.vals) and ci not in s.gaps]
         if len(points) < 2:
             continue
         x = _cat_x(plot_rect, n_cats, ci)
         painter.drawLine(QPointF(x, y(max(points))), QPointF(x, y(min(points))))
-        if len(series) > 2 and ci < len(series[2].vals):
+        if len(series) > 2 and ci < len(series[2].vals) and ci not in series[2].gaps:
             close = y(series[2].vals[ci])
             painter.drawLine(QPointF(x, close), QPointF(x + tick, close))
 

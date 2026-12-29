@@ -1252,6 +1252,10 @@ class GridPaintMixin:
             my2 = self.col_header_height + self.geometry_mapper.row_end(mr2) - psy
             mw = mx2 - mx
             mh = my2 - my
+            if self._view_mode == "page_layout":
+                dx, mw = self._merge_on_page(self._col_spans(), mc1, mc2, pc_start, mw)
+                dy, mh = self._merge_on_page(self._row_spans(), mr1, mr2, pr_start, mh)
+                mx, my = mx + dx, my + dy
             if mw <= 0 or mh <= 0:
                 continue
             anchor_cell = self.model.get_cell(mr1, mc1)

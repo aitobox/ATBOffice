@@ -10,6 +10,7 @@ the first series to the last one.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -60,14 +61,17 @@ def draw_series_lines(
     cat_x: Callable[[int], float],
     val_y: Callable[[float], float],
 ) -> None:
-    """Draw what ``chart`` has of them; ``values`` holds the plotted values per series."""
+    """Draw what ``chart`` has of them; ``values`` holds the plotted values per series,
+    ``nan`` for a blank."""
     if not (chart.drop_lines or chart.high_low_lines or chart.up_down_bars):
         return
     n_cats = max((len(vals) for vals in values), default=0)
     painter.save()
     painter.setPen(QPen(QBrush(QColor("#404040")), 1.0))
     for ci in range(n_cats):
-        here = [vals[ci] for vals in values if ci < len(vals)]
+        here = [vals[ci] for vals in values if ci < len(vals) and not math.isnan(vals[ci])]
+        if not here:
+            continue
         x = cat_x(ci)
         top = val_y(max(here))
         if chart.drop_lines:

@@ -24,6 +24,7 @@ import re
 import zipfile
 from typing import Any
 
+from atboffice.modules.spreadsheet.io.oforms import MorphData, ole_color, parse_morph_data
 from atboffice.modules.spreadsheet.io.xlsx_comments import notes_rel_id, vml_text
 from atboffice.modules.spreadsheet.models.floating_object import (
     AnchorType,
@@ -61,6 +62,9 @@ _ACTIVEX_KINDS = {
 }
 # Controls whose caption is their text (others show no caption).
 _CAPTIONED = {"formCheckbox", "formRadio", "formButton", "formLabel", "formToggle", "formGroup"}
+# Controls that are on or off, and those whose background is painted (#1220).
+_SWITCHES = {"formCheckbox", "formRadio", "formToggle"}
+_FILLED = {"formCheckbox", "formRadio"}
 _ASCII_RUN = re.compile(rb"[A-Za-z][\x20-\x7e]{1,}")
 
 _SHAPE_RE = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
@@ -246,11 +250,44 @@ def _activex_binary(zip_file: zipfile.ZipFile, part: str, ax_root: Any) -> bytes
     return zip_file.read(rel[1])
 
 
+def _switch_value(raw: str, kind: str) -> int:
+    """0 off, 1 on, 2 neither: a check box with three states has no value then."""
+    text = raw.strip().lower()
+    if text in ("", "2") and kind == "formCheckbox":
+        return 2
+    return int(text in ("1", "-1", "true"))
+
+
+def _property_color(raw: str) -> int | None:
+    """A colour property of ``ax:ocxPr``: a decimal number, or hexadecimal as ``&H8000000D&``."""
+    text = raw.strip().rstrip("&")
+    try:
+        return int(text[2:], 16) if text[:2].upper() == "&H" else int(text)
+    except ValueError:
+        return None
+
+
+def _switch_look(props: dict[str, str], stored: MorphData) -> dict[str, Any]:
+    """Colours of a check box or option button, as :class:`FloatingObject` attributes.
+
+    What the XML part states comes before the binary part.
+    """
+    back = _property_color(props["BackColor"]) if "BackColor" in props else stored.back_color
+    fore = _property_color(props["ForeColor"]) if "ForeColor" in props else stored.fore_color
+    opaque = props["BackStyle"].strip() != "0" if "BackStyle" in props else stored.opaque
+    look: dict[str, Any] = {}
+    if opaque and back is not None and (color := ole_color(back)):
+        look = {"fill_type": "solid", "fill_color": color}
+    if fore is not None and (color := ole_color(fore)):
+        look["text_color"] = color
+    return look
+
+
 def _activex_controls(
     zip_file: zipfile.ZipFile, sheet_root: Any, sheet_rels: dict[str, tuple[str, str]]
-) -> dict[int, tuple[str, int, str]]:
-    """``shapeId -> (kind, value, caption)`` for the sheet's supported ActiveX controls."""
-    out: dict[int, tuple[str, int, str]] = {}
+) -> dict[int, tuple[str, int, str, dict[str, Any]]]:
+    """``shapeId -> (kind, value, caption, look)`` for the sheet's supported ActiveX controls."""
+    out: dict[int, tuple[str, int, str, dict[str, Any]]] = {}
     for el in sheet_root.iter():
         if not isinstance(el.tag, str) or not el.tag.endswith("}control"):
             continue
@@ -281,11 +318,19 @@ def _activex_controls(
         except ValueError:
             value = 1 if props.get("Value", "").lower() == "true" else 0
         caption = props.get("Caption", "")
-        if not caption and kind in _CAPTIONED and "Caption" not in props:
+        look: dict[str, Any] = {}
+        if kind in _CAPTIONED:
             binary = _activex_binary(zip_file, rel[1], ax)
-            if binary:
+            if binary and not caption and "Caption" not in props:
                 caption = _binary_caption(binary, control_name)
-        out[int(shape_id)] = (kind, value, caption)
+            if kind in _SWITCHES:
+                stored = (parse_morph_data(binary) if binary else None) or MorphData()
+                if "Value" not in props and stored.value is not None:
+                    value = _switch_value(stored.value, kind)
+                elif value == -1:  # True
+                    value = 1
+                look = _switch_look(props, stored) if kind in _FILLED else {}
+        out[int(shape_id)] = (kind, value, caption, look)
     return out
 
 
@@ -371,7 +416,7 @@ def parse_form_controls(
             )
             shape_id = int(spid.group(1)) if spid else None
             if shape_id in activex:
-                kind, value, text = activex[shape_id]
+                kind, value, text, style = activex[shape_id]
             elif shape_id in ole_ids:
                 preview = _ole_preview(zip_file, attrs, body, vml_rels)
                 if preview is None:
@@ -386,6 +431,8 @@ def parse_form_controls(
         if anchor is None and abs_rect is None:
             continue
         name_m = re.search(r'\bid="([^"]+)"', attrs)
+        if kind in _FILLED:
+            style = {"fill_type": "none", **style}
         controls.append(
             FloatingObject(
                 id=len(controls) + 1,

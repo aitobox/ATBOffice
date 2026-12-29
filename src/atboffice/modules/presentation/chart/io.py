@@ -28,9 +28,11 @@ from atboffice.modules.presentation.chart.axis_xml import (
     axis_title_xml,
     x_axis_xml,
 )
+from atboffice.modules.presentation.chart.blanks import MODES, read_mode, read_values
 from atboffice.modules.presentation.chart.categories import (
     axis_format,
     number_source,
+    point_texts,
     read_categories,
 )
 from atboffice.modules.presentation.chart.combo_xml import (
@@ -43,6 +45,7 @@ from atboffice.modules.presentation.chart.combo_xml import (
     secondary_value_axis,
     stored_plot,
 )
+from atboffice.modules.presentation.chart.date_axis import UNITS, read_date_axis
 from atboffice.modules.presentation.chart.model import (
     CH_PALETTE,
     ChartData,
@@ -200,6 +203,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             points = "".join(
                 f'<c:pt idx="{i}"><c:v>{html.escape(v)}</c:v></c:pt>'
                 for i, v in enumerate(numbers["vals"])
+                if v != ""
             )
             data = (
                 f"<c:formatCode>{html.escape(numbers['code'])}</c:formatCode>"
@@ -225,8 +229,15 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         code = source_format(c.ax.get(axis)) or "General"
         return f"<c:formatCode>{html.escape(code)}</c:formatCode>"
 
+    def points_xml(vals: list[float]) -> str:
+        return "".join(
+            f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>'
+            for i, v in enumerate(vals)
+            if not math.isnan(v)
+        )
+
     def val_ref_xml(vals: list[float], f: str, axis: str) -> str:
-        pt_xmls = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate(vals))
+        pt_xmls = points_xml(vals)
         return (
             f"<c:val><c:numRef><c:f>{html.escape(f)}</c:f><c:numCache>{code_xml(axis)}"
             f'<c:ptCount val="{len(vals)}"/>{pt_xmls}</c:numCache></c:numRef></c:val>'
@@ -234,7 +245,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
 
     # Values XML for a series
     def val_xml(vals: list[float], axis: str, tag: str = "c:val") -> str:
-        pt_xmls = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate(vals))
+        pt_xmls = points_xml(vals)
         return (
             f"<{tag}><c:numLit>{code_xml(axis)}"
             f'<c:ptCount val="{len(vals)}"/>{pt_xmls}</c:numLit></{tag}>'
@@ -310,13 +321,29 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     )
     skip = (c.ax.get("c") or {}).get("tick_lbl_skip")
     lbl_skip = f'<c:tickLblSkip val="{int(skip)}"/>' if skip else ""
+    turn = next((k for k, v in _LABEL_TURNS.items() if v == (c.ax.get("c") or {}).get("rot")), "")
+    lbl_turn = (
+        f'<c:txPr><a:bodyPr rot="{turn}" vert="horz"/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr>'
+        '<a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+        if turn
+        else ""
+    )
     cat_ax = (
         f'<c:catAx><c:axId val="{ax1}"/><c:scaling><c:orientation val="{cat_orient}"/>'
         f'</c:scaling><c:delete val="{cat_del}"/><c:axPos val="b"/>'
         f'{axis_title_xml(c.ax.get("c"), vertical=is_bar)}{cat_format}<c:majorTickMark val="out"/>'
-        f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+        f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>{lbl_turn}'
         f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/>{lbl_skip}</c:catAx>'
     )
+    date_unit = (c.ax.get("c") or {}).get("date") if numbers is not None else ""
+    if date_unit:
+        base = f'<c:baseTimeUnit val="{date_unit}"/>' if date_unit in UNITS else ""
+        head, tail = cat_ax.split("<c:crossAx", 1)
+        tail = tail.removesuffix("</c:catAx>").removesuffix(lbl_skip)
+        cat_ax = (
+            f"{head.replace('<c:catAx>', '<c:dateAx>', 1)}<c:crossAx{tail}"
+            f'<c:auto val="1"/>{base}</c:dateAx>'
+        )
     is_xy = kind in ("scatter", "bubble")
     v_bounds = v_major = ""
     if is_xy:
@@ -486,12 +513,13 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         end = "</c:plotArea>"
         plot_area = f"{plot_area.removesuffix(end)}<c:spPr>{plot_fill}</c:spPr>{end}"
 
+    blanks = c.blanks if c.blanks in MODES else "gap"
     return (
         f"{XML_DECL}"
         f'<c:chartSpace xmlns:c="{NS_C}" xmlns:a="{NS_A}" xmlns:r="{NS_R}">'
         f'<c:date1904 val="{epoch}"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
         f"<c:chart>{title_xml}{view3d_xml}{walls_xml(c)}{plot_area}{legend_xml}"
-        f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+        f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="{blanks}"/></c:chart>'
         f"{_chart_space_props_xml(c)}</c:chartSpace>"
     )
 
@@ -873,6 +901,10 @@ def _extract_sp_pr_color(
     return _from_fill_parent(sp_pr.find("a:ln", ns))
 
 
+#: Turns of category labels that are kept, in degrees; any other is chosen when painting.
+_LABEL_TURNS = {"0": 0, "-5400000": -90}
+
+
 def _num_points(parent: ET.Element | None, ns: dict[str, str]) -> list[float]:
     """Values of a numeric data source (``c:numRef``/``c:numLit``) in point order.
 
@@ -1126,18 +1158,12 @@ def parse_chart_xml(
                             logger.debug("Ignoring malformed category level point", exc_info=True)
                     cat_groups.append(sorted(groups))
                 if levels:
-                    cats = [v.text or "" for v in levels[0].findall("c:pt/c:v", ns)]
+                    cats = point_texts(levels[0], ns)
                 else:
                     cats, number_cats = read_categories(ser, root, plot_elem, ns)
 
             # Values
-            val_nodes = ser.findall(".//c:val//c:pt//c:v", ns)
-            vals = []
-            for v_node in val_nodes:
-                try:
-                    vals.append(float(v_node.text or "0"))
-                except ValueError:
-                    vals.append(0.0)
+            vals = read_values(ser.find("c:val", ns), ns)
 
             xs: list[float] = []
             sizes: list[float] = []
@@ -1218,10 +1244,17 @@ def parse_chart_xml(
     grid_x = False
     ax_styles: dict[str, Any] = {"c": {"num": number_cats}} if number_cats else {}
     cat_ax_el = plot_elem.find("c:catAx", ns)
+    if cat_ax_el is None:
+        cat_ax_el = plot_elem.find("c:dateAx", ns)
     if cat_ax_el is not None:
+        if date_unit := read_date_axis(cat_ax_el, number_cats, ns):
+            ax_styles.setdefault("c", {})["date"] = date_unit
         orient = cat_ax_el.find("c:scaling/c:orientation", ns)
         if orient is not None and orient.get("val") == "maxMin":
             ax_styles.setdefault("c", {})["rev"] = True
+        turn = cat_ax_el.find("c:txPr/a:bodyPr", ns)
+        if turn is not None and turn.get("rot") in _LABEL_TURNS:
+            ax_styles.setdefault("c", {})["rot"] = _LABEL_TURNS[turn.get("rot", "")]
         skip = cat_ax_el.find("c:tickLblSkip", ns)
         if skip is not None and (skip.get("val") or "").isdigit() and int(skip.get("val", "0")):
             ax_styles.setdefault("c", {})["tick_lbl_skip"] = int(skip.get("val", "0"))
@@ -1313,6 +1346,7 @@ def parse_chart_xml(
         plot_bg=plot_bg,
         view3d=view3d,
         cat_groups=cat_groups,
+        blanks=read_mode(chart_elem, ns),
     )
     own_size = _text_size(root, ns)
     if own_size is not None:
@@ -1602,6 +1636,8 @@ def create_embedded_workbook(chart: ChartData) -> bytes:
             s_name = html.escape(s.name or f"Series {si + 1}")
             r_cells = [f'<c r="A{r_idx}" t="inlineStr"><is><t>{s_name}</t></is></c>']
             for ci, val in enumerate(s.vals):
+                if math.isnan(val):
+                    continue  # a blank cell
                 col_letter = chr(ord("B") + ci)
                 r_cells.append(f'<c r="{col_letter}{r_idx}"><v>{val}</v></c>')
             rows_xml.append(f'<row r="{r_idx}">{"".join(r_cells)}</row>')

@@ -297,6 +297,34 @@ class GridOverlayPaintMixin:
                 panes.append((*pane, scroll_x, scroll_y, clip))
         return panes
 
+    def _col_spans(self) -> tuple[Any, Any, Any]:
+        """Where a column starts in this view, and where it starts and ends without pages."""
+        flat = self.model.geometry
+        return self.geometry_mapper.col_pos, flat.col_pos, flat.col_end
+
+    def _row_spans(self) -> tuple[Any, Any, Any]:
+        """The same as :meth:`_col_spans` for rows."""
+        flat = self.model.geometry
+        return self.geometry_mapper.row_pos, flat.row_pos, flat.row_end
+
+    @staticmethod
+    def _merge_on_page(
+        spans: tuple[Any, Any, Any], first: int, last: int, page_line: int, length: int
+    ) -> tuple[int, int]:
+        """Lay out lines ``first`` to ``last`` of a merged cell for one page (#1221).
+
+        Returns how far to move its start, and its length. A merge that runs over a page
+        break is as long as its lines, without the margins and the desk between the pages.
+        It is placed so that its lines on this page, from ``page_line`` on, are where they
+        belong; the rest lies past the page's cells, where the pane clips it.
+        """
+        shown, flat, flat_end = spans
+        own = flat_end(last) - flat(first)
+        if own == length:
+            return 0, length
+        line = max(first, page_line)
+        return (shown(line) - shown(first)) - (flat(line) - flat(first)), own
+
     def _paint_past_sheet_end(
         self, painter: QPainter, scroll_x: int, scroll_y: int, vw: int, vh: int
     ) -> None:

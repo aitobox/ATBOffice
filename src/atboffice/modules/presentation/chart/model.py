@@ -52,6 +52,7 @@ class SeriesData:
     """Represents a single data series in a chart."""
 
     name: str = ""
+    # ``nan`` is a blank point (None in the dictionary)
     vals: list[float] = field(default_factory=list)
     color: str = ""
     xs: list[float] = field(default_factory=list)
@@ -73,6 +74,14 @@ class SeriesData:
     # Type of the series in a combo chart, see ``plot_kind``; "" is the usual combination
     # of columns on the primary and lines on the secondary axis
     plot: str = ""
+    # For painting only: the blank points, which have 0 in ``vals`` and are not drawn, and
+    # those of them that a line runs across (see ``blanks`` and ``date_axis``)
+    gaps: frozenset[int] = field(default=frozenset(), compare=False)
+    bridged: frozenset[int] = field(default=frozenset(), compare=False)
+
+    def shown_vals(self) -> list[float]:
+        """The values without the blanks."""
+        return [v for i, v in enumerate(self.vals) if i not in self.gaps]
 
     def plot_kind(self) -> str:
         """How a combo chart draws the series: "col", "area", either one "Stacked" or
@@ -87,7 +96,7 @@ class SeriesData:
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
             "name": self.name,
-            "vals": list(self.vals),
+            "vals": [None if math.isnan(v) else v for v in self.vals],
         }
         if self.color:
             d["color"] = self.color
@@ -125,7 +134,7 @@ class SeriesData:
     def from_dict(cls, data: dict[str, Any]) -> SeriesData:
         return cls(
             name=str(data.get("name", "")),
-            vals=[float(v) for v in data.get("vals", []) if v is not None],
+            vals=[math.nan if v is None else float(v) for v in data.get("vals", [])],
             color=str(data.get("color", "")),
             xs=[float(x) for x in data.get("xs", []) if x is not None],
             sizes=[float(s) for s in data.get("sizes", []) if s is not None],
@@ -217,6 +226,8 @@ class ChartData:
     # bars of one category overlap (``c:overlap``), in percent of a bar; None: not stated
     gap_width: float | None = None
     overlap: float | None = None
+    # How blank points are drawn (``c:dispBlanksAs``): "gap", "span" or "zero"
+    blanks: str = "gap"
 
     def title_size(self) -> float:
         """The title's size in points: its own, 120% of the size the chart states for all
@@ -314,6 +325,8 @@ class ChartData:
             d["gapWidth"] = self.gap_width
         if self.overlap is not None:
             d["overlap"] = self.overlap
+        if self.blanks != "gap":
+            d["blanks"] = self.blanks
         if self.cat_groups:
             d["catGroups"] = [[[i, label] for i, label in level] for level in self.cat_groups]
         return d
@@ -355,6 +368,7 @@ class ChartData:
             bar_shape=str(data.get("barShape", "box")),
             gap_width=_percent(data.get("gapWidth"), 0.0, 500.0),
             overlap=_percent(data.get("overlap"), -100.0, 100.0),
+            blanks=str(data.get("blanks") or "gap"),
             cat_groups=[
                 [(int(i), str(label)) for i, label in level]
                 for level in data.get("catGroups", []) or []
