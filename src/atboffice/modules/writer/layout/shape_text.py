@@ -230,13 +230,17 @@ def text_clip(shape: ShapeItem, blocks: list[TextBlock]) -> tuple[float, float, 
     return left, top, max(0.0, box_w - left - right), max(0.0, box_h - top - bottom)
 
 
+def is_vertical(shape: ShapeItem) -> bool:
+    """True when the lines of the shape's text run from top to bottom or back."""
+    return getattr(shape, "text_dir", "horz") in ("vert", "eaVert", "vert270")
+
+
 def fits_text(shape: ShapeItem) -> bool:
     """True when the shape is resized to fit its text (``a:spAutoFit`` /
-    ``mso-fit-shape-to-text``) and has horizontal text to measure."""
+    ``mso-fit-shape-to-text``) and has text to measure."""
     return (
         getattr(shape, "autofit", "none") == "shape"
         and not shape.children
-        and (getattr(shape, "text_dir", "horz") or "horz") not in ("vert", "eaVert", "vert270")
         and shape.story is not None
         and bool(shape.story.blocks)
     )
@@ -244,11 +248,32 @@ def fits_text(shape: ShapeItem) -> bool:
 
 def fitted_height(shape: ShapeItem, doc: Any = None) -> float:
     """Height in points of a shape that fits its text: the text plus the top and
-    bottom insets. Shapes that do not fit their text keep their own height."""
-    if not fits_text(shape):
+    bottom insets. Shapes that do not fit their text keep their own height, and so do those
+    with vertical text (see :func:`fitted_width`)."""
+    if not fits_text(shape) or is_vertical(shape):
         return shape.height
     blocks = layout_shape_text(shape, doc)
     if not blocks:
         return shape.height
     _left, top, _right, bottom = shape.insets
     return max(1.0, float(getattr(shape, "_text_content_height", 0.0)) + top + bottom)
+
+
+def fitted_width(shape: ShapeItem, doc: Any = None) -> float:
+    """Width in points of a shape that fits its vertical text, whose lines stand side by side
+    (#1244). Word grows such a box to the right of its place on the page, whichever way the
+    lines follow each other.
+
+    The stored width stays unless a line would be cut off, as a stand-in font may be a little
+    wider or narrower than the one the file was fitted with.
+    """
+    if not fits_text(shape) or not is_vertical(shape) or shape.chain is not None:
+        return shape.width
+    blocks = layout_shape_text(shape, doc)
+    if not blocks:
+        return shape.width
+    left, top, right, bottom = shape.insets
+    text = float(getattr(shape, "_text_content_height", 0.0))
+    if text <= shape.width - top - bottom + blocks[-1].layout.height * _FIT_TOLERANCE:
+        return shape.width
+    return text + max(left + right, top + bottom)

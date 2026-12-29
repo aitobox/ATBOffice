@@ -31,6 +31,7 @@ from atboffice.modules.writer.io.docx_shapes import (
     parse_vml_shape,
     parse_wsp,
 )
+from atboffice.modules.writer.io.drawing_patch import FITTED_WIDTH_KEY
 from atboffice.modules.writer.io.markup_compat import read_ignorable
 from atboffice.modules.writer.io.sources_part import read_sources
 from atboffice.modules.writer.io.vml_style import (
@@ -40,6 +41,7 @@ from atboffice.modules.writer.io.vml_style import (
     vml_rotation_deg,
 )
 from atboffice.modules.writer.layout.note_marks import note_counting, note_num_fmt
+from atboffice.modules.writer.layout.shape_text import is_vertical
 from atboffice.modules.writer.models.asian_layout import EqItem, parse_eq
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
@@ -1256,7 +1258,7 @@ class DocxReader:
         self.cur_rels: dict[str, Relationship] = {}
         self._sdt_controls_map: dict[str, dict[str, Any]] = {}
         self._fstack: list[dict[str, Any]] = []
-        # VML shapes with mso-fit-shape-to-text, resized to their text once styles exist
+        # Shapes with mso-fit-shape-to-text or a:spAutoFit, resized to their text once styles exist
         self._fit_text_shapes: list[ShapeItem] = []
         self._fid_seq: int = 0
         # Parsed values by the XML they came from (#960)
@@ -1377,18 +1379,24 @@ class DocxReader:
 
     def _fit_shapes_to_text(self) -> None:
         """Give each ``mso-fit-shape-to-text`` VML shape the height of its text, as Word
-        does when it lays the document out; the stored height is only a starting size."""
+        does when it lays the document out; the stored height is only a starting size. A shape
+        with vertical text gets the width of its text instead, in DrawingML too (#1244)."""
         from atboffice.modules.writer.layout.shape_text import (
             fitted_height,
+            fitted_width,
             invalidate_shape_text,
         )
 
         for shape in self._fit_text_shapes:
             try:
+                width = fitted_width(shape, self.doc)
                 shape.height = fitted_height(shape, self.doc)
+                if width != shape.width:
+                    shape.raw_data[FITTED_WIDTH_KEY] = (shape.width, width)
+                    shape.width = width
                 invalidate_shape_text(shape)
             except Exception:
-                logger.exception("Could not fit VML shape %s to its text", shape.name)
+                logger.exception("Could not fit shape %s to its text", shape.name)
 
     def _discover_main_part(self) -> None:
         """Locate main document part from root _rels/.rels and detect format."""
@@ -3986,6 +3994,8 @@ class DocxReader:
             shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
             shape.raw_xml = raw_xml
             shape.hidden = hidden
+            if isinstance(shape, ShapeItem) and shape.autofit == "shape" and is_vertical(shape):
+                self._fit_text_shapes.append(shape)
             shadow = _outer_shadow(container, self.theme_colors)
             if shadow is not None and isinstance(shape, ShapeItem):
                 if not isinstance(shape.raw_data, dict):
@@ -4198,7 +4208,7 @@ class DocxReader:
             path = rel.resolve_target(chart_part) if rel is not None else ""
             return self.pkg.read_part(path) if path and self.pkg.has_part(path) else None
 
-        chart = read_chart(xml_text, part_of) if xml_text else None
+        chart = read_chart(xml_text, part_of, self.theme_colors) if xml_text else None
         if chart is None:
             return None
         return ChartItem(width=width_pt, height=height_pt, chart=chart)
@@ -4239,6 +4249,7 @@ class DocxReader:
                     height_pt,
                     self.theme_colors,
                     smartart_text_colors(data_root, colors_root, self.theme_colors),
+                    self.theme_fonts,
                 )
                 if group is not None:
                     return group
@@ -4248,7 +4259,7 @@ class DocxReader:
                 if layout_text:
                     layout_id = ET.fromstring(layout_text).get("uniqueId", "") or ""
                 return smartart_from_data(
-                    data_root, layout_id, width_pt, height_pt, self.theme_colors
+                    data_root, layout_id, width_pt, height_pt, self.theme_colors, self.theme_fonts
                 )
         except ET.ParseError:
             return None

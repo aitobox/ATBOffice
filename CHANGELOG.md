@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Quire (word processor)**: WordArt made in Word 2010 or later is bent as its Transform preset says: waves, arches, circles and the others Lectern shows (#1247).
+
 ### Fixed
 - **Ledger (spreadsheets)**: A chart sheet stays a chart sheet when the workbook is saved; Excel used to lose it. It is shown without cell headers and gridlines, and refuses cell edits (Epic #1149, #1150).
 - **Ledger (spreadsheets)**: Workbooks whose parts are named in another case than their relationships say open with all their charts and texts, and charts that store no numbers read them from the cells (#1151).
@@ -51,6 +54,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Charts (all editors)**: The boxes files put behind chart titles and legends are painted and saved, so white text on them can be read (#1234).
 - **Ledger (spreadsheets)**: Captions of check boxes and option buttons are at the right, in the centre, at the top or at the bottom where the file says so (#1235).
 - **Charts (all editors)**: Text boxes and arrows drawn on a chart are shown, and stay when the chart is edited (#1236).
+- **Charts (all editors)**: Bars and columns have the outline the file gives them, with its colour, width and dashes, in the legend too. Charts in Quire take their colours from the theme of the document (Epic #1240, #1241).
+- **Quire (word processor)**: The shadow of a shape no longer darkens a see-through fill; it is as weak as the fill (#1242).
+- **Quire (word processor)**: Block arcs with a thick outline have no spike at a corner, and the glow round a shape is as strong and as wide as in Word (#1243).
+- **Quire (word processor)**: Text boxes with vertical text that grow to fit it show all their lines (#1244).
+- **Quire (word processor)**: SmartArt text has the font of the document's theme and is no longer cut off (#1245).
+- **Quire (word processor)**: Delimiters such as ∥ and 〈 〉 in formulas do not run into what they enclose (#1246).
 
 ## [1.7.0] - 2026-12-27
 

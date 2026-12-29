@@ -17,6 +17,7 @@ from typing import Any
 from atboffice.drawing.dml import (
     DmlFill,
     MediaResolver,
+    _pct,
     child,
     first_color,
     local_name,
@@ -58,6 +59,9 @@ class DmlLine:
     custom_dash: list[float] | None = None
     cap: str = "flat"  # flat, rnd, sq
     join: str = "miter"  # miter, round, bevel
+    # How long a corner may get, in line widths from its inner to its outer end (``a:miter``
+    # ``lim``); None when the file states no miter.
+    miter_limit: float | None = None
     cmpd: str = "sng"  # sng, dbl, thickThin, thinThick, tri
     head: dict[str, str] | None = None  # a:headEnd {"type", "w", "len"}; None = no arrow
     tail: dict[str, str] | None = None  # a:tailEnd
@@ -204,6 +208,7 @@ def _apply_ln_element(
                 line.dash = "custom"
         elif name in ("round", "bevel", "miter"):
             line.join = name
+            line.miter_limit = max(1.0, _pct(c, "lim", 8.0)) if name == "miter" else None
         elif name in ("headEnd", "tailEnd") and c.get("type", "none") != "none":
             end = {
                 "type": c.get("type", "triangle"),

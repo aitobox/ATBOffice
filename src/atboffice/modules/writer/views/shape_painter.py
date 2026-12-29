@@ -21,6 +21,7 @@ from PySide6.QtGui import (
     QColor,
     QPainter,
     QPainterPath,
+    QPainterPathStroker,
     QPen,
 )
 
@@ -33,6 +34,7 @@ from atboffice.drawing.dml_painter import (
     paint_dml_fill,
     stroke_dml_path,
 )
+from atboffice.drawing.effect_painter import paint_glow, shadow_brush
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.common.wordart_textpath import fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.geometry_helper import (
@@ -60,6 +62,7 @@ from atboffice.modules.writer.layout.shape_text import (
 from atboffice.modules.writer.layout.shape_text import text_clip
 from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
 from atboffice.modules.writer.models.drawing import ChartItem, ShapeItem
+from atboffice.modules.writer.views.text_warp import paint_warped_text
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
 LinePainter = Callable[[QPainter, QPointF, Any, float, float], None]
@@ -104,6 +107,7 @@ def outline_pen(line: Any, scale: float) -> QPen:
         custom_dash=getattr(line, "custom_dash", None),
         cap=getattr(line, "cap", "flat"),
         join=getattr(line, "join", "miter"),
+        miter_limit=getattr(line, "miter_limit", None),
     )
 
 
@@ -160,7 +164,7 @@ def paint_shape(
         if paint_text_path(painter, shape, rect, scale):
             return
         _paint_geometry(painter, shape, rect, scale)
-        if paint_line is None:
+        if paint_line is None or paint_warped_text(painter, shape, rect, scale, doc):
             return
         text_dir = getattr(shape, "text_dir", "horz") or "horz"
         text_blocks = layout_shape_text(shape, doc)
@@ -249,12 +253,21 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     path.translate(rect.left(), rect.top())
     is_open = shape.geometry in OPEN_GEOMETRIES
     pen = outline_pen(shape.line, scale)
-    _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen)
+    _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
     if not is_open:
         paint_dml_fill(painter, path, rect, shape.fill)
     if pen.style() != Qt.PenStyle.NoPen:
         stroke_dml_path(painter, path, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
         _paint_arrow_heads(painter, shape, path, pen)
+
+
+def _outline_area(path: QPainterPath, pen: QPen) -> QPainterPath:
+    """What ``pen`` covers along ``path``, without its dashes."""
+    stroker = QPainterPathStroker()
+    stroker.setWidth(pen.widthF())
+    stroker.setJoinStyle(pen.joinStyle())
+    stroker.setMiterLimit(pen.miterLimit())
+    return stroker.createStroke(path)
 
 
 def _paint_shadow(
@@ -265,8 +278,12 @@ def _paint_shadow(
     *,
     is_open: bool = False,
     pen: QPen | None = None,
+    rect: QRectF | None = None,
 ) -> None:
-    """Drop shadow (``a:outerShdw``) and glow (``a:glow``) under the shape outline."""
+    """Drop shadow (``a:outerShdw``) and glow (``a:glow``) under the shape outline.
+
+    With ``rect``, that of the shape, its fill weakens the shadow where it is see-through.
+    """
     from atboffice.modules.writer.views.picture_effects import shadow_spec
 
     pen_w = pen.widthF() if (pen is not None and pen.style() != Qt.PenStyle.NoPen) else 1.0
@@ -276,15 +293,26 @@ def _paint_shadow(
         dist = float(spec["dist"]) * scale
         blur = float(spec.get("blur", 0.0)) * scale
         color = _color(str(spec["color"]), float(spec["alpha"]))
+        dx, dy = dist * math.cos(rad), dist * math.sin(rad)
+        see_through = None
+        if rect is not None and not is_open:
+            see_through = shadow_brush(shape.fill, color, rect.translated(dx, dy))
+        if see_through is not None and pen is not None and pen.style() != Qt.PenStyle.NoPen:
+            # The outline casts the shadow its fill does not.
+            shade = QColor(color)
+            shade.setAlphaF(color.alphaF() * pen.color().alphaF())
+            outline = _outline_area(path, pen)
+            paint_blurred_path_effect(painter, outline, shade, blur, offset_x=dx, offset_y=dy)
         paint_blurred_path_effect(
             painter,
             path,
             color,
             blur,
-            offset_x=dist * math.cos(rad),
-            offset_y=dist * math.sin(rad),
+            offset_x=dx,
+            offset_y=dy,
             is_open=is_open,
             pen_width_px=pen_w,
+            brush=see_through,
         )
 
     raw = getattr(shape, "raw_data", None)
@@ -292,15 +320,10 @@ def _paint_shadow(
     if isinstance(glow, dict):
         g_rad = float(glow.get("rad", 4.0)) * scale
         g_col = _color(str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
-        paint_blurred_path_effect(
-            painter,
-            path,
-            g_col,
-            g_rad,
-            is_open=is_open,
-            pen_width_px=pen_w,
-            expand_px=max(1.0, g_rad * 0.5),
-        )
+        if pen is not None and pen.style() != Qt.PenStyle.NoPen and not is_open:
+            # The glow begins where the outline ends.
+            path = path.united(_outline_area(path, pen))
+        paint_glow(painter, path, g_col, g_rad, is_open=is_open, line_width=pen_w)
 
 
 def _paint_arrow_heads(painter: QPainter, shape: ShapeItem, path: QPainterPath, pen: QPen) -> None:

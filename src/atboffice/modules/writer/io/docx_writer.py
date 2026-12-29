@@ -2760,6 +2760,13 @@ class DocxWriter:
         body_pr.set("anchor", item.v_anchor or "t")
         if item.text_wrap == "none":
             body_pr.set("wrap", "none")
+        warp = (item.raw_data or {}).get("dml_text_warp")
+        if warp:
+            warp_el = ET.SubElement(body_pr, _a("prstTxWarp"))
+            warp_el.set("prst", warp["preset"])
+            guides = ET.SubElement(warp_el, _a("avLst"))
+            for name, value in warp["guides"].items():
+                ET.SubElement(guides, _a("gd"), {"name": name, "fmla": f"val {round(value)}"})
         if item.autofit == "shape":
             ET.SubElement(body_pr, _a("spAutoFit"))
         elif item.autofit == "norm":
@@ -3033,6 +3040,8 @@ class DocxWriter:
         join = getattr(line, "join", "miter")
         if join in ("round", "bevel"):
             ET.SubElement(ln, _a(join))
+        elif getattr(line, "miter_limit", None) is not None:
+            ET.SubElement(ln, _a("miter")).set("lim", str(round(line.miter_limit * 100000)))
         for tag, end in (
             ("headEnd", getattr(line, "head", None)),
             ("tailEnd", getattr(line, "tail", None)),

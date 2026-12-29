@@ -51,6 +51,8 @@ NS_O = "urn:schemas-microsoft-com:office:office"
 
 # raw_data key listing the aspects (see FILL, LINE_*) edited since the drawing was read.
 RAW_EDITS_KEY = "_raw_edits"
+# raw_data key of a shape made wider to fit its text: its width in the file and the new one.
+FITTED_WIDTH_KEY = "_fitted_width"
 FILL = "fill"
 LINE_COLOR = "line_color"
 LINE_WIDTH = "line_width"
@@ -560,8 +562,17 @@ def _patch_fill_line(container: Any, item: Any, edits: set[str]) -> None:
                 _insert_after(ln, new, before)
 
 
+def _width_to_write(item: Any) -> float:
+    """The width of ``item``, or that in the file while only its text has made it wider."""
+    raw = getattr(item, "raw_data", None)
+    fitted = raw.get(FITTED_WIDTH_KEY) if isinstance(raw, dict) else None
+    if fitted is not None and abs(item.width - fitted[1]) < 0.01:
+        return float(fitted[0])
+    return float(item.width)
+
+
 def _patch_container(container: Any, item: Any) -> None:
-    cx, cy = pt_to_emu(item.width), pt_to_emu(item.height)
+    cx, cy = pt_to_emu(_width_to_write(item)), pt_to_emu(item.height)
     extent = container.find(f"{{{NS_WP}}}extent")
     size_changed = extent is not None and (
         _differs(extent.get("cx"), cx) or _differs(extent.get("cy"), cy)
@@ -822,7 +833,7 @@ def _patch_vml_shape(shape: Any, item: Any) -> None:
     if vml_own_points(shape):
         _patch_vml_points(shape, style, item)
     else:
-        style.set_length("width", item.width)
+        style.set_length("width", _width_to_write(item))
         style.set_length("height", item.height)
     rotation = round(float(getattr(item, "rotation", 0.0) or 0.0), 2) % 360.0
     if abs(vml_rotation_deg(style.get("rotation")) - rotation) > 0.05:

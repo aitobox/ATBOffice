@@ -18,7 +18,12 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QTransf
 from atboffice.drawing.scene3d import paint_extruded_text, turned_plane_transform
 from atboffice.drawing.scene3d_bevel import paint_bevel
 from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_lines
-from atboffice.modules.common.wordart_textpath import BOX_PRESETS, fitted_text_path, textpath_font
+from atboffice.modules.common.wordart_textpath import (
+    WARPED_PRESETS,
+    box_adjustment,
+    fitted_text_path,
+    textpath_font,
+)
 from atboffice.modules.presentation.models.text import drawn_outline
 from atboffice.modules.presentation.views.text_picture_brush import (
     text_gradient_brush,
@@ -27,12 +32,6 @@ from atboffice.modules.presentation.views.text_picture_brush import (
 )
 from atboffice.utils.font_registry import slide_font_families
 
-WARPED_PRESETS: frozenset[str] = BOX_PRESETS | frozenset(DEFAULT_ARC_ADJ)
-# Their guide does not measure what the shared engine's adjustment does.
-_OWN_GUIDES = frozenset(
-    {"textSlantDown", "textCurveUp", "textCurveDown", "textCascadeUp", "textCascadeDown"}
-)
-
 # A run with no size of its own, in a text box that inherits none.
 DEFAULT_SIZE = 18.0
 
@@ -40,15 +39,6 @@ DEFAULT_SIZE = 18.0
 def has_drawable_warp(text_body: Any) -> bool:
     """True when the body's warp preset has a geometry to draw."""
     return getattr(text_body, "warp", None) in WARPED_PRESETS
-
-
-def _box_adjustment(text_body: Any) -> float | None:
-    """The first guide of a box preset as a part of the box; None for its default."""
-    guides = text_body.warp_adj or {}
-    value = guides.get("adj", guides.get("adj1"))
-    if value is None or text_body.warp in _OWN_GUIDES:
-        return None
-    return float(value) / 100000.0
 
 
 def paint_warped_text(
@@ -96,7 +86,7 @@ def paint_warped_text(
             textpath_font(run.font or "Arial", bold=bool(run.bold), italic=bool(run.italic)),
             box,
             str(text_body.warp),
-            adj=_box_adjustment(text_body),
+            adj=box_adjustment(str(text_body.warp), text_body.warp_adj),
             trim=True,
             align=align if align in ("ctr", "r") else "l",
         )

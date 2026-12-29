@@ -66,6 +66,10 @@ class SeriesData:
     expl: float = 0.0
     # Fills of single points (c:dPt), "#RRGGBB" by point index
     point_colors: dict[int, str] = field(default_factory=dict)
+    # Outline of the bars or columns: colour ``c``, opacity ``a``, width ``w`` in points and
+    # ``dash``, or {"t": "none"}. ``line`` is the line of a line chart, which must not get
+    # the outline when the chart is made another type.
+    border: dict[str, Any] | None = None
     # Trendline (c:trendline type: "linear", "exp", "log", "poly", "power", "movingAvg")
     trend: str = ""
     # Error bars: {"type": "stdErr" | "percentage" | "stdDev" | "fixedVal", "val": number}
@@ -128,6 +132,8 @@ class SeriesData:
             d["err"] = dict(self.err)
         if self.point_colors:
             d["pointColors"] = {str(i): c for i, c in self.point_colors.items()}
+        if self.border:
+            d["border"] = dict(self.border)
         return d
 
     @classmethod
@@ -150,6 +156,7 @@ class SeriesData:
             trend=str(data.get("trend", "") or ""),
             err=dict(data["err"]) if data.get("err") else None,
             point_colors={int(i): str(c) for i, c in (data.get("pointColors") or {}).items()},
+            border=dict(data["border"]) if data.get("border") else None,
         )
 
 

@@ -469,14 +469,16 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
     baseline = max_ascent
     total_h = max_ascent + max_descent
 
-    # Bracket width
-    b_w = max(5.0, font_sz * 0.35)
+    beg_w = _bracket_width(delm.beg_chr, total_h, font_sz, font_fam)
+    end_w = _bracket_width(delm.end_chr, total_h, font_sz, font_fam)
     sep_w = max(4.0, font_sz * 0.25)
+    if delm.sep_chr:
+        sep_w = max(sep_w, measure_text_width(delm.sep_chr, font_sz, font_fam))
 
     # The ends of a tall bracket reach towards the content: keep the two apart.
     pad = max(1.0, font_sz * 0.15) if total_h > font_sz * _TEXT_BRACKET_EM else 1.0
 
-    cur_x = b_w + pad
+    cur_x = beg_w + pad
     res = MathLayoutBox(
         height=total_h,
         ascent=max_ascent,
@@ -502,7 +504,7 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
         cur_x += ib.width
 
     cur_x += pad
-    total_w = cur_x + b_w
+    total_w = cur_x + end_w
     res.width = total_w
 
     # Draw left delimiter
@@ -515,7 +517,7 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
         res.render_ops.append(
             _make_bracket_op(
                 delm.end_chr,
-                total_w - b_w,
+                total_w - end_w,
                 total_h,
                 baseline,
                 font_sz,
@@ -524,6 +526,18 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
         )
 
     return res
+
+
+def _is_text_bracket(chr_str: str, height: float, font_sz: float) -> bool:
+    """Whether a delimiter is drawn as a character and not as a stretched path."""
+    return height <= font_sz * _TEXT_BRACKET_EM or chr_str not in tuple("()[]{}")
+
+
+def _bracket_width(chr_str: str, height: float, font_sz: float, font_fam: str) -> float:
+    """The room a delimiter takes, that of its character when it is drawn as one (#1246)."""
+    if chr_str and _is_text_bracket(chr_str, height, font_sz):
+        return measure_text_width(chr_str, font_sz, font_fam)
+    return max(5.0, font_sz * 0.35)
 
 
 def _make_bracket_op(
@@ -535,7 +549,7 @@ def _make_bracket_op(
     font_fam: str,
 ) -> Any:
     """Create stretched bracket path or text op."""
-    if height <= font_sz * _TEXT_BRACKET_EM:
+    if _is_text_bracket(chr_str, height, font_sz):
         return RenderText(
             x=x,
             y=baseline,
@@ -561,7 +575,7 @@ def _make_bracket_op(
         path.lineTo(outer, top)
         path.lineTo(outer, bot)
         path.lineTo(inner, bot)
-    elif chr_str in ("{", "}"):
+    else:
         mid = (top + bot) / 2.0
         stem = (outer + inner) / 2.0
         path.moveTo(inner, top)
@@ -569,14 +583,6 @@ def _make_bracket_op(
         path.quadTo(stem, mid, outer, mid)
         path.quadTo(stem, mid, stem, (mid + bot) / 2.0)
         path.quadTo(stem, bot, inner, bot)
-    else:
-        return RenderText(
-            x=x,
-            y=baseline,
-            text=chr_str,
-            font_size=font_sz,
-            font_family=font_fam,
-        )
 
     pen = QPen(QColor(0, 0, 0), max(1.0, font_sz * 0.06))
     return RenderPath(path=path, pen=pen)

@@ -183,6 +183,21 @@ BOX_PRESETS: frozenset[str] = frozenset(
     {*_EDGES, *_FADES, "textPlain", "textDeflateInflate", "textDeflateInflateDeflate"}
 )
 
+#: Every preset there is a geometry for, in a box or along a curve.
+WARPED_PRESETS: frozenset[str] = BOX_PRESETS | frozenset(DEFAULT_ARC_ADJ)
+# Their DrawingML guide does not measure what the adjustment does here.
+_OWN_GUIDES = frozenset(
+    {"textSlantDown", "textCurveUp", "textCurveDown", "textCascadeUp", "textCascadeDown"}
+)
+
+
+def box_adjustment(preset: str, guides: Mapping[str, float] | None) -> float | None:
+    """The first DrawingML guide of a box preset as a part of the box; None for its default."""
+    value = (guides or {}).get("adj", (guides or {}).get("adj1"))
+    if value is None or preset in _OWN_GUIDES:
+        return None
+    return float(value) / 100000.0
+
 
 def _warp(preset: str, adj: float | None) -> Warp | None:
     """The bend of ``preset``; None for one that only fills the box."""
@@ -263,6 +278,34 @@ def _flat_text(
         place.translate({"ctr": spare / 2.0, "r": spare}.get(align or "", 0.0), 0.0)
         place.scale(1.0 / full, 1.0 / (frame.height() * count))
         place.translate(-frame.left(), -frame.top())
+        result.addPath(place.map(path))
+    return result
+
+
+def _flat_block(lines: Sequence[str], font: QFont, align: str) -> QPainterPath:
+    """The outlines of ``lines`` in a box from 0 to 1 that their letters fill together.
+
+    The lines keep their distance and their proportions, and stand at the side ``align``.
+    """
+    metrics = QFontMetricsF(font)
+    outlines = []
+    for index, line in enumerate(lines):
+        path = QPainterPath()
+        path.addText(QPointF(0.0, index * metrics.lineSpacing()), font, line)
+        if not path.isEmpty():
+            outlines.append((path, path.boundingRect()))
+    result = QPainterPath()
+    if not outlines:
+        return result
+    widest = max(ink.width() for _path, ink in outlines)
+    top = min(ink.top() for _path, ink in outlines)
+    height = max(ink.bottom() for _path, ink in outlines) - top
+    if widest <= 0.0 or height <= 0.0:
+        return result
+    part = {"ctr": 0.5, "r": 1.0}.get(align, 0.0)
+    for path, ink in outlines:
+        place = QTransform.fromScale(1.0 / widest, 1.0 / height)
+        place.translate((widest - ink.width()) * part - ink.left(), -top)
         result.addPath(place.map(path))
     return result
 
@@ -350,13 +393,16 @@ def fitted_text_path(
     adj: float | None = None,
     trim: bool = False,
     align: str | None = None,
+    block: bool = False,
 ) -> QPainterPath:
     """The letters of ``text`` filling ``rect`` in the shape of ``preset``.
 
     ``font`` comes from :func:`textpath_font`. ``adj`` is the first adjustment of the preset:
     its DrawingML angle for a curve, else a part of the box from 0 to 1. ``trim`` leaves out
     the space the font keeps around its letters. ``align`` ("l", "ctr", "r") keeps lines
-    shorter than the widest one in proportion, as DrawingML does.
+    shorter than the widest one in proportion, as DrawingML does. With ``block`` all lines
+    fill the box together and keep the space between them, as in Word (#1247); without it
+    each fills its part of the box.
     """
     lines = [line for line in re.split(r"\r\n|[\r\n]", text) if line.strip()]
     if not lines or rect.width() <= 0 or rect.height() <= 0:
@@ -380,7 +426,10 @@ def fitted_text_path(
                 flat = _flat_text(held, font, trim=trim, align=align, widest=widest)
                 path.addPath(_bent(flat, band))
     else:
-        path = _flat_text(lines, font, trim=trim, align=align, widest=widest)
+        if block:
+            path = _flat_block(lines, font, align or "l")
+        else:
+            path = _flat_text(lines, font, trim=trim, align=align, widest=widest)
         warp = _warp(preset, adj)
         if warp is not None:
             path = _bent(path, warp)
@@ -390,4 +439,10 @@ def fitted_text_path(
     return place.map(path)
 
 
-__all__ = ["BOX_PRESETS", "fitted_text_path", "textpath_font"]
+__all__ = [
+    "BOX_PRESETS",
+    "WARPED_PRESETS",
+    "box_adjustment",
+    "fitted_text_path",
+    "textpath_font",
+]
