@@ -36,13 +36,13 @@ DASH_PATTERNS: dict[str, list[float] | None] = {
     "sysDashDotDot": [3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
 }
 
-_CAP_MAP: dict[str, Qt.PenCapStyle] = {
+CAP_STYLES: dict[str, Qt.PenCapStyle] = {
     "flat": Qt.PenCapStyle.FlatCap,
     "rnd": Qt.PenCapStyle.RoundCap,
     "sq": Qt.PenCapStyle.SquareCap,
 }
 
-_JOIN_MAP: dict[str, Qt.PenJoinStyle] = {
+JOIN_STYLES: dict[str, Qt.PenJoinStyle] = {
     "miter": Qt.PenJoinStyle.MiterJoin,
     "round": Qt.PenJoinStyle.RoundJoin,
     "bevel": Qt.PenJoinStyle.BevelJoin,
@@ -170,8 +170,8 @@ def build_dml_pen(
 ) -> QPen:
     """Build a ``QPen`` honoring preset/custom dashes, cap, and join styles."""
     pen = QPen(color, max(0.5, float(width_px)), Qt.PenStyle.SolidLine)
-    pen.setCapStyle(_CAP_MAP.get(cap or "flat", Qt.PenCapStyle.FlatCap))
-    pen.setJoinStyle(_JOIN_MAP.get(join or "miter", Qt.PenJoinStyle.MiterJoin))
+    pen.setCapStyle(CAP_STYLES.get(cap or "flat", Qt.PenCapStyle.FlatCap))
+    pen.setJoinStyle(JOIN_STYLES.get(join or "miter", Qt.PenJoinStyle.MiterJoin))
     if custom_dash:
         pat = [
             float(x)

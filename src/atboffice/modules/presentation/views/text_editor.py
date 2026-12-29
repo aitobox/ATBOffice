@@ -23,7 +23,6 @@ from PySide6.QtGui import (
     QGuiApplication,
     QKeyEvent,
     QPainter,
-    QPen,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
@@ -55,6 +54,7 @@ from atboffice.modules.presentation.models.text import (
     Paragraph,
     TextBody,
     TextRun,
+    drawn_outline,
     grad_from_dict,
     grad_mid_color,
     outline_from_dict,
@@ -80,6 +80,7 @@ from atboffice.modules.presentation.views.text_effects import (
 from atboffice.modules.presentation.views.text_picture_brush import (
     media_of,
     text_gradient_brush,
+    text_outline_pen,
     text_picture_brush,
 )
 from atboffice.modules.presentation.views.text_spacing import (
@@ -508,6 +509,16 @@ def keep_bullets_inline(doc: QTextDocument, bullets: dict[int, int]) -> None:
         cursor.endEditBlock()
 
 
+def empty_paragraph_size(para: Paragraph, default: float) -> float:
+    """The size of a paragraph without runs, from its ``a:endParaRPr`` (#1209).
+
+    ``default`` is that of one whose end says none, and of paragraphs with text.
+    """
+    size = None if para.runs else para.end_props.get("sz")
+    valid = isinstance(size, (int, float)) and math.isfinite(size) and size > 0.0
+    return float(size) if valid else default
+
+
 def fit_single_line_heights(doc: QTextDocument, paragraphs: list[Paragraph]) -> None:
     """Give a one-line paragraph the height of its largest run, as PowerPoint does (#954).
 
@@ -639,7 +650,7 @@ def measure_text_body_height(
         first_run_sz = (
             para.runs[0].size
             if (para.runs and para.runs[0].size is not None)
-            else BODY_SIZES[level]
+            else empty_paragraph_size(para, BODY_SIZES[level])
         ) * font_scale
         ln_spc = para.props.get("lnSpc")
         if ln_spc and isinstance(ln_spc, dict):
@@ -692,7 +703,9 @@ def measure_text_body_height(
             fam = run.font or "Tahoma"
             _set_run_families(char_fmt, fam)
 
-            sz = (run.size if run.size is not None else BODY_SIZES[level]) * font_scale
+            sz = (
+                run.size if run.size is not None else empty_paragraph_size(para, BODY_SIZES[level])
+            ) * font_scale
             char_fmt.setFontPointSize(pt_to_scene_pt(sz))
             if run.bold:
                 char_fmt.setFontWeight(QFont.Weight.Bold)
@@ -789,11 +802,11 @@ def _apply_run_cap_and_grad(
     if run.grad and not run.link:
         char_fmt.setForeground(picture_brush(run) or text_gradient_brush(run.grad, color_resolver))
         char_fmt.setProperty(PROP_TEXT_GRAD, json.dumps(run.grad))
+    outline = drawn_outline(run)
+    if outline:
+        width = pt_to_scene_pt(float(outline.get("w", 0.75)) * font_scale)
+        char_fmt.setTextOutline(text_outline_pen(outline, color_resolver, width))
     if run.outline:
-        width = pt_to_scene_pt(float(run.outline.get("w", 0.75)) * font_scale)
-        pen = QPen(color_resolver(str(run.outline.get("color"))), width)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        char_fmt.setTextOutline(pen)
         char_fmt.setProperty(PROP_TEXT_OUTLINE, json.dumps(run.outline))
 
 
@@ -895,6 +908,16 @@ def _first_line_rise(doc: QTextDocument) -> float:
     layout = doc.begin().layout()
     line = layout.lineAt(0)
     return max(0.0, -(layout.position().y() + line.y())) if line.isValid() else 0.0
+
+
+def anchor_offset(anchor: str, box_h: float, text_h: float) -> float:
+    """How far below the top of its box text ``text_h`` high starts.
+
+    Centred text taller than the box runs out of it above and below alike (#1208).
+    """
+    if anchor == "ctr":
+        return (box_h - text_h) / 2.0
+    return max(0.0, box_h - text_h) if anchor == "b" else 0.0
 
 
 def overflow_clip(text_rect: QRectF) -> QRectF:
@@ -1075,12 +1098,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         doc.setTextWidth(avail_w)
 
         doc_h = doc.size().height()
-        dy = 0.0
         anchor = self.model.text.anchor if self.model.text else "t"
-        if anchor == "ctr":
-            dy = max(0.0, (avail_h - doc_h) / 2.0)
-        elif anchor == "b":
-            dy = max(0.0, avail_h - doc_h)
+        dy = anchor_offset(anchor, avail_h, doc_h)
 
         self.setPos(frame.x() + ins_l, frame.y() + ins_t + dy)
         self.setTextWidth(avail_w)
@@ -1182,6 +1201,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     (
                         p.level,
                         tuple((r.size, r.bold, r.font, r.spc, len(r.text)) for r in p.runs),
+                        empty_paragraph_size(p, 0.0),
                     )
                     for p in text_body.paragraphs
                 )
@@ -1311,7 +1331,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             first_run_sz = (
                 para.runs[0].size
                 if (para.runs and para.runs[0].size is not None)
-                else (BODY_SIZES[level] if para.runs else fallback_sz)
+                else (BODY_SIZES[level] if para.runs else empty_paragraph_size(para, fallback_sz))
             ) * font_scale
             ln_spc = para.props.get("lnSpc")
             if ln_spc and isinstance(ln_spc, dict):
@@ -1374,7 +1394,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 fam = run.font or "Tahoma"
                 _set_run_families(char_fmt, fam)
 
-                sz = (run.size if run.size is not None else fallback_sz) * font_scale
+                sz = (
+                    run.size if run.size is not None else empty_paragraph_size(para, fallback_sz)
+                ) * font_scale
                 char_fmt.setFontPointSize(pt_to_scene_pt(sz))
                 if run.bold:
                     char_fmt.setFontWeight(QFont.Weight.Bold)
@@ -1483,11 +1505,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 painter.translate(cx + dx, cy + dy_off)
                 painter.rotate(-90.0 if vert == "vert270" else 90.0)
                 doc_h = target_doc.size().height()
-                dy = 0.0
-                if text_body.anchor == "ctr":
-                    dy = max(0.0, (layout_h - doc_h) / 2.0)
-                elif text_body.anchor == "b":
-                    dy = max(0.0, layout_h - doc_h)
+                dy = anchor_offset(text_body.anchor, layout_h, doc_h)
                 painter.translate(-layout_w / 2.0 + along, -layout_h / 2.0 + dy)
                 draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
                 if effects:
@@ -1520,11 +1538,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     painter.restore()
             else:
                 doc_h = target_doc.size().height()
-                dy = 0.0
-                if text_body.anchor == "ctr":
-                    dy = max(0.0, (avail_h - doc_h) / 2.0)
-                elif text_body.anchor == "b":
-                    dy = max(0.0, avail_h - doc_h)
+                dy = anchor_offset(text_body.anchor, avail_h, doc_h)
 
                 painter.translate(text_rect.x() + dx + x_shift, text_rect.y() + dy + dy_off)
                 # drawContents() replaces the clip with this rect; let no-wrap
@@ -1543,7 +1557,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                         painter,
                         target_doc,
                         color_resolver,
-                        max(avail_h, 0.0) if text_body.wrap else math.inf,
+                        avail_h - min(dy, 0.0) if text_body.wrap else math.inf,
                     )
                     painter.restore()
                 target_doc.drawContents(
@@ -1560,14 +1574,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             # about each line's own box, at the corner or edge its algn names.
             sx, sy = abs(float(fx.sx)), float(fx.sy)
             doc_h = target_doc.size().height()
-            off_y = 0.0
-            if text_body.anchor == "ctr":
-                off_y = max(0.0, (avail_h - doc_h) / 2.0)
-            elif text_body.anchor == "b":
-                off_y = max(0.0, avail_h - doc_h)
+            off_y = anchor_offset(text_body.anchor, avail_h, doc_h)
             painter.save()
             if text_body.wrap:
-                painter.setClipRect(overflow_clip(text_rect))
+                over = min(off_y, 0.0)  # the shadow of centred text that overflows shows too
+                painter.setClipRect(overflow_clip(text_rect).adjusted(0.0, over, 0.0, -over))
             painter.translate(text_rect.x() + x_shift, text_rect.y() + off_y)
             block = target_doc.begin()
             while block.isValid():
@@ -1708,7 +1719,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             first_run_sz = (
                 para.runs[0].size
                 if (para.runs and para.runs[0].size is not None)
-                else (BODY_SIZES[level] if para.runs else fallback_sz)
+                else (BODY_SIZES[level] if para.runs else empty_paragraph_size(para, fallback_sz))
             ) * font_scale
             ln_spc = para.props.get("lnSpc")
             if ln_spc and isinstance(ln_spc, dict):
@@ -1763,7 +1774,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 family = run.font or "Tahoma"
                 _set_run_families(char_fmt, family)
 
-                logical_sz = run.size if run.size is not None else fallback_sz
+                logical_sz = (
+                    run.size if run.size is not None else empty_paragraph_size(para, fallback_sz)
+                )
                 sz = logical_sz * font_scale
                 char_fmt.setFontPointSize(pt_to_scene_pt(sz))
                 char_fmt.setProperty(PROP_LOGICAL_FONT_SIZE, round(float(logical_sz), 2))

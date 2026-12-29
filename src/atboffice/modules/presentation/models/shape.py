@@ -15,6 +15,12 @@ from atboffice.modules.presentation.models.media_item import MediaItem
 from atboffice.modules.presentation.models.text import TextBody
 
 
+def glow_radius(glow: dict[str, Any]) -> float:
+    """The radius of a shape's glow in points; 4 for a glow that does not name one."""
+    radius = glow.get("rad")
+    return 4.0 if radius is None else max(0.0, float(radius))
+
+
 @dataclass
 class Fill:
     """Shape fill style."""

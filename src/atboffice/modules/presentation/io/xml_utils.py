@@ -17,7 +17,7 @@ from atboffice.modules.presentation.models.designs import (
     resolve_color,
     split_color_token,
 )
-from atboffice.modules.presentation.models.shape import Fill, Line, Shadow
+from atboffice.modules.presentation.models.shape import Fill, Line, Shadow, glow_radius
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import resolve_part_uri
 
@@ -434,11 +434,12 @@ def shadow_to_xml(
     """
     parts: dict[str, str] = {}
     if isinstance(glow, dict):
-        rad_emu = pt_to_emu(float(glow.get("rad", 4.0) or 4.0), default=50800)
+        rad_emu = pt_to_emu(glow_radius(glow), default=50800)
         g_clr = color_to_xml(
             str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)), design
         )
-        parts["glow"] = f'<a:glow rad="{rad_emu}">{g_clr}</a:glow>'
+        rad_attr = f' rad="{rad_emu}"' if rad_emu else ""  # 0 is what leaving it out means
+        parts["glow"] = f"<a:glow{rad_attr}>{g_clr}</a:glow>"
     if shadow:
         kept_attrs = kept_shadow_attrs(shadow)
         dist_emu = pt_to_emu(shadow.dist, default=12700)
