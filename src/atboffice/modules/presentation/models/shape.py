@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.drawing.effect_list import effects_from_dict
+from atboffice.drawing.picture_effects import clean_effects, has_effects
 from atboffice.drawing.picture_tile import clean_tile
 from atboffice.modules.presentation.models.media_item import MediaItem
 from atboffice.modules.presentation.models.text import TextBody
@@ -40,6 +41,10 @@ class Fill:
     tile: bool = False
     # Attributes of a loaded a:tile (offset, scale, flip, alignment); None for a new fill.
     tile_attrs: dict[str, str] | None = None
+    # The children of a loaded a:blip (recolouring, extensions) but its opacity, as markup.
+    blip_effects: str = ""
+    # Cropped edges (l, t, r, b) of a loaded a:srcRect as fractions; None for a new fill.
+    src_rect: tuple[float, float, float, float] | None = None
     image_bytes: bytes | None = field(default=None, repr=False, compare=False)
     # False (rotWithShape="0"): a gradient keeps its direction when the shape is flipped.
     rot_with_shape: bool = True
@@ -72,6 +77,11 @@ class Fill:
     ) -> Fill:
         return cls(type="img", image_path=image_path, tile=tile, image_bytes=image_bytes)
 
+    @property
+    def alters_picture(self) -> bool:
+        """True when the picture is shown recoloured or cropped."""
+        return has_effects(self.blip_effects) or any(self.src_rect or ())
+
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"t": self.type}
         if self.type == "solid":
@@ -98,6 +108,10 @@ class Fill:
             d["tile"] = self.tile
             if self.tile_attrs is not None:
                 d["tile_attrs"] = dict(self.tile_attrs)
+            if self.blip_effects:
+                d["blip_effects"] = self.blip_effects
+            if self.src_rect is not None:
+                d["src_rect"] = list(self.src_rect)
             if self.alpha != 1.0:
                 d["a"] = self.alpha
             if self.fill_to_rect is not None:
@@ -137,6 +151,12 @@ class Fill:
                 tile_attrs=(
                     clean_tile(data["tile_attrs"])
                     if isinstance(data.get("tile_attrs"), dict)
+                    else None
+                ),
+                blip_effects=clean_effects(data.get("blip_effects")),
+                src_rect=(
+                    tuple(float(v) for v in data["src_rect"])  # type: ignore[arg-type]
+                    if data.get("src_rect")
                     else None
                 ),
                 alpha=float(data.get("a", 1.0)),

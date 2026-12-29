@@ -28,6 +28,7 @@ from atboffice.modules.presentation.views.geometry_helper import (
 from atboffice.vfs.metafile import is_emf, is_wmf, render_metafile_to_image
 
 if TYPE_CHECKING:
+    from atboffice.drawing.picture_effects import PictureEffects
     from atboffice.modules.presentation.models.presentation import Presentation
     from atboffice.modules.presentation.models.shape import Shape
 
@@ -161,7 +162,9 @@ _TRANSPARENT_CACHE: dict[tuple[int, str], QPixmap] = {}
 _ADJUSTED_CACHE: dict[tuple[int, float, float, str, float], QImage] = {}
 
 
-def apply_picture_adjustments(picture: QImage | QPixmap, shape: Shape) -> QImage | QPixmap:
+def apply_picture_adjustments(
+    picture: QImage | QPixmap, shape: Shape | PictureEffects
+) -> QImage | QPixmap:
     """Apply brightness, contrast, and color_mode (gray/bw/washout) with caching."""
     bright = float(getattr(shape, "brightness", 0.0) or 0.0)
     contrast = float(getattr(shape, "contrast", 0.0) or 0.0)

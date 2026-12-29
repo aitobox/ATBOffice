@@ -21,13 +21,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from atboffice.modules.presentation.io.source_frames import SourceFrame
 from atboffice.vfs import etree as ET
+from atboffice.vfs.opc import SourcePackage
 
 logger = logging.getLogger(__name__)
 
 NS_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 REL_IMAGE_SUFFIX = "/image"
+#: Charts of Office 2016, such as a waterfall; only the Fallback picture of one is shown.
+REL_CHART_EX = "http://schemas.microsoft.com/office/2014/relationships/chartEx"
+#: Resolver keys of the parts a block owns: this, the relationship id, ":" and the shape id.
+PART_KEY = "alt_part:"
 
 # Namespace prefixes whose ``mc:Choice`` content the reader can interpret.
 # a14 = DrawingML 2010 (inline OMML math via a14:m, plus ignorable drawing extensions).
@@ -118,6 +124,8 @@ class AltContentSource:
     rels: dict[str, str] = field(default_factory=dict)  # rId -> media part path
     namespaces: dict[str, str] = field(default_factory=dict)  # Requires prefix -> uri
     fingerprint: str = ""
+    # The parts of its own the block refers to (ChartEx), by relationship id.
+    parts: SourceFrame | None = None
 
 
 def capture(
@@ -126,13 +134,16 @@ def capture(
     rel_map: dict[str, Any],
     part_namespaces: dict[str, str],
     read_media: Callable[[str], bytes | None],
+    package: SourcePackage | None = None,
 ) -> AltContentSource | None:
     """Snapshot an AlternateContent element for verbatim write-back.
 
+    ``package`` is the file the slide is read from; without it only pictures are carried over.
     Returns None when the block references a relationship that cannot be carried over
     safely (external targets, hyperlinks, OLE objects, missing parts).
     """
     rels: dict[str, str] = {}
+    parts: dict[str, tuple[str, str]] = {}
     for el in ac.iter():
         for key, val in el.attrib.items():
             if not key.startswith(f"{{{NS_R}}}") or not val:
@@ -140,11 +151,15 @@ def capture(
             rel = rel_map.get(val)
             if rel is None or getattr(rel, "is_external", False):
                 return None
-            if not str(getattr(rel, "type", "")).endswith(REL_IMAGE_SUFFIX):
-                return None
+            rel_type = str(getattr(rel, "type", ""))
             target = posixpath.normpath(
                 posixpath.join(posixpath.dirname(slide_path), rel.target)
             ).lstrip("/")
+            if rel_type == REL_CHART_EX and package is not None and package.has_part(target):
+                parts[val] = (rel_type, target)
+                continue
+            if not rel_type.endswith(REL_IMAGE_SUFFIX):
+                return None
             if read_media(target) is None:
                 return None
             rels[val] = target
@@ -162,6 +177,7 @@ def capture(
         xml=ET.tostring(ac, encoding="unicode"),
         rels=rels,
         namespaces=namespaces,
+        parts=SourceFrame(package, slide_path, parts) if parts and package is not None else None,
     )
 
 
@@ -177,7 +193,7 @@ def render_preserved(
     src: AltContentSource | None = getattr(shape, "alt_content", None)
     if src is None or not src.fingerprint or shape_fingerprint(shape) != src.fingerprint:
         return None
-    if src.rels and media_resolver is None:
+    if (src.rels or src.parts) and media_resolver is None:
         return None
 
     try:
@@ -188,6 +204,11 @@ def render_preserved(
     new_rids: dict[str, str] = {}
     for old_rid, media_key in src.rels.items():
         new_rid = media_resolver(media_key) if media_resolver else ""
+        if not new_rid:
+            return None
+        new_rids[old_rid] = new_rid
+    for old_rid in src.parts.parts if src.parts is not None else ():
+        new_rid = media_resolver(f"{PART_KEY}{old_rid}:{shape.id}") if media_resolver else ""
         if not new_rid:
             return None
         new_rids[old_rid] = new_rid

@@ -141,7 +141,7 @@ def test_another_bullet_does_not_take_the_old_font() -> None:
         for row in pres.slides[0].shapes[0].tbl["rows"]
         for cell in row["cells"]
         for p in cell["tx"].paragraphs
-        if p.props.get("bu")
+        if p.props.get("bu", {}).get("t") == "char"
     )
     para.props["bu"]["ch"] = "•"
     p_pr = part(save(pres)).find(".//a:pPr[a:buChar]", NS)

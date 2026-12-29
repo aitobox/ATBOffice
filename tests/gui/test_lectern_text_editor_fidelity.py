@@ -323,7 +323,7 @@ def test_multiparagraph_formatting_uses_merge_and_context_menu_i18n(qtbot) -> No
     assert sh.text.paragraphs[0].level == 0
     assert sh.text.paragraphs[1].level == 2
     assert sh.text.paragraphs[0].props["bu"]["t"] == "char"
-    assert "bu" not in sh.text.paragraphs[1].props
+    assert sh.text.paragraphs[1].props["bu"] == {"t": "none"}
     assert sh.text.paragraphs[0].props["algn"] == "ctr"
     assert sh.text.paragraphs[1].props["algn"] == "ctr"
 

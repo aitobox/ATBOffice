@@ -24,6 +24,8 @@ _UNITS_PER_DEGREE = 60000.0
 _FULL_TURN = 360 * 60000
 # Glyphs are outlined at this pixel size and scaled, so sizes need not be whole pixels.
 ARC_OUTLINE_PX = 100
+# How far above its line the letters of a circle of several lines are spaced, in font sizes.
+_SPACED_AT = 0.25
 
 DEFAULT_ARC_ADJ: dict[str, float] = {
     "textArchUp": 10800000.0,
@@ -112,8 +114,12 @@ def _line_on_curve(
     metrics: QFontMetricsF,
     font_size: float,
     align: str,
+    length: float | None = None,
 ) -> QPainterPath:
-    """``line`` standing on ``points``, made smaller when they are too short for it."""
+    """``line`` standing on ``points``, made smaller when they are too short for it.
+
+    ``length`` is what the points measure where the letters are spaced, if not at their feet.
+    """
     result = QPainterPath()
     if not line:
         return result
@@ -124,8 +130,9 @@ def _line_on_curve(
     natural = metrics.horizontalAdvance(line)
     if total <= 0.0 or natural <= 0.0:
         return result
-    scale = min(font_size / ARC_OUTLINE_PX, total / natural)
-    slack = total - natural * scale
+    length = length or total
+    scale = min(font_size / ARC_OUTLINE_PX, length / natural)
+    slack = length - natural * scale
     offset = {"ctr": slack / 2.0, "r": slack}.get(align, 0.0)
 
     for index, char in enumerate(line):
@@ -134,7 +141,7 @@ def _line_on_curve(
         # Advances are taken from the whole line, so kerning is kept.
         left = metrics.horizontalAdvance(line[:index])
         width = metrics.horizontalAdvance(line[: index + 1]) - left
-        along = offset + (left + width / 2.0) * scale
+        along = (offset + (left + width / 2.0) * scale) * total / length
         seg = min(max(bisect_right(lengths, along) - 1, 0), len(points) - 2)
         (x0, y0), (x1, y1) = points[seg], points[seg + 1]
         part = (along - lengths[seg]) / ((lengths[seg + 1] - lengths[seg]) or 1.0)
@@ -146,6 +153,37 @@ def _line_on_curve(
         place.scale(scale, scale)
         result.addPath(place.map(glyph))
     return result
+
+
+def _circle_lines(
+    lines: Sequence[str],
+    outline_font: QFont,
+    metrics: QFontMetricsF,
+    font_size: float,
+    rect: QRectF,
+    adj: float | None,
+    align: str,
+) -> list[QPainterPath]:
+    """Several lines round a circle, as PowerPoint sets them (#1252).
+
+    The last line stands on the ellipse of ``rect`` and each one before it a line further out.
+    All are made smaller alike until the longest fits; the lines keep their distance.
+    """
+    step = metrics.lineSpacing() / ARC_OUTLINE_PX * font_size
+
+    def curve(index: int, above: float = 0.0) -> list[tuple[float, float]]:
+        grow = (len(lines) - 1 - index) * step + above
+        box = rect.adjusted(-grow, -grow, grow, grow)
+        return follow_path_curves("textCircle", box, adj)[0]
+
+    # Letters are as far apart as they should be some way up, not at their feet.
+    lengths = [_curve_length(curve(i, _SPACED_AT * font_size)) for i in range(len(lines))]
+    naturals = [metrics.horizontalAdvance(line) / ARC_OUTLINE_PX for line in lines]
+    size = min(font_size, *(have / need for have, need in zip(lengths, naturals) if need > 0))
+    return [
+        _line_on_curve(line, curve(i), outline_font, metrics, size, align, lengths[i])
+        for i, line in enumerate(lines)
+    ]
 
 
 def follow_path_lines(
@@ -161,7 +199,8 @@ def follow_path_lines(
 
     The first line of an arch stands on the ellipse of ``rect`` and the others below it, on
     ellipses round the same centre: outside a text that runs along the bottom, inside one that
-    runs over the top. A circle and a button hold their lines as :func:`follow_path_text` says.
+    runs over the top. The lines of a circle stand on ellipses round the same centre too. A
+    button holds its lines as :func:`follow_path_text` says.
     With ``font_size`` None the text is as large as its longest line allows (``fromWordArt``).
     """
     lines = [line.strip() for line in lines if line.strip()]
@@ -174,7 +213,12 @@ def follow_path_lines(
     outline_font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     metrics = QFontMetricsF(outline_font)
     line_height = metrics.lineSpacing() / ARC_OUTLINE_PX
-    arch = warp in ("textArchUp", "textArchDown")
+    if warp == "textCircle" and len(lines) > 1 and font_size is not None:
+        if font_size <= 0:
+            return []
+        return _circle_lines(lines, outline_font, metrics, font_size, rect, adj, align)
+    # Lines as large as the box allows are stacked inside a circle, as inside an arch.
+    arch = warp in ("textArchUp", "textArchDown") or (warp == "textCircle" and len(lines) > 1)
     if not arch:
         lines = _lines_per_curve(lines, len(follow_path_curves(warp, rect, adj)))
     outwards = 1.0 if warp == "textArchDown" else -1.0

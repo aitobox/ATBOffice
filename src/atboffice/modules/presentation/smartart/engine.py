@@ -146,6 +146,8 @@ def mirror_shapes(shapes: list[dict[str, Any]], box: dict[str, float]) -> None:
         if s.get("path"):  # its points are places on the slide, like the box
             s["path"] = [[2.0 * left + width - px, py] for px, py in s["path"]]
             s["x"] = min(px for px, _py in s["path"])
+        elif s.get("poly"):  # so are the corners of a polygon
+            s["poly"] = [[2.0 * left + width - px, py] for px, py in s["poly"]]
         else:
             s["flipH"] = not s.get("flipH", False)
         if s.get("rot"):
@@ -224,6 +226,13 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
                 dash=line_dict.get("dash", "solid"),
             )
         )
+
+        # Colours the file gives this node itself, not by its colour scheme.
+        look = (sa.get("looks") or {}).get(s.get("lookId")) or {}
+        if look.get("fill"):
+            fill_obj.color = look["fill"]
+        if look.get("line") and line_obj.type != "none":
+            line_obj.color = look["line"]
 
         geom = s.get("geom", "rect")
         corner = s["adj"][0] if geom == "roundRect" and s.get("adj") else None

@@ -16,6 +16,7 @@ from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
 from atboffice.drawing.effect_list import read_effects
+from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
 from atboffice.drawing.scene3d import is_wireframe
 from atboffice.modules.presentation.io import alternate_content as mce
@@ -141,7 +142,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "cycle1": "cycle",
     "cycle2": "cycle",
     "cycle3": "cycle",
-    "cycle4": "cycle",
+    "cycle4": "cycleMatrix",
     "cycle5": "cycle",
     "cycle6": "cycle",
     "cycle8": "cycle",
@@ -592,8 +593,10 @@ class PptxShapeParserMixin:
             and fill is not None
             and fill.type == "img"
             and fill.image_bytes
-            # A picture object is neither tiled nor see-through; those stay picture fills.
+            # A picture object is neither tiled nor see-through; those stay picture fills,
+            # and so do recoloured and cropped ones, which it cannot describe in full.
             and not fill.tile
+            and not fill.alters_picture
             and fill.alpha >= 1.0
             and (text_body is None or text_body.is_empty())
             and geom == "rect"
@@ -697,39 +700,7 @@ class PptxShapeParserMixin:
         blip_fill = _get_child(elem, "blipFill")
         blip = _get_child(blip_fill, "blip") if blip_fill is not None else None
         crop = self._parse_src_rect(blip_fill)
-        clr_change = None
-        clr_from = _get_child(_get_child(blip, "clrChange"), "clrFrom")
-        srgb = _get_child(clr_from, "srgbClr") if clr_from is not None else None
-        if srgb is not None and _get_attr(srgb, "val"):
-            clr_change = "#" + str(_get_attr(srgb, "val")).upper()
-
-        pic_brightness = 0.0
-        pic_contrast = 0.0
-        pic_color_mode = "auto"
-        pic_bilevel_thresh = 0.5
-        if blip is not None:
-            if _get_child(blip, "grayscl") is not None:
-                pic_color_mode = "gray"
-            elif _get_child(blip, "biLevel") is not None:
-                pic_color_mode = "bw"
-                thresh = safe_float(_get_attr(_get_child(blip, "biLevel"), "thresh"), 50000.0)
-                pic_bilevel_thresh = max(0.0, min(1.0, thresh / 100000.0))
-            lum_el = _get_child(blip, "lum")
-            if lum_el is not None:
-                b_raw = _get_attr(lum_el, "bright")
-                c_raw = _get_attr(lum_el, "contrast")
-                if b_raw is not None:
-                    pic_brightness = max(-1.0, min(1.0, safe_float(b_raw, 0.0) / 100000.0))
-                if c_raw is not None:
-                    pic_contrast = max(-1.0, min(1.0, safe_float(c_raw, 0.0) / 100000.0))
-                if (
-                    pic_color_mode == "auto"
-                    and abs(pic_brightness - 0.7) < 0.05
-                    and abs(pic_contrast + 0.7) < 0.05
-                ):
-                    pic_color_mode = "washout"
-                    pic_brightness = 0.0
-                    pic_contrast = 0.0
+        recolored = picture_effects(blip)
         embed_id = ""
         if blip is not None:
             for k, v in blip.attrib.items():
@@ -885,11 +856,11 @@ class PptxShapeParserMixin:
             media=media_key,
             media_item=media_item,
             crop=crop,
-            clr_change=clr_change,
-            brightness=pic_brightness,
-            contrast=pic_contrast,
-            color_mode=pic_color_mode,
-            bilevel_thresh=pic_bilevel_thresh,
+            clr_change=recolored.clr_change,
+            brightness=recolored.brightness,
+            contrast=recolored.contrast,
+            color_mode=recolored.color_mode,
+            bilevel_thresh=recolored.bilevel_thresh,
             wordart=wordart_spec,
             placeholder=placeholder,
         )
@@ -1244,6 +1215,8 @@ class PptxShapeParserMixin:
                 "layout": diag_layout,
                 "items": sa_items,
             }
+            if diag_layout == "cycleMatrix" and dm_xml_root is not None:
+                sa_obj["looks"] = self._diagram_node_colors(dm_xml_root)
             if dsp_kids:
                 sa_obj["from_drawing"] = True
             if diag_rtl:
@@ -1328,6 +1301,24 @@ class PptxShapeParserMixin:
             rot=rot,
             tbl=tbl_dict,
         )
+
+    def _diagram_node_colors(self, data_model: ET.Element) -> dict[str, dict[str, str]]:
+        """The fill and line colours nodes of a diagram have of their own, by node id."""
+        looks: dict[str, dict[str, str]] = {}
+        for point in data_model.iter():
+            if _local_tag(point.tag) != "pt" or point.get("type", "node") != "node":
+                continue
+            props = _get_child(point, "spPr")
+            look: dict[str, str] = {}
+            for name, holder in (("fill", props), ("line", _get_child(props, "ln"))):
+                solid = _get_child(holder, "solidFill")
+                if solid is not None:
+                    color, _alpha = self._extract_color_detail(solid, keep_scheme=True)
+                    if color:
+                        look[name] = color
+            if look:
+                looks[point.get("modelId", "")] = look
+        return looks
 
     def _object_face(self, spid: str, name: str, w: float, h: float, slide_path: str) -> Shape:
         """The picture of an object without a ``<p:pic>``: its VML shape's, or a stand-in."""
@@ -1975,6 +1966,8 @@ class PptxShapeParserMixin:
         tile = _get_child(blip_fill, "tile")
         fill = Fill.image_fill(media_path, tile=tile is not None, image_bytes=data)
         fill.alpha = _blip_opacity(blip)
+        fill.blip_effects = kept_effects(blip)
+        fill.src_rect = _source_rect(blip_fill)
         if tile is not None:
             fill.tile_attrs = clean_tile({k: _get_attr(tile, k) for k in DEFAULT_TILE})
         else:
@@ -2465,6 +2458,17 @@ def _blip_opacity(blip: ET.Element | None) -> float:
         return 1.0
     amount = percentage(_get_attr(mod, "amt", "100000"), 100000.0) / 100000.0
     return max(0.0, min(1.0, amount))
+
+
+def _source_rect(blip_fill: ET.Element) -> tuple[float, float, float, float] | None:
+    """``a:srcRect`` (l, t, r, b) as fractions, zeros too; None when there is no such element."""
+    rect = _get_child(blip_fill, "srcRect")
+    if rect is None:
+        return None
+    left, top, right, bottom = (
+        percentage(_get_attr(rect, side, "0"), 0.0) / 100000.0 for side in "ltrb"
+    )
+    return left, top, right, bottom
 
 
 def _stretch_fill_rect(
