@@ -767,6 +767,7 @@ class PptxReader(
                                     rel_map,
                                     part_namespaces,
                                     self._read_media_part,
+                                    self.package,
                                 )
                             slide.shapes.append(shape)
                     except Exception as exc:

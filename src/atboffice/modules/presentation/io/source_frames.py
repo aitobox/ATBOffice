@@ -143,9 +143,20 @@ class SourceFrameWriter:
         frame: SourceFrame | None = getattr(shape, "source_frame", None)
         if frame is None or not frame.unedited(shape):
             return None
+        return self.link_parts(frame, slide_part, slide_rels, resized=frame.resized(shape))
+
+    def link_parts(
+        self,
+        frame: SourceFrame,
+        slide_part: str,
+        slide_rels: RelationshipBuilder,
+        *,
+        resized: bool = False,
+    ) -> dict[str, str]:
+        """Relationship ids by role to the parts of ``frame``, or to copies of them."""
         # The drawing is a picture of the diagram at its old size. PowerPoint lays the
         # diagram out itself when there is none.
-        stale = DRAWING in frame.parts and frame.resized(shape)
+        stale = DRAWING in frame.parts and resized
         if not stale and self._in_place(frame, slide_part):
             self._claimed.update(part for _type, part in frame.parts.values())
             return {

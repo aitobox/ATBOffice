@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.presentation.io.alternate_content import PART_KEY
 from atboffice.modules.presentation.io.data_uri import decode_data_uri, image_content_type
 from atboffice.modules.presentation.io.deck_lists_xml import write_deck_lists
 from atboffice.modules.presentation.io.layout_parts import (
@@ -750,6 +751,18 @@ class PptxWriter:
                     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",
                     f"../charts/chart{c_idx}.xml",
                 )
+
+            if media_key.startswith(PART_KEY):
+                old_rid, shape_id = media_key[len(PART_KEY) :].split(":", 1)
+                if media_key not in media_cache:
+                    owner = next((sh for sh in slide.shapes if sh.id == shape_id), None)
+                    source = owner.alt_content if owner is not None else None
+                    if source is None or source.parts is None:
+                        return ""
+                    kept = self._source_frames.link_parts(source.parts, slide_part, slide_rels)
+                    for rid in kept:
+                        media_cache[f"{PART_KEY}{rid}:{shape_id}"] = kept
+                return media_cache[media_key].get(old_rid, "")
 
             if media_key.startswith(OLE_KEY):
                 shape = next(
