@@ -89,7 +89,7 @@ from atboffice.modules.presentation.views.picture_painter import (
     picture_bytes,
 )
 from atboffice.modules.presentation.views.table_shadow import table_silhouette
-from atboffice.modules.presentation.views.text_warp import has_drawable_warp
+from atboffice.modules.presentation.views.text_warp import has_drawable_warp, warp_overhang
 
 
 def is_text_editable_shape(model: Any) -> bool:
@@ -570,6 +570,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             reach = shadow.dist + 2.0 * shadow.blur
             rect.adjust(-reach, -reach, reach, reach)
         text = self.model.text
+        overhang = warp_overhang(text)
+        rect.adjust(-overhang, -overhang, overhang, overhang)
         if text is not None and text.scene3d and has_drawable_warp(text):
             solid = extruded_plane_bounds(self.model.w, self.model.h, text.scene3d)
             rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))

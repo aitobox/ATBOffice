@@ -41,6 +41,16 @@ def has_drawable_warp(text_body: Any) -> bool:
     return getattr(text_body, "warp", None) in WARPED_PRESETS
 
 
+def warp_overhang(text_body: Any) -> float:
+    """How far the lines round a circle may reach out of the shape, in points (#1252)."""
+    if text_body is None or getattr(text_body, "warp", None) != "textCircle":
+        return 0.0
+    lines = sum(1 for p in text_body.paragraphs if p.plain_text.strip())
+    if lines < 2:
+        return 0.0
+    return lines * 1.5 * max(r.size or DEFAULT_SIZE for p in text_body.paragraphs for r in p.runs)
+
+
 def paint_warped_text(
     painter: QPainter,
     text_body: Any,
@@ -132,4 +142,4 @@ def paint_warped_text(
     return True
 
 
-__all__ = ["WARPED_PRESETS", "has_drawable_warp", "paint_warped_text"]
+__all__ = ["WARPED_PRESETS", "has_drawable_warp", "paint_warped_text", "warp_overhang"]
