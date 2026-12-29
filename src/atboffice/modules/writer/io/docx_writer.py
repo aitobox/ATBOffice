@@ -3033,6 +3033,8 @@ class DocxWriter:
         join = getattr(line, "join", "miter")
         if join in ("round", "bevel"):
             ET.SubElement(ln, _a(join))
+        elif getattr(line, "miter_limit", None) is not None:
+            ET.SubElement(ln, _a("miter")).set("lim", str(round(line.miter_limit * 100000)))
         for tag, end in (
             ("headEnd", getattr(line, "head", None)),
             ("tailEnd", getattr(line, "tail", None)),

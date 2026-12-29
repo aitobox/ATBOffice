@@ -21,6 +21,7 @@ from PySide6.QtGui import (
     QColor,
     QPainter,
     QPainterPath,
+    QPainterPathStroker,
     QPen,
 )
 
@@ -33,7 +34,7 @@ from atboffice.drawing.dml_painter import (
     paint_dml_fill,
     stroke_dml_path,
 )
-from atboffice.drawing.effect_painter import shadow_brush
+from atboffice.drawing.effect_painter import paint_glow, shadow_brush
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.common.wordart_textpath import fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.geometry_helper import (
@@ -105,6 +106,7 @@ def outline_pen(line: Any, scale: float) -> QPen:
         custom_dash=getattr(line, "custom_dash", None),
         cap=getattr(line, "cap", "flat"),
         join=getattr(line, "join", "miter"),
+        miter_limit=getattr(line, "miter_limit", None),
     )
 
 
@@ -301,15 +303,14 @@ def _paint_shadow(
     if isinstance(glow, dict):
         g_rad = float(glow.get("rad", 4.0)) * scale
         g_col = _color(str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
-        paint_blurred_path_effect(
-            painter,
-            path,
-            g_col,
-            g_rad,
-            is_open=is_open,
-            pen_width_px=pen_w,
-            expand_px=max(1.0, g_rad * 0.5),
-        )
+        if pen is not None and pen.style() != Qt.PenStyle.NoPen and not is_open:
+            # The glow begins where the outline ends.
+            stroker = QPainterPathStroker()
+            stroker.setWidth(pen.widthF())
+            stroker.setJoinStyle(pen.joinStyle())
+            stroker.setMiterLimit(pen.miterLimit())
+            path = path.united(stroker.createStroke(path))
+        paint_glow(painter, path, g_col, g_rad, is_open=is_open, line_width=pen_w)
 
 
 def _paint_arrow_heads(painter: QPainter, shape: ShapeItem, path: QPainterPath, pen: QPen) -> None:

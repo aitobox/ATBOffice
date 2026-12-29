@@ -309,11 +309,10 @@ def build_basic_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
         # blockArc
         thick = ss * max(2000.0, min(48000.0, _adj(adj, "adj3", 25000.0))) / 100000.0
         irx, iry = max(1.0, w / 2.0 - thick), max(1.0, h / 2.0 - thick)
-        st_rad = math.radians(st)
-        end_rad = math.radians(st + sw)
-        path.moveTo(w / 2.0 + (w / 2.0) * math.cos(st_rad), h / 2.0 + (h / 2.0) * math.sin(st_rad))
+        # Qt's own end points: next to computed ones it adds tiny lines, which point anywhere
+        # and make a spike of the outline's corner (#1243).
+        path.arcMoveTo(0.0, 0.0, w, h, -st)
         path.arcTo(0.0, 0.0, w, h, -st, -sw)
-        path.lineTo(w / 2.0 + irx * math.cos(end_rad), h / 2.0 + iry * math.sin(end_rad))
         path.arcTo(w / 2.0 - irx, h / 2.0 - iry, 2 * irx, 2 * iry, -(st + sw), sw)
         path.closeSubpath()
         return path

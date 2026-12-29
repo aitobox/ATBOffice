@@ -10,7 +10,7 @@ Word pictures attached to the issues.
 |---|---|---|---|
 | 1 | #1241 | theme colours and series borders of bar charts | done |
 | 2 | #1242 | no shadow through translucent fills | done |
-| 3 | #1243 | miter limit and glow of shapes | open |
+| 3 | #1243 | miter limit and glow of shapes | done |
 | 4 | #1244 | vertical text boxes that grow to fit | open |
 | 5 | #1245 | theme fonts of SmartArt text | open |
 | 6 | #1246 | width of math delimiters drawn as text | open |
@@ -23,3 +23,5 @@ Notes:
 - #1242: the shadow is not cut out from under a see-through fill but is as weak as the fill, inside
   and outside the shape. That gives the colours of the Word picture (`#E7E7BE` in the middle of the
   star); without any shadow it would be `#FFFFD6`.
+- #1243: the spike came from segments 0.0003 pt long in the path of `blockArc`, not from the miter
+  limit, which is honoured all the same. The glow starts at the outer edge of the outline.

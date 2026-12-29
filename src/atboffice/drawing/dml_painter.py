@@ -167,11 +167,18 @@ def build_dml_pen(
     custom_dash: list[float] | None = None,
     cap: str = "flat",
     join: str = "miter",
+    miter_limit: float | None = None,
 ) -> QPen:
-    """Build a ``QPen`` honoring preset/custom dashes, cap, and join styles."""
+    """Build a ``QPen`` honoring preset/custom dashes, cap, and join styles.
+
+    ``miter_limit`` is that of DrawingML; without one Qt's own stays.
+    """
     pen = QPen(color, max(0.5, float(width_px)), Qt.PenStyle.SolidLine)
     pen.setCapStyle(CAP_STYLES.get(cap or "flat", Qt.PenCapStyle.FlatCap))
     pen.setJoinStyle(JOIN_STYLES.get(join or "miter", Qt.PenJoinStyle.MiterJoin))
+    if miter_limit is not None:
+        # Qt measures a corner from the edge of the line, about half of its whole length.
+        pen.setMiterLimit(miter_limit / 2.0)
     if custom_dash:
         pat = [
             float(x)
@@ -223,6 +230,7 @@ def stroke_dml_path(
         stroker.setWidth(stroke_w)
         stroker.setCapStyle(pen.capStyle())
         stroker.setJoinStyle(pen.joinStyle())
+        stroker.setMiterLimit(pen.miterLimit())
         if dashed and pen.dashPattern():  # counted in widths of the line
             stroker.setDashPattern([length * w / stroke_w for length in pen.dashPattern()])
         return stroker.createStroke(path)
@@ -371,7 +379,7 @@ def paint_blurred_path_effect(
 ) -> None:
     """Paint a blurred outer shadow or glow halo for ``path``.
 
-    ``brush`` fills a closed path in place of ``color``.
+    ``brush`` fills a closed path that is not expanded in place of ``color``.
     """
     fill = brush if brush is not None else QBrush(color)
     shifted = path.translated(offset_x, offset_y)
@@ -408,16 +416,20 @@ def paint_blurred_path_effect(
     ip = QPainter(img)
     ip.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     ip.translate(pad - br.left(), pad - br.top())
+    opacity = 1.0
     if expand_px > 0.1:
+        # The rim lies half over the inside, so both are painted solid and made see-through
+        # together (#1243).
+        opacity, solid = color.alphaF(), QColor(color.rgb())
         pen_glow = QPen(
-            color,
+            solid,
             max(1.0, expand_px * 2.0),
             Qt.PenStyle.SolidLine,
             Qt.PenCapStyle.RoundCap,
             Qt.PenJoinStyle.RoundJoin,
         )
         ip.setPen(pen_glow)
-        ip.setBrush(Qt.BrushStyle.NoBrush if is_open else fill)
+        ip.setBrush(Qt.BrushStyle.NoBrush if is_open else QBrush(solid))
         ip.drawPath(shifted)
     elif is_open:
         ip.setPen(QPen(color, max(1.0, pen_width_px)))
@@ -430,4 +442,7 @@ def paint_blurred_path_effect(
     ip.end()
 
     blurred = blur_qimage(img, blur_px)
+    painter.save()
+    painter.setOpacity(painter.opacity() * opacity)
     painter.drawImage(QPointF(br.left() - pad, br.top() - pad), blurred)
+    painter.restore()
