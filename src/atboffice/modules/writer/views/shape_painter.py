@@ -53,13 +53,13 @@ from atboffice.modules.writer.layout.shape_text import (
 from atboffice.modules.writer.layout.shape_text import (
     invalidate_shape_text as invalidate_shape_text,
 )
+from atboffice.modules.writer.layout.shape_text import is_vertical, text_clip
 from atboffice.modules.writer.layout.shape_text import (
     layout_shape_text as layout_shape_text,
 )
 from atboffice.modules.writer.layout.shape_text import (
     shape_view as shape_view,
 )
-from atboffice.modules.writer.layout.shape_text import text_clip
 from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
 from atboffice.modules.writer.models.drawing import ChartItem, ShapeItem
 from atboffice.modules.writer.views.text_warp import paint_warped_text
@@ -176,7 +176,7 @@ def paint_shape(
             if fits_text(shape)
             else QRectF(*(v * scale for v in text_clip(shape, text_blocks)))
         )
-        if text_dir in ("vert", "eaVert", "vert270"):
+        if is_vertical(shape):
             painter.save()
             try:
                 if text_dir == "vert270":

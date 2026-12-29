@@ -365,7 +365,7 @@ class ShapeItem(PictureItem):
     children: list[ShapeChild] = field(default_factory=list)
     text_wrap: str = "square"  # bodyPr/@wrap: "square" wraps at the inset box, "none" never wraps
     autofit: str = "none"  # "none", "shape" (a:spAutoFit) or "norm" (a:normAutofit)
-    text_dir: str = "horz"  # "horz", "vert", "eaVert", "vert270"
+    text_dir: str = "horz"  # "horz", "vert", "eaVert", "vert270", "mongolianVert"
     chain: LinkedTextBoxChain | None = None
 
     def __init__(self, **kwargs: Any) -> None:
