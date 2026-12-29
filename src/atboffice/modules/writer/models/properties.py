@@ -231,8 +231,14 @@ class TabStop:
     """Paragraph tab stop position and alignment."""
 
     pos: float = 0.0
-    align: str = "left"  # "left", "center", "right", "decimal", "bar"
+    # "left", "center", "right", "decimal", "bar"; "clear" takes away the inherited stop here
+    align: str = "left"
     leader: str = "none"  # "none", "dot", "hyphen", "underscore"
+
+    @property
+    def is_clear(self) -> bool:
+        """True for ``w:val="clear"``: no stop of its own, only the end of an inherited one."""
+        return self.align == "clear"
 
 
 @dataclass

@@ -461,7 +461,10 @@ def _merge_p_props_into(
     if over.tabs:
         tab_map = {t.pos: t for t in res.tabs}
         for t in over.tabs:
-            tab_map[t.pos] = t
+            if t.is_clear:
+                tab_map.pop(t.pos, None)
+            else:
+                tab_map[t.pos] = t
         res.tabs = sorted(tab_map.values(), key=lambda x: x.pos)
 
     # Numbering
