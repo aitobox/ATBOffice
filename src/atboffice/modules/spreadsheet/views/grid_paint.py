@@ -338,6 +338,24 @@ class GridPaintMixin:
         font.setPointSizeF(float(size or 10) * self._print_font_factor)
         return font
 
+    def _shows_filter_button(
+        self, cell: Any, r: int, c: int, merge: tuple[int, int, int, int] | None
+    ) -> bool:
+        """Whether an AutoFilter button of the sheet or a table covers the end of a cell's line.
+
+        Wrapped text and cells several rows high keep their full width (#1259): the button
+        is only in their lower corner.
+        """
+        if self._printing or cell.wrap_text or (cell.text_rotation or 0) != 0:
+            return False
+        if merge is not None:
+            if merge[2] > merge[0]:
+                return False
+            c = merge[3]
+        if self.geometry_mapper.col_size(c) <= filter_button_size(self.geometry_mapper.row_size(r)):
+            return False  # too narrow for a button
+        return _has_filter_button(self.model, r, c)
+
     def _fm(self, font: QFont) -> QFontMetricsF:
         device = self._print_device
         return QFontMetricsF(font, device) if device is not None else QFontMetricsF(font)
@@ -1593,8 +1611,10 @@ class GridPaintMixin:
 
         if cell.rich_runs:
             text_w = int(math.ceil(self._measure_rich_runs_width(cell)))
+            filter_button = self._shows_filter_button(cell, r, c, merge)
             can_spill = (
                 merge is None
+                and not filter_button
                 and not cell.wrap_text
                 and not cell.shrink_to_fit
                 and (cell.text_rotation or 0) == 0
@@ -1616,11 +1636,12 @@ class GridPaintMixin:
                 clip_r = self.row_header_width + self.geometry_mapper.col_end(right_c) - psx
             else:
                 clip_l = col_x
-                clip_r = col_x + col_w
+                clip_r = col_x + col_w - (filter_button_size(row_h) if filter_button else 0)
             clip_rect = QRect(clip_l, row_y, max(0, clip_r - clip_l - 1), max(0, row_h - 1))
             shrink = 1.0
-            if self._shrinks(cell, eff_h) and text_w > col_w - 6 > 0:
-                shrink = (col_w - 6) / text_w
+            avail_w = clip_r - clip_l - 6 if filter_button else col_w - 6
+            if self._shrinks(cell, eff_h) and text_w > avail_w > 0:
+                shrink = avail_w / text_w
 
             if eff_h in ("center", "centerContinuous") and can_spill:
                 draw_w = max(col_w, text_w + 8)
@@ -1630,7 +1651,12 @@ class GridPaintMixin:
                 draw_x = col_x + col_w - draw_w
             else:
                 draw_x = col_x
-                draw_w = clip_r - col_x
+                # A header beside a filter button is placed as in the plain text case below.
+                in_whole_cell = filter_button and (
+                    eff_h in ("center", "centerContinuous")
+                    or (eff_h == "right" and text_w > avail_w - indent_px)
+                )
+                draw_w = col_w if in_whole_cell else clip_r - col_x
 
             self._paint_rich_cell(
                 painter,
@@ -1681,7 +1707,8 @@ class GridPaintMixin:
             and not fmt_res.is_error
             and eff_h in ("left", "general", "right", "center", "centerContinuous")
         )
-        header_button = pivot_header_button(self.model, r, c)
+        filter_button = self._shows_filter_button(cell, r, c, merge)
+        header_button = pivot_header_button(self.model, r, c) or filter_button
         if header_button:
             can_spill = False
         shrink = 1.0
@@ -1755,6 +1782,13 @@ class GridPaintMixin:
             text_rect = QRect(rect_l, row_y, rect_w, row_h)
         else:
             span_w = clip_r - col_x
+            if filter_button and (
+                eff_h in ("center", "centerContinuous")
+                or (eff_h == "right" and text_w > span_w - 6 - indent_px)
+            ):
+                # Excel centres a header in its whole cell. A right-aligned one too long for
+                # the room beside the button loses its end, not its start.
+                span_w = col_w
             if eff_h in ("left", "general"):
                 text_rect = QRect(
                     col_x + 3 + indent_px,
@@ -2322,6 +2356,21 @@ def _data_bar_tint(color: QColor) -> QColor:
     """The opaque pale tint in which a gradient data bar of ``color`` ends."""
     return QColor(
         *(round(c + (255 - c) * _DATA_BAR_TINT) for c in (color.red(), color.green(), color.blue()))
+    )
+
+
+def _has_filter_button(model: Any, r: int, c: int) -> bool:
+    """Whether the sheet's AutoFilter or a table has a filter button in (r, c)."""
+    af = getattr(model, "auto_filter", None)
+    if af is not None and getattr(af, "r1", None) == r and af.c1 <= c <= af.c2:
+        return True
+    return any(
+        tbl.r1 == r
+        and tbl.c1 <= c <= tbl.c2
+        and tbl.has_auto_filter
+        and tbl.has_header
+        and c - tbl.c1 not in tbl.hidden_buttons
+        for tbl in getattr(model, "tables", None) or ()
     )
 
 
