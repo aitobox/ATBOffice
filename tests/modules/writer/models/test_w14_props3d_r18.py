@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 
+from atboffice.drawing import scene3d_bevel
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.models.text_effects import NS_W14, text_effects
 from atboffice.modules.writer.views.text_warp import scaled_effects
@@ -119,3 +120,28 @@ def test_all_of_it_survives_saving(qapp: Any, tmp_path: Path) -> None:
         b'w14:numSpacing w14:val="tabular"',
     ):
         assert piece in saved
+
+
+def test_a_bevel_is_drawn_once_wherever_it_is(qapp: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    drawn: list[int] = []
+    real = scene3d_bevel._outlines
+    monkeypatch.setattr(scene3d_bevel, "_layers", type(scene3d_bevel._layers)())
+    monkeypatch.setattr(scene3d_bevel, "_outlines", lambda p: drawn.append(1) or real(p))
+    solid = {"bevel_t": {"w": 3.0, "h": 3.0}}
+
+    def paint(x: float, color: str) -> QImage:
+        image = QImage(120, 60, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        path = QPainterPath()
+        path.addEllipse(x, 10.0, 40.0, 40.0)
+        painter = QPainter(image)
+        assert scene3d_bevel.paint_bevel(painter, path, solid, QColor(color))
+        painter.end()
+        return image
+
+    first = paint(10.0, "#4F81BD")
+    assert paint(10.0, "#4F81BD") == first
+    assert paint(50.0, "#4F81BD").copy(40, 0, 80, 60) == first.copy(0, 0, 80, 60)
+    assert len(drawn) == 1
+    assert paint(10.0, "#FF0000") != first
+    assert len(drawn) == 2

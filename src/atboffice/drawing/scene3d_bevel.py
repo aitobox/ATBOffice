@@ -11,6 +11,7 @@ a "circle" bevel at that distance from the edge, for the way the side faces.
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
@@ -118,6 +119,36 @@ def _corners(points: list[QPointF]) -> tuple[list[tuple[float, float]], list[tup
     return normals, moves
 
 
+#: Finished bevels, the last used at the end: a page is painted again at every blink of the
+#: caret, and drawing the strips of a line of text takes a hundred times as long as its letters.
+_layers: OrderedDict[tuple[Any, ...], QImage] = OrderedDict()
+_MAX_LAYER_BYTES = 64 * 1024 * 1024
+
+
+def _keep_layer(key: tuple[Any, ...], layer: QImage) -> None:
+    _layers[key] = layer
+    while len(_layers) > 1 and sum(i.sizeInBytes() for i in _layers.values()) > _MAX_LAYER_BYTES:
+        _layers.popitem(last=False)
+
+
+def _shape_key(path: QPainterPath, origin: QPointF) -> tuple[Any, ...]:
+    """``path`` relative to ``origin``, to a hundredth, so that it can be anywhere on screen."""
+    x, y = origin.x(), origin.y()
+    elements = (path.elementAt(i) for i in range(path.elementCount()))
+    return (
+        path.fillRule(),
+        *((e.type, round(e.x - x, 2), round(e.y - y, 2)) for e in elements),
+    )
+
+
+def _draw_layer(painter: QPainter, layer: QImage, origin: QPointF, scale: float) -> None:
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    size = QSizeF(layer.width() / scale, layer.height() / scale)
+    painter.drawImage(QRectF(origin, size), layer)
+    painter.restore()
+
+
 def paint_bevel(
     painter: QPainter,
     path: QPainterPath,
@@ -136,8 +167,7 @@ def paint_bevel(
     if not scene3d or not isinstance(bevel, dict) or path.isEmpty():
         return False
     width, height = float(bevel.get("w", 6.0) or 0.0), float(bevel.get("h", 6.0) or 0.0)
-    outlines = _outlines(path)
-    if width <= 0.0 or height <= 0.0 or not outlines:
+    if width <= 0.0 or height <= 0.0:
         return False
     kind = str(bevel.get("prst", "circle"))
     contrast = min(1.2, math.sqrt(height / width)) * _GENTLE.get(kind, 1.0)
@@ -150,6 +180,20 @@ def paint_bevel(
     scale = math.sqrt(abs(painter.deviceTransform().determinant())) or 1.0
     steps = max(6, min(24, math.ceil(width * scale)))
     scale = min(2.0 * scale, _MAX_SIDE / max(bounds.width(), bounds.height()))
+    key = (
+        *(kind, width, height, str(scene3d.get("light_dir", "t")), round(scale, 4), steps),
+        *(fill.rgba() if fill is not None else None, line.rgba() if line is not None else None),
+        line_width,
+        _shape_key(path, bounds.topLeft()),
+    )
+    known = _layers.get(key)
+    if known is not None:
+        _layers.move_to_end(key)
+        _draw_layer(painter, known, bounds.topLeft(), scale)
+        return True
+    outlines = _outlines(path)
+    if not outlines:
+        return False
     layer = QImage(
         max(1, math.ceil(bounds.width() * scale)),
         max(1, math.ceil(bounds.height() * scale)),
@@ -212,11 +256,8 @@ def paint_bevel(
     canvas.drawImage(0, 0, mask)
     canvas.end()
 
-    painter.save()
-    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-    size = QSizeF(layer.width() / scale, layer.height() / scale)
-    painter.drawImage(QRectF(bounds.topLeft(), size), layer)
-    painter.restore()
+    _keep_layer(key, layer)
+    _draw_layer(painter, layer, bounds.topLeft(), scale)
     return True
 
 
