@@ -850,6 +850,8 @@ def num_level_def(doc: Any, num_id: str | int, lvl: int) -> dict[str, Any]:
         for k in ("start", "fmt", "text"):
             if k in ov and ov[k] is not None:
                 merged[k] = ov[k]
+        if ov.get("fmt") is not None:  # the w:format goes with the w:numFmt it is on
+            merged["format"] = ov.get("format")
         return merged
     return base
 
@@ -976,7 +978,7 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
                 is_lgl = bool(lv_def.get("is_lgl"))
                 sub_fmt = "decimal" if (is_lgl and k < lvl) else ld.get("fmt", "decimal")
                 val = c[k] if c[k] is not None else start_of(k)
-                return format_number(val, sub_fmt)
+                return format_number(val, sub_fmt, ld.get("format"))
 
             text = re.sub(r"%(\d)", repl, raw_pattern)
             # Remove any trailing unmatched percent tokens

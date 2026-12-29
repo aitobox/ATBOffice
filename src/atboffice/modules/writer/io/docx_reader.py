@@ -142,6 +142,7 @@ ET.register_namespace("pic", NS_PIC)
 ET.register_namespace("wps", NS_WPS)
 ET.register_namespace("wpg", NS_WPG)
 ET.register_namespace("mc", NS_MC)
+_MC_ALTERNATE = f"{{{NS_MC}}}AlternateContent"
 ET.register_namespace("v", NS_V)
 ET.register_namespace("o", NS_O)
 ET.register_namespace("w10", NS_W10)
@@ -619,6 +620,34 @@ def _get_attr(elem: ET.Element, name: str, default: str | None = None) -> str | 
         if local == name:
             return v
     return default
+
+
+def _custom_format(num_fmt: ET.Element | None) -> str | None:
+    """``w:format`` of a ``w:numFmt`` with the value ``custom``."""
+    if num_fmt is None or _get_w_attr(num_fmt, "val", _W_VAL) != "custom":
+        return None
+    return _get_w_attr(num_fmt, "format", f"{{{NS_W}}}format")
+
+
+def _alternate_num_fmt(alternate: ET.Element) -> ET.Element | None:
+    """The ``w:numFmt`` to use of an ``mc:AlternateContent`` in a list level (#1201).
+
+    Word 2010 writes formats of its own, such as 0001, in ``mc:Choice`` and the nearest old
+    format in ``mc:Fallback``, which is used for the ones not known here.
+    """
+    from atboffice.modules.writer.layout.pagination import zero_padded_width
+
+    fallback = None
+    for branch in alternate:
+        local = _local_tag(branch)
+        num_fmt = next((el for el in branch if _w_local_tag(el.tag) == "numFmt"), None)
+        if num_fmt is None:
+            continue
+        if local == "Choice" and zero_padded_width(_custom_format(num_fmt)):
+            return num_fmt
+        if local == "Fallback":
+            fallback = num_fmt
+    return fallback
 
 
 def _get_w_attr(elem: ET.Element, name: str, w_key: str, default: str | None = None) -> str | None:
@@ -1671,13 +1700,20 @@ class DocxReader:
                     continue
 
                 lv_children: dict[str, ET.Element] = {}
+                alternate = None
                 for child in lv:
                     ctag = child.tag
+                    if ctag == _MC_ALTERNATE and alternate is None:
+                        alternate = child
                     local = w_cache.get(ctag)
                     if local is None:
                         local = _w_local_tag(ctag)
                     if local and local not in lv_children:
                         lv_children[local] = child
+                if "numFmt" not in lv_children and alternate is not None:
+                    alt_fmt = _alternate_num_fmt(alternate)
+                    if alt_fmt is not None:
+                        lv_children["numFmt"] = alt_fmt
 
                 start_elem = lv_children.get("start")
                 start_val = (
@@ -1774,6 +1810,7 @@ class DocxReader:
                     "ilvl": ilvl,
                     "start": start_val,
                     "fmt": fmt_val,
+                    "format": _custom_format(fmt_elem),
                     "text": text_val,
                     "jc": jc_val,
                     "suff": suff_val,
@@ -1872,12 +1909,15 @@ class DocxReader:
                             local = _w_local_tag(ctag)
                         if local == "numFmt" and fmt_elem is None:
                             fmt_elem = child
+                        elif ctag == _MC_ALTERNATE and fmt_elem is None:
+                            fmt_elem = _alternate_num_fmt(child)
                         elif local == "lvlText" and text_elem is None:
                             text_elem = child
                         elif local == "start" and start_elem is None:
                             start_elem = child
                     if fmt_elem is not None:
                         ov_dict["fmt"] = _get_w_attr(fmt_elem, "val", _W_VAL, "decimal")
+                        ov_dict["format"] = _custom_format(fmt_elem)
                     if text_elem is not None:
                         ov_dict["text"] = _get_w_attr(text_elem, "val", _W_VAL, f"%{ov_ilvl + 1}.")
                     if start_elem is not None:
