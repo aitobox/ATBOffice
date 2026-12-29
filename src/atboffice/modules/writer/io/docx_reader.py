@@ -58,6 +58,7 @@ from atboffice.modules.writer.models.document import (
     FieldSeparateItem,
     MoveRangeItem,
     NoteRefItem,
+    NoteSeparator,
     Paragraph,
     PermissionMarkItem,
     Row,
@@ -3801,6 +3802,9 @@ class DocxReader:
                 fn_type = _get_attr(fn, "type", "normal")
                 if fn_type in _NOTE_SPECIALS:
                     self.doc.keep.setdefault("fn_special", {})[_get_attr(fn, "id")] = _own_xml(fn)
+                    separator = self._parse_note_separator(fn, fn_type)
+                    if separator is not None:
+                        self.doc.note_separators[fn_type] = separator
                     continue
                 fn_id = _get_attr(fn, "id")
                 if not fn_id:
@@ -3814,6 +3818,21 @@ class DocxReader:
                 )
         except Exception:
             logger.warning("Could not read the footnotes part %s", fn_path, exc_info=True)
+
+    def _parse_note_separator(self, note: ET.Element, kind: str) -> NoteSeparator | None:
+        """A footnote separator that holds text; None for Word's own, which is only a rule."""
+        if not any(_local_tag(el) == "t" and (el.text or "").strip() for el in note.iter()):
+            return None
+        separator = NoteSeparator()
+        self._collect_story_blocks(note, separator.blocks)
+        paras = [el for el in note if _local_tag(el) in ("p", "tbl")]
+        with_rule = (
+            i for i, el in enumerate(paras) if any(_local_tag(c) == kind for c in el.iter())
+        )
+        rule_at = next(with_rule, None)
+        if rule_at is not None and separator.blocks:
+            separator.rule_at = min(rule_at, len(separator.blocks) - 1)
+        return separator
 
     def _parse_endnotes(self) -> None:
         """Parse word/endnotes.xml into doc.en."""

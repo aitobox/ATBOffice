@@ -522,6 +522,17 @@ class Story:
 
 
 @dataclass
+class NoteSeparator:
+    """What stands between the text of a page and its footnotes, where that is more than a rule.
+
+    ``rule_at`` is the block the rule is on; None for a separator without one (#1275).
+    """
+
+    blocks: list[Paragraph | Table] = field(default_factory=list)
+    rule_at: int | None = None
+
+
+@dataclass
 class Document:
     """Root Quire document container."""
 
@@ -540,6 +551,10 @@ class Document:
     props: dict[str, Any] = field(default_factory=dict)
     losses: list[dict[str, Any]] = field(default_factory=list)
     keep: dict[str, Any] = field(default_factory=dict)
+    # The footnote separators with text of their own, by ``w:type``. The file's own XML of
+    # all of them is in ``keep``; Quire does not continue a footnote on the next page, so the
+    # "continuationSeparator" is not shown.
+    note_separators: dict[str, NoteSeparator] = field(default_factory=dict)
     _idx: dict[int, dict[str, Any]] = field(default_factory=dict)
     _tbls: dict[int, dict[str, Any]] = field(default_factory=dict)
     _idx_dirty: bool = True

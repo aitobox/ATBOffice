@@ -646,6 +646,7 @@ class MailMergeEngine:
         merged_doc.theme_colors = dict(src_doc.theme_colors)
         # Pictures, headers and what Quire has no model for live in the file it was read from.
         merged_doc.keep = dict(src_doc.keep)
+        merged_doc.note_separators = dict(src_doc.note_separators)
         for name in ("_source_pkg", "_doc_format"):
             if hasattr(src_doc, name):
                 setattr(merged_doc, name, getattr(src_doc, name))
