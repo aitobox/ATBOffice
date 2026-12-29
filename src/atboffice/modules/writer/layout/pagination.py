@@ -232,6 +232,10 @@ class PageFootnoteArea:
     height: float
     separator_width: float = 144.0  # 2 inches = 144 points
     separator_height: float = 14.0  # Standard height reservation for separator rule & gap
+    # The text of a separator that has some, above the notes, and how far down the rule is;
+    # None for no rule (#1275)
+    separator_fragments: list[PageFragment] = field(default_factory=list)
+    rule_y: float | None = 0.0
     fragments: list[PageFragment] = field(default_factory=list)
     note_ids: list[str] = field(default_factory=list)
 
@@ -3277,7 +3281,9 @@ def _flow_section_blocks(
                                 ctx.current_page.footnote_area is None
                                 or not ctx.current_page.footnote_area.fragments
                             ):
-                                needed_fn_h += 14.0
+                                needed_fn_h += _separator_area(
+                                    doc, ctx.current_page, sect
+                                ).separator_height
                             for fn_b in getattr(fn_story, "blocks", []):
                                 if isinstance(fn_b, Paragraph):
                                     fn_pl = layout_paragraph(
@@ -3565,21 +3571,22 @@ def _flow_section_blocks(
                         fn_id = str(fn_item.note_id)
                         if fn_id in doc.fn:
                             if ctx.current_page.footnote_area is None:
-                                ctx.current_page.footnote_area = PageFootnoteArea(
-                                    y=0.0,
-                                    height=0.0,
-                                    separator_width=144.0,
+                                ctx.current_page.footnote_area = _separator_area(
+                                    doc, ctx.current_page, sect
                                 )
                                 ctx.invalidate_current_page_boundary()
                             if fn_id not in ctx.current_page.footnote_area.note_ids:
                                 fn_story = doc.fn[fn_id]
+                                fn_sep_h = ctx.current_page.footnote_area.separator_height
                                 fn_cur_y = (
-                                    14.0
+                                    fn_sep_h
                                     if not ctx.current_page.footnote_area.fragments
                                     else ctx.current_page.footnote_area.height
                                 )
                                 fn_added_h = (
-                                    14.0 if not ctx.current_page.footnote_area.fragments else 0.0
+                                    fn_sep_h
+                                    if not ctx.current_page.footnote_area.fragments
+                                    else 0.0
                                 )
                                 for fn_b in getattr(fn_story, "blocks", []):
                                     if isinstance(fn_b, Paragraph):
@@ -3762,6 +3769,48 @@ def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
             if hasattr(box, "_text_layout_cache"):
                 delattr(box, "_text_layout_cache")
     return results
+
+
+#: How far down its line the rule of a separator with text is, as in Word's picture of one.
+_RULE_IN_LINE = 0.6
+
+
+def _separator_area(doc: Document, page: Page, sect: SectionProperties) -> PageFootnoteArea:
+    """An empty footnote area with the separator of ``doc``, for the notes of ``page``."""
+    area = PageFootnoteArea(y=0.0, height=0.0, separator_width=144.0)
+    separator = doc.note_separators.get("separator")
+    if separator is None:
+        return area
+    y, after = 0.0, 0.0
+    area.rule_y = None
+    for index, block in enumerate(separator.blocks):
+        if isinstance(block, Table):
+            table = _footnote_table(doc, block, page)
+            if table is None:
+                continue
+            y, after = y + after, 0.0
+            fragment = PageFragment(top=y, height=table.height, table_layout=table)
+            line_h = table.height
+        else:
+            layout = layout_paragraph(
+                p=block, container_width=page.body_width, section_props=sect, doc=doc
+            )
+            y, after = y + max(after, layout.space_before), layout.space_after
+            fragment = PageFragment(
+                paragraph=block,
+                line_start_idx=0,
+                line_end_idx=len(layout.lines),
+                lines=layout.lines,
+                top=y,
+                height=layout.height,
+            )
+            line_h = layout.lines[0].height if layout.lines else layout.height
+        if index == separator.rule_at:
+            area.rule_y = y + line_h * _RULE_IN_LINE
+        area.separator_fragments.append(fragment)
+        y += fragment.height
+    area.separator_height = y + after
+    return area
 
 
 _ENDNOTE_SEPARATOR_H = 14.0  # rule plus gap, as for the footnote separator

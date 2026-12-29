@@ -17,11 +17,12 @@ import copy
 import logging
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.bullets import bullet_glyph, format_bullet_number
-from atboffice.drawing.diagram_data import layout_data_model
+from atboffice.drawing.diagram_data import DiagramBox, diagram_color, layout_data_model
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.dml import (
     DmlFill,
@@ -32,12 +33,14 @@ from atboffice.drawing.dml import (
 from atboffice.drawing.shape_style import (
     DmlLine,
     font_ref_color,
+    parse_effect_lst,
     parse_shape_geometry,
     resolve_shape_fill,
     resolve_shape_line,
 )
 from atboffice.modules.writer.io.docx_fonts import ThemeFonts
-from atboffice.modules.writer.io.docx_shapes import EMU_PER_PT, parse_xfrm
+from atboffice.modules.writer.io.docx_shapes import EMU_PER_PT, parse_solid, parse_xfrm
+from atboffice.modules.writer.layout.shape_text import OWN_TEXT_FRAME_KEY
 from atboffice.modules.writer.models.document import BreakItem, Paragraph, Story, TabItem, TextItem
 from atboffice.modules.writer.models.drawing import ShapeChild, ShapeItem
 from atboffice.modules.writer.models.properties import (
@@ -385,6 +388,7 @@ def _sp_to_shape(
         v_anchor=(body_pr.get("anchor", "ctr") if body_pr is not None else "ctr") or "ctr",
         text_color=(text_colors or {}).get(sp.get("modelId", "")) or font_ref_color(style, theme),
         text_dir=text_dir or "horz",
+        raw_data={OWN_TEXT_FRAME_KEY: True},
     )
     return ShapeChild(item=shape, x=xf.x, y=xf.y)
 
@@ -431,12 +435,18 @@ def smartart_from_drawing(
 
 
 def _text_story(
-    lines: list[str], size: float, bullets: bool, fonts: ThemeFonts | None = None
+    lines: list[str],
+    size: float,
+    bullets: bool,
+    fonts: ThemeFonts | None = None,
+    first_bullet: int = 1,
+    color: str = "FFFFFF",
+    shrink: float = 0.85,
 ) -> Story:
     blocks = []
     for k, text in enumerate(lines):
-        sub = bullets and k > 0
-        rp = RunProperties(sz=round(size * (0.85 if sub else 1.0) * 2) / 2, color="FFFFFF")
+        sub = bullets and k >= first_bullet
+        rp = RunProperties(sz=round(size * (shrink if sub else 1.0) * 2) / 2, color=color)
         _set_theme_font(rp, fonts, "minor")
         p_pr = ParagraphProperties(
             jc="left" if sub else "center",
@@ -448,6 +458,94 @@ def _text_story(
     return Story(kind="textbox", blocks=blocks or [Paragraph()])
 
 
+@dataclass(frozen=True)
+class DiagramLook:
+    """What the shapes of a diagram without a drawing are coloured from (#1273)."""
+
+    colors: ET.Element | None = None  # the part ``dgm:colorsDef``
+    styles: ET.Element | None = None  # the part ``dgm:styleDef``
+    theme_fmt: Mapping[str, list[ET.Element]] | None = None
+
+
+_NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+#: The list of the colours part that each reference of a style takes its colour from.
+_REF_COLORS = {"lnRef": "lin", "fillRef": "fill", "effectRef": "effect", "fontRef": "txFill"}
+
+
+def _styled_shape(
+    box: DiagramBox, look: DiagramLook, theme: Mapping[str, str], fonts: ThemeFonts | None
+) -> ShapeItem:
+    """The shape of ``box`` with the colours and the quick style of its diagram."""
+    entry = next(
+        (
+            el
+            for el in (look.styles if look.styles is not None else ())
+            if local_name(el.tag) == "styleLbl" and el.get("name") == box.style
+        ),
+        None,
+    )
+    stated = child(entry, "style")
+    if stated is None:  # as in the "Simple Fill" style
+        stated = ET.Element("style")
+        for name, idx in (("lnRef", "2"), ("fillRef", "1"), ("effectRef", "0"), ("fontRef", "")):
+            ET.SubElement(stated, name, {"idx": idx or "minor"})
+        if box.style != "alignAccFollowNode1":
+            ET.SubElement(stated[-1], f"{{{_NS_A}}}schemeClr", {"val": "lt1"})
+    style = copy.deepcopy(stated)
+    for ref in style:
+        part = _REF_COLORS.get(local_name(ref.tag), "")
+        found = diagram_color(look.colors, box.style, part, box.index, box.count, theme)
+        if found is None and part == "fill":
+            found = theme.get("accent1", "#4F81BD"), 1.0
+        if found is None:
+            continue
+        for old in list(ref):
+            ref.remove(old)
+        color = ET.SubElement(ref, f"{{{_NS_A}}}srgbClr", {"val": found[0].lstrip("#")})
+        if found[1] < 1.0:
+            ET.SubElement(color, f"{{{_NS_A}}}alpha", {"val": str(round(found[1] * 100000))})
+    # The 3-D look of a quick style stands beside its references.
+    sp_pr = ET.Element("spPr")
+    for name in ("scene3d", "sp3d"):
+        if (el := child(entry, name)) is not None:
+            sp_pr.append(copy.deepcopy(el))
+
+    text_color = font_ref_color(style, theme) or theme.get("dk1", "#000000")
+    story = _text_story(
+        box.lines,
+        box.font_size,
+        box.bullets,
+        fonts,
+        box.first_bullet,
+        text_color.lstrip("#"),
+        1.0 if box.first_bullet == 0 else 0.78,
+    )
+    margin = box.font_size * 0.1
+    shape = ShapeItem(
+        width=box.w,
+        height=box.h,
+        rotation=box.rotation,
+        geometry=box.geometry,
+        fill=DmlFill(kind="none"),
+        line=DmlLine(),
+        story=story if box.lines else None,
+        insets=(margin, margin, margin, margin),
+        v_anchor="ctr",
+        text_color=text_color,
+    )
+    if box.is_bare:
+        return shape
+    shape.fill = resolve_shape_fill(sp_pr, style, theme, theme_fmt=look.theme_fmt)
+    shape.line = resolve_shape_line(sp_pr, style, theme, theme_fmt=look.theme_fmt)
+    effects = parse_effect_lst(sp_pr, theme, style=style, theme_fmt=look.theme_fmt)
+    if effects is not None and effects.outer_shadow is not None:
+        shape.raw_data["shadow"] = effects.outer_shadow
+    solid = parse_solid(sp_pr, theme)
+    if solid is not None:
+        shape.raw_data["scene3d"] = solid
+    return shape
+
+
 def smartart_from_data(
     data: ET.Element,
     layout_id: str,
@@ -455,6 +553,7 @@ def smartart_from_data(
     height: float,
     theme: Mapping[str, str],
     fonts: ThemeFonts | None = None,
+    look: DiagramLook | None = None,
 ) -> ShapeItem | None:
     """Lay out a SmartArt data model without a stored drawing (``None`` if it has no nodes)."""
     boxes = layout_data_model(data, layout_id, width, height)
@@ -465,7 +564,9 @@ def smartart_from_data(
     line = DmlLine(visible=True, color="#FFFFFF", width=1.5)
     group = ShapeItem(width=width, height=height, fill=DmlFill(kind="none"), line=DmlLine())
     for box in boxes:
-        if box.is_arrow:
+        if box.style:
+            shape = _styled_shape(box, look or DiagramLook(), theme, fonts)
+        elif box.is_arrow:
             shape = ShapeItem(
                 width=box.w,
                 height=box.h,
@@ -484,6 +585,7 @@ def smartart_from_data(
                 insets=(4.0, 3.0, 4.0, 3.0),
                 v_anchor="ctr",
                 text_color="#FFFFFF",
+                raw_data={OWN_TEXT_FRAME_KEY: True},
             )
         group.children.append(ShapeChild(item=shape, x=box.x, y=box.y))
     return group

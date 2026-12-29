@@ -44,9 +44,10 @@ class TabsDialog(QDialog):
         self.setModal(True)
         self.setMinimumWidth(380)
 
-        self._tabs: list[TabStop] = (
-            [TabStop(pos=t.pos, align=t.align, leader=t.leader) for t in tabs] if tabs else []
-        )
+        copies = [TabStop(pos=t.pos, align=t.align, leader=t.leader) for t in tabs or []]
+        self._tabs: list[TabStop] = [t for t in copies if not t.is_clear]
+        # Not stops to be seen, but without them those of the style would come back (#1268).
+        self._style_clears: list[TabStop] = [t for t in copies if t.is_clear]
         self._tabs.sort(key=lambda x: x.pos)
         self._cleared: list[float] = []
 
@@ -322,7 +323,13 @@ class TabsDialog(QDialog):
 
     def get_tabs(self) -> list[TabStop]:
         """Return the configured list of tab stops."""
-        return [TabStop(pos=t.pos, align=t.align, leader=t.leader) for t in self._tabs]
+        clears = [
+            c for c in self._style_clears if not any(abs(t.pos - c.pos) < 0.5 for t in self._tabs)
+        ]
+        return [
+            TabStop(pos=t.pos, align=t.align, leader=t.leader)
+            for t in sorted(self._tabs + clears, key=lambda t: t.pos)
+        ]
 
     def get_default_tab(self) -> float:
         """Return the default tab spacing in points."""

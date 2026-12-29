@@ -10,11 +10,21 @@ list, like the original ``smartArtFromData``.
 
 from __future__ import annotations
 
+import colorsys
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
+from atboffice.drawing.diagram_layouts import (
+    DiagramPart,
+    block_list_parts,
+    common_font_size,
+    equation_parts,
+    radial_parts,
+    text_room,
+)
 from atboffice.drawing.dml import COLOR_TAGS, child, local_name, resolve_color
 from atboffice.vfs import etree as ET
 
@@ -55,6 +65,61 @@ def _pick_list_color(lst: ET.Element, idx: int, count: int, theme: Mapping[str, 
     if meth == "span" and n > 1 and count > 1:
         return colors[min(n - 1, round(idx * (n - 1) / (count - 1)))]
     return colors[min(max(idx, 0), n - 1)]
+
+
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def _between(a: str, b: str, t: float) -> str:
+    """The colour ``t`` of the way from ``a`` to ``b``, by hue, saturation and lightness."""
+    one, other = (
+        colorsys.rgb_to_hls(*(int(c[i : i + 2], 16) / 255.0 for i in (1, 3, 5))) for c in (a, b)
+    )
+    mixed = (p + (q - p) * t for p, q in zip(one, other, strict=True))
+    return "#{:02X}{:02X}{:02X}".format(*(round(255 * v) for v in colorsys.hls_to_rgb(*mixed)))
+
+
+def diagram_color(
+    colors: ET.Element | None,
+    label: str,
+    part: str,
+    index: int,
+    count: int,
+    theme: Mapping[str, str],
+) -> tuple[str, float] | None:
+    """Colour and opacity the colors part gives the ``index``-th of ``count`` shapes (#1273).
+
+    ``label`` is the ``styleLbl`` of the shape and ``part`` one of ``fill``, ``lin``, ``effect``
+    and ``txFill``. Colours spread over the shapes blend into each other, as in Office.
+    """
+    entry = next(
+        (
+            el
+            for el in (colors if colors is not None else ())
+            if local_name(el.tag) == "styleLbl" and el.get("name") == label
+        ),
+        None,
+    )
+    listed = child(entry, f"{part}ClrLst")
+    found = [
+        res
+        for el in (listed if listed is not None else ())
+        if local_name(el.tag) in COLOR_TAGS
+        and (res := resolve_color(el, theme)) is not None
+        and _HEX_COLOR.fullmatch(res[0])
+    ]
+    if not found or listed is None:
+        return None
+    method, last = listed.get("meth", "span"), len(found) - 1
+    if method == "cycle":
+        return found[index % len(found)]
+    if method == "repeat" or not last or count < 2:
+        return found[min(index, last)]
+    place = min(1.0, index / (count - 1)) * last
+    low = min(int(place), last - 1)
+    (a, alpha_a), (b, alpha_b) = found[low], found[low + 1]
+    t = place - low
+    return _between(a, b, t), alpha_a + (alpha_b - alpha_a) * t
 
 
 def smartart_text_colors(
@@ -162,8 +227,76 @@ class DiagramBox:
     geometry: str
     lines: list[str]
     font_size: float = 0.0
-    bullets: bool = False  # the lines after the first are bullets
+    bullets: bool = False  # the lines from ``first_bullet`` on are bullets
     is_arrow: bool = False  # joins two shapes, without text
+    first_bullet: int = 1
+    rotation: float = 0.0  # degrees clockwise
+    is_bare: bool = False  # only its text shows
+    # What the colours and the quick style of the diagram call the shape (#1273), and the how
+    # manieth of ``count`` it is; empty for a shape that stands in for one of Office's.
+    style: str = ""
+    index: int = 0
+    count: int = 1
+
+
+def _descendants(node: _Node) -> list[str]:
+    """The texts below ``node``, from the top down."""
+    out: list[str] = []
+    for kid in node.kids:
+        out += [kid.text] if kid.text else []
+        out += _descendants(kid)
+    return out
+
+
+def _styled_boxes(parts: Sequence[DiagramPart], nodes: Sequence[_Node]) -> list[DiagramBox]:
+    """Boxes for ``parts`` with the text of the ``nodes`` they show, all in one size."""
+    lists_apart = {part.item for part in parts if part.kind == "list"}
+    texts: list[tuple[list[str], int]] = []  # the lines, and how many are the node's own
+    for i, node in enumerate(nodes):
+        own = [node.text] if node.text else []
+        texts.append((own if i in lists_apart else [*own, *_descendants(node)], len(own)))
+    size = common_font_size(
+        [(texts[p.item][0], *text_room(p)) for p in parts if p.kind == "node" and texts[p.item][0]]
+    )
+    list_size = common_font_size(
+        [(_descendants(nodes[p.item]), p.h, p.w) for p in parts if p.kind == "list"]
+    )
+    out: list[DiagramBox] = []
+    for p in parts:
+        look: dict[str, Any] = {
+            "rotation": p.rotation,
+            "style": p.style,
+            "index": p.index,
+            "count": p.count,
+        }
+        place = (p.x, p.y, p.w, p.h, p.geometry)
+        if p.kind == "node":
+            lines, own = texts[p.item]
+            out.append(DiagramBox(*place, lines, size, len(lines) > own, first_bullet=own, **look))
+            continue
+        out.append(DiagramBox(*place, [], is_arrow=p.kind == "arrow", **look))
+        if p.kind == "list":  # its shape is turned, but the text stands upright on it
+            middle_x, middle_y = p.x + p.w / 2.0, p.y + p.h / 2.0
+            upright = (middle_x - p.h / 2.0, middle_y - p.w / 2.0, p.h, p.w, "rect")
+            bare = {**look, "rotation": 0.0, "is_bare": True, "first_bullet": 0}
+            out.append(DiagramBox(*upright, _descendants(nodes[p.item]), list_size, True, **bare))
+    return out
+
+
+def _office_boxes(
+    family: str, tops: list[_Node], width: float, height: float
+) -> list[DiagramBox] | None:
+    """The boxes of a layout Office's own measures are known for; None for any other."""
+    if family == "equation1":
+        return _styled_boxes(equation_parts(len(tops), width, height), tops)
+    if family == "radial5":  # only the first item is shown, with those below it around it
+        centre = _Node(tops[0].id, tops[0].type, tops[0].text)
+        around = tops[0].kids
+        return _styled_boxes(radial_parts(len(around), width, height), [centre, *around])
+    if family == "vlist5":
+        held = [bool(_descendants(node)) for node in tops]
+        return _styled_boxes(block_list_parts(held, width, height), tops)
+    return None
 
 
 def layout_data_model(
@@ -173,6 +306,9 @@ def layout_data_model(
     tops = _data_nodes(data)
     if not tops or width <= 0 or height <= 0:
         return []
+    known = _office_boxes((layout_id or "").lower().rsplit("/", 1)[-1], tops, width, height)
+    if known is not None:
+        return known
     boxes: list[DiagramBox] = []
 
     def box(

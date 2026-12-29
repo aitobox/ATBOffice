@@ -251,6 +251,8 @@ class HorizontalRuler(QWidget):
             return []
         rects = []
         for i, t in enumerate(p.p_pr.tabs):
+            if t.is_clear:
+                continue
             x = self.pt_to_ruler_x(t.pos)
             rects.append((i, t, QRectF(x - 5.0, 12.0, 10.0, 11.0)))
         return rects
@@ -374,8 +376,8 @@ class HorizontalRuler(QWidget):
 
         p = self._active_para
         last_tab_pt = p.indent_left if p else 0.0
-        if p and p.p_pr.tabs:
-            last_tab_pt = max(last_tab_pt, max(t.pos for t in p.p_pr.tabs))
+        if p:
+            last_tab_pt = max([last_tab_pt, *(t.pos for t in p.p_pr.tabs if not t.is_clear)])
 
         start_px = text_l + math.ceil((last_tab_pt + 1.0) * px_pt / def_tab_px) * def_tab_px
         painter.setPen(QPen(COLOR_DEFTAB_TICK, 1.0))

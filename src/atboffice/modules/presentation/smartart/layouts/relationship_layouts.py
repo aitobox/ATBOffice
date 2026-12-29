@@ -1,13 +1,23 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Relationship category layouts for SmartArt (venn, target, linearVenn, funnel)."""
+"""Relationship category layouts for SmartArt (venn, target, linearVenn, funnel).
+
+``equation1`` and ``radial5`` are Office's Equation and Diverging Radial (#1273), whose measures
+all editors share (:mod:`atboffice.drawing.diagram_layouts`).
+"""
 
 from __future__ import annotations
 
 import math
 from typing import Any
 
+from atboffice.drawing.diagram_layouts import (
+    DiagramPart,
+    equation_parts,
+    radial_parts,
+    text_room,
+)
 from atboffice.modules.presentation.smartart.item import SmartArtItem
 from atboffice.modules.presentation.smartart.layouts.base import (
     lines_of,
@@ -218,3 +228,57 @@ def make_funnel(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[s
         )
     )
     return out
+
+
+def _placed(
+    parts: list[DiagramPart], items: list[SmartArtItem], box: dict[str, float]
+) -> list[dict[str, Any]]:
+    """The shapes of ``parts``, which lie in a frame as large as ``box``."""
+    out: list[dict[str, Any]] = []
+    for part in parts:
+        x, y = box["x"] + part.x, box["y"] + part.y
+        look = {"styleLbl": part.style, "colorIdx": part.index, "colorCnt": part.count}
+        if part.kind == "arrow":
+            place = {"x": x, "y": y, "w": part.w, "h": part.h, "rot": part.rotation}
+            arrow = {"role": "arrow", "geom": part.geometry, "itemId": items[part.item].id}
+            if part.geometry == "rightArrow":
+                arrow["adj"] = [60000, 50000]
+            out.append({**arrow, **place, "level": 0, **look})
+            continue
+        room_w, room_h = text_room(part)
+        text = {
+            "lines": lines_of(items[part.item], True),
+            "box": tb(x + (part.w - room_w) / 2, y + (part.h - room_h) / 2, room_w, room_h),
+            "anchor": "ctr",
+            "align": "ctr",
+        }
+        place = (x, y, part.w, part.h)
+        out.append(
+            node_shape(
+                items[part.item],
+                part.index,
+                part.count,
+                part.geometry,
+                *place,
+                {**look, "text": text},
+            )
+        )
+    return out
+
+
+def make_equation(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Equation: circles joined by plus signs, and an equals sign before the last one."""
+    return _placed(equation_parts(len(items), box["w"], box["h"]), items, box)
+
+
+def make_diverging_radial(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Diverging Radial: arrows from the first item to those below it, all around it.
+
+    A flat list has no items below the first; there the others stand around it.
+    """
+    if not items:
+        return []
+    around = items[0].kids or items[1:]
+    # The items around the middle are no bullets in it.
+    centre = SmartArtItem(id=items[0].id, text=items[0].text)
+    return _placed(radial_parts(len(around), box["w"], box["h"]), [centre, *around], box)

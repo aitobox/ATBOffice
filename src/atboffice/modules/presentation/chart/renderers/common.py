@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 )
 
 from atboffice.drawing.dml_painter import build_dml_pen
+from atboffice.modules.presentation.chart.label_box import paint_label_box
 from atboffice.modules.presentation.chart.model import CH_PALETTE, SeriesData
 from atboffice.modules.presentation.chart.value_format import value_text
 from atboffice.utils.font_registry import with_glyph_fallbacks
@@ -96,7 +97,7 @@ def get_series_color(series: SeriesData, index: int) -> QColor:
     return QColor(CH_PALETTE[index % len(CH_PALETTE)])
 
 
-def border_pen(border: dict[str, Any]) -> QPen:
+def border_pen(border: dict[str, Any], *, join: str = "round") -> QPen:
     """Pen for the outline a series gives its bars, see ``SeriesData.border``."""
     if border.get("t") == "none":
         return QPen(Qt.PenStyle.NoPen)
@@ -104,7 +105,7 @@ def border_pen(border: dict[str, Any]) -> QPen:
         resolve_color(border),
         float(border.get("w") or 0.75) * PX_PER_PT,
         dash=str(border.get("dash") or "solid"),
-        join="round",
+        join=join,
     )
 
 
@@ -157,6 +158,8 @@ def draw_label(
     w, h = label_size(painter.font(), text.split("\n"))
     painter.setPen(QPen(resolve_color(fmt.get("color"), default_color)))
     rect = QRectF(center.x() - w / 2.0, center.y() - h / 2.0, w, h)
+    if fmt.get("box"):
+        paint_label_box(painter, fmt["box"], rect, PX_PER_PT)
     flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip
     painter.drawText(rect, int(flags), text)
     painter.restore()

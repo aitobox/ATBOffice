@@ -135,7 +135,7 @@ def _box_props_xml(
     bg: dict[str, Any] | None, border: dict[str, Any] | None, shadow: dict[str, Any] | None
 ) -> str:
     """``c:spPr`` with the fill, outline and shadow of a title or legend; empty without any."""
-    line = f"<a:ln{_line_width_xml(border)}>{_spec_fill_xml(border)}</a:ln>" if border else ""
+    line = _area_line_xml(border) if border else ""
     fill = _spec_fill_xml(bg)
     effects = shadow_xml(shadow)
     return f"<c:spPr>{fill}{line}{effects}</c:spPr>" if fill or line or effects else ""
@@ -177,6 +177,17 @@ def _line_width_xml(border: dict[str, Any]) -> str:
     return f' w="{round(float(border["w"]) * 12700)}"' if border.get("w") else ""
 
 
+def _dash_xml(border: dict[str, Any]) -> str:
+    dash = str(border.get("dash") or "solid")
+    return f'<a:prstDash val="{dash}"/>' if dash != "solid" and dash in DASH_PATTERNS else ""
+
+
+def _area_line_xml(border: dict[str, Any]) -> str:
+    """The ``a:ln`` around the chart area or the plot area."""
+    dash = _dash_xml(border)
+    return f"<a:ln{_line_width_xml(border)}>{_spec_fill_xml(border)}{dash}</a:ln>"
+
+
 def _chart_space_props_xml(c: ChartData, picture_rid: str = "") -> str:
     """The chart area's fill and border (``c:spPr``) and the size of all text (``c:txPr``).
 
@@ -190,7 +201,7 @@ def _chart_space_props_xml(c: ChartData, picture_rid: str = "") -> str:
     if c.border:
         # A chart that names its border and no fill has none.
         fill = fill or "<a:noFill/>"
-        line = f"<a:ln{_line_width_xml(c.border)}>{_spec_fill_xml(c.border)}</a:ln>"
+        line = _area_line_xml(c.border)
     effects = shadow_xml(c.shadow)
     sp_pr = f"<c:spPr>{fill}{line}{effects}</c:spPr>" if fill or line or effects else ""
     if not c.fsz_own:
@@ -595,10 +606,13 @@ def chart_to_xml(
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_ax}</c:plotArea>"
 
-    plot_fill = _spec_fill_xml(c.plot_bg)
-    if plot_fill:
+    plot_props = _spec_fill_xml(c.plot_bg)
+    if c.plot_border:
+        # Like the chart area: a plot area that names its outline and no fill has none.
+        plot_props = (plot_props or "<a:noFill/>") + _area_line_xml(c.plot_border)
+    if plot_props:
         end = "</c:plotArea>"
-        plot_area = f"{plot_area.removesuffix(end)}<c:spPr>{plot_fill}</c:spPr>{end}"
+        plot_area = f"{plot_area.removesuffix(end)}<c:spPr>{plot_props}</c:spPr>{end}"
 
     if kind in ("pie", "doughnut"):
         plot_area = plot_area.replace("<c:layout/>", _plot_layout_xml(c), 1)
@@ -759,7 +773,10 @@ def _title_shadow(
 def _stated_border(
     line: ET.Element | None, ns: dict[str, str], theme: dict[str, str]
 ) -> dict[str, Any] | None:
-    """Colour and width in points (``w``) of a chart area's outline; None without a colour."""
+    """Colour, width in points (``w``) and ``dash`` of a chart area's outline.
+
+    None without a colour.
+    """
     solid = line.find("a:solidFill", ns) if line is not None else None
     spec = _color_of(solid, ns, theme) if solid is not None else None
     if line is None or spec is None:
@@ -769,6 +786,8 @@ def _stated_border(
     # 9525 EMU is the width of an outline that names none.
     width = safe_size(line.get("w", "9525"))
     spec["w"] = width / 12700.0 if width else 0.75
+    if dash := _preset_dash(line, ns):
+        spec["dash"] = dash
     return spec
 
 
@@ -795,13 +814,18 @@ def _series_border(
     return spec
 
 
+def _preset_dash(line: ET.Element, ns: dict[str, str]) -> str:
+    """The dashes of an ``a:ln``, empty for a line without any."""
+    dash = line.find("a:prstDash", ns)
+    name = dash.get("val", "solid") if dash is not None else "solid"
+    return name if DASH_PATTERNS.get(name) else ""
+
+
 def _series_border_xml(border: dict[str, Any] | None) -> str:
     """``a:ln`` of a series' bars, empty when the outline is Office's own."""
     if not border:
         return ""
-    dash = str(border.get("dash") or "solid")
-    dash_xml = f'<a:prstDash val="{dash}"/>' if dash != "solid" and dash in DASH_PATTERNS else ""
-    return f"<a:ln{_line_width_xml(border)}>{_spec_fill_xml(border)}{dash_xml}</a:ln>"
+    return _area_line_xml(border)
 
 
 def _read_box(
@@ -845,11 +869,13 @@ def _apply_worksheet_defaults(
     chart.border = {"c": WORKSHEET_CHART_BORDER}
     line = sp_pr.find("a:ln", ns) if sp_pr is not None else None
     if line is not None:
-        solid = line.find("a:solidFill", ns)
+        stated = _stated_border(line, ns, dml_theme)
         if line.find("a:noFill", ns) is not None:
             chart.border = {"t": "none"}
-        elif solid is not None:
-            chart.border = _color_of(solid, ns) or chart.border
+        elif stated is not None:
+            if stated["w"] == 0.75:
+                del stated["w"]  # as thin as the one Excel draws by itself
+            chart.border = stated
 
     _resolve_auto_title(chart, chart_elem, ns)
 
@@ -1404,6 +1430,7 @@ def parse_chart_xml(
                         color_of,
                         lbl_color,
                         ser.find("c:yVal" if ser.find("c:val", ns) is None else "c:val", ns),
+                        dml_theme,
                     ),
                 )
             )
@@ -1506,6 +1533,8 @@ def parse_chart_xml(
 
     plot_bg = _parse_sp_fill_spec(plot_elem.find("c:spPr", ns), ns, dml_theme)
 
+    plot_border = _stated_border(plot_elem.find("c:spPr/a:ln", ns), ns, dml_theme)
+
     chart = ChartData(
         v=2,
         kind=kind,
@@ -1517,6 +1546,7 @@ def parse_chart_xml(
         series=series_list,
         ax=ax_styles,
         plot_bg=plot_bg,
+        plot_border=plot_border,
         view3d=view3d,
         cat_groups=cat_groups,
         blanks=read_mode(chart_elem, ns),

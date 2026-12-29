@@ -14,7 +14,7 @@ from typing import Any
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QFont, QPainter, QPainterPath
 
-from atboffice.drawing.text_painter import paint_text_path
+from atboffice.drawing.text_painter import paint_text_path, scaled_solid
 from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_lines
 from atboffice.modules.common.wordart_textpath import (
     WARPED_PRESETS,
@@ -46,6 +46,8 @@ def scaled_effects(text_fx: Mapping[str, Any], scale: float, font_size: float) -
             part = size if name in ("shadow", "glow") else 1.0
             lengths = {k: effect[k] * scale * part for k in _EFFECT_LENGTHS if k in effect}
             effect = {**effect, **lengths}
+        elif name == "solid":
+            effect = scaled_solid(effect, scale)
         if name in ("shadow", "reflection"):
             effect["blur"] *= _EFFECT_BLUR
         elif name == "line":

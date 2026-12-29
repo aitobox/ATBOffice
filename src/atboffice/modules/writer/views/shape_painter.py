@@ -19,10 +19,12 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QImage,
     QPainter,
     QPainterPath,
     QPainterPathStroker,
     QPen,
+    QPixmap,
 )
 
 from atboffice.drawing.dml_painter import (
@@ -35,8 +37,9 @@ from atboffice.drawing.dml_painter import (
     stroke_dml_path,
 )
 from atboffice.drawing.effect_painter import paint_glow, shadow_brush
+from atboffice.drawing.picture_tile_painter import natural_size_pt, tile_brush
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
-from atboffice.modules.common.wordart_textpath import fitted_text_path, textpath_font
+from atboffice.modules.common.wordart_textpath import BAND_PRESETS, fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
     flip_transform,
@@ -53,15 +56,16 @@ from atboffice.modules.writer.layout.shape_text import (
 from atboffice.modules.writer.layout.shape_text import (
     invalidate_shape_text as invalidate_shape_text,
 )
+from atboffice.modules.writer.layout.shape_text import is_vertical, text_clip
 from atboffice.modules.writer.layout.shape_text import (
     layout_shape_text as layout_shape_text,
 )
 from atboffice.modules.writer.layout.shape_text import (
     shape_view as shape_view,
 )
-from atboffice.modules.writer.layout.shape_text import text_clip
 from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
 from atboffice.modules.writer.models.drawing import ChartItem, ShapeItem
+from atboffice.modules.writer.views.shape_solid import ShapeSolid, shape_solid
 from atboffice.modules.writer.views.text_warp import paint_warped_text
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
@@ -176,7 +180,7 @@ def paint_shape(
             if fits_text(shape)
             else QRectF(*(v * scale for v in text_clip(shape, text_blocks)))
         )
-        if text_dir in ("vert", "eaVert", "vert270"):
+        if is_vertical(shape):
             painter.save()
             try:
                 if text_dir == "vert270":
@@ -226,7 +230,14 @@ def paint_text_path(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     text = "\n".join(plain_text(p) for p in paras)
     font = textpath_font(r_pr.font_ea or r_pr.font, bold=bool(r_pr.b), italic=bool(r_pr.i))
     path = fitted_text_path(
-        text, font, rect, spec["preset"], adj=spec["adj"], trim=bool(spec["trim"])
+        text,
+        font,
+        rect,
+        spec["preset"],
+        adj=spec["adj"],
+        trim=bool(spec["trim"]),
+        # Lines in bands of their own keep their proportions (#1270).
+        align="ctr" if spec["preset"] in BAND_PRESETS else None,
     )
     if shape.flip_h or shape.flip_v:
         origin = rect.topLeft()
@@ -236,12 +247,30 @@ def paint_text_path(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     _paint_shadow(painter, shape, path, scale)
     alpha = float(spec["alpha"])
     if alpha > 0.0:
-        color = r_pr.color if r_pr.color not in (None, "", "auto") else "000000"
-        painter.fillPath(path, QBrush(_color(f"#{str(color).lstrip('#')}", alpha)))
+        brush = _picture_brush(spec.get("picture"), rect, scale)
+        if brush is not None:
+            painter.save()
+            painter.setOpacity(painter.opacity() * alpha)
+            painter.fillPath(path, brush)
+            painter.restore()
+        else:
+            color = r_pr.color if r_pr.color not in (None, "", "auto") else "000000"
+            painter.fillPath(path, QBrush(_color(f"#{str(color).lstrip('#')}", alpha)))
     if spec["stroke"] is not None:
         color, width = spec["stroke"]
         painter.strokePath(path, QPen(_color(color), max(0.25, float(width)) * scale))
     return True
+
+
+def _picture_brush(fill: Any, rect: QRectF, scale: float) -> QBrush | None:
+    """A brush with the picture of ``fill``, tiled or stretched over ``rect`` (#1270)."""
+    image = QImage.fromData(getattr(fill, "image_bytes", None) or b"")
+    if image.isNull():
+        return None
+    width, height = rect.width(), rect.height()
+    if fill.blip_tile:
+        width, height = (side * scale for side in natural_size_pt(image))
+    return tile_brush(QPixmap.fromImage(image), (width, height), rect)
 
 
 def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: float) -> None:
@@ -252,6 +281,10 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
         path = flip_transform(w, h, shape.flip_h, shape.flip_v).map(path)
     path.translate(rect.left(), rect.top())
     is_open = shape.geometry in OPEN_GEOMETRIES
+    solid = None if is_open else shape_solid(shape, rect, scale)
+    if solid is not None:
+        _paint_solid(painter, shape, path, rect, scale, solid)
+        return
     pen = outline_pen(shape.line, scale)
     _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
     if not is_open:
@@ -259,6 +292,29 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     if pen.style() != Qt.PenStyle.NoPen:
         stroke_dml_path(painter, path, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
         _paint_arrow_heads(painter, shape, path, pen)
+
+
+def _paint_solid(
+    painter: QPainter,
+    shape: ShapeItem,
+    path: QPainterPath,
+    rect: QRectF,
+    scale: float,
+    solid: ShapeSolid,
+) -> None:
+    """Paint a shape with a 3-D look; ``path`` is its flat outline (#1269)."""
+    front, ground = solid.front(path), solid.ground(path)
+    if solid.is_wireframe:
+        _paint_shadow(painter, shape, ground, scale)  # as dark as that of the whole solid
+        solid.paint_wires(painter, front)
+        return
+    pen = outline_pen(shape.line, solid.scale)
+    _paint_shadow(painter, shape, ground, scale, pen=pen, rect=ground.boundingRect())
+    solid.paint_behind(painter, front, shape.fill, pen)
+    paint_dml_fill(painter, front, front.boundingRect(), shape.fill)
+    if pen.style() != Qt.PenStyle.NoPen:
+        stroke_dml_path(painter, front, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
+    solid.paint_rim(painter, front, shape.fill, pen)
 
 
 def _outline_area(path: QPainterPath, pen: QPen) -> QPainterPath:

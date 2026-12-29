@@ -65,6 +65,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     LINE_KEY,
     PX_PER_PT,
     LegendItem,
+    border_pen,
     chart_font,
 )
 from atboffice.modules.presentation.chart.renderers.deep_columns import (
@@ -130,6 +131,14 @@ def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
     return QBrush(resolve_color(spec, "#FFFFFF"))
 
 
+def _area_pen(border: dict[str, Any]) -> QPen:
+    """Pen for the outline of the chart area or the plot area; a hairline is a pixel wide."""
+    width = max(1.0, float(border.get("w") or 0.0) * PX_PER_PT)
+    if border.get("dash"):
+        return border_pen({**border, "w": width / PX_PER_PT}, join="miter")
+    return QPen(resolve_color(border.get("c"), "#D9D9D9"), width)
+
+
 def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
     """Return True when the chart background fill is dark enough to need light text."""
     if not spec or spec.get("t") == "none" or is_picture(spec):
@@ -168,7 +177,10 @@ def _paint_box(
     painter.setBrush(_fill_brush_for_spec(bg, rect))
     if border and border.get("t") != "none":
         width = float(border.get("w") or 0.75) * PX_PER_PT
-        painter.setPen(QPen(resolve_color(border, "#000000"), width))
+        if border.get("dash"):
+            painter.setPen(border_pen(border, join="miter"))
+        else:
+            painter.setPen(QPen(resolve_color(border, "#000000"), width))
     else:
         painter.setPen(Qt.PenStyle.NoPen)
     painter.drawRect(rect)
@@ -248,6 +260,14 @@ def _label_gap(room: float, excel: float) -> float:
 
 #: Radius of a chart area's round corners in pixels, whatever its size (Excel 2010, #1262).
 _FRAME_RADIUS = 12.0
+#: Charts whose plot area is the box between their axes, which its outline goes round.
+_FRAMED_KINDS = frozenset(
+    {
+        *("col", "colStacked", "colPct", "bar", "barStacked", "barPct"),
+        *("line", "lineMarkers", "lineStacked", "area", "areaStacked", "areaPct"),
+        *("scatter", "bubble", "stock", "combo"),
+    }
+)
 #: Pixels between the text of a title and the edge of its box.
 _TITLE_BOX_PAD = 5.0
 #: Pixels between the edge of a turned bar chart and its title or legend.
@@ -313,9 +333,7 @@ class ChartPainter:
         painter.setBrush(_fill_brush_for_spec(chart.bg, bounds))
 
         if chart.border and chart.border.get("t") != "none":
-            border_col = resolve_color(chart.border.get("c"), "#D9D9D9")
-            own_width = float(chart.border.get("w") or 0.0) * PX_PER_PT
-            painter.setPen(QPen(border_col, own_width or 1.0))
+            painter.setPen(_area_pen(chart.border))
         else:
             painter.setPen(Qt.PenStyle.NoPen)
 
@@ -505,6 +523,13 @@ class ChartPainter:
                 own_size = own_place.size() / PIE_SHARE
                 plot_rect = QRectF(own_place.topLeft(), own_size)
                 plot_rect.moveCenter(own_place.center())
+
+        flat = dep == (0.0, 0.0) and not deep_columns and not perspective_bars
+        if chart.plot_border and flat and kind in _FRAMED_KINDS:
+            # Over the gridlines and under the series (#1271).
+            painter.setPen(_area_pen(chart.plot_border))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(plot_rect)
 
         # 6. Dispatch Plot Rendering
         if kind in ("col", "colStacked", "colPct") and not deep_columns:

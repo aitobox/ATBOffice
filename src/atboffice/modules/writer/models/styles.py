@@ -459,9 +459,10 @@ def _merge_p_props_into(
 
     # Tabs
     if over.tabs:
-        tab_map = {t.pos: t for t in res.tabs}
-        for t in over.tabs:
-            tab_map[t.pos] = t
+        # A paragraph's own stop stays where it clears an inherited one, whatever their order.
+        cleared = {t.pos for t in over.tabs if t.is_clear}
+        tab_map = {t.pos: t for t in res.tabs if t.pos not in cleared}
+        tab_map |= {t.pos: t for t in over.tabs if not t.is_clear}
         res.tabs = sorted(tab_map.values(), key=lambda x: x.pos)
 
     # Numbering

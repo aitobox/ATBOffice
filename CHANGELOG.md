@@ -71,6 +71,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Charts (all editors)**: A title or legend that was moved by hand is shown there and stays there when saved (#1260).
 - **Ledger (spreadsheets)**: On a sheet with data, Page Layout view asks for data only on the empty page under the pointer or with the active cell (#1261).
 - **Charts (all editors)**: Charts with round corners show them, and the boxes of titles and legends show their shadows; both are kept when saved (#1262).
+- **Quire (word processor)**: Text boxes with Mongolian vertical text show it from top to bottom, in lines that follow each other from left to right (Epic #1265, #1266).
+- **Quire (word processor)**: Text and tables in triangles, ellipses and diamonds stay inside the shape (#1267).
+- **Quire (word processor)**: A tab stop of a style that a paragraph clears no longer moves its text (#1268).
+- **Quire (word processor)**: Shapes with 3-D rotation, depth, contour, bevel or wireframe look like solids (#1269).
+- **Quire (word processor)**: WordArt of older Word files (VML) that is filled with a picture shows it instead of being white on white (#1270).
+- **Charts (all editors)**: The outlines of the chart area and the plot area have the width, colour and dashes the file gives them (#1271). Data labels show the filled and shadowed boxes behind them (#1272).
+- **SmartArt (all editors)**: Equation and Diverging Radial diagrams saved without a drawing have their own shapes instead of a list of bars; in Quire and Ledger Vertical Block List diagrams do too (#1273).
+- **Quire (word processor)**: Text with a 3-D format shows its contour and bevel (#1274).
+- **Quire (word processor)**: Text a document puts in its footnote separator is shown between the page and its footnotes (#1275).
 
 ## [1.7.0] - 2026-12-27
 

@@ -2448,6 +2448,7 @@ def find_next_tab_stop(
 ) -> tuple[float, Any]:
     """Find the next tab stop position in points and the tab stop object if any."""
     rel_x = current_x - left_margin
+    tabs = [tab for tab in tabs if getattr(tab, "align", None) != "clear"]
     # Check explicit paragraph tab stops
     positions = [getattr(tab, "pos", None) for tab in tabs]
     for tab, pos in zip(tabs, positions, strict=True):
@@ -3049,7 +3050,9 @@ def layout_paragraph(
                         (
                             (t.pos, t)
                             for t in p_pr.tabs
-                            if getattr(t, "pos", None) is not None and t.pos > cur_x + 0.1
+                            if getattr(t, "pos", None) is not None
+                            and t.pos > cur_x + 0.1
+                            and getattr(t, "align", None) != "clear"
                         ),
                         None,
                     )

@@ -33,6 +33,7 @@ _OBLIQUE_DIRS: dict[str, tuple[float, float]] = {
     "legacyPerspectiveBottomRight": (0.7071, 0.7071),
 }
 
+_ANGLES = ("lat", "lon", "rev")
 _WIREFRAMES = frozenset({"legacyWireframe", "wireframe"})
 # How far an ``oblique...`` camera shows the depth of a solid, against a ``legacyOblique...``
 # one: an estimate, as there is no measured picture of these.
@@ -70,6 +71,15 @@ _PERSPECTIVE_TURNS: dict[str, tuple[float, float, float]] = {
     "perspectiveHeroicExtremeRightFacing": (10.0, 40.0, 0.0),
     "perspectiveRelaxed": (-30.0, 0.0, 0.0),
     "perspectiveRelaxedModerately": (-20.0, 0.0, 0.0),
+}
+
+# The turn an ``isometric...`` camera stands for (lat, lon, rev as the file counts them), for
+# files that name the camera only (#1269).
+_ISOMETRIC_TURNS: dict[str, tuple[float, float, float]] = {
+    "isometricLeftDown": (35.0, 45.0, 0.0),
+    "isometricRightUp": (35.0, 315.0, 0.0),
+    "isometricTopUp": (324.6, 314.7, 60.2),
+    "isometricBottomDown": (35.4, 314.7, 299.8),
 }
 
 _DEFAULT_FOV = 45.0
@@ -210,6 +220,29 @@ def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
         return ux * ext_h, uy * ext_h
 
     return 0.0, 0.0
+
+
+def with_isometric_turn(scene3d: dict[str, Any]) -> dict[str, Any]:
+    """``scene3d`` with the angles its isometric camera implies, where it gives none."""
+    turn = _ISOMETRIC_TURNS.get(str(scene3d.get("camera", "")))
+    if turn is None or any(abs(float(scene3d.get(k, 0.0) or 0.0)) > 1e-3 for k in _ANGLES):
+        return scene3d
+    return {**scene3d, **dict(zip(_ANGLES, turn, strict=True))}
+
+
+def depth_direction(scene3d: dict[str, Any]) -> tuple[float, float]:
+    """How far a point one unit behind a turned plane lies from the plane's own on screen.
+
+    :func:`extrusion_vector` leaves out the turn in the plane of the screen (``rev``).
+    """
+    lat, lon, rev = (math.radians(angle) for angle in camera_turn(scene3d))
+    x, y = -math.sin(lon), -math.sin(lat) * math.cos(lon)
+    return x * math.cos(rev) + y * math.sin(rev), y * math.cos(rev) - x * math.sin(rev)
+
+
+def three_pt_wall_color(base: QColor, ndotl: float) -> QColor:
+    """Shade a side wall under a ``threePt`` rig, where the walls turned away are the lit ones."""
+    return _three_pt_wall_color(base, -ndotl)
 
 
 def extruded_plane_bounds(w: float, h: float, scene3d: dict[str, Any]) -> QRectF:
@@ -435,14 +468,15 @@ def paint_extrusion_walls(
     *,
     shade: Callable[[QColor, float], QColor] | None = None,
     with_holes: bool = False,
+    vector: tuple[float, float] | None = None,
 ) -> bool:
     """Paint shaded 3D extruded side walls behind ``front_path``.
 
     ``shade`` replaces the shading of the light rig; ``with_holes`` lights the walls inside
-    letters from their own side.
+    letters from their own side; ``vector`` is where the back lies, if the caller knows better.
     Returns ``True`` if extrusion walls were painted.
     """
-    ex, ey = extrusion_vector(scene3d)
+    ex, ey = extrusion_vector(scene3d) if vector is None else vector
     if math.hypot(ex, ey) < 0.5 or front_path.isEmpty():
         return False
 

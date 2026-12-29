@@ -232,6 +232,8 @@ class ChartData:
     fsz_own: bool = False
     bg: dict[str, Any] | None = None
     plot_bg: dict[str, Any] | None = None
+    # The outline of the plot area, like ``border``; None: no line (#1271)
+    plot_border: dict[str, Any] | None = None
     border: dict[str, Any] | None = None
     # The boxes around the title and the legend, like ``bg`` and ``border``; None: no box
     title_bg: dict[str, Any] | None = None
@@ -344,6 +346,8 @@ class ChartData:
             d["bg"] = copy.deepcopy(self.bg)
         if self.plot_bg:
             d["plotBg"] = copy.deepcopy(self.plot_bg)
+        if self.plot_border:
+            d["plotBorder"] = copy.deepcopy(self.plot_border)
         if self.border:
             d["border"] = copy.deepcopy(self.border)
         if self.title_bg:
@@ -428,6 +432,7 @@ class ChartData:
             fsz_own=bool(data.get("fszOwn", False)),
             bg=copy.deepcopy(data.get("bg")),
             plot_bg=copy.deepcopy(data.get("plotBg")),
+            plot_border=copy.deepcopy(data.get("plotBorder")),
             border=copy.deepcopy(data.get("border")),
             title_bg=copy.deepcopy(data.get("titleBg")),
             title_border=copy.deepcopy(data.get("titleBorder")),

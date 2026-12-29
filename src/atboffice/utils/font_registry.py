@@ -152,6 +152,7 @@ _WINDOWS_SCRIPT_FONT_FILES: tuple[str, ...] = (
     "arialbd.ttf",
     "ariali.ttf",
     "arialbi.ttf",
+    "monbaiti.ttf",
 )
 
 
@@ -1009,6 +1010,8 @@ _SCRIPT_FALLBACK_PREFS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Korean", ("Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR")),
     ("Thai", ("Tahoma", "Leelawadee UI", "Thonburi", "Noto Sans Thai")),
 )
+# Faces for traditional Mongolian (#1266), a script Qt's font database does not know.
+_MONGOLIAN_FALLBACKS: tuple[str, ...] = ("Mongolian Baiti", "Noto Sans Mongolian")
 # Faces with the dingbats and geometric shapes that Symbol/Wingdings bullets map to.
 _SYMBOL_FALLBACKS: tuple[str, ...] = (
     "Segoe UI Symbol",
@@ -1062,6 +1065,9 @@ def glyph_fallback_families() -> tuple[str, ...]:
             pick = next((f for f in sorted(supporting, key=str.casefold) if _usable(f)), None)
         if pick and pick not in out:
             out.append(pick)
+    mongolian = next((f for f in _MONGOLIAN_FALLBACKS if f in all_families), None)
+    if mongolian and mongolian not in out:
+        out.append(mongolian)
     for fam in _SYMBOL_FALLBACKS:
         if fam in all_families and fam not in out:
             out.append(fam)

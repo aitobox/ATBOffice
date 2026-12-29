@@ -18,7 +18,7 @@ from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
-from atboffice.drawing.scene3d import is_wireframe
+from atboffice.drawing.scene3d_xml import parse_scene3d
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.group_space import Stretch, note_file_box, place_member
@@ -150,7 +150,6 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "radial2": "radial",
     "radial3": "radial",
     "radial4": "radial",
-    "radial5": "radial",
     "radial6": "radial",
     "orgchart1": "orgChart",
     "orgchart2": "orgChart",
@@ -2312,114 +2311,13 @@ class PptxShapeParserMixin:
 
         ``keep_flat`` returns markup that changes nothing on screen as well, for saving.
         """
-        if sp_pr is None:
-            return None
-        s3d_el = _get_child(sp_pr, "scene3d")
-        sp3d_el = _get_child(sp_pr, "sp3d")
-        flat_el = _get_child(sp_pr, "flatTx") if keep_flat else None  # instead of an sp3d
-        if s3d_el is None and sp3d_el is None and flat_el is None:
-            return None
 
-        camera = "orthographicFront"
-        lat = 0.0
-        lon = 0.0
-        rev = 0.0
-        light_dir = "t"
-        rig = "threePt"
-        fov: float | None = None
+        def color_of(el: ET.Element) -> str | None:
+            return self._extract_color_detail(
+                el, theme_colors=theme_colors, clr_map=clr_map, clr_map_ovr=clr_map_ovr
+            )[0]
 
-        if s3d_el is not None:
-            cam_el = _get_child(s3d_el, "camera")
-            if cam_el is not None:
-                camera = _get_attr(cam_el, "prst", "orthographicFront") or "orthographicFront"
-                fov_attr = _get_attr(cam_el, "fov")
-                if fov_attr is not None:
-                    fov = safe_float(fov_attr, 2700000.0) / 60000.0
-                rot_el = _get_child(cam_el, "rot")
-                if rot_el is not None:
-                    lat = safe_float(_get_attr(rot_el, "lat"), 0.0) / 60000.0
-                    lon = safe_float(_get_attr(rot_el, "lon"), 0.0) / 60000.0
-                    rev = safe_float(_get_attr(rot_el, "rev"), 0.0) / 60000.0
-            lr_el = _get_child(s3d_el, "lightRig")
-            if lr_el is not None:
-                rig = _get_attr(lr_el, "rig", "threePt") or "threePt"
-                light_dir = _get_attr(lr_el, "dir", "t") or "t"
-
-        extrusion_h = 0.0
-        z_pt = 0.0
-        extrusion_color: str | None = None
-        bevel_t: dict[str, Any] | None = None
-        contour_w = 0.0
-        contour_color: str | None = None
-        material: str | None = None
-        if sp3d_el is not None:
-            material = _get_attr(sp3d_el, "prstMaterial")
-            contour_w = emu_to_pt(_get_attr(sp3d_el, "contourW"), default=0.0)
-            contour_color, _ = self._extract_color_detail(
-                _get_child(sp3d_el, "contourClr"),
-                theme_colors=theme_colors,
-                clr_map=clr_map,
-                clr_map_ovr=clr_map_ovr,
-            )
-            extrusion_h = emu_to_pt(_get_attr(sp3d_el, "extrusionH"), default=0.0)
-            z_pt = emu_to_pt(_get_attr(sp3d_el, "z"), default=0.0)
-            ext_clr_el = _get_child(sp3d_el, "extrusionClr")
-            if ext_clr_el is not None:
-                clr, _ = self._extract_color_detail(
-                    ext_clr_el,
-                    theme_colors=theme_colors,
-                    clr_map=clr_map,
-                    clr_map_ovr=clr_map_ovr,
-                )
-                extrusion_color = clr
-            bt_el = _get_child(sp3d_el, "bevelT")
-            if bt_el is not None:
-                bevel_t = {
-                    "w": emu_to_pt(_get_attr(bt_el, "w"), default=6.0),
-                    "h": emu_to_pt(_get_attr(bt_el, "h"), default=6.0),
-                    "prst": _get_attr(bt_el, "prst", "circle") or "circle",
-                }
-
-        if (
-            not keep_flat
-            and extrusion_h <= 0.0
-            and abs(lat) < 1e-3
-            and abs(lon) < 1e-3
-            and abs(rev) < 1e-3
-            and camera == "orthographicFront"
-            and bevel_t is None
-            and not is_wireframe({"material": material})
-        ):
-            return None
-
-        out: dict[str, Any] = {
-            "camera": camera,
-            "lat": lat,
-            "lon": lon,
-            "rev": rev,
-            "rig": rig,
-            "light_dir": light_dir,
-            "extrusion_h": extrusion_h,
-            "z": z_pt,
-        }
-        if material:
-            out["material"] = material
-        if extrusion_color:
-            out["extrusion_color"] = extrusion_color
-        if contour_w > 0.0 and contour_color:
-            out["contour_w"] = contour_w
-            out["contour_color"] = contour_color
-        if fov is not None:
-            out["fov"] = fov
-        if bevel_t is not None:
-            out["bevel_t"] = bevel_t
-        # Written back as it was read: the model covers only part of the markup.
-        out["xml"] = "".join(
-            ET.tostring(el, encoding="unicode").strip()
-            for el in (s3d_el, sp3d_el, flat_el)
-            if el is not None
-        )
-        return out
+        return parse_scene3d(sp_pr, color_of, keep_flat=keep_flat)
 
 
 def _exact_pt(emu: Any, default: float) -> float:

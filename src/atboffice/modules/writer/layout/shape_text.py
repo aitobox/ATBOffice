@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from atboffice.drawing.preset_geometries.text_rect import inscribed_text_rect
 from atboffice.modules.writer.models.document import Paragraph
 from atboffice.modules.writer.models.drawing import ShapeItem
 from atboffice.modules.writer.models.properties import DocGridProperties, SectionProperties
@@ -86,6 +87,12 @@ def shape_view(item: Any) -> ShapeItem:
 # How much of its last line may stick out before the text counts as too high for its box.
 _FIT_TOLERANCE = 0.25
 
+# Text directions whose lines run from top to bottom or back.
+VERTICAL_DIRECTIONS = frozenset({"vert", "eaVert", "vert270", "mongolianVert"})
+
+# ``raw_data`` mark of a shape whose insets already say where in it the text goes.
+OWN_TEXT_FRAME_KEY = "own_text_frame"
+
 # Container width used to measure text that must not wrap (bodyPr wrap="none").
 _NO_WRAP_WIDTH = 100000.0
 
@@ -107,9 +114,57 @@ def invalidate_shape_text(item: Any) -> None:
             delattr(obj, "_text_layout_cache")
 
 
+_WHOLE_BOX = (0.0, 0.0, 1.0, 1.0)
+
+
+def _text_frame(shape: ShapeItem) -> tuple[float, float, float, float]:
+    """The :func:`_inscribed_frame` of the shape, or its whole box if its text needs that.
+
+    :func:`layout_shape_text` finds out which: the number in a small circle has no room between
+    the insets of the inscribed frame.
+    """
+    return _WHOLE_BOX if getattr(shape, "_text_needs_box", False) else _inscribed_frame(shape)
+
+
+def _inscribed_frame(shape: ShapeItem) -> tuple[float, float, float, float]:
+    """The part of the shape's box its text goes in: left, top, right and bottom, from 0 to 1.
+
+    The shapes of a diagram have theirs in their insets, and linked text boxes share out their
+    text by the whole box.
+    """
+    if shape.chain is not None or (shape.raw_data or {}).get(OWN_TEXT_FRAME_KEY):
+        return _WHOLE_BOX
+    return inscribed_text_rect(shape.geometry, shape.adjustments, shape.flip_v)
+
+
+def _text_insets(shape: ShapeItem) -> tuple[float, float, float, float]:
+    """The insets as the text sees them: before, above, after and below its lines.
+
+    They hold what the outline of a triangle, an ellipse and the like leaves free too (#1267).
+
+    Mongolian text (#1266) starts at the top of the shape and its lines follow each other from
+    the left.
+    """
+    left, top, right, bottom = shape.insets
+    x0, y0, x1, y1 = _text_frame(shape)
+    more_l, more_r = x0 * shape.width, (1.0 - x1) * shape.width
+    more_t, more_b = y0 * shape.height, (1.0 - y1) * shape.height
+    text_dir = getattr(shape, "text_dir", "horz")
+    if text_dir == "mongolianVert":
+        return top + more_t, left + more_l, bottom + more_b, right + more_r
+    if text_dir == "vert270":
+        return left + more_b, top + more_l, right + more_t, bottom + more_r
+    if text_dir in VERTICAL_DIRECTIONS:
+        return left + more_t, top + more_r, right + more_b, bottom + more_l
+    return left + more_l, top + more_t, right + more_r, bottom + more_b
+
+
 def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     """Lay out the text box story inside the shape insets, honoring the vertical anchor
-    and vertical text direction (``vert`` / ``eaVert`` / ``vert270``).
+    and vertical text direction (``vert`` / ``eaVert`` / ``vert270`` / ``mongolianVert``).
+
+    The blocks of vertical text lie in a frame turned with the lines, whose ``y`` runs to the
+    left. Mongolian lines follow each other to the right, so their ``y`` falls.
 
     The result is cached on the shape and recomputed when its size changes.
     """
@@ -117,7 +172,6 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     if active_story is None or not active_story.blocks:
         return []
     text_dir = getattr(shape, "text_dir", "horz") or "horz"
-    is_vert = text_dir in ("vert", "eaVert", "vert270")
     key = (
         round(shape.width, 2),
         round(shape.height, 2),
@@ -125,16 +179,49 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
         shape.v_anchor,
         shape.text_wrap,
         text_dir,
+        _inscribed_frame(shape),
         id(active_story),
     )
     cached = getattr(shape, "_text_layout_cache", None)
     if cached is not None and cached[0] == key:
         return cached[1]
 
+    shape._text_needs_box = False  # type: ignore[attr-defined]
+    blocks = _lay_out_story(shape, active_story, doc)
+    if _inscribed_frame(shape) != _WHOLE_BOX and not _fits_frame(shape, blocks):
+        shape._text_needs_box = True  # type: ignore[attr-defined]
+        blocks = _lay_out_story(shape, active_story, doc)
+    shape._text_layout_cache = (key, blocks)  # type: ignore[attr-defined]
+    return blocks
+
+
+def _fits_frame(shape: ShapeItem, blocks: list[TextBlock]) -> bool:
+    """True when the lines laid out in the frame of the shape's text stay inside it.
+
+    A shape that grows with its text is only too narrow, never too low.
+    """
+    left, top, right, bottom = _text_insets(shape)
+    box_w, box_h = shape.width, shape.height
+    if is_vertical(shape):
+        box_w, box_h = box_h, box_w
+    lines = [tb.layout for tb in blocks if tb.kind == "line"]
+    if max((line.width for line in lines), default=0.0) > max(0.0, box_w - left - right) + 0.5:
+        return False
+    if fits_text(shape) or not blocks:
+        return True
+    last = float(getattr(blocks[-1].layout, "height", 0.0)) if blocks[-1].kind == "line" else 0.0
+    text = float(getattr(shape, "_text_content_height", 0.0))
+    return text <= box_h - top - bottom + last * _FIT_TOLERANCE
+
+
+def _lay_out_story(shape: ShapeItem, active_story: Any, doc: Any) -> list[TextBlock]:
+    """Lay out ``active_story`` in the frame :func:`_text_frame` gives."""
+    text_dir = getattr(shape, "text_dir", "horz") or "horz"
+    is_vert = text_dir in VERTICAL_DIRECTIONS
     from atboffice.modules.writer.layout.portions import layout_paragraph
     from atboffice.modules.writer.layout.table_layout import layout_table
 
-    left, top, right, bottom = shape.insets
+    left, top, right, bottom = _text_insets(shape)
     box_w = shape.height if is_vert else shape.width
     box_h = shape.width if is_vert else shape.height
     avail_w = max(1.0, box_w - left - right)
@@ -198,13 +285,14 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
         dy = top
     for tb in blocks:
         tb.y += dy
+        if text_dir == "mongolianVert":
+            tb.y = box_h - tb.y - float(getattr(tb.layout, "height", 0.0))
         if tb.kind == "line" and shape.text_color:
             # automatic text color follows the shape style's fontRef (e.g. lt1 on accent fills)
             for po in tb.layout.portions:
                 if getattr(po, "color", None) in (None, "", "auto"):
                     po.color = shape.text_color
     shape._text_content_height = y  # type: ignore[attr-defined]
-    shape._text_layout_cache = (key, blocks)  # type: ignore[attr-defined]
     return blocks
 
 
@@ -217,7 +305,9 @@ def text_clip(shape: ShapeItem, blocks: list[TextBlock]) -> tuple[float, float, 
     """
     vertical = (getattr(shape, "text_dir", "horz") or "horz") != "horz"
     box_w, box_h = (shape.height, shape.width) if vertical else (shape.width, shape.height)
-    left, top, right, bottom = shape.insets
+    left, top, right, bottom = _text_insets(shape)
+    if shape.text_dir == "mongolianVert":
+        top, bottom = bottom, top  # its first line lies at the far end of the turned frame
     height = float(getattr(shape, "_text_content_height", 0.0))
     last = blocks[-1].layout.height if blocks and blocks[-1].kind == "line" else 0.0
     room = box_h - top - bottom
@@ -232,7 +322,7 @@ def text_clip(shape: ShapeItem, blocks: list[TextBlock]) -> tuple[float, float, 
 
 def is_vertical(shape: ShapeItem) -> bool:
     """True when the lines of the shape's text run from top to bottom or back."""
-    return getattr(shape, "text_dir", "horz") in ("vert", "eaVert", "vert270")
+    return getattr(shape, "text_dir", "horz") in VERTICAL_DIRECTIONS
 
 
 def fits_text(shape: ShapeItem) -> bool:
@@ -256,7 +346,9 @@ def fitted_height(shape: ShapeItem, doc: Any = None) -> float:
     if not blocks:
         return shape.height
     _left, top, _right, bottom = shape.insets
-    return max(1.0, float(getattr(shape, "_text_content_height", 0.0)) + top + bottom)
+    _x0, y0, _x1, y1 = _text_frame(shape)
+    text = float(getattr(shape, "_text_content_height", 0.0))
+    return max(1.0, (text + top + bottom) / (y1 - y0))
 
 
 def fitted_width(shape: ShapeItem, doc: Any = None) -> float:
@@ -272,8 +364,10 @@ def fitted_width(shape: ShapeItem, doc: Any = None) -> float:
     blocks = layout_shape_text(shape, doc)
     if not blocks:
         return shape.width
-    left, top, right, bottom = shape.insets
+    left, top, right, bottom = _text_insets(shape)
     text = float(getattr(shape, "_text_content_height", 0.0))
     if text <= shape.width - top - bottom + blocks[-1].layout.height * _FIT_TOLERANCE:
         return shape.width
+    if shape.text_dir == "mongolianVert":
+        return text + top + bottom
     return text + max(left + right, top + bottom)

@@ -826,23 +826,12 @@ class CanvasObjectPaintMixin:
         fn_area: PageFootnoteArea,
     ) -> None:
         """Render the 2-inch footnote separator rule and footnote paragraph text."""
-        # 1. Standard Word 2003 2-inch (144.0 pt) Footnote Separator Rule
-        sep_left = page.body_left
-        first = next(iter(fn_area.fragments), None)
-        if first is not None and first.lines and first.lines[0].is_rtl:
-            # Over the start of the notes: at the right margin for right-to-left ones (#1199).
-            sep_left += page.body_width - fn_area.separator_width
-        sep_x = page_rect.left() + self.pt_to_px(sep_left)
-        sep_y = page_rect.top() + self.pt_to_px(fn_area.y)
-        sep_w = self.pt_to_px(fn_area.separator_width)
+        if fn_area.rule_y is not None:
+            self._paint_footnote_rule(painter, page_rect, page, fn_area)
 
-        sep_pen = QPen(QColor(0, 0, 0), max(0.75, self.pt_to_px(0.75)))
-        painter.setPen(sep_pen)
-        painter.drawLine(QPointF(sep_x, sep_y), QPointF(sep_x + sep_w, sep_y))
-
-        # 2. Footnote paragraphs with the same text painting as the body (colours,
-        # decorations, tabs, inline graphics) (#519)
-        for frag in fn_area.fragments:
+        # Footnote paragraphs with the same text painting as the body (colours,
+        # decorations, tabs, inline graphics) (#519), below the text of the separator (#1275)
+        for frag in [*fn_area.separator_fragments, *fn_area.fragments]:
             frag_top = fn_area.y + frag.top
             tl = frag.table_layout
             if tl is not None:
@@ -857,6 +846,23 @@ class CanvasObjectPaintMixin:
                     frag_top + line.top,
                     check_spell=False,
                 )
+
+    def _paint_footnote_rule(
+        self, painter: QPainter, page_rect: QRectF, page: Page, fn_area: PageFootnoteArea
+    ) -> None:
+        """Word's own footnote separator, a rule 2 inches (144 pt) long."""
+        sep_left = page.body_left
+        first = next(iter(fn_area.fragments), None)
+        if first is not None and first.lines and first.lines[0].is_rtl:
+            # Over the start of the notes: at the right margin for right-to-left ones (#1199).
+            sep_left += page.body_width - fn_area.separator_width
+        sep_x = page_rect.left() + self.pt_to_px(sep_left)
+        sep_y = page_rect.top() + self.pt_to_px(fn_area.y + (fn_area.rule_y or 0.0))
+        sep_w = self.pt_to_px(fn_area.separator_width)
+
+        sep_pen = QPen(QColor(0, 0, 0), max(0.75, self.pt_to_px(0.75)))
+        painter.setPen(sep_pen)
+        painter.drawLine(QPointF(sep_x, sep_y), QPointF(sep_x + sep_w, sep_y))
 
     def _turn_painter(self, painter: QPainter, origin: QPointF, frame: TurnedFrame) -> None:
         """Turn ``painter`` so what is drawn in a lying cell lands in ``frame`` (#1108).

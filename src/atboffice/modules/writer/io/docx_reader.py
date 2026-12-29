@@ -18,6 +18,7 @@ from atboffice.drawing.diagram_data import drawing_rel_id, smartart_text_colors
 from atboffice.modules.writer.io.comment_marks import LIFT, tuck_comment_marks
 from atboffice.modules.writer.io.docx_fonts import ThemeFonts, parse_theme_fonts
 from atboffice.modules.writer.io.docx_graphics import (
+    DiagramLook,
     read_chart,
     smartart_from_data,
     smartart_from_drawing,
@@ -57,6 +58,7 @@ from atboffice.modules.writer.models.document import (
     FieldSeparateItem,
     MoveRangeItem,
     NoteRefItem,
+    NoteSeparator,
     Paragraph,
     PermissionMarkItem,
     Row,
@@ -3800,6 +3802,9 @@ class DocxReader:
                 fn_type = _get_attr(fn, "type", "normal")
                 if fn_type in _NOTE_SPECIALS:
                     self.doc.keep.setdefault("fn_special", {})[_get_attr(fn, "id")] = _own_xml(fn)
+                    separator = self._parse_note_separator(fn, fn_type)
+                    if separator is not None:
+                        self.doc.note_separators[fn_type] = separator
                     continue
                 fn_id = _get_attr(fn, "id")
                 if not fn_id:
@@ -3813,6 +3818,21 @@ class DocxReader:
                 )
         except Exception:
             logger.warning("Could not read the footnotes part %s", fn_path, exc_info=True)
+
+    def _parse_note_separator(self, note: ET.Element, kind: str) -> NoteSeparator | None:
+        """A footnote separator that holds text; None for Word's own, which is only a rule."""
+        if not any(_local_tag(el) == "t" and (el.text or "").strip() for el in note.iter()):
+            return None
+        separator = NoteSeparator()
+        self._collect_story_blocks(note, separator.blocks)
+        paras = [el for el in note if _local_tag(el) in ("p", "tbl")]
+        with_rule = (
+            i for i, el in enumerate(paras) if any(_local_tag(c) == kind for c in el.iter())
+        )
+        rule_at = next(with_rule, None)
+        if rule_at is not None and separator.blocks:
+            separator.rule_at = min(rule_at, len(separator.blocks) - 1)
+        return separator
 
     def _parse_endnotes(self) -> None:
         """Parse word/endnotes.xml into doc.en."""
@@ -4213,6 +4233,15 @@ class DocxReader:
             return None
         return ChartItem(width=width_pt, height=height_pt, chart=chart)
 
+    def _read_diagram_part(self, content: ET.Element, name: str) -> ET.Element | None:
+        """The part of a diagram that attribute ``name`` of ``dgm:relIds`` leads to."""
+        text = self._read_xml_part(self._rel_part(_get_attr(content, name)))
+        try:
+            return ET.fromstring(text) if text else None
+        except ET.ParseError:
+            logger.debug("Ignoring a malformed SmartArt part", exc_info=True)
+            return None
+
     def _parse_smartart_frame(
         self, content: ET.Element, width_pt: float, height_pt: float
     ) -> ShapeItem | None:
@@ -4258,8 +4287,19 @@ class DocxReader:
                 layout_text = self._read_xml_part(self._rel_part(_get_attr(content, "lo")))
                 if layout_text:
                     layout_id = ET.fromstring(layout_text).get("uniqueId", "") or ""
+                look = DiagramLook(
+                    self._read_diagram_part(content, "cs"),
+                    self._read_diagram_part(content, "qs"),
+                    self.theme_fmt,
+                )
                 return smartart_from_data(
-                    data_root, layout_id, width_pt, height_pt, self.theme_colors, self.theme_fonts
+                    data_root,
+                    layout_id,
+                    width_pt,
+                    height_pt,
+                    self.theme_colors,
+                    self.theme_fonts,
+                    look,
                 )
         except ET.ParseError:
             return None
@@ -4592,6 +4632,7 @@ class DocxReader:
                         _get_attr,
                         self._vml_shapetypes,
                         lambda el: self._vml_image(el)[0],
+                        self._resolve_rel_bytes,
                     )
                     vml_shape.float_pr = float_pr
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()

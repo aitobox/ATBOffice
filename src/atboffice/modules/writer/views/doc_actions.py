@@ -175,7 +175,10 @@ def apply_paragraph_changes(paras: list[Paragraph], baseline: Any, new: Any) -> 
                 p.p_pr.sp.line, p.p_pr.sp.line_rule = n_sp.line, n_sp.line_rule
                 p.p_pr.sp.line_explicit = p.p_pr.sp.line_rule_explicit = True
         if tabs:
-            p.p_pr.tabs = copy.deepcopy(new.tabs)
+            # The dialog shows no cleared stops, so it says nothing about them.
+            taken = {t.pos for t in new.tabs}
+            cleared = [t for t in p.p_pr.tabs if t.is_clear and t.pos not in taken]
+            p.p_pr.tabs = sorted(copy.deepcopy(new.tabs) + cleared, key=lambda t: t.pos)
 
 
 def insert_items(canvas: Any, items: list[Any]) -> None:
