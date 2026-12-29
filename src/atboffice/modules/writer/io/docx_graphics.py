@@ -38,6 +38,7 @@ from atboffice.drawing.shape_style import (
 )
 from atboffice.modules.writer.io.docx_fonts import ThemeFonts
 from atboffice.modules.writer.io.docx_shapes import EMU_PER_PT, parse_xfrm
+from atboffice.modules.writer.layout.shape_text import OWN_TEXT_FRAME_KEY
 from atboffice.modules.writer.models.document import BreakItem, Paragraph, Story, TabItem, TextItem
 from atboffice.modules.writer.models.drawing import ShapeChild, ShapeItem
 from atboffice.modules.writer.models.properties import (
@@ -385,6 +386,7 @@ def _sp_to_shape(
         v_anchor=(body_pr.get("anchor", "ctr") if body_pr is not None else "ctr") or "ctr",
         text_color=(text_colors or {}).get(sp.get("modelId", "")) or font_ref_color(style, theme),
         text_dir=text_dir or "horz",
+        raw_data={OWN_TEXT_FRAME_KEY: True},
     )
     return ShapeChild(item=shape, x=xf.x, y=xf.y)
 
@@ -484,6 +486,7 @@ def smartart_from_data(
                 insets=(4.0, 3.0, 4.0, 3.0),
                 v_anchor="ctr",
                 text_color="#FFFFFF",
+                raw_data={OWN_TEXT_FRAME_KEY: True},
             )
         group.children.append(ShapeChild(item=shape, x=box.x, y=box.y))
     return group

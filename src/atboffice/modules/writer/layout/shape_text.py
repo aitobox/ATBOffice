@@ -17,6 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from atboffice.drawing.preset_geometries.text_rect import inscribed_text_rect
 from atboffice.modules.writer.models.document import Paragraph
 from atboffice.modules.writer.models.drawing import ShapeItem
 from atboffice.modules.writer.models.properties import DocGridProperties, SectionProperties
@@ -89,6 +90,9 @@ _FIT_TOLERANCE = 0.25
 # Text directions whose lines run from top to bottom or back.
 VERTICAL_DIRECTIONS = frozenset({"vert", "eaVert", "vert270", "mongolianVert"})
 
+# ``raw_data`` mark of a shape whose insets already say where in it the text goes.
+OWN_TEXT_FRAME_KEY = "own_text_frame"
+
 # Container width used to measure text that must not wrap (bodyPr wrap="none").
 _NO_WRAP_WIDTH = 100000.0
 
@@ -110,16 +114,37 @@ def invalidate_shape_text(item: Any) -> None:
             delattr(obj, "_text_layout_cache")
 
 
+def _text_frame(shape: ShapeItem) -> tuple[float, float, float, float]:
+    """The part of the shape's box its text goes in: left, top, right and bottom, from 0 to 1.
+
+    The shapes of a diagram have theirs in their insets, and linked text boxes share out their
+    text by the whole box.
+    """
+    if shape.chain is not None or (shape.raw_data or {}).get(OWN_TEXT_FRAME_KEY):
+        return 0.0, 0.0, 1.0, 1.0
+    return inscribed_text_rect(shape.geometry, shape.adjustments, shape.flip_v)
+
+
 def _text_insets(shape: ShapeItem) -> tuple[float, float, float, float]:
     """The insets as the text sees them: before, above, after and below its lines.
+
+    They hold what the outline of a triangle, an ellipse and the like leaves free too (#1267).
 
     Mongolian text (#1266) starts at the top of the shape and its lines follow each other from
     the left.
     """
     left, top, right, bottom = shape.insets
-    if shape.text_dir == "mongolianVert":
-        return top, left, bottom, right
-    return left, top, right, bottom
+    x0, y0, x1, y1 = _text_frame(shape)
+    more_l, more_r = x0 * shape.width, (1.0 - x1) * shape.width
+    more_t, more_b = y0 * shape.height, (1.0 - y1) * shape.height
+    text_dir = getattr(shape, "text_dir", "horz")
+    if text_dir == "mongolianVert":
+        return top + more_t, left + more_l, bottom + more_b, right + more_r
+    if text_dir == "vert270":
+        return left + more_b, top + more_l, right + more_t, bottom + more_r
+    if text_dir in VERTICAL_DIRECTIONS:
+        return left + more_t, top + more_r, right + more_b, bottom + more_l
+    return left + more_l, top + more_t, right + more_r, bottom + more_b
 
 
 def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
@@ -143,6 +168,7 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
         shape.v_anchor,
         shape.text_wrap,
         text_dir,
+        _text_frame(shape),
         id(active_story),
     )
     cached = getattr(shape, "_text_layout_cache", None)
@@ -278,7 +304,9 @@ def fitted_height(shape: ShapeItem, doc: Any = None) -> float:
     if not blocks:
         return shape.height
     _left, top, _right, bottom = shape.insets
-    return max(1.0, float(getattr(shape, "_text_content_height", 0.0)) + top + bottom)
+    _x0, y0, _x1, y1 = _text_frame(shape)
+    text = float(getattr(shape, "_text_content_height", 0.0))
+    return max(1.0, (text + top + bottom) / (y1 - y0))
 
 
 def fitted_width(shape: ShapeItem, doc: Any = None) -> float:
