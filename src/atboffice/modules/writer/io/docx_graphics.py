@@ -68,11 +68,16 @@ def normalize_percentages(root: ET.Element) -> ET.Element:
 # ---------------------------------------------------------------------------
 
 
-def read_chart(xml_text: str, part_of: Callable[[str], bytes | None] | None = None) -> Any | None:
+def read_chart(
+    xml_text: str,
+    part_of: Callable[[str], bytes | None] | None = None,
+    theme_colors: Mapping[str, str] | None = None,
+) -> Any | None:
     """Parse chart part XML (namespaces already transitional) into ``ChartData``.
 
     Returns ``None`` when the part has no ``c:chart`` (the shared parser would
-    otherwise invent a sample chart). ``part_of`` gives the parts the chart names.
+    otherwise invent a sample chart). ``part_of`` gives the parts the chart names,
+    ``theme_colors`` the document's theme (#1241).
     """
     from atboffice.modules.presentation.chart.io import parse_chart_xml
 
@@ -86,8 +91,13 @@ def read_chart(xml_text: str, part_of: Callable[[str], bytes | None] | None = No
     try:
         # Word draws an embedded chart like a worksheet chart, with a thin grey border and
         # the automatic title, but shows the page through an area without a fill (#868).
+        accents = [(theme_colors or {}).get(f"accent{i}", "") for i in range(1, 7)]
         data = parse_chart_xml(
-            xml_text, worksheet_defaults=True, implicit_fill=False, part_of=part_of
+            xml_text,
+            worksheet_defaults=True,
+            implicit_fill=False,
+            theme_accents=accents if all(accents) else None,
+            part_of=part_of,
         )
     except Exception:
         return None

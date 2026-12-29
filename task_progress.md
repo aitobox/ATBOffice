@@ -1,23 +1,22 @@
-# Epic #1231: Excel vs. Ledger, Round 17
+# Epic #1240: Word vs. Quire, Round 17
 
-**Branch:** `agent/epic-1231-excel-craft-diff-r17` (base `main@c2fd1f8`)
+**Branch:** `agent/epic-1240-word-craft-diff-r17` (base `main@7be92ab`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the files they link are the
-specification. The paired `EXCEL.EXE` scenarios cannot run here.
+specification. The paired `WINWORD.EXE` scenarios cannot run here; renders are compared with the
+Word pictures attached to the issues.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1232 | data bars of negative numbers, zero axis | done |
-| 2 | #1233 | all rings of a doughnut chart | done |
-| 3 | #1234 | fill and border of chart titles and legends | done |
-| 4 | #1235 | alignment of check box and option button captions | done |
-| 5 | #1236 | shapes drawn on a chart (`c:userShapes`) | done |
+| 1 | #1241 | theme colours and series borders of bar charts | done |
+| 2 | #1242 | no shadow through translucent fills | open |
+| 3 | #1243 | miter limit and glow of shapes | open |
+| 4 | #1244 | vertical text boxes that grow to fit | open |
+| 5 | #1245 | theme fonts of SmartArt text | open |
+| 6 | #1246 | width of math delimiters drawn as text | open |
+| 7 | #1247 | DrawingML WordArt warps | open |
 
 Notes:
-- #1232: a rule without the Excel 2010 extension keeps its bars, as in Excel 2007.
-- #1233: `c:explosion` pulls only the outermost ring apart. The issue asks for it per series, but
-  the Excel picture attached to it shows the inner ring whole although it states 25%.
-- #1235: a caption is centred in the whole control, as Excel does, unless it would touch the box.
-- #1236: only a pie or doughnut that has shapes drawn on it is laid out by the
-  `c:manualLayout` of its plot area, so that the arrows point at it. Pictures on a chart and
-  the shadows and bevels of the sample are not shown.
+- #1241: the outline is kept in `SeriesData.border`, not `SeriesData.line` as the issue proposes.
+  `line` is what line and scatter charts draw, so a bar chart with `<a:ln><a:noFill/>` (Office's
+  default) would lose its lines when a person makes it a line chart.

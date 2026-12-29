@@ -4198,7 +4198,7 @@ class DocxReader:
             path = rel.resolve_target(chart_part) if rel is not None else ""
             return self.pkg.read_part(path) if path and self.pkg.has_part(path) else None
 
-        chart = read_chart(xml_text, part_of) if xml_text else None
+        chart = read_chart(xml_text, part_of, self.theme_colors) if xml_text else None
         if chart is None:
             return None
         return ChartItem(width=width_pt, height=height_pt, chart=chart)

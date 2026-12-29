@@ -16,6 +16,7 @@ from typing import Any
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import SCHEME_ALIASES, parse_fill_element, resolve_color, theme_map
+from atboffice.drawing.dml_painter import DASH_PATTERNS
 from atboffice.modules.presentation.chart.analysis_xml import (
     analysis_xml,
     parse_error_bars,
@@ -339,6 +340,9 @@ def chart_to_xml(
             if s.plot_kind().startswith("area") if kind == "combo" else kind.startswith("area"):
                 clr = _spec_color_xml(s.color, s.fill_alpha())
             sp_pr = f"<c:spPr><a:solidFill>{clr}</a:solidFill></c:spPr>"
+        if (s.plot_kind() if kind == "combo" else kind).startswith(("col", "bar")):
+            if border := _series_border_xml(s.border):
+                sp_pr = f"{sp_pr.removesuffix('</c:spPr>') or '<c:spPr>'}{border}</c:spPr>"
 
         if kind in ("pie", "doughnut") and s.expl:
             sp_pr += f'<c:explosion val="{round(s.expl)}"/>'
@@ -750,6 +754,34 @@ def _stated_border(
     width = safe_size(line.get("w", "9525"))
     spec["w"] = width / 12700.0 if width else 0.75
     return spec
+
+
+def _series_border(
+    sp_pr: ET.Element | None, ns: dict[str, str], theme: dict[str, str]
+) -> dict[str, Any] | None:
+    """Outline of a series' bars (#1241); None when the file leaves it to Office."""
+    line = sp_pr.find("a:ln", ns) if sp_pr is not None else None
+    if line is None:
+        return None
+    if line.find("a:noFill", ns) is not None:
+        return {"t": "none"}
+    spec = _stated_border(line, ns, theme)
+    if spec is not None:
+        name = str(spec["c"])
+        spec["c"] = theme.get(SCHEME_ALIASES.get(name, name), name)
+        dash = line.find("a:prstDash", ns)
+        if dash is not None and dash.get("val", "solid") in DASH_PATTERNS:
+            spec["dash"] = dash.get("val", "solid")
+    return spec
+
+
+def _series_border_xml(border: dict[str, Any] | None) -> str:
+    """``a:ln`` of a series' bars, empty when the outline is Office's own."""
+    if not border:
+        return ""
+    dash = str(border.get("dash") or "solid")
+    dash_xml = f'<a:prstDash val="{dash}"/>' if dash != "solid" and dash in DASH_PATTERNS else ""
+    return f"<a:ln{_line_width_xml(border)}>{_spec_fill_xml(border)}{dash_xml}</a:ln>"
 
 
 def _read_box(
@@ -1327,6 +1359,7 @@ def parse_chart_xml(
                 alpha = ser_sp.find("a:solidFill/*/a:alpha", ns)
                 if alpha is not None and (alpha.get("val") or "").isdigit():
                     fill_spec = {"a": int(alpha.get("val", "100000")) / 100000}
+            is_bar = (plot or kind).startswith(("col", "bar"))
             series_list.append(
                 SeriesData(
                     name=ser_name,
@@ -1344,6 +1377,7 @@ def parse_chart_xml(
                     secondary=is_secondary,
                     plot=stored_plot(plot, is_secondary) if plot else "",
                     point_colors=parse_point_colors(ser, ns, color_of),
+                    border=_series_border(ser_sp, ns, dml_theme) if is_bar else None,
                     lbl=parse_labels(
                         d_lbls,
                         ns,

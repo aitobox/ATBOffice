@@ -57,7 +57,12 @@ from atboffice.modules.presentation.chart.renderers.combo import (
     draw_combo,
     secondary_axis_width,
 )
-from atboffice.modules.presentation.chart.renderers.common import LINE_KEY, PX_PER_PT, chart_font
+from atboffice.modules.presentation.chart.renderers.common import (
+    LINE_KEY,
+    PX_PER_PT,
+    LegendItem,
+    chart_font,
+)
 from atboffice.modules.presentation.chart.renderers.deep_columns import (
     draw_deep_columns,
     draws_deep_columns,
@@ -324,7 +329,7 @@ class ChartPainter:
                 rem_rect.setTop(rem_rect.top() + _TITLE_BOX_PAD)
 
         # 4. Legend items
-        legend_items: list[tuple[str, QColor] | tuple[str, QColor, str]] = []
+        legend_items: list[LegendItem] = []
         cats = [str(c) if c is not None else "" for c in (chart.cats or [])]
         if chart.kind in ("pie", "doughnut"):
             # Slices are the categories
@@ -334,6 +339,7 @@ class ChartPainter:
             for si, s in enumerate(chart.series):
                 s_name = str(s.name) if s.name is not None else f"Series {si + 1}"
                 col = get_series_color(s, si)
+                as_kind = s.plot_kind() if chart.kind == "combo" else chart.kind
                 if chart.kind.startswith("line") or (
                     chart.kind == "combo" and s.plot_kind() == "line"
                 ):
@@ -343,6 +349,8 @@ class ChartPainter:
                 elif chart.kind == "scatter":
                     # A scatter legend shows the series' marker, as PowerPoint does.
                     legend_items.append((s_name, col, scatter_marker(s, si)))
+                elif s.border and as_kind.startswith(("col", "bar")):
+                    legend_items.append((s_name, col, "", s.border))
                 else:
                     legend_items.append((s_name, col))
 

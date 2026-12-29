@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QPen,
 )
 
+from atboffice.drawing.dml_painter import build_dml_pen
 from atboffice.modules.presentation.chart.model import CH_PALETTE, SeriesData
 from atboffice.modules.presentation.chart.value_format import value_text
 from atboffice.utils.font_registry import with_glyph_fallbacks
@@ -92,6 +93,18 @@ def get_series_color(series: SeriesData, index: int) -> QColor:
     if series.fill and series.fill.get("c"):
         return resolve_color(series.fill["c"])
     return QColor(CH_PALETTE[index % len(CH_PALETTE)])
+
+
+def border_pen(border: dict[str, Any]) -> QPen:
+    """Pen for the outline a series gives its bars, see ``SeriesData.border``."""
+    if border.get("t") == "none":
+        return QPen(Qt.PenStyle.NoPen)
+    return build_dml_pen(
+        resolve_color(border),
+        float(border.get("w") or 0.75) * PX_PER_PT,
+        dash=str(border.get("dash") or "solid"),
+        join="round",
+    )
 
 
 def point_color(series: SeriesData, si: int, ci: int) -> QColor:
@@ -201,15 +214,19 @@ def draw_marker(
 #: Prefix of a legend item's symbol for a line series: a piece of line under its marker.
 LINE_KEY = "line:"
 _LINE_KEY_WIDTH = 26.0
+#: Name and colour of a legend entry, then its symbol and the outline of its square.
+LegendItem = (
+    tuple[str, QColor] | tuple[str, QColor, str] | tuple[str, QColor, str, dict[str, Any] | None]
+)
 
 
-def _swatch_width(items: Sequence[tuple[str, QColor] | tuple[str, QColor, str]]) -> float:
+def _swatch_width(items: Sequence[LegendItem]) -> float:
     """Width of the legend's key column: wider when a key shows a piece of line."""
     lines = any(len(item) > 2 and str(item[2]).startswith(LINE_KEY) for item in items)
     return _LINE_KEY_WIDTH if lines else 10.0
 
 
-def _draw_swatch(painter: QPainter, rect: QRectF, col: QColor, sym: list[str]) -> None:
+def _draw_swatch(painter: QPainter, rect: QRectF, col: QColor, sym: list[Any]) -> None:
     """A legend key: a piece of the series' line, its marker symbol, else a filled square."""
     if sym and sym[0].startswith(LINE_KEY):
         y = rect.center().y()
@@ -229,6 +246,14 @@ def _draw_swatch(painter: QPainter, rect: QRectF, col: QColor, sym: list[str]) -
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(col))
     painter.drawRect(rect)
+    if len(sym) > 1 and sym[1]:
+        # A wide outline is cut off a little outside the key, short of the text.
+        painter.save()
+        painter.setClipRect(rect.adjusted(-3, -3, 3, 3), Qt.ClipOperation.IntersectClip)
+        painter.setPen(border_pen(sym[1]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(rect)
+        painter.restore()
 
 
 def wrap_text(text: str, font: QFont, max_width: float) -> list[str]:
@@ -270,7 +295,7 @@ def wrap_text(text: str, font: QFont, max_width: float) -> list[str]:
 
 def draw_legend(
     painter: QPainter,
-    items: Sequence[tuple[str, QColor] | tuple[str, QColor, str]],
+    items: Sequence[LegendItem],
     legend_pos: str,
     chart_rect: QRectF,
     font_size: float = 9.0,
@@ -280,7 +305,8 @@ def draw_legend(
     """Draw chart legend and return the remaining area for the plot.
 
     legend_pos: 'r' (Right), 'b' (Bottom), 't' (Top), 'l' (Left), 'none'.
-    An item may name a marker symbol third; it is drawn in place of the square swatch.
+    An item may name a marker symbol third; it is drawn in place of the square swatch, which
+    may have an outline, named fourth.
     ``paint_box`` paints the box of a legend that has one into the rectangle around its items.
     """
     top_aligned = legend_pos == "tr"  # Excel's "corner": right side, at the top

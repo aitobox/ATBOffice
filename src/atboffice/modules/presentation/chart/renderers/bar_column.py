@@ -5,12 +5,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF
+from typing import Any
+
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QPainter, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
+    border_pen,
     draw_label,
     get_series_color,
     label_text,
@@ -40,11 +43,24 @@ def _paint_bar(
     shape: str = "box",
     w0: float = 0.0,
     w1: float = 1.0,
+    border: dict[str, Any] | None = None,
+    plot: QRectF | None = None,
 ) -> None:
     """A flat bar, a box when the chart is seen in 3-D, or a cone/cylinder/pyramid.
 
-    In perspective the box spans depths ``w0`` to ``w1`` of the plot.
+    In perspective the box spans depths ``w0`` to ``w1`` of the plot. ``border`` is the
+    outline the file gives a flat bar, which Office cuts off at the edge of ``plot``.
     """
+    if border and shape == "box" and dep == (0.0, 0.0):
+        painter.save()
+        if plot is not None:
+            painter.setClipRect(plot, Qt.ClipOperation.IntersectClip)
+        painter.fillRect(rect, col)
+        painter.setPen(border_pen(border))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(rect)
+        painter.restore()
+        return
     if shape != "box":
         painter.setPen(QPen(col.darker(110), 0.5))
         painter.setBrush(QBrush(col))
@@ -204,7 +220,8 @@ def draw_columns(
                         bar_rect = QRectF(cat_left, cur_neg_y, avail_w, h_px)
                         cur_neg_y += h_px
 
-                _paint_bar(painter, bar_rect, col, dep, chart.bar_shape)
+                look = {"border": s.border, "plot": plot_rect}
+                _paint_bar(painter, bar_rect, col, dep, chart.bar_shape, **look)
                 if bar_rect.height() > 12:
                     _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect)
         return
@@ -235,7 +252,8 @@ def draw_columns(
             depth = 0.75 / n_series
             _paint_bar(painter, bar_rect, col, (dep[0] * depth, dep[1] * depth))
         else:
-            _paint_bar(painter, bar_rect, col, dep, chart.bar_shape)
+            look = {"border": s.border, "plot": plot_rect}
+            _paint_bar(painter, bar_rect, col, dep, chart.bar_shape, **look)
 
         fmt = label_for(chart, s, ci) if ci < len(s.vals) else None
         if fmt is not None:
@@ -347,7 +365,7 @@ def draw_bars(
                         bar_rect = QRectF(cur_neg_x - w_px, cat_top, w_px, avail_h)
                         cur_neg_x -= w_px
 
-                _paint_bar(painter, bar_rect, col, dep)
+                _paint_bar(painter, bar_rect, col, dep, border=s.border, plot=plot_rect)
                 if bar_rect.width() > 16:
                     _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect)
         return
@@ -375,7 +393,7 @@ def draw_bars(
             depth = 0.75 / n_series
             _paint_bar(painter, bar_rect, col, (dep[0] * depth, dep[1] * depth))
         else:
-            _paint_bar(painter, bar_rect, col, dep)
+            _paint_bar(painter, bar_rect, col, dep, border=s.border, plot=plot_rect)
         fmt = label_for(chart, s, ci) if ci < len(s.vals) else None
         if fmt is not None:
             text = label_text(chart, s, ci, v, kind=fmt.get("kind"))
