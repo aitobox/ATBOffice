@@ -60,6 +60,16 @@ MEDIUM_STYLE_2 = {
     "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}": "accent6",
     "{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}": "dk1",
 }
+#: Medium Style 1: lines around the table and between its rows, none between its columns.
+MEDIUM_STYLE_1 = {
+    "{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}": "dk1",
+    "{B301B821-A1FF-4177-AEE7-76D212191A09}": "accent1",
+    "{9DCAF9ED-07DC-4A11-8D7F-57B35C25682E}": "accent2",
+    "{1FECB4D8-DB02-4DC6-A0A2-4F2EBAE1DC90}": "accent3",
+    "{1E171933-4619-4E11-9A3F-F7608DF75F80}": "accent4",
+    "{FABFCF23-3B69-468F-B69F-88F6DE6A72F2}": "accent5",
+    "{10A1B5D5-9B99-4C35-A422-299274C87663}": "accent6",
+}
 
 #: Table-wide options (PowerPoint's Table Style Options).
 TABLE_FLAGS = ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")
@@ -196,6 +206,40 @@ def _style_part(el: ET.Element | None, color_of: ColorFn, line_of: LineFn) -> di
     return out
 
 
+def _medium_style_1(accent: str, band_color: str) -> dict[str, Any]:
+    line = {"c": accent, "w": 1.0, "dash": "solid"}
+    paper = {"t": "solid", "c": "lt1", "a": 1.0}
+    band = {"fill": {"t": "solid", "c": band_color, "a": 1.0}, "bd": {}, "tx": {}}
+    return {
+        "wholeTbl": {
+            "fill": paper,
+            "bd": {s: dict(line) for s in ("left", "right", "top", "bottom", "insideH")},
+            "tx": {"color": "dk1"},
+        },
+        "band1H": band,
+        "band1V": copy.deepcopy(band),
+        "firstCol": {"fill": None, "bd": {}, "tx": {"b": True}},
+        "lastCol": {"fill": None, "bd": {}, "tx": {"b": True}},
+        "lastRow": {
+            "fill": dict(paper),
+            "bd": {"top": {"c": accent, "w": 4.0, "dash": "double", "cmpd": "dbl"}},
+            "tx": {"b": True},
+        },
+        "firstRow": {
+            "fill": {"t": "solid", "c": accent, "a": 1.0},
+            "bd": {},
+            "tx": {"b": True, "color": "lt1"},
+        },
+    }
+
+
+def _unknown_style() -> dict[str, Any]:
+    """What a style nobody describes looks like: no fills, lines around and between rows."""
+    line = {"c": "tx1", "w": 1.0, "dash": "solid"}
+    sides = {s: dict(line) for s in ("left", "right", "top", "bottom", "insideH")}
+    return {"wholeTbl": {"fill": None, "bd": sides, "tx": {"color": "tx1"}}}
+
+
 def builtin_style(
     style_id: str, scheme_hex: HexFn, tint: Callable[[str, float], str]
 ) -> dict[str, Any] | None:
@@ -206,6 +250,9 @@ def builtin_style(
         return {"wholeTbl": {"fill": None, "bd": sides, "tx": {"color": "tx1"}}}
     if style_id == NO_STYLE_NO_GRID:
         return {"wholeTbl": {"fill": None, "bd": {}, "tx": {"color": "tx1"}}}
+    if style_id in MEDIUM_STYLE_1:
+        accent = MEDIUM_STYLE_1[style_id]
+        return _medium_style_1(accent, tint(scheme_hex(accent), 20000))
     if style_id not in MEDIUM_STYLE_2:
         return None
     accent = MEDIUM_STYLE_2[style_id]
@@ -244,23 +291,22 @@ def resolve_style_parts(
     scheme_hex: HexFn,
     tint: Callable[[str, float], str],
 ) -> dict[str, Any] | None:
-    """Resolve a style id: catalog → built-in → catalog default style → None."""
-    candidates = [style_id]
-    if catalog.default_id and catalog.default_id != style_id:
-        candidates.append(catalog.default_id)
-    for sid in candidates:
-        el = catalog.styles.get(sid)
-        if el is not None:
-            parts: dict[str, Any] = {}
-            for name in STYLE_PARTS:
-                part = _style_part(_child(el, name), color_of, line_of)
-                if part is not None:
-                    parts[name] = part
-            return parts
-        built = builtin_style(sid, scheme_hex, tint)
-        if built is not None:
-            return built
-    return None
+    """Resolve a style id: catalog → built-in → plain lines; None without an id.
+
+    The catalog's default style is for new tables; PowerPoint does not give it to a table
+    that names a style the file lacks (#1212).
+    """
+    if not style_id:
+        return None
+    el = catalog.styles.get(style_id)
+    if el is None:
+        return builtin_style(style_id, scheme_hex, tint) or _unknown_style()
+    parts: dict[str, Any] = {}
+    for name in STYLE_PARTS:
+        part = _style_part(_child(el, name), color_of, line_of)
+        if part is not None:
+            parts[name] = part
+    return parts
 
 
 def apply_table_style(
@@ -294,6 +340,8 @@ def apply_table_style(
             if flags.get("firstRow") and r == 0:
                 regions.append(("firstRow", 0, 0, 0, n_cols - 1))
 
+            # A merged cell ends where its last column and row do.
+            c_end, r_end = c + int(cell.get("gs") or 1) - 1, r + int(cell.get("rs") or 1) - 1
             fill: dict[str, Any] | None = None
             bd: dict[str, dict[str, Any]] = {}
             tx: dict[str, Any] = {}
@@ -307,9 +355,9 @@ def apply_table_style(
                 pbd = part.get("bd") or {}
                 for key, outer, inner, edge in (
                     ("l", "left", "insideV", c == ca),
-                    ("r", "right", "insideV", c == cb),
+                    ("r", "right", "insideV", c_end >= cb),
                     ("t", "top", "insideH", r == ra),
-                    ("b", "bottom", "insideH", r == rb),
+                    ("b", "bottom", "insideH", r_end >= rb),
                 ):
                     line = pbd.get(outer if edge else inner)
                     if line:
