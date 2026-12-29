@@ -2236,6 +2236,7 @@ def _parse_worksheet(
                     max_len=max_len,
                     show_value=show_val,
                     border=False,
+                    axis_position="none",
                 )
                 x14_el = x14_bars.get(_x14_rule_id(r_el) or "")
                 if x14_el is not None:
@@ -2962,7 +2963,7 @@ def _x14_rule_id(r_el: ET.Element) -> str | None:
 def _apply_x14_data_bar(
     bar: DataBarRule, db_el: ET.Element, theme_colors: Any, palette: Any
 ) -> None:
-    """Excel 2010 data bar options: lengths, border, gradient and colours."""
+    """Excel 2010 data bar options: lengths, border, gradient, axis and colours."""
     for name, attr in (("min_len", "minLength"), ("max_len", "maxLength")):
         val = _attr(db_el, attr)
         if val is not None and val.isdigit():
@@ -2988,6 +2989,14 @@ def _apply_x14_data_bar(
     )
     if neg_val:
         bar.neg_color = _norm_hex(neg_val) or bar.neg_color
+    position = _attr(db_el, "axisPosition")
+    bar.axis_position = position if position in ("middle", "none") else "automatic"
+    bar.neg_same_as_pos = _attr(db_el, "negativeBarColorSameAsPositive") in ("1", "true")
+    same_border = _attr(db_el, "negativeBarBorderColorSameAsPositive")
+    bar.neg_border_same_as_pos = same_border not in ("0", "false")
+    for name, tag in (("axis_color", "axisColor"), ("neg_border_color", "negativeBorderColor")):
+        value, _spec = _parse_color_and_spec(_find_child(db_el, tag), theme_colors, palette)
+        setattr(bar, name, _norm_hex(value) if value else None)
 
 
 def _parse_sparklines(

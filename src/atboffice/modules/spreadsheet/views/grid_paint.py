@@ -1420,6 +1420,7 @@ class GridPaintMixin:
             row_y = item_rect.y()
             col_w = item_rect.width()
             row_h = item_rect.height()
+            axis_frac = cf_res.data_bar.get("axis_frac")
             painter.save()
             painter.setClipRect(item_rect, Qt.ClipOperation.IntersectClip)
             bar_frac = max(0.0, min(1.0, float(cf_res.data_bar.get("frac", 0.0))))
@@ -1428,10 +1429,18 @@ class GridPaintMixin:
             bar_h = row_h - 2
             bx = col_x + 1
             by = row_y + 1
+            leftward = False
+            if axis_frac is not None:  # the bars start at zero, negative ones to the left
+                length = float(cf_res.data_bar.get("bar_frac", 0.0))
+                leftward = length < 0
+                axis_x = bx + round((col_w - 3) * axis_frac)
+                bar_w = round((col_w - 3) * abs(length))
+                bx = axis_x - bar_w if leftward else axis_x + 1
             if bar_w > 0 and bar_h > 0:
                 is_gradient = cf_res.data_bar.get("gradient", True)
                 if is_gradient:
-                    grad = QLinearGradient(bx, by, bx + bar_w, by)
+                    start, end = (bx + bar_w, bx) if leftward else (bx, bx + bar_w)
+                    grad = QLinearGradient(start, by, end, by)
                     grad.setColorAt(0.0, bar_color)
                     grad.setColorAt(1.0, QColor(255, 255, 255, 220))
                     painter.fillRect(QRect(bx, by, bar_w, bar_h), QBrush(grad))
@@ -1443,6 +1452,12 @@ class GridPaintMixin:
                     b_pen_color = QColor(border_col) if border_col else bar_color
                     painter.setPen(QPen(b_pen_color, 1))
                     painter.drawRect(QRect(bx, by, max(0, bar_w - 1), max(0, bar_h - 1)))
+            if axis_frac is not None:
+                axis_pen = QPen(QColor(cf_res.data_bar.get("axis_color") or "#000000"), 1)
+                axis_pen.setDashPattern([2.0, 1.0])
+                axis_pen.setDashOffset(row_y % 3)  # one line down the rows
+                painter.setPen(axis_pen)
+                painter.drawLine(axis_x, row_y, axis_x, row_y + row_h - 1)
             painter.restore()
 
         if cf_res and cf_res.icon:

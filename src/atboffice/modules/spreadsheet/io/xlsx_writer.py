@@ -1379,11 +1379,12 @@ _X14_ENDS = {"autoMin": "min", "autoMax": "max"}
 
 
 def _x14_data_bar_needed(db: Any) -> bool:
-    """Whether a data bar has Excel 2010 options (border, solid fill, automatic ends) that
-    need the x14 ext."""
+    """Whether a data bar has Excel 2010 options (border, solid fill, automatic ends, an
+    axis) that need the x14 ext."""
     return (
         bool(getattr(db, "border", False))
         or not getattr(db, "gradient", True)
+        or db.axis_position != "none"
         or any(cfvo.type in _X14_ENDS for cfvo in db.cfvos)
     )
 
@@ -1398,10 +1399,17 @@ def _x14_data_bar_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
 
     border = ' border="1"' if db.border else ""
     gradient = ' gradient="0"' if not db.gradient else ""
+    options = ""
+    if db.neg_same_as_pos:
+        options += ' negativeBarColorSameAsPositive="1"'
+    if not db.neg_border_same_as_pos:
+        options += ' negativeBarBorderColorSameAsPositive="0"'
+    if db.axis_position in ("middle", "none"):
+        options += f' axisPosition="{db.axis_position}"'
     out = [
         f'<x14:cfRule type="dataBar" id="{rid}">'
         f'<x14:dataBar minLength="{int(db.min_len * 100)}" maxLength="{int(db.max_len * 100)}"'
-        f"{border}{gradient}>"
+        f"{border}{gradient}{options}>"
     ]
     for cfvo in db.cfvos:
         if cfvo.val is not None and cfvo.type not in ("min", "max"):
@@ -1413,6 +1421,9 @@ def _x14_data_bar_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
     if db.border:
         out.append(colour("borderColor", db.border_color or db.color))
     out.append(colour("negativeFillColor", db.neg_color))
+    if db.border and not db.neg_border_same_as_pos:
+        out.append(colour("negativeBorderColor", db.neg_border_color or db.neg_color))
+    out.append(colour("axisColor", db.axis_color))
     out.append("</x14:dataBar></x14:cfRule>")
     return "".join(out)
 
