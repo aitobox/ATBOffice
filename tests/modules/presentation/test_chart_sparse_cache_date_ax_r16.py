@@ -212,6 +212,25 @@ def test_every_kind_draws_a_chart_with_blanks(qapp, kind: str, view3d: dict | No
     assert math.isnan(chart.series[0].vals[1])  # painting changes nothing
 
 
+def test_level_dates_are_thinned_not_cut(qapp, monkeypatch) -> None:
+    from atboffice.modules.presentation.chart import painter
+
+    steps: list[int] = []
+    real = painter._label_step
+    monkeypatch.setattr(painter, "_label_step", lambda *a: steps.append(real(*a)) or steps[-1])
+    dates = {i: 44197 + i for i in range(10)}
+    axis = '<c:dateAx><c:txPr><a:bodyPr rot="0"/></c:txPr></c:dateAx>'
+    chart = parse_chart_xml(_xml(axis=axis, dates=dates, values=dates))
+    assert chart.ax["c"]["rot"] == 0
+    _paint(chart, 300, 200)
+    assert steps and steps[-1] > 1
+
+
+def test_a_short_series_among_stacked_lines_has_labels(qapp) -> None:
+    series = [SeriesData(vals=[1.0, 2.0, 3.0]), SeriesData(vals=[1.0])]
+    _paint(ChartData(kind="lineStacked", cats=list("abc"), series=series, labels=True))
+
+
 def _book() -> WorkbookModel:
     book = WorkbookModel()
     sheet = book.sheets[0]

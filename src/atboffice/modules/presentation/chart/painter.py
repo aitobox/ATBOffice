@@ -659,8 +659,10 @@ class ChartPainter:
             n_cats = len(chart.cats or [""])
             slot_w = plot_rect.width() / max(1, n_cats)
             widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats]
-            step = _label_step(widths, slot_w) if n_cats > 16 else 1
-            lbl_w = max(slot_w * step, max([*widths, 26.0]) if n_cats > 16 else 26.0)
+            # A few dates are thinned as well when the file does not let them be turned.
+            thinned = n_cats > 16 or (c_ax.get("rot") == 0 and bool(c_ax.get("num")))
+            step = _label_step(widths, slot_w) if thinned else 1
+            lbl_w = max(slot_w * step, max([*widths, 26.0]) if thinned else 26.0)
             on_edges = line_on_edges(chart)
             if turned:
                 painter.setPen(QPen(cat_lbl_col))

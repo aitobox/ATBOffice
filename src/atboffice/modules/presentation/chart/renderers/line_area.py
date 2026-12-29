@@ -180,7 +180,8 @@ def draw_lines(
         for ci, pt in pts.items():
             fmt = label_for(chart, s, ci)
             if fmt is not None:
-                text = label_text(chart, s, ci, s.vals[ci], kind=fmt.get("kind"))
+                value = s.vals[ci] if ci < len(s.vals) else 0.0
+                text = label_text(chart, s, ci, value, kind=fmt.get("kind"))
                 size = label_size(label_font(painter, fmt), text.split("\n"))
                 draw_label(painter, fmt, _label_center(fmt, pt, size, bounds or plot_rect), text)
 
