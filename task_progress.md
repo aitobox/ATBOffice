@@ -10,7 +10,7 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 | 1 | #1218 | blank chart points stay blank; date axis | done |
 | 2 | #1219 | crowded and multi-level category labels stay in the chart | done |
 | 3 | #1220 | value and colours of ActiveX controls from their binary part | done |
-| 4 | #1221 | merged cells across pages in Page Layout | open |
+| 4 | #1221 | merged cells across pages in Page Layout | done |
 
 Notes:
 - #1218: a blank is `nan` in `SeriesData.vals`, `None` in the chart's dictionary, and never
