@@ -1006,6 +1006,16 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
         for child in getattr(item, "children", None) or ():
             walk_shape(getattr(child, "item", child))
 
+    def clear_hidden(blocks: list[Any]) -> None:
+        for b in blocks:
+            if isinstance(b, Paragraph):
+                b.label = ""
+                b._lists_checked = True
+            else:
+                for r in getattr(b, "rows", []):
+                    for cell in getattr(r, "cells", []):
+                        clear_hidden(getattr(cell, "blocks", []))
+
     def walk_blocks(blocks: list[Any]) -> None:
         for b in blocks:
             if isinstance(b, Paragraph):
@@ -1017,6 +1027,11 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             elif hasattr(b, "rows"):
                 for r in getattr(b, "rows", []):
                     for cell in getattr(r, "cells", []):
+                        if getattr(cell.tc_pr, "v_merge", None) == "continue":
+                            # Word neither shows nor counts what is in the covered part of
+                            # a merged cell (#1200).
+                            clear_hidden(getattr(cell, "blocks", []))
+                            continue
                         walk_blocks(getattr(cell, "blocks", []))
 
     with style_resolution_scope(doc):
