@@ -2522,6 +2522,10 @@ def smartart_text_fills(
     ``dgm:txFillClrLst`` of the point's ``presStyleLbl``), not from the cached
     drawing's ``fontRef``, which can name the box colour itself (tdf#93830: white
     ``lt1`` text on white ``lt1`` boxes that PowerPoint shows in ``dk1``).
+
+    Some layouts split a node into a shape and its text, ``level`` and ``levelTx`` of a
+    pyramid. The drawing has one shape for both, under the id of the first; when that has no
+    text colour of its own, the one of the text point counts (#1213).
     """
     if data is None or colors is None:
         return {}
@@ -2535,12 +2539,16 @@ def smartart_text_fills(
     if not tx_fill:
         return {}
     out: dict[str, ET.Element] = {}
+    named: dict[tuple[str, str], str] = {}  # (node, presName) -> presentation point
     for pt in data.iter():
         if _local_tag(pt.tag) != "pt" or pt.get("type") != "pres":
             continue
         pr_set = _get_child(pt, "prSet")
         if pr_set is None:
             continue
+        node, name = pr_set.get("presAssocID", ""), pr_set.get("presName", "")
+        if node and name:
+            named[node, name] = pt.get("modelId", "")
         lst = tx_fill.get(pr_set.get("presStyleLbl", "") or "")
         if lst is None:
             continue
@@ -2552,6 +2560,10 @@ def smartart_text_fills(
         entry = _pick_clr_list_entry(lst, idx, cnt)
         if entry is not None:
             out[pt.get("modelId", "")] = entry
+    for (node, name), model_id in named.items():
+        text_point = named.get((node, f"{name}Tx"), "")
+        if model_id not in out and text_point in out:
+            out[model_id] = out[text_point]
     return out
 
 
