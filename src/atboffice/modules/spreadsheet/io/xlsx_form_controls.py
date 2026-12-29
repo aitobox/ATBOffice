@@ -72,6 +72,7 @@ _LINE_RE = re.compile(r"<v:line\b([^>]*?)(?:/>|>([\s\S]*?)</v:line>)", re.IGNORE
 _TAG_RE = re.compile(r"<[^>]+>")
 _TAG_SPLIT_RE = re.compile(r"(<[^>]+>)")
 _TEXTBOX_RE = re.compile(r"<v:textbox\b[^>]*>([\s\S]*?)</v:textbox>", re.IGNORECASE)
+_TEXT_ALIGN_RE = re.compile(r"\btext-align\s*:\s*(\w+)", re.IGNORECASE)
 _CAPTION_TAG_RE = re.compile(r"<(/?)(font|strike|b|i|u|s)\b(?![^>]*/>)", re.IGNORECASE)
 _FONT_ATTR_RE = re.compile(
     r"""\b(face|size|color)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE
@@ -211,6 +212,24 @@ def _caption_style(body: str) -> dict[str, Any]:
     if re.fullmatch(r"#[0-9a-fA-F]{6}", color := attrs.get("color", "")):
         style["text_color"] = color.upper()
     return style
+
+
+def _caption_place(body: str) -> tuple[str, str]:
+    """Where the caption of a check box or option button is, across and down (#1235).
+
+    ``x:TextHAlign`` comes before the ``text-align`` of the text. What the file leaves out is
+    at the left and in the middle, as is what Ledger does not draw, such as justified text.
+    """
+    across = (_tag(body, "TextHAlign") or "").lower()
+    if not across:
+        box = _TEXTBOX_RE.search(body)
+        style = _TEXT_ALIGN_RE.search(box.group(1)) if box else None
+        across = style.group(1).lower() if style else ""
+    down = (_tag(body, "TextVAlign") or "").lower()
+    return (
+        across if across in ("center", "right") else "left",
+        down if down in ("top", "bottom") else "center",
+    )
 
 
 def _textbox_text(body: str) -> str:
@@ -431,8 +450,10 @@ def parse_form_controls(
         if anchor is None and abs_rect is None:
             continue
         name_m = re.search(r'\bid="([^"]+)"', attrs)
+        across, down = ("center" if kind in ("formButton", "formToggle") else "left"), "top"
         if kind in _FILLED:
             style = {"fill_type": "none", **style}
+            across, down = _caption_place(body) if object_type != "Pict" else ("left", "center")
         controls.append(
             FloatingObject(
                 id=len(controls) + 1,
@@ -445,7 +466,8 @@ def parse_form_controls(
                 text=text,
                 z_index=len(controls),
                 checked=value,
-                text_align="center" if kind in ("formButton", "formToggle") else "left",
+                text_align=across,
+                text_valign=down,
                 **style,
             )
         )

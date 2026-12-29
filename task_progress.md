@@ -10,10 +10,11 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 | 1 | #1232 | data bars of negative numbers, zero axis | done |
 | 2 | #1233 | all rings of a doughnut chart | done |
 | 3 | #1234 | fill and border of chart titles and legends | done |
-| 4 | #1235 | alignment of check box and option button captions | open |
+| 4 | #1235 | alignment of check box and option button captions | done |
 | 5 | #1236 | shapes drawn on a chart (`c:userShapes`) | open |
 
 Notes:
 - #1232: a rule without the Excel 2010 extension keeps its bars, as in Excel 2007.
 - #1233: `c:explosion` pulls only the outermost ring apart. The issue asks for it per series, but
   the Excel picture attached to it shows the inner ring whole although it states 25%.
+- #1235: a caption is centred in the whole control, as Excel does, unless it would touch the box.

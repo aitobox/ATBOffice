@@ -245,6 +245,11 @@ _CONTROL_SHADOW = QColor(160, 160, 160)
 _CONTROL_DARK = QColor(105, 105, 105)
 _CONTROL_TEXT = QColor(0, 0, 0)
 _CONTROL_BOX = 13  # px, the check box / option button glyph
+_CAPTION_ACROSS = {
+    "center": Qt.AlignmentFlag.AlignHCenter,
+    "right": Qt.AlignmentFlag.AlignRight,
+}
+_CAPTION_DOWN = {"top": Qt.AlignmentFlag.AlignTop, "bottom": Qt.AlignmentFlag.AlignBottom}
 
 
 def _raised(painter: QPainter, r: QRect, sunken: bool = False) -> None:
@@ -445,6 +450,7 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
                 painter.drawText(title, int(Qt.AlignmentFlag.AlignCenter) | one_line, obj.text)
             return
         text_rect = rect.adjusted(2, 0, 0, 0)
+        place = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
         layout = int(Qt.TextFlag.TextWordWrap)
         if kind in ("formCheckbox", "formRadio"):
             if obj.fill_type == "solid":
@@ -480,6 +486,16 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
                     painter.setPen(Qt.PenStyle.NoPen)
                     painter.drawEllipse(box.center(), 2.5, 2.5)
             text_rect = rect.adjusted(_CONTROL_BOX + 6, 0, 0, 0)
+            place = _CAPTION_ACROSS.get(obj.text_align, Qt.AlignmentFlag.AlignLeft)
+            place |= _CAPTION_DOWN.get(obj.text_valign, Qt.AlignmentFlag.AlignVCenter)
+            if obj.text_align == "right":
+                text_rect.adjust(0, 0, -2, 0)
+            elif obj.text_align == "center":
+                # Excel centres in the whole control; a long caption stays clear of the box.
+                middle = text_rect.adjusted(0, 0, -(_CONTROL_BOX + 6), 0)
+                wide = max(map(painter.fontMetrics().horizontalAdvance, obj.text.split("\n")))
+                if wide <= middle.width():
+                    text_rect = middle
             line_h = painter.fontMetrics().height()
             if rect.height() < 2 * line_h:  # room for one line, which is shown whole (#1195)
                 layout = one_line
@@ -489,7 +505,7 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
             painter.setPen(caption_pen)
             painter.drawText(
                 text_rect,
-                int(Qt.AlignmentFlag.AlignVCenter) | int(Qt.AlignmentFlag.AlignLeft) | layout,
+                int(place) | layout,
                 obj.text,
             )
     finally:
