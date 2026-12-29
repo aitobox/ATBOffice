@@ -1442,7 +1442,7 @@ class GridPaintMixin:
                     start, end = (bx + bar_w, bx) if leftward else (bx, bx + bar_w)
                     grad = QLinearGradient(start, by, end, by)
                     grad.setColorAt(0.0, bar_color)
-                    grad.setColorAt(1.0, QColor(255, 255, 255, 220))
+                    grad.setColorAt(1.0, _data_bar_tint(bar_color))
                     painter.fillRect(QRect(bx, by, bar_w, bar_h), QBrush(grad))
                 else:
                     painter.fillRect(QRect(bx, by, bar_w, bar_h), bar_color)
@@ -2311,6 +2311,18 @@ def _draw_border_line(
     pen.setStyle(style)
     painter.setPen(pen)
     painter.drawLine(x1, y1, x2, y2)
+
+
+#: How far the pale end of a gradient data bar lies from its colour towards white, as
+#: measured in Excel 2010 (#1258): #0000FF ends in #D9D9FF.
+_DATA_BAR_TINT = 0.85
+
+
+def _data_bar_tint(color: QColor) -> QColor:
+    """The opaque pale tint in which a gradient data bar of ``color`` ends."""
+    return QColor(
+        *(round(c + (255 - c) * _DATA_BAR_TINT) for c in (color.red(), color.green(), color.blue()))
+    )
 
 
 def _table_filter_cols(tbl: Any) -> Any:
