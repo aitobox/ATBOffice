@@ -131,6 +131,14 @@ def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
     return QBrush(resolve_color(spec, "#FFFFFF"))
 
 
+def _area_pen(border: dict[str, Any]) -> QPen:
+    """Pen for the outline of the chart area or the plot area; a hairline is a pixel wide."""
+    width = max(1.0, float(border.get("w") or 0.0) * PX_PER_PT)
+    if border.get("dash"):
+        return border_pen({**border, "w": width / PX_PER_PT}, join="miter")
+    return QPen(resolve_color(border.get("c"), "#D9D9D9"), width)
+
+
 def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
     """Return True when the chart background fill is dark enough to need light text."""
     if not spec or spec.get("t") == "none" or is_picture(spec):
@@ -325,12 +333,7 @@ class ChartPainter:
         painter.setBrush(_fill_brush_for_spec(chart.bg, bounds))
 
         if chart.border and chart.border.get("t") != "none":
-            border_col = resolve_color(chart.border.get("c"), "#D9D9D9")
-            own_width = float(chart.border.get("w") or 0.0) * PX_PER_PT
-            if chart.border.get("dash"):
-                painter.setPen(border_pen(chart.border, join="miter"))
-            else:
-                painter.setPen(QPen(border_col, own_width or 1.0))
+            painter.setPen(_area_pen(chart.border))
         else:
             painter.setPen(Qt.PenStyle.NoPen)
 
@@ -524,7 +527,7 @@ class ChartPainter:
         flat = dep == (0.0, 0.0) and not deep_columns and not perspective_bars
         if chart.plot_border and flat and kind in _FRAMED_KINDS:
             # Over the gridlines and under the series (#1271).
-            painter.setPen(border_pen(chart.plot_border, join="miter"))
+            painter.setPen(_area_pen(chart.plot_border))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(plot_rect)
 

@@ -106,3 +106,16 @@ def test_charts_that_state_no_line_stay_as_they_were(qapp) -> None:
     # Without a width it is the thin line Excel draws by itself.
     thin = _parse(_xml('<a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>'))
     assert thin.border == {"c": "#FF0000"}
+
+
+def test_a_hairline_is_as_dark_as_a_line_of_a_pixel(qapp) -> None:
+    line = (
+        '<a:ln w="3175"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>'
+        '<a:prstDash val="solid"/></a:ln>'
+    )
+    chart = _parse(_xml(line, line))
+    assert chart.border is not None and chart.border["w"] == 0.25
+    hairline = _paint(chart)
+    chart.border = {"c": "#000000"}
+    chart.plot_border = {"c": "#000000"}
+    assert _paint(chart) == hairline
