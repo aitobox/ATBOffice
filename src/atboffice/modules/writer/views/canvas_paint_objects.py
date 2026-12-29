@@ -442,7 +442,7 @@ class CanvasObjectPaintMixin:
             def table_cb(p: QPainter, origin: QPointF, tl: Any, x: float, y: float) -> None:
                 self._paint_table_layout(p, QRectF(origin.x(), origin.y(), 0.0, 0.0), tl, x, y)
 
-        def image_cb(p: QPainter, item: ShapeItem, rect: QRectF) -> None:
+        def image_cb(p: QPainter, item: ShapeItem | ChartItem, rect: QRectF) -> None:
             self._paint_picture(p, item, rect, self._zoom if not is_vector else 1.0, is_vector)
 
         paint_shape(

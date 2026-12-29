@@ -33,9 +33,10 @@ from .constants import (
     ROP_PATCOPY,
     ROP_SRCAND,
     ROP_SRCINVERT,
+    ROP_SRCPAINT,
     ROP_WHITENESS,
 )
-from .dib import compose_mask_xor
+from .dib import compose_mask_paint, compose_mask_xor
 from .state import GdiBrush, GdiPen, GdiState, gdi_color_to_qcolor
 
 logger = logging.getLogger(__name__)
@@ -677,6 +678,19 @@ class MetafilePlayer:
             m = self._pending_mask
             self._pending_mask = None
             composed = compose_mask_xor(m["img"], img, sw, sh, m["sw"], m["sh"])
+            self._paint_image(composed, 0, 0, composed.width(), composed.height(), dx, dy, dw, dh)
+            return
+
+        if rop == ROP_SRCPAINT and self._pending_mask and self._pending_mask["key"] == key:
+            # Icons: the mask clears their pixels, then the sprite is ORed in (#1225).
+            m = self._pending_mask
+            self._pending_mask = None
+            composed = compose_mask_paint(
+                m["img"],
+                img,
+                (m["sx"], m["sy"], m["sw"], m["sh"]),
+                (sx, sy, sw, sh),
+            )
             self._paint_image(composed, 0, 0, composed.width(), composed.height(), dx, dy, dw, dh)
             return
 

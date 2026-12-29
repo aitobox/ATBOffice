@@ -1,25 +1,24 @@
-# Epic #1211: PowerPoint vs. Lectern, Round 16
+# Epic #1222: Word vs. Quire, Round 16
 
-**Branch:** `agent/epic-1211-powerpoint-craft-diff-r16` (base `main@9a01abe`)
+**Branch:** `agent/epic-1222-word-craft-diff-r16` (base `main@dee213c`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the files they link are the
-specification. The paired `POWERPNT.EXE` scenarios cannot run here.
+specification. The paired `WINWORD.EXE` scenarios cannot run here.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1212 | table styles the file does not describe | done |
-| 2 | #1213 | SmartArt text colour from the text point | done |
-| 3 | #1214 | texture and outline of the chart area | done |
-| 4 | #1215 | turned and stacked text in table cells | done |
-| 5 | #1216 | funnel preset | done |
-| 6 | #1217 | text columns are filled, not balanced | done |
+| 1 | #1223 | charts and diagrams that are members of a group | done |
+| 2 | #1224 | `w:pict` with nothing but a shape type | done |
+| 3 | #1225 | `SRCAND` + `SRCPAINT` icons of metafiles | done |
+| 4 | #1226 | bullets and numbers of SmartArt text | done |
+| 5 | #1227 | colour of formula text, formulas in line with a space | done |
+| 6 | #1228 | acute, grave and ring accents | done |
 
 Notes:
-- #1212: `{793D81CF-...}` is the built-in Medium Style 1. It has a `lt1` fill and a `dk1`
-  header, so its cells are white rather than transparent; on the white slide of the deck, whose
-  header cells say `a:noFill`, both look alike. Ids nobody knows get no fill and `tx1` lines.
-- #1213: only a point named like the shape plus `Tx` counts. Any point of the same node would
-  also match the bullets under a heading and turn white headings black.
-- #1214: the picture is kept in the chart as a data URI, since a chart has no access to media.
-- #1217: 21 lines in 3 columns are 8/8/5 in PowerPoint; balanced they would be 7/7/7.
-- The CDN links of the issues (`/@s/...`) open a web page; the files are at `/sd/...`.
+- #1223: a chart taken out of its group keeps its chart part. The chart of the file has a
+  logarithmic category axis, which the shared chart painter draws as a linear one; that is
+  older than this epic and also so for a chart outside a group.
+- #1226: the font of a diagram may come from the document, so the width of a bullet is not known
+  when the file is read. The tab behind it has stops a point apart from the margin on.
+- #1227: only a paragraph without `m:oMathPara` is affected by a space beside its formula.
+- #1228: the file has 12 accents, one of them as U+02D9, a character of its own.

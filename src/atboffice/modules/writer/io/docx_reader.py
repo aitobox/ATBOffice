@@ -4146,6 +4146,7 @@ class DocxReader:
                     self._blip_part,
                     media_resolver=self._resolve_rel_bytes,
                     theme_fmt=self.theme_fmt,
+                    resolve_frame=self._parse_drawing_shape,
                 )
         except Exception:
             return None
@@ -4610,7 +4611,12 @@ class DocxReader:
                 r_pr=r_pr if r_pr is not None else _new_r_pr(),
                 raw_xml=raw_xml,
             )
-            if not any(isinstance(child.tag, str) for child in elem):
+            # A v:shapetype only declares a type for later shapes and draws nothing (#1224).
+            if all(
+                _local_tag_str(child.tag) == "shapetype"
+                for child in elem
+                if isinstance(child.tag, str)
+            ):
                 pic.empty_container = True
             runs.append(pic)
 

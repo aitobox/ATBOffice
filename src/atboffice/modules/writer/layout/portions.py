@@ -586,14 +586,21 @@ def _is_empty_portion(pt: Portion) -> bool:
 
 
 def _math_only_paragraph(portions: list[Portion]) -> bool:
-    """True when equations are a paragraph's only content: Word then shows them as display math."""
-    has_math = False
+    """True when equations are a paragraph's only content: Word then shows them as display math.
+
+    A space beside an ``m:oMath`` is content too and keeps it in line with the text (#1227);
+    an ``m:oMathPara`` is display math all the same.
+    """
+    has_math = has_inline = has_space = False
     for pt in portions:
         if _is_math_portion(pt):
             has_math = True
+            has_inline = has_inline or not pt.data.display
         elif not _is_empty_portion(pt):
             return False
-    return has_math
+        elif pt.type is not PortionType.MARK and pt.text:
+            has_space = True
+    return has_math and not (has_inline and has_space)
 
 
 def _display_math_jc(portions: list[Portion], math_only: bool = False) -> str | None:

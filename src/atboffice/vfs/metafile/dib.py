@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import struct
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 
 from .constants import (
@@ -381,6 +382,32 @@ def crop_image_to(
     if cropped.width() == target_w and cropped.height() == target_h:
         return cropped
     return cropped.scaled(target_w, target_h)
+
+
+def compose_mask_paint(
+    mask_img: QImage,
+    sprite: QImage,
+    mask_rect: tuple[int, int, int, int],
+    sprite_rect: tuple[int, int, int, int],
+) -> QImage:
+    """Compose a GDI SRCAND mask and SRCPAINT sprite into an image with transparency.
+
+    Where the mask is white the picture below shows, where it is black the sprite does.
+    The rectangles are the ``x, y, width, height`` each blit takes from its bitmap.
+    """
+    tw = max(abs(sprite_rect[2]) or sprite.width(), abs(mask_rect[2]) or mask_img.width())
+    th = max(abs(sprite_rect[3]) or sprite.height(), abs(mask_rect[3]) or mask_img.height())
+    alpha = crop_image_to(mask_img, *mask_rect, tw, th).convertToFormat(
+        QImage.Format.Format_Grayscale8
+    )
+    # Only black and white: a grey pixel counts as the nearer of the two.
+    alpha = alpha.convertToFormat(
+        QImage.Format.Format_Mono, Qt.ImageConversionFlag.ThresholdDither
+    ).convertToFormat(QImage.Format.Format_Grayscale8)
+    alpha.invertPixels()
+    out = crop_image_to(sprite, *sprite_rect, tw, th).convertToFormat(QImage.Format.Format_RGB32)
+    out.setAlphaChannel(alpha)
+    return out
 
 
 def compose_mask_xor(

@@ -13,12 +13,14 @@ like the original ``smartArtFromData``.
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 from collections.abc import Mapping
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.bullets import bullet_glyph, format_bullet_number
 from atboffice.drawing.diagram_data import layout_data_model
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.dml import (
@@ -35,12 +37,14 @@ from atboffice.drawing.shape_style import (
     resolve_shape_line,
 )
 from atboffice.modules.writer.io.docx_shapes import EMU_PER_PT, parse_xfrm
-from atboffice.modules.writer.models.document import BreakItem, Paragraph, Story, TextItem
+from atboffice.modules.writer.models.document import BreakItem, Paragraph, Story, TabItem, TextItem
 from atboffice.modules.writer.models.drawing import ShapeChild, ShapeItem
 from atboffice.modules.writer.models.properties import (
+    IndentProperties,
     ParagraphProperties,
     RunProperties,
     SpacingProperties,
+    TabStop,
 )
 from atboffice.vfs import etree as ET
 
@@ -116,11 +120,83 @@ def _bool_attr(raw: str | None) -> bool | None:
     return raw in ("1", "true", "on")
 
 
+def _number(el: ET.Element | None, attr: str, default: float = 0.0) -> float:
+    try:
+        return float(el.get(attr, default)) if el is not None else default
+    except ValueError:
+        logger.debug("Ignoring malformed diagram text value %s", attr, exc_info=True)
+        return default
+
+
+class _ListNumbers:
+    """Counts the ``a:buAutoNum`` paragraphs of one text body, per level."""
+
+    def __init__(self) -> None:
+        self._last: dict[int, tuple[str, int, int]] = {}  # level: scheme, start, number
+
+    def label(self, p_pr: ET.Element | None) -> str:
+        """The bullet or number of the next paragraph with text, "" for none."""
+        level = int(_number(p_pr, "lvl"))
+        char, auto = child(p_pr, "buChar"), child(p_pr, "buAutoNum")
+        numbered = auto is not None and child(p_pr, "buNone") is None
+        # A paragraph ends the lists of deeper levels, and one without a number its own.
+        for deeper in [k for k in self._last if k > level or (k == level and not numbered)]:
+            del self._last[deeper]
+        if child(p_pr, "buNone") is not None:
+            return ""
+        if auto is not None:
+            scheme = auto.get("type") or "arabicPeriod"
+            start = int(_number(auto, "startAt", 1.0))
+            last = self._last.get(level)
+            number = last[2] + 1 if last is not None and last[:2] == (scheme, start) else start
+            self._last[level] = (scheme, start, number)
+            return format_bullet_number(number, scheme)
+        return bullet_glyph(char.get("char")) if char is not None else ""
+
+
+def _add_bullet(
+    para: Paragraph, label: str, p_pr: ET.Element | None, theme: Mapping[str, str]
+) -> None:
+    """Put ``label`` before the text of ``para``, hanging as ``marL`` and ``indent`` say (#1226)."""
+    from atboffice.modules.writer.layout.portions import map_symbol_char
+
+    first = next(run for run in para.runs if isinstance(run, TextItem)).r_pr
+    r_pr = copy.copy(first)
+    color = first_color(child(p_pr, "buClr"), theme)
+    if color is not None:
+        r_pr.color = color[0].lstrip("#").upper()
+    size, points = child(p_pr, "buSzPct"), child(p_pr, "buSzPts")
+    if size is not None:
+        r_pr.sz = max(1.0, float(first.sz or 18.0) * _number(size, "val", 100000.0) / 100000.0)
+    elif points is not None:
+        r_pr.sz = max(1.0, _number(points, "val", 1800.0) / 100.0)
+    bu_font = child(p_pr, "buFont")
+    face = (bu_font.get("typeface") or "") if bu_font is not None else ""
+    if any(name in face.lower() for name in ("symbol", "wingdings", "webdings")):
+        label = map_symbol_char(label, face)  # as Unicode, so any text font has it
+    elif face and not face.startswith("+"):
+        r_pr.font = face
+        r_pr.font_explicit = True
+
+    left = _number(p_pr, "marL") / EMU_PER_PT
+    first_line = _number(p_pr, "indent") / EMU_PER_PT
+    para.p_pr.ind = IndentProperties(
+        left=left, first_line=first_line, left_explicit=True, first_line_explicit=True
+    )
+    # The tab leads to the margin. Behind a bullet too wide for its indent it takes one of
+    # these stops, a point apart, so the text follows right after the bullet, as in Word. The
+    # width is not known here, as the font may come from the document.
+    widest = max(0.0, first_line) + len(label) * float(r_pr.sz or 18.0)
+    para.p_pr.tabs = [TabStop(pos=left + step) for step in range(1, int(widest) + 2)]
+    para.runs[:0] = [TextItem(label, r_pr), TabItem(r_pr=r_pr)]
+
+
 def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Story | None:
     """Convert a DrawingML ``txBody`` (``a:p`` paragraphs) into a writer :class:`Story`."""
     if tx_body is None:
         return None
     blocks: list[Any] = []
+    numbers = _ListNumbers()
     for ap in tx_body:
         if local_name(ap.tag) != "p":
             continue
@@ -178,6 +254,10 @@ def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Stor
                     setattr(sp, attr, line_height * float(pct.get("val", "0")) / 100000.0)
                 except ValueError:
                     logger.debug("Ignoring malformed diagram paragraph spacing", exc_info=True)
+        if sizes:  # an empty paragraph shows no bullet
+            label = numbers.label(p_pr_el)
+            if label:
+                _add_bullet(para, label, p_pr_el, theme)
         blocks.append(para)
     if not blocks:
         return None

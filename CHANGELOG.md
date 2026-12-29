@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Turned and stacked text in table cells is shown that way (#1215).
 - **Drawing (all editors)**: The funnel shape is a cup with a hollow rim, as in Office (#1216).
 - **Lectern (presentations)**: Text columns are filled one after the other, as PowerPoint does, not evened out (#1217).
+- **Quire (word processor)**: Charts and SmartArt inside a group of shapes are shown with it, and stay when the group is taken apart (Epic #1222, #1223).
+- **Quire (word processor)**: A shape type that a file only declares no longer shows as a grey "Picture" box that pushes the text aside (#1224).
+- **Pictures (all editors)**: Icons in WMF and EMF pictures, such as the option buttons of a form, are see-through around their shape instead of having black corners (#1225).
+- **Quire (word processor)**: SmartArt text shows its bullets and numbers (#1226).
+- **Quire (word processor)**: Text in formulas keeps its colour, and a formula with a space beside it stays in line instead of being centred (#1227).
+- **Quire (word processor)**: Acute, grave, ring and dot accents in formulas stand as close to the letter as the other accents (#1228).
 
 ## [1.7.0] - 2026-12-27
 
