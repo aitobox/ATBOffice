@@ -159,6 +159,7 @@ def _reset(data: dict[str, Any]) -> None:
     from atboffice.modules.presentation.chart.model import CH_PALETTE
 
     data.pop("plotBg", None)
+    data.pop("plotBorder", None)
     data.pop("pieColors", None)
     data["bg"] = {"c": WORKSHEET_CHART_FILL}
     data["border"] = {"c": WORKSHEET_CHART_BORDER}

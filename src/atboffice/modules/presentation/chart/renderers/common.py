@@ -96,7 +96,7 @@ def get_series_color(series: SeriesData, index: int) -> QColor:
     return QColor(CH_PALETTE[index % len(CH_PALETTE)])
 
 
-def border_pen(border: dict[str, Any]) -> QPen:
+def border_pen(border: dict[str, Any], *, join: str = "round") -> QPen:
     """Pen for the outline a series gives its bars, see ``SeriesData.border``."""
     if border.get("t") == "none":
         return QPen(Qt.PenStyle.NoPen)
@@ -104,7 +104,7 @@ def border_pen(border: dict[str, Any]) -> QPen:
         resolve_color(border),
         float(border.get("w") or 0.75) * PX_PER_PT,
         dash=str(border.get("dash") or "solid"),
-        join="round",
+        join=join,
     )
 
 

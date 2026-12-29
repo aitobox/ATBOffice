@@ -49,6 +49,7 @@ _LOOK = (
     "fszOwn",
     "bg",
     "plotBg",
+    "plotBorder",
     "border",
     "view3D",
     "wall",
