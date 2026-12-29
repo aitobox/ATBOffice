@@ -1323,6 +1323,8 @@ class PptxTextParserMixin:
             props["spcAft"] = spc_aft
         if bullet and bullet.type != "none":
             props["bu"] = bullet.to_dict()
+        elif p_pr is not None and _get_child(p_pr, "buNone") is not None:
+            props["bu"] = {"t": "none"}  # said outright, so none is inherited (#1253)
         if bu_color is not None:
             props["buClr"] = bu_color  # until _settle_bullet_color knows the inherited ones
 

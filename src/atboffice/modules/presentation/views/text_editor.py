@@ -1572,6 +1572,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 block_fmt.setTabPositions(qt_tab_positions(para.tab_stops, mar_l, indent))
 
             extra_props = {k: v for k, v in (para.props or {}).items() if k not in ("algn", "bu")}
+            if isinstance(bu_info, dict) and bu_type == "none":
+                extra_props["bu"] = dict(bu_info)  # no bullet, rather than an inherited one (#1253)
             if extra_props:
                 block_fmt.setProperty(PROP_PARA_EXTRA, json.dumps(extra_props))
             if para.end_props:
