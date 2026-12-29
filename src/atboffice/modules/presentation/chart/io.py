@@ -37,6 +37,7 @@ from atboffice.modules.presentation.chart.axis_xml import (
 )
 from atboffice.modules.presentation.chart.blanks import MODES, read_mode, read_values
 from atboffice.modules.presentation.chart.box_layout import layout_xml, overlay_xml, read_layout
+from atboffice.modules.presentation.chart.box_shadow import read_shadow, shadow_xml
 from atboffice.modules.presentation.chart.categories import (
     axis_format,
     number_source,
@@ -130,11 +131,14 @@ def _spec_fill_xml(spec: dict[str, Any] | None) -> str:
     return f"<a:solidFill>{fill}</a:solidFill>"
 
 
-def _box_props_xml(bg: dict[str, Any] | None, border: dict[str, Any] | None) -> str:
-    """``c:spPr`` with the fill and outline of a title or legend; empty without either."""
+def _box_props_xml(
+    bg: dict[str, Any] | None, border: dict[str, Any] | None, shadow: dict[str, Any] | None
+) -> str:
+    """``c:spPr`` with the fill, outline and shadow of a title or legend; empty without any."""
     line = f"<a:ln{_line_width_xml(border)}>{_spec_fill_xml(border)}</a:ln>" if border else ""
     fill = _spec_fill_xml(bg)
-    return f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
+    effects = shadow_xml(shadow)
+    return f"<c:spPr>{fill}{line}{effects}</c:spPr>" if fill or line or effects else ""
 
 
 def _plot_layout_xml(c: ChartData) -> str:
@@ -187,7 +191,8 @@ def _chart_space_props_xml(c: ChartData, picture_rid: str = "") -> str:
         # A chart that names its border and no fill has none.
         fill = fill or "<a:noFill/>"
         line = f"<a:ln{_line_width_xml(c.border)}>{_spec_fill_xml(c.border)}</a:ln>"
-    sp_pr = f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
+    effects = shadow_xml(c.shadow)
+    sp_pr = f"<c:spPr>{fill}{line}{effects}</c:spPr>" if fill or line or effects else ""
     if not c.fsz_own:
         return sp_pr
     return (
@@ -251,7 +256,7 @@ def chart_to_xml(
             f"<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>"
             f"{''.join(para_xmls)}</c:rich></c:tx>"
             f"{layout_xml(c.title_layout)}{overlay_xml(c.title_layout)}"
-            f"{_box_props_xml(c.title_bg, c.title_border)}</c:title>"
+            f"{_box_props_xml(c.title_bg, c.title_border, c.title_shadow)}</c:title>"
             f'<c:autoTitleDeleted val="0"/>'
         )
     else:
@@ -263,7 +268,8 @@ def chart_to_xml(
         legend_xml = (
             f'<c:legend><c:legendPos val="{c.legend}"/>'
             f"{layout_xml(c.legend_layout)}{overlay_xml(c.legend_layout)}"
-            f"{_box_props_xml(c.legend_bg, c.legend_border)}{_legend_text_xml(c.ax)}</c:legend>"
+            f"{_box_props_xml(c.legend_bg, c.legend_border, c.legend_shadow)}"
+            f"{_legend_text_xml(c.ax)}</c:legend>"
         )
 
     # Categories XML for a series
@@ -601,7 +607,8 @@ def chart_to_xml(
     return (
         f"{XML_DECL}"
         f'<c:chartSpace xmlns:c="{NS_C}" xmlns:a="{NS_A}" xmlns:r="{NS_R}">'
-        f'<c:date1904 val="{epoch}"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
+        f'<c:date1904 val="{epoch}"/><c:lang val="en-US"/>'
+        f'<c:roundedCorners val="{int(c.rounded_corners)}"/>'
         f"<c:chart>{title_xml}{view3d_xml}{walls_xml(c)}{plot_area}{legend_xml}"
         f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="{blanks}"/></c:chart>'
         f"{_chart_space_props_xml(c, picture_rid)}{drawn}</c:chartSpace>"
@@ -1538,8 +1545,13 @@ def parse_chart_xml(
         chart.title_tx = _title_text_props(title_elem, ns, dml_theme)
         chart.title_bg, chart.title_border = _read_box(title_elem, ns, dml_theme)
         chart.title_layout = read_layout(title_elem, ns)
+        chart.title_shadow = read_shadow(title_elem, dml_theme)
     chart.legend_bg, chart.legend_border = _read_box(legend_elem, ns, dml_theme)
     chart.legend_layout = read_layout(legend_elem, ns)
+    chart.legend_shadow = read_shadow(legend_elem, dml_theme)
+    chart.shadow = read_shadow(root, dml_theme)
+    rounded = root.find("c:roundedCorners", ns)
+    chart.rounded_corners = rounded is not None and rounded.get("val", "1") in ("1", "true")
     if worksheet_defaults:
         _apply_worksheet_defaults(
             chart, root, chart_elem, ns, dml_theme, implicit_fill=implicit_fill

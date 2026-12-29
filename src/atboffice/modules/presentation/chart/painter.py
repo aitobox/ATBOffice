@@ -17,6 +17,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QPainter,
+    QPainterPath,
     QPen,
     QPolygonF,
 )
@@ -26,6 +27,7 @@ from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
 from atboffice.modules.presentation.chart.blanks import with_gaps
 from atboffice.modules.presentation.chart.box_layout import place_box
+from atboffice.modules.presentation.chart.box_shadow import paint_shadow
 from atboffice.modules.presentation.chart.category_groups import draw_rows, plan_rows
 from atboffice.modules.presentation.chart.date_axis import on_date_axis
 from atboffice.modules.presentation.chart.date_labels import (
@@ -146,9 +148,22 @@ def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
 
 
 def _paint_box(
-    painter: QPainter, bg: dict[str, Any] | None, border: dict[str, Any] | None, rect: QRectF
+    painter: QPainter,
+    bg: dict[str, Any] | None,
+    border: dict[str, Any] | None,
+    shadow: dict[str, Any] | None,
+    inside: QRectF,
+    rect: QRectF,
 ) -> None:
-    """Paint the box a file gives a title or a legend (#1234)."""
+    """Paint the box a file gives a title or a legend (#1234).
+
+    Its shadow, if it is filled, ends at the edge of the chart ``inside``.
+    """
+    if shadow and bg and bg.get("t") != "none":
+        painter.save()
+        painter.setClipRect(inside, Qt.ClipOperation.IntersectClip)
+        paint_shadow(painter, shadow, rect, PX_PER_PT)
+        painter.restore()
     painter.save()
     painter.setBrush(_fill_brush_for_spec(bg, rect))
     if border and border.get("t") != "none":
@@ -231,6 +246,8 @@ def _label_gap(room: float, excel: float) -> float:
     return max(4.0, min(excel, room))
 
 
+#: Radius of a chart area's round corners in pixels, whatever its size (Excel 2010, #1262).
+_FRAME_RADIUS = 12.0
 #: Pixels between the text of a title and the edge of its box.
 _TITLE_BOX_PAD = 5.0
 #: Pixels between the edge of a turned bar chart and its title or legend.
@@ -282,8 +299,17 @@ class ChartPainter:
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
         # 1. Background & Border
+        radius = 0.0
+        if chart.rounded_corners:
+            radius = min(_FRAME_RADIUS, bounds.width() / 4.0, bounds.height() / 4.0)
         if chart.bg and is_picture(chart.bg):
+            painter.save()
+            if radius:
+                frame = QPainterPath()
+                frame.addRoundedRect(bounds, radius, radius)
+                painter.setClipPath(frame, Qt.ClipOperation.IntersectClip)
             paint_picture_fill(painter, chart.bg, bounds)
+            painter.restore()
         painter.setBrush(_fill_brush_for_spec(chart.bg, bounds))
 
         if chart.border and chart.border.get("t") != "none":
@@ -293,7 +319,10 @@ class ChartPainter:
         else:
             painter.setPen(Qt.PenStyle.NoPen)
 
-        painter.drawRect(bounds)
+        if radius:
+            painter.drawRoundedRect(bounds, radius, radius)
+        else:
+            painter.drawRect(bounds)
 
         dark_bg = _is_dark_bg(chart.bg)
         # Text without a colour of its own is the theme's Text 1: black on white (#1027).
@@ -344,7 +373,9 @@ class ChartPainter:
 
             def paint_title_box(box: QRectF = box, title_rect: QRectF = title_rect) -> None:
                 if boxed:
-                    _paint_box(painter, chart.title_bg, chart.title_border, box)
+                    _paint_box(
+                        painter, chart.title_bg, chart.title_border, chart.title_shadow, bounds, box
+                    )
                 _paint_title_text(
                     painter, chart.title_tx, lines, title_font, title_rect, title_color
                 )
@@ -395,7 +426,14 @@ class ChartPainter:
             rem_rect,
             font_size=float((chart.ax or {}).get("legendSize") or base_fsz),
             text_color=leg_text_col,
-            paint_box=partial(_paint_box, painter, chart.legend_bg, chart.legend_border)
+            paint_box=partial(
+                _paint_box,
+                painter,
+                chart.legend_bg,
+                chart.legend_border,
+                chart.legend_shadow,
+                bounds,
+            )
             if chart.legend_bg or chart.legend_border
             else None,
             place=(lambda box: place_box(legend_place, box, bounds)) if legend_place else None,

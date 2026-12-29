@@ -45,9 +45,7 @@ def _boxes(chart: ChartData, monkeypatch: pytest.MonkeyPatch) -> list[QRectF]:
     """The boxes painted: the title's, then the legend's."""
     seen: list[QRectF] = []
     with monkeypatch.context() as patch:
-        patch.setattr(
-            painter_module, "_paint_box", lambda _p, _bg, _line, rect, *_a: seen.append(rect)
-        )
+        patch.setattr(painter_module, "_paint_box", lambda *args: seen.append(args[-1]))
         _paint(chart)
     return seen
 
@@ -131,6 +129,21 @@ def test_only_an_overlay_gives_its_room_to_the_plot(field, monkeypatch) -> None:
     assert _plot(_pie(**{field: place}), monkeypatch) == plain
     larger = _plot(_pie(**{field: {**place, "overlay": True}}), monkeypatch)
     assert larger.contains(plain) and larger != plain
+
+
+@pytest.mark.parametrize(
+    ("legend", "place"),
+    [
+        ("r", {"x": 0.58, "y": 0.39, "w": 0.35, "h": 0.21}),
+        ("l", {"x": 0.02, "y": 0.39, "w": 0.35, "h": 0.21}),
+        ("t", {"x": 0.3, "y": 0.15, "w": 0.4, "h": 0.25}),
+        ("b", {"x": 0.3, "y": 0.6, "w": 0.4, "h": 0.3}),
+    ],
+)
+def test_the_plot_keeps_clear_of_a_large_legend(legend, place, monkeypatch) -> None:
+    chart = _pie(legend=legend, legend_bg={"c": "#EEEEEE"}, legend_layout={**EDGE, **place})
+    (box,) = _boxes(chart, monkeypatch)
+    assert not _plot(chart, monkeypatch).intersects(box)
 
 
 def _dark_columns(image: QImage, rows: range) -> list[int]:

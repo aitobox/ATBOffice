@@ -242,6 +242,12 @@ class ChartData:
     # None: where the chart puts them
     title_layout: dict[str, Any] | None = None
     legend_layout: dict[str, Any] | None = None
+    # Shadows of the title's and the legend's box and of the chart area, see ``box_shadow``.
+    # That of the chart area lies outside the chart; it is kept for the file, not painted.
+    title_shadow: dict[str, Any] | None = None
+    legend_shadow: dict[str, Any] | None = None
+    shadow: dict[str, Any] | None = None
+    rounded_corners: bool = False  # of the chart area (``c:roundedCorners``)
     pie_colors: list[str] = field(default_factory=list)
     embedded_workbook: bytes | None = None
     # 3-D view of a bar3DChart or pie3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
@@ -352,6 +358,14 @@ class ChartData:
             d["titleLayout"] = dict(self.title_layout)
         if self.legend_layout:
             d["legendLayout"] = dict(self.legend_layout)
+        if self.title_shadow:
+            d["titleShadow"] = dict(self.title_shadow)
+        if self.legend_shadow:
+            d["legendShadow"] = dict(self.legend_shadow)
+        if self.shadow:
+            d["shadow"] = dict(self.shadow)
+        if self.rounded_corners:
+            d["roundedCorners"] = True
         if self.grid_x:
             d["gridX"] = True
         if self.pie_colors:
@@ -421,6 +435,10 @@ class ChartData:
             legend_border=copy.deepcopy(data.get("legendBorder")),
             title_layout=clean_layout(data.get("titleLayout")),
             legend_layout=clean_layout(data.get("legendLayout")),
+            title_shadow=copy.deepcopy(data.get("titleShadow")) or None,
+            legend_shadow=copy.deepcopy(data.get("legendShadow")) or None,
+            shadow=copy.deepcopy(data.get("shadow")) or None,
+            rounded_corners=bool(data.get("roundedCorners", False)),
             pie_colors=list(data.get("pieColors", [])),
             embedded_workbook=data.get("embedded_workbook"),
             view3d=dict(data["view3D"]) if data.get("view3D") else None,
