@@ -447,6 +447,8 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
         text_rect = rect.adjusted(2, 0, 0, 0)
         layout = int(Qt.TextFlag.TextWordWrap)
         if kind in ("formCheckbox", "formRadio"):
+            if obj.fill_type == "solid":
+                painter.fillRect(rect, QColor(obj.fill_color))
             box = QRectF(
                 rect.left() + 2.5,
                 rect.center().y() - _CONTROL_BOX / 2 + 0.5,

@@ -9,7 +9,7 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 |---|---|---|---|
 | 1 | #1218 | blank chart points stay blank; date axis | done |
 | 2 | #1219 | crowded and multi-level category labels stay in the chart | done |
-| 3 | #1220 | value and colours of ActiveX controls from their binary part | open |
+| 3 | #1220 | value and colours of ActiveX controls from their binary part | done |
 | 4 | #1221 | merged cells across pages in Page Layout | open |
 
 Notes:
@@ -20,3 +20,5 @@ Notes:
 - #1219: Excel draws the six levels of the pivot chart over each other. Ledger shows the levels
   that fit, innermost first. Crowded single-level labels read upwards as in Excel; short ones
   (numbers) are thinned as before.
+- #1220: system colours are those of Windows 10, as in the screenshot. Only a stated `BackColor`
+  is painted; check boxes and option buttons of the VML drawing stay without a fill.
