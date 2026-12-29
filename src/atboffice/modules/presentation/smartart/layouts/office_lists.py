@@ -36,20 +36,20 @@ _TALLEST_BAR = 151.0
 _BAR_FONT_SHARE = 2.324
 
 
-def _text_lines(item: SmartArtItem, level: int) -> list[dict[str, Any]]:
+def text_lines(item: SmartArtItem, level: int) -> list[dict[str, Any]]:
     look = {key: item.fmt[key] for key in ("sz", "b", "i") if key in item.fmt}
     return [{"t": text, "lvl": level, **look} for text in (item.text or "").split("\n")]
 
 
-def _descendants(item: SmartArtItem, level: int = 1) -> list[dict[str, Any]]:
+def bullet_lines(item: SmartArtItem, level: int = 1) -> list[dict[str, Any]]:
     """The bullets below ``item``, each level indented further than the one above."""
     out: list[dict[str, Any]] = []
     for kid in item.kids:
-        for line in _text_lines(kid, level):
+        for line in text_lines(kid, level):
             line["em"] = {"marL": _BULLET_STEP * (level - 1) + _BULLET, "indent": -_BULLET}
             line["pp"] = {"lnSpc": _LINE_SPACING, "spcAft": _AFTER_CHILD}
             out.append(line)
-        out += _descendants(kid, level + 1)
+        out += bullet_lines(kid, level + 1)
     return out
 
 
@@ -59,12 +59,12 @@ def make_bullet_blocks(items: list[SmartArtItem], box: dict[str, float]) -> list
     for item, shape in zip(items, shapes):
         shape["text"]["margins"] = (0.3, 0.3)
         if not item.kids:
-            shape["text"]["lines"] = _text_lines(item, 0)
+            shape["text"]["lines"] = text_lines(item, 0)
             continue
-        head = _text_lines(item, 0)
+        head = text_lines(item, 0)
         for line in head:
             line["pp"] = {"lnSpc": _LINE_SPACING, "spcAft": _AFTER_ITEM}
-        below = _descendants(item)
+        below = bullet_lines(item)
         for line in below:
             line["scale"] = _CHILD_SCALE
         shape["text"].update(lines=head + below, anchor="t", align="l")
@@ -75,7 +75,7 @@ def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dic
     """Vertical Box List: bars on the upper edges of frames."""
     if not items:
         return []
-    below = [_descendants(item) for item in items]
+    below = [bullet_lines(item) for item in items]
     frames = [_FRAME + _FRAME_LINE * len(lines) for lines in below]
     bar = min(_TALLEST_BAR, box["h"] / sum(_BAR_ON_FRAME + share for share in frames))
     y = box["y"] + (box["h"] - bar * sum(_BAR_ON_FRAME + share for share in frames)) / 2.0
@@ -111,7 +111,7 @@ def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dic
         out.append(frame)
         inset = box["w"] * 0.0265
         text = {
-            "lines": _text_lines(item, 0),
+            "lines": text_lines(item, 0),
             "box": tb(left + inset, y, width - 2.0 * inset, bar),
             "anchor": "ctr",
             "align": "l",
@@ -126,4 +126,4 @@ def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dic
     return out
 
 
-__all__ = ["make_bullet_blocks", "make_rule_list"]
+__all__ = ["bullet_lines", "make_bullet_blocks", "make_rule_list", "text_lines"]

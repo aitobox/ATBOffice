@@ -246,6 +246,14 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
             "shadow": None,
             "text": None,
         }
+    if s.get("styleLbl") == "fgShp":  # lies on the nodes, so it is light and has an edge
+        light = (pal or {}).get("lt1", "#FFFFFF")
+        return {
+            "fill": {"t": "solid", "c": mix_hex(c, light, 0.4), "a": 1.0},
+            "line": {"c": light, "w": 2.0, "dash": "solid"},
+            "shadow": None,
+            "text": None,
+        }
     if role == "arrow":
         return {
             "fill": {"t": "solid", "c": c, "a": alpha * (0.3 if s.get("big") else 0.6)},

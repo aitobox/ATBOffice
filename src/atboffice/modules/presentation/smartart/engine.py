@@ -225,6 +225,13 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             )
         )
 
+        # Colours the file gives this node itself, not by its colour scheme.
+        look = (sa.get("looks") or {}).get(s.get("lookId")) or {}
+        if look.get("fill"):
+            fill_obj.color = look["fill"]
+        if look.get("line") and line_obj.type != "none":
+            line_obj.color = look["line"]
+
         geom = s.get("geom", "rect")
         corner = s["adj"][0] if geom == "roundRect" and s.get("adj") else None
         adj = {"adj": float(corner)} if corner is not None else None

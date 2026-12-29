@@ -28,6 +28,7 @@ from atboffice.modules.presentation.smartart.layouts.list_layouts import (
     make_vertical_bullet,
 )
 from atboffice.modules.presentation.smartart.layouts.matrix_layouts import (
+    make_cycle_matrix,
     make_matrix,
 )
 from atboffice.modules.presentation.smartart.layouts.office_lists import (
@@ -299,6 +300,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "desc": "Bars one below the other, each on a frame that holds its sub-items.",
         "make": make_rule_list,
     },
+    {
+        "id": "cycleMatrix",
+        "name": "Cycle Matrix",
+        "cat": "cycle",
+        "desc": "Four quarters of a circle, each with its sub-items on a card in the corner.",
+        "make": make_cycle_matrix,
+    },
 ]
 
 
@@ -346,6 +354,7 @@ __all__ = [
     "make_linear_venn",
     "make_funnel",
     # Matrix (1)
+    "make_cycle_matrix",
     "make_matrix",
     # Pyramid (3)
     "make_pyramid",

@@ -10,7 +10,9 @@ from typing import Any
 from atboffice.vfs.xml_tree import local_name
 
 #: The layouts that draw every level of their outline.
-TREE_LAYOUTS = frozenset({"orgChart", "hierarchy", "hHierarchy", "bulletList", "ruleList"})
+TREE_LAYOUTS = frozenset(
+    {"orgChart", "hierarchy", "hHierarchy", "bulletList", "ruleList", "cycleMatrix"}
+)
 #: How a box of an organization chart arranges those below it, where it says so itself.
 BRANCHES = frozenset({"l", "r", "hang", "std"})
 #: Nodes below this level stand at the top: the layouts go through a diagram recursively.
