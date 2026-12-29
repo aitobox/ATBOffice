@@ -312,8 +312,9 @@ def draw_legend(
     may have an outline, named fourth.
     ``paint_box`` paints the box of a legend that has one into the rectangle around its items.
     ``place`` turns that rectangle into the one the file gives the legend by hand; the area
-    for the plot is the same with it. Such a legend may lie on the plot, so what paints it is
-    added to ``on_plot`` when that is given, to be called after the plot is painted.
+    for the plot ends at it where that is larger than the legend's own strip. Such a legend
+    may lie on the plot, so what paints it is added to ``on_plot`` when that is given, to be
+    called after the plot is painted.
     """
     top_aligned = legend_pos == "tr"  # Excel's "corner": right side, at the top
     if top_aligned:
@@ -384,8 +385,9 @@ def draw_legend(
         edge = gap + max(0.0, text_h - sw_size) / 2.0
         box = QRectF(leg_rect.left(), cur_y - edge, leg_w, total_h - gap + 2.0 * edge)
         if place is not None:
-            paint_placed(place(box), across=False)
-            return rem_rect
+            box = place(box)
+            paint_placed(box, across=False)
+            return _beside(rem_rect, box, legend_pos, pad)
         if paint_box is not None:
             paint_box(box.intersected(leg_rect))
 
@@ -434,8 +436,9 @@ def draw_legend(
         top = leg_rect.center().y() - box_h / 2.0
         box = QRectF(cur_x - pad, top, total_w + pad * 2.0, box_h)
         if place is not None:
-            paint_placed(place(box), across=True)
-            return rem_rect
+            box = place(box)
+            paint_placed(box, across=True)
+            return _beside(rem_rect, box, legend_pos, pad)
         if paint_box is not None:
             paint_box(box.intersected(chart_rect))
 
@@ -454,6 +457,26 @@ def draw_legend(
             cur_x += iw + item_spacing
 
     return rem_rect
+
+
+def _beside(area: QRectF, box: QRectF, side: str, pad: float) -> QRectF:
+    """``area`` without what a legend ``box`` placed by hand takes of it at its ``side``.
+
+    A box far from its side, which would take more than half, takes nothing.
+    """
+    left, top, right, bottom = area.left(), area.top(), area.right(), area.bottom()
+    if side == "r":
+        right = min(right, box.left() - pad)
+    elif side == "l":
+        left = max(left, box.right() + pad)
+    elif side == "b":
+        bottom = min(bottom, box.top() - pad)
+    else:
+        top = max(top, box.bottom() + pad)
+    rest = QRectF(left, top, right - left, bottom - top)
+    if rest.width() < area.width() / 2.0 or rest.height() < area.height() / 2.0:
+        return area
+    return rest
 
 
 def _draw_placed_items(
