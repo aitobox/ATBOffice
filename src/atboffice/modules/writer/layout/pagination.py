@@ -31,7 +31,11 @@ from atboffice.modules.writer.layout.float_anchor import (
     keep_apart,
 )
 from atboffice.modules.writer.layout.float_reflow_passes import EarlyFloats, settle_floats
-from atboffice.modules.writer.layout.note_marks import note_marks, refresh_note_marks
+from atboffice.modules.writer.layout.note_marks import (
+    note_marks,
+    refresh_note_marks,
+    renumber_by_page,
+)
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
@@ -4254,6 +4258,10 @@ def _web_layout(doc: Document, sect_list: list[dict[str, Any]]) -> list[dict[str
     return out
 
 
+#: Layouts that may follow the first one until the footnote numbers of each page settle.
+_MAX_NOTE_PASSES = 3
+
+
 def paginate_document(
     doc: Document,
     max_passes: int = 4,
@@ -4271,7 +4279,30 @@ def paginate_document(
     When ``prev_result`` and ``dirty_para_ids`` are supplied for a localized edit,
     attempts O(1)-page incremental splicing before falling back to cache-accelerated
     full pagination.
+
+    Footnotes that restart on each page are numbered by the pages of the layout; when that
+    changes a mark, the document is laid out again.
     """
+    t0 = time.perf_counter()
+    res = _paginate_with_marks(
+        doc, max_passes, prev_result=prev_result, dirty_para_ids=dirty_para_ids
+    )
+    for _ in range(_MAX_NOTE_PASSES):
+        if not renumber_by_page(doc, res.pages):
+            break
+        res = _paginate_with_marks(doc, max_passes)
+        res.duration_ms = (time.perf_counter() - t0) * 1000.0
+    return res
+
+
+def _paginate_with_marks(
+    doc: Document,
+    max_passes: int,
+    *,
+    prev_result: PaginationResult | None = None,
+    dirty_para_ids: set[int] | None = None,
+) -> PaginationResult:
+    """:func:`paginate_document` with the note marks as they are counted now."""
     t0 = time.perf_counter()
     from atboffice.modules.writer.models.document import reindex
     from atboffice.modules.writer.models.field import LAYOUT_FIELD_TYPES, update_fields
