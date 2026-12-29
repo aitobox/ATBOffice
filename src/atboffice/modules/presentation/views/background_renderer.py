@@ -27,9 +27,15 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
+from atboffice.drawing.picture_effects import effects_of
 from atboffice.drawing.picture_tile_painter import natural_size_pt, tile_brush
 from atboffice.modules.presentation.models.designs import resolve_color
 from atboffice.modules.presentation.models.shape import Fill
+from atboffice.modules.presentation.views.picture_painter import (
+    apply_picture_adjustments,
+    picture_target_rect,
+    with_transparent_color,
+)
 from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
     create_pattern_brush,
 )
@@ -257,14 +263,53 @@ def decoded_picture(raw_bytes: bytes) -> tuple[QPixmap, tuple[float, float]] | N
     return entry
 
 
+def _recolored(pix: QPixmap, fill: Fill) -> QPixmap:
+    """``pix`` with the recolouring of its ``a:blip`` that can be painted."""
+    effects = effects_of(fill.blip_effects)
+    picture: QPixmap | QImage = pix
+    if effects.clr_change:
+        picture = with_transparent_color(picture, effects.clr_change)
+    picture = apply_picture_adjustments(picture, effects)
+    return picture if isinstance(picture, QPixmap) else QPixmap.fromImage(picture)
+
+
+def _cropped(
+    pix: QPixmap, size_pt: tuple[float, float], crop: dict[str, float]
+) -> tuple[QPixmap, tuple[float, float]]:
+    """The part of ``pix`` that a tile shows, and its size; padding is not repeated."""
+    left, top, right, bottom = (max(0.0, crop[side]) for side in "ltrb")
+    if left + right >= 1.0 or top + bottom >= 1.0:
+        return pix, size_pt
+    width, height = 1.0 - left - right, 1.0 - top - bottom
+    part = pix.copy(
+        round(left * pix.width()),
+        round(top * pix.height()),
+        max(1, round(width * pix.width())),
+        max(1, round(height * pix.height())),
+    )
+    return part, (size_pt[0] * width, size_pt[1] * height)
+
+
 def _paint_picture(
     painter: QPainter, rect: QRectF, pix: QPixmap, size_pt: tuple[float, float], fill: Fill
 ) -> None:
-    """Tile or stretch a decoded picture over ``rect``."""
+    """Tile or stretch a decoded picture, recoloured and cropped as ``fill`` says, over ``rect``."""
+    pix = _recolored(pix, fill)
+    crop = dict(zip("ltrb", fill.src_rect, strict=True)) if any(fill.src_rect or ()) else None
     if getattr(fill, "tile", False):
+        if crop is not None:
+            pix, size_pt = _cropped(pix, size_pt, crop)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         painter.fillRect(rect, tile_brush(pix, size_pt, rect, fill.tile_attrs))
+        painter.restore()
+        return
+    if crop is not None:
+        painter.save()
+        painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        whole = picture_target_rect(crop, rect.width(), rect.height()).translated(rect.topLeft())
+        painter.drawPixmap(whole, pix, QRectF(pix.rect()))
         painter.restore()
         return
     painter.drawPixmap(
