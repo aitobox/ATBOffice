@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Labels in the turned parts of a SmartArt matrix are upright (#1207).
 - **Lectern (presentations)**: Text centred in a box that is too low for it runs out above and below alike, not only below (#1208).
 - **Lectern (presentations)**: Empty paragraphs are as high as the size the file gives them (#1209).
+- **Lectern (presentations)**: A table whose style the file does not describe shows plain lines instead of the fills of the default style, and Medium Style 1 looks as in PowerPoint. The outer line of a table runs past merged cells at its edge (Epic #1211, #1212).
+- **Lectern (presentations)**: The text of pyramids and other SmartArt that splits a shape and its text has the colour PowerPoint gives it, not white (#1213).
+- **Lectern (presentations)**: Charts show the picture or texture behind them and the outline around them in its own width, and keep both when the chart is edited (#1214).
+- **Lectern (presentations)**: Turned and stacked text in table cells is shown that way (#1215).
+- **Drawing (all editors)**: The funnel shape is a cup with a hollow rim, as in Office (#1216).
+- **Lectern (presentations)**: Text columns are filled one after the other, as PowerPoint does, not evened out (#1217).
 
 ## [1.7.0] - 2026-12-27
 
