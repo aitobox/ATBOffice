@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from functools import partial
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -66,6 +67,7 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_surface,
 )
 from atboffice.modules.presentation.chart.renderers.line_area import line_marker, line_on_edges
+from atboffice.modules.presentation.chart.renderers.pie_doughnut import PIE_SHARE
 from atboffice.modules.presentation.chart.renderers.radar import radar_marker
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
@@ -89,6 +91,7 @@ from atboffice.modules.presentation.chart.upright_labels import (
     stands_labels,
     upright_height,
 )
+from atboffice.modules.presentation.chart.user_shapes import paint_user_shapes, plot_place
 from atboffice.modules.presentation.chart.value_format import source_format, value_text
 
 
@@ -135,6 +138,21 @@ def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
     return lum < 0.45
 
 
+def _paint_box(
+    painter: QPainter, bg: dict[str, Any] | None, border: dict[str, Any] | None, rect: QRectF
+) -> None:
+    """Paint the box a file gives a title or a legend (#1234)."""
+    painter.save()
+    painter.setBrush(_fill_brush_for_spec(bg, rect))
+    if border and border.get("t") != "none":
+        width = float(border.get("w") or 0.75) * PX_PER_PT
+        painter.setPen(QPen(resolve_color(border, "#000000"), width))
+    else:
+        painter.setPen(Qt.PenStyle.NoPen)
+    painter.drawRect(rect)
+    painter.restore()
+
+
 def _axis_font(chart: ChartData, key: str) -> QFont:
     """Label font of an axis: the size the file gives it, else the chart's."""
     font = chart_font()
@@ -177,6 +195,8 @@ def _label_gap(room: float, excel: float) -> float:
     return max(4.0, min(excel, room))
 
 
+#: Pixels between the text of a title and the edge of its box.
+_TITLE_BOX_PAD = 5.0
 #: Pixels between the edge of a turned bar chart and its title or legend.
 _TURNED_PAD = 6.0
 
@@ -268,6 +288,14 @@ class ChartPainter:
             lines = wrap_text(str(chart.title), title_font, rem_rect.width() * 0.9)
             th = len(lines) * fm.lineSpacing()
 
+            boxed = bool(chart.title_bg or chart.title_border)
+            if boxed:
+                rem_rect.setTop(rem_rect.top() + _TITLE_BOX_PAD)
+                wide = max((fm.horizontalAdvance(line) for line in lines), default=0.0)
+                box = QRectF(0.0, 0.0, wide + 2 * _TITLE_BOX_PAD, th + 2 * _TITLE_BOX_PAD)
+                box.moveCenter(QPointF(rem_rect.center().x(), rem_rect.top() + th / 2.0))
+                _paint_box(painter, chart.title_bg, chart.title_border, box)
+
             title_color = resolve_color(chart.title_tx.get("color"), default_text_hex)
             painter.setPen(QPen(title_color))
 
@@ -292,6 +320,8 @@ class ChartPainter:
             painter.drawText(title_rect, int(Qt.AlignmentFlag.AlignCenter), "\n".join(lines))
 
             rem_rect.setTop(rem_rect.top() + th + 6.0 + (pad - pad_y))
+            if boxed:
+                rem_rect.setTop(rem_rect.top() + _TITLE_BOX_PAD)
 
         # 4. Legend items
         legend_items: list[tuple[str, QColor] | tuple[str, QColor, str]] = []
@@ -324,6 +354,9 @@ class ChartPainter:
             rem_rect,
             font_size=float((chart.ax or {}).get("legendSize") or base_fsz),
             text_color=leg_text_col,
+            paint_box=partial(_paint_box, painter, chart.legend_bg, chart.legend_border)
+            if chart.legend_bg or chart.legend_border
+            else None,
         )
 
         plot_area = draw_axis_titles(painter, chart, plot_area, default_text_hex)
@@ -383,6 +416,12 @@ class ChartPainter:
             )
         else:
             plot_rect = plot_area
+            own_place = plot_place(chart.user_shapes, bounds)
+            if own_place is not None and kind in ("pie", "doughnut"):
+                # The shapes drawn on the chart point at a pie of this very size.
+                own_size = own_place.size() / PIE_SHARE
+                plot_rect = QRectF(own_place.topLeft(), own_size)
+                plot_rect.moveCenter(own_place.center())
 
         # 6. Dispatch Plot Rendering
         if kind in ("col", "colStacked", "colPct") and not deep_columns:
@@ -409,6 +448,7 @@ class ChartPainter:
         draw_analysis(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)
+        paint_user_shapes(painter, chart.user_shapes, bounds)
 
         painter.restore()
 

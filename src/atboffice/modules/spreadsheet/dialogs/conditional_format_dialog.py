@@ -341,9 +341,18 @@ class ConditionRow(QGroupBox):
                     gradient=base.gradient,
                     border=base.border,
                     border_color=base.border_color,
+                    axis_position=base.axis_position,
+                    axis_color=base.axis_color,
+                    neg_border_color=base.neg_border_color,
+                    neg_same_as_pos=base.neg_same_as_pos,
+                    neg_border_same_as_pos=base.neg_border_same_as_pos,
                 )
             else:
-                db = DataBarRule(cfvos=[CFVO(type="min"), CFVO(type="max")], color=self.bar_color)
+                db = DataBarRule(
+                    cfvos=[CFVO(type="min"), CFVO(type="max")],
+                    color=self.bar_color,
+                    axis_color="#000000",
+                )
             return CFRule(
                 type=CFRuleType.DATA_BAR.value,
                 priority=priority,

@@ -101,6 +101,40 @@ class DataBarRule:
     gradient: bool = True
     border: bool = True
     border_color: str | None = None
+    # Where negative bars start: "automatic" (at zero, when the range has both signs),
+    # "middle" (of the cell), or "none" (as in Excel 2007, all bars start at the left)
+    axis_position: str = "automatic"
+    axis_color: str | None = None
+    neg_border_color: str | None = None
+    neg_same_as_pos: bool = False
+    neg_border_same_as_pos: bool = True
+
+    def fill_for(self, negative: bool) -> str:
+        """Fill colour of the bar of a negative or another number."""
+        return self.neg_color if negative and not self.neg_same_as_pos else self.color
+
+    def border_for(self, negative: bool) -> str | None:
+        """Border colour of the bar; None is the colour of its fill."""
+        if negative and not self.neg_border_same_as_pos:
+            return self.neg_border_color
+        return self.border_color
+
+    def axis_and_length(self, value: float, lo: float, hi: float) -> tuple[float, float] | None:
+        """Where zero is in the cell and how far the bar of ``value`` reaches from there.
+
+        Both are shares of the cell's width; the length is below zero for a bar to the left.
+        None when the bars of the range ``lo`` to ``hi`` have no axis.
+        """
+        if self.axis_position == "middle":
+            reach = max(abs(lo), abs(hi))
+            if reach == 0:
+                return None
+            axis, share = 0.5, max(-1.0, min(1.0, value / reach)) / 2.0
+        elif self.axis_position == "automatic" and lo < 0 < hi:
+            axis, share = -lo / (hi - lo), max(lo, min(hi, value)) / (hi - lo)
+        else:
+            return None
+        return axis, share * self.max_len
 
 
 # Icon sets introduced by the 2009 (x14) schema; they cannot be written in the
@@ -722,7 +756,7 @@ def evaluate_cf_for_cell(
                         t = 1.0 if span == 0 else (num_val - lo) / span
                         frac = db.min_len + (db.max_len - db.min_len) * max(0.0, min(1.0, t))
                         is_neg = num_val < 0
-                        bar_color = db.neg_color if is_neg else db.color
+                        bar_color = db.fill_for(is_neg)
                         if result.data_bar is None:
                             result.data_bar = {
                                 "frac": frac,
@@ -733,8 +767,12 @@ def evaluate_cf_for_cell(
                                 "show_value": db.show_value,
                                 "gradient": getattr(db, "gradient", True),
                                 "border": getattr(db, "border", True),
-                                "border_color": getattr(db, "border_color", None),
+                                "border_color": db.border_for(is_neg),
                             }
+                            zero = db.axis_and_length(num_val, lo, hi)
+                            if zero is not None:
+                                result.data_bar["axis_frac"], result.data_bar["bar_frac"] = zero
+                                result.data_bar["axis_color"] = db.axis_color
                             has_format = True
                 except (ValueError, TypeError):
                     pass  # A non-numeric cell never matches a top/bottom rule.

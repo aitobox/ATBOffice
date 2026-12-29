@@ -1008,6 +1008,7 @@ class PptxShapeParserMixin:
                             theme_accents=accents,
                             auto_title=True,
                             picture_of=self._picture_reader(chart_path, chart_rels),
+                            part_of=self._part_reader(chart_path, chart_rels),
                         )
 
                         # Look for embedded workbook in chart rels
@@ -1938,6 +1939,19 @@ class PptxShapeParserMixin:
             return (data, path.rsplit(".", 1)[-1].lower()) if data else None
 
         return picture_of
+
+    def _part_reader(self, owner: str, rels: Any) -> Callable[[str], bytes | None]:
+        """Reads the parts that part ``owner`` names by relationship id."""
+        by_id = {rel.id: rel for rel in rels}
+
+        def part_of(r_id: str) -> bytes | None:
+            rel = by_id.get(r_id)
+            path = _resolve_path(owner, rel.target) if rel is not None else ""
+            if rel is None or rel.is_external or not self.package.has_part(path):
+                return None
+            return self.package.read_part(path)
+
+        return part_of
 
     def _parse_blip_fill(
         self,
