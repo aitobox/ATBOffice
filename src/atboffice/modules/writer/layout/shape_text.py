@@ -114,14 +114,26 @@ def invalidate_shape_text(item: Any) -> None:
             delattr(obj, "_text_layout_cache")
 
 
+_WHOLE_BOX = (0.0, 0.0, 1.0, 1.0)
+
+
 def _text_frame(shape: ShapeItem) -> tuple[float, float, float, float]:
+    """The :func:`_inscribed_frame` of the shape, or its whole box if its text needs that.
+
+    :func:`layout_shape_text` finds out which: the number in a small circle has no room between
+    the insets of the inscribed frame.
+    """
+    return _WHOLE_BOX if getattr(shape, "_text_needs_box", False) else _inscribed_frame(shape)
+
+
+def _inscribed_frame(shape: ShapeItem) -> tuple[float, float, float, float]:
     """The part of the shape's box its text goes in: left, top, right and bottom, from 0 to 1.
 
     The shapes of a diagram have theirs in their insets, and linked text boxes share out their
     text by the whole box.
     """
     if shape.chain is not None or (shape.raw_data or {}).get(OWN_TEXT_FRAME_KEY):
-        return 0.0, 0.0, 1.0, 1.0
+        return _WHOLE_BOX
     return inscribed_text_rect(shape.geometry, shape.adjustments, shape.flip_v)
 
 
@@ -160,7 +172,6 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     if active_story is None or not active_story.blocks:
         return []
     text_dir = getattr(shape, "text_dir", "horz") or "horz"
-    is_vert = text_dir in VERTICAL_DIRECTIONS
     key = (
         round(shape.width, 2),
         round(shape.height, 2),
@@ -168,13 +179,45 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
         shape.v_anchor,
         shape.text_wrap,
         text_dir,
-        _text_frame(shape),
+        _inscribed_frame(shape),
         id(active_story),
     )
     cached = getattr(shape, "_text_layout_cache", None)
     if cached is not None and cached[0] == key:
         return cached[1]
 
+    shape._text_needs_box = False  # type: ignore[attr-defined]
+    blocks = _lay_out_story(shape, active_story, doc)
+    if _inscribed_frame(shape) != _WHOLE_BOX and not _fits_frame(shape, blocks):
+        shape._text_needs_box = True  # type: ignore[attr-defined]
+        blocks = _lay_out_story(shape, active_story, doc)
+    shape._text_layout_cache = (key, blocks)  # type: ignore[attr-defined]
+    return blocks
+
+
+def _fits_frame(shape: ShapeItem, blocks: list[TextBlock]) -> bool:
+    """True when the lines laid out in the frame of the shape's text stay inside it.
+
+    A shape that grows with its text is only too narrow, never too low.
+    """
+    left, top, right, bottom = _text_insets(shape)
+    box_w, box_h = shape.width, shape.height
+    if is_vertical(shape):
+        box_w, box_h = box_h, box_w
+    lines = [tb.layout for tb in blocks if tb.kind == "line"]
+    if max((line.width for line in lines), default=0.0) > max(0.0, box_w - left - right) + 0.5:
+        return False
+    if fits_text(shape) or not blocks:
+        return True
+    last = float(getattr(blocks[-1].layout, "height", 0.0)) if blocks[-1].kind == "line" else 0.0
+    text = float(getattr(shape, "_text_content_height", 0.0))
+    return text <= box_h - top - bottom + last * _FIT_TOLERANCE
+
+
+def _lay_out_story(shape: ShapeItem, active_story: Any, doc: Any) -> list[TextBlock]:
+    """Lay out ``active_story`` in the frame :func:`_text_frame` gives."""
+    text_dir = getattr(shape, "text_dir", "horz") or "horz"
+    is_vert = text_dir in VERTICAL_DIRECTIONS
     from atboffice.modules.writer.layout.portions import layout_paragraph
     from atboffice.modules.writer.layout.table_layout import layout_table
 
@@ -250,7 +293,6 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
                 if getattr(po, "color", None) in (None, "", "auto"):
                     po.color = shape.text_color
     shape._text_content_height = y  # type: ignore[attr-defined]
-    shape._text_layout_cache = (key, blocks)  # type: ignore[attr-defined]
     return blocks
 
 

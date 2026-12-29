@@ -17,6 +17,7 @@ from atboffice.modules.writer.layout.shape_text import (
     fitted_height,
     invalidate_shape_text,
     layout_shape_text,
+    text_clip,
 )
 from tests.modules.writer._word_r18 import docx, paragraph, saved_part, shape_xml, shapes
 
@@ -106,3 +107,29 @@ def test_the_shape_survives_saving(qapp: Any, tmp_path: Path) -> None:
     saved = saved_part(_doc(tmp_path, "triangle"), "word/document.xml")
     assert b'prst="triangle"' in saved
     assert saved.count(b"<w:tbl>") == 1
+
+
+@pytest.mark.parametrize("geometry", ["ellipse", "diamond", "triangle"])
+@pytest.mark.parametrize("size", [24.0, 28.0, 36.0])
+def test_a_number_in_a_small_shape_is_not_hidden(
+    qapp: Any, tmp_path: Path, geometry: str, size: float
+) -> None:
+    text = CENTERED.format("1")
+    xml = shape_xml(
+        text, geometry=geometry, size=(size, size), body_pr='<wps:bodyPr anchor="ctr"/>'
+    )
+    doc = read_docx(docx(tmp_path / "small.docx", xml))
+    (shape,) = shapes(doc)
+    (block,) = layout_shape_text(shape, doc)
+    x, _y, w, _h = text_clip(shape, [block])
+    assert x <= block.x + 0.01 and block.x + block.layout.width <= x + w + 0.01
+    assert block.x + block.layout.width / 2.0 == pytest.approx(size / 2.0, abs=0.5)
+
+
+def test_text_that_only_fits_the_whole_box_uses_it(qapp: Any, tmp_path: Path) -> None:
+    doc = _doc(tmp_path, "ellipse", paragraph("one two three four") * 11)
+    (shape,) = shapes(doc)
+    first = layout_shape_text(shape, doc)[0]
+    assert first.x == pytest.approx(7.2)
+    shape.height *= 2.0  # with room enough it goes back inside
+    assert layout_shape_text(shape, doc)[0].x > 30.0
