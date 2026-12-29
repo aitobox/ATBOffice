@@ -14,7 +14,7 @@ Word pictures attached to the issues.
 | 4 | #1244 | vertical text boxes that grow to fit | done |
 | 5 | #1245 | theme fonts of SmartArt text | done |
 | 6 | #1246 | width of math delimiters drawn as text | done |
-| 7 | #1247 | DrawingML WordArt warps | open |
+| 7 | #1247 | DrawingML WordArt warps | done |
 
 Notes:
 - #1241: the outline is kept in `SeriesData.border`, not `SeriesData.line` as the issue proposes.
@@ -30,3 +30,5 @@ Notes:
 - #1246: a delimiter drawn as a character takes the width of the character, a narrow one too, so
   `|4|` is no longer wider on one side. The Word picture of this sample shows the page at 10 %, so
   only the overlap could be checked against the issue.
+- #1247: all lines fill the box as one block, as in the Word picture. Lectern still stretches each
+  line on its own. All letters have the look of the first ones, as in Lectern.

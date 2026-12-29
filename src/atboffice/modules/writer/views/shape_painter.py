@@ -62,6 +62,7 @@ from atboffice.modules.writer.layout.shape_text import (
 from atboffice.modules.writer.layout.shape_text import text_clip
 from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
 from atboffice.modules.writer.models.drawing import ChartItem, ShapeItem
+from atboffice.modules.writer.views.text_warp import paint_warped_text
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
 LinePainter = Callable[[QPainter, QPointF, Any, float, float], None]
@@ -163,7 +164,7 @@ def paint_shape(
         if paint_text_path(painter, shape, rect, scale):
             return
         _paint_geometry(painter, shape, rect, scale)
-        if paint_line is None:
+        if paint_line is None or paint_warped_text(painter, shape, rect, scale, doc):
             return
         text_dir = getattr(shape, "text_dir", "horz") or "horz"
         text_blocks = layout_shape_text(shape, doc)

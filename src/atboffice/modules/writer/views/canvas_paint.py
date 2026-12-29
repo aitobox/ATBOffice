@@ -86,6 +86,7 @@ from atboffice.modules.writer.views.paragraph_frame import (
     shadow_strips,
 )
 from atboffice.modules.writer.views.table_caret import caret_frame
+from atboffice.modules.writer.views.text_warp import scaled_effects
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import (
     document_font_design,
@@ -96,13 +97,6 @@ from atboffice.utils.font_registry import resolve_font_family as _resolve_font_f
 
 # Points between the text area and Word's changed-lines mark in the outside margin.
 CHANGE_BAR_GAP = 12.0
-# The lengths among the settings of a text effect.
-_EFFECT_LENGTHS = ("width", "blur", "dist", "rad")
-# Word makes glows and shadows smaller with the letters. Measured at 11 points (#1136): 0.275 of
-# the radius and the distance in the file. Shadows and reflections are blurred less than
-# their radius says.
-_FULL_EFFECT_SIZE = 40.0
-_EFFECT_BLUR = 0.4
 
 #: How far a paragraph border can be from its text: the largest w:space, and its width (pt).
 _FRAME_REACH = 40.0
@@ -807,20 +801,7 @@ class CanvasPaintMixin:
         path = QPainterPath()
         path.addText(QPointF(0.0, 0.0), font, po.text)
         path = QTransform.fromTranslate(at.x(), at.y()).scale(h_scale, 1.0).map(path)
-        size = min(1.0, float(po.font_size or _FULL_EFFECT_SIZE) / _FULL_EFFECT_SIZE)
-        scaled: dict[str, Any] = {}
-        for name, effect in po.text_fx.items():
-            if name in ("line", "shadow", "glow", "reflection"):
-                part = size if name in ("shadow", "glow") else 1.0
-                lengths = {
-                    k: self.pt_to_px(effect[k]) * part for k in _EFFECT_LENGTHS if k in effect
-                }
-                effect = {**effect, **lengths}
-            if name in ("shadow", "reflection"):
-                effect["blur"] *= _EFFECT_BLUR
-            elif name == "line":
-                effect["under"] = True  # the letters stay as clear as without it (#1135)
-            scaled[name] = effect
+        scaled = scaled_effects(po.text_fx, self.pt_to_px(1.0), po.font_size)
         fm = self._metrics(font)
         width = fm.horizontalAdvance(po.text) * h_scale
         box = QRectF(at.x(), at.y() - fm.ascent(), width, fm.ascent() + fm.descent())

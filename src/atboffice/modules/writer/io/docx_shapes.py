@@ -10,6 +10,7 @@ the shared Qt-free helpers in ``atboffice.drawing``.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Callable, Mapping
@@ -52,6 +53,8 @@ from atboffice.vfs import etree as ET
 
 EMU_PER_PT = 12700.0
 DEFAULT_INSETS = (7.2, 3.6, 7.2, 3.6)
+
+logger = logging.getLogger(__name__)
 
 # Blocks collector: (container element, out list) -> None. Supplied by DocxReader.
 CollectBlocks = Callable[[ET.Element, list[Any]], None]
@@ -188,6 +191,9 @@ def parse_wsp(
             raw_data["glow"] = eff.glow
         if eff.inner_shadow is not None:
             raw_data["inner_shadow"] = eff.inner_shadow
+    warp = _body_warp(body_pr)
+    if warp is not None:
+        raw_data["dml_text_warp"] = warp
     return ShapeItem(
         name=(c_nv_pr.get("name", "") if c_nv_pr is not None else ""),
         width=width,
@@ -217,6 +223,22 @@ def parse_wsp(
         chain=_parse_wsp_chain(wsp),
         raw_data=raw_data,
     )
+
+
+def _body_warp(body_pr: ET.Element | None) -> dict[str, Any] | None:
+    """The preset and the guides of ``a:prstTxWarp`` (#1247); None for text that is not bent."""
+    el = child(body_pr, "prstTxWarp")
+    preset = (el.get("prst") or "textNoShape") if el is not None else "textNoShape"
+    if preset == "textNoShape":
+        return None
+    guides: dict[str, float] = {}
+    av_lst = child(el, "avLst")
+    for gd in av_lst if av_lst is not None else ():
+        try:
+            guides[gd.get("name", "")] = float((gd.get("fmla") or "").removeprefix("val "))
+        except ValueError:
+            logger.debug("Ignoring a text warp guide that is not a value", exc_info=True)
+    return {"preset": preset, "guides": guides}
 
 
 def _body_autofit(body_pr: ET.Element | None) -> str:
