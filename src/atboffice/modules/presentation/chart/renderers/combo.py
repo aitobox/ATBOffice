@@ -55,7 +55,7 @@ def _value_axis(chart: ChartData, series: Sequence[SeriesData], length: float) -
         elif kind.endswith("Stacked"):
             vals += _stack_sums(members, len(chart.cats or [""]))
         else:
-            vals += [v for s in members for v in s.vals]
+            vals += [v for s in members for v in s.shown_vals()]
     lo, hi = (min(vals), max(vals)) if vals else (0.0, 1.0)
     if set(groups) != {"line"}:
         lo = min(0.0, lo)

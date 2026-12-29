@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -100,7 +101,12 @@ def draw_lines(
             stacked.append(vals)
     else:
         stacked = [list(s.vals) for s in series]
-    all_vals = [v for vals in stacked for v in vals]
+    all_vals = [
+        v
+        for s, vals in zip(series, stacked, strict=True)
+        for i, v in enumerate(vals)
+        if i not in s.gaps
+    ]
     lo = min(all_vals) if all_vals else 0.0
     hi = max(all_vals) if all_vals else 1.0
     if chart.kind == "lineStacked":
@@ -121,7 +127,11 @@ def draw_lines(
         ratio = (v - min_v) / val_range
         return plot_rect.bottom() - ratio * plot_rect.height()
 
-    draw_series_lines(painter, chart, plot_rect, stacked, cat_x, val_y)
+    joined = [
+        [math.nan if i in s.gaps else v for i, v in enumerate(vals[:n_cats])]
+        for s, vals in zip(series, stacked, strict=True)
+    ]
+    draw_series_lines(painter, chart, plot_rect, joined, cat_x, val_y)
     for si, s in enumerate(series):
         col = get_series_color(s, si)
         spec = s.line or {}
@@ -130,20 +140,25 @@ def draw_lines(
         pen = QPen(QBrush(col), max(0.75, width), *round_ends)
         painter.setPen(Qt.PenStyle.NoPen if spec.get("type") == "none" else pen)
 
-        pts: list[QPointF] = []
-        for ci in range(n_cats):
-            if ci < len(stacked[si]):
-                pts.append(QPointF(cat_x(ci), val_y(stacked[si][ci])))
+        pts: dict[int, QPointF] = {}
+        runs: list[list[QPointF]] = [[]]
+        for ci in range(min(n_cats, len(stacked[si]))):
+            if ci not in s.gaps:
+                pts[ci] = QPointF(cat_x(ci), val_y(stacked[si][ci]))
+                runs[-1].append(pts[ci])
+            elif ci not in s.bridged:
+                runs.append([])  # the line ends before a blank and starts anew after it
 
         if not pts:
             continue
 
-        if s.smooth:
-            path = smooth_path(pts)
-        else:
-            path = QPainterPath()
-            path.moveTo(pts[0])
-            for p in pts[1:]:
+        path = QPainterPath()
+        for run in filter(None, runs):
+            if s.smooth:
+                path.addPath(smooth_path(run))
+                continue
+            path.moveTo(run[0])
+            for p in run[1:]:
                 path.lineTo(p)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
@@ -159,10 +174,10 @@ def draw_lines(
 
         if show_marker:
             stroke = None if isinstance(s.marker, dict) else QColor("#FFFFFF")
-            for pt in pts:
+            for pt in pts.values():
                 draw_marker(painter, sym, pt.x(), pt.y(), m_size, col, stroke_col=stroke)
 
-        for ci, pt in enumerate(pts):
+        for ci, pt in pts.items():
             fmt = label_for(chart, s, ci)
             if fmt is not None:
                 text = label_text(chart, s, ci, s.vals[ci], kind=fmt.get("kind"))

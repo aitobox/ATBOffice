@@ -22,6 +22,8 @@ from PySide6.QtGui import (
 from atboffice.drawing.dml_painter import build_gradient_brush
 from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
+from atboffice.modules.presentation.chart.blanks import with_gaps
+from atboffice.modules.presentation.chart.date_axis import on_date_axis
 from atboffice.modules.presentation.chart.date_labels import (
     SIN_45,
     draw_turned_dates,
@@ -79,6 +81,12 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
 )
 from atboffice.modules.presentation.chart.scale import scale
 from atboffice.modules.presentation.chart.title_effects import paint_title
+from atboffice.modules.presentation.chart.upright_labels import (
+    GAP,
+    draw_upright,
+    stands_labels,
+    upright_height,
+)
 from atboffice.modules.presentation.chart.value_format import source_format, value_text
 
 
@@ -209,6 +217,7 @@ class ChartPainter:
         """Main entry point to paint a DrawingML chart inside bounds."""
         if bounds.width() < 20 or bounds.height() < 20:
             return
+        chart = with_gaps(on_date_axis(chart))
 
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -427,7 +436,7 @@ class ChartPainter:
                 ser.name,
             )
             for ci in range(n_cats):
-                v = ser.vals[ci] if ci < len(ser.vals) else None
+                v = ser.vals[ci] if ci < len(ser.vals) and ci not in ser.gaps else None
                 painter.drawText(
                     QRectF(plot_rect.left() + ci * slot_w, y, slot_w, row_h),
                     int(Qt.AlignmentFlag.AlignCenter),
@@ -491,7 +500,7 @@ class ChartPainter:
                         sums[ci] += s.vals[ci]
             lo, hi = 0.0, max(sums) if sums else 1.0
         else:
-            all_vals = [v for s in series for v in s.vals]
+            all_vals = [v for s in series for v in s.shown_vals()]
             lo = min(0.0, min(all_vals) if all_vals else 0.0)
             hi = max(all_vals) if all_vals else 1.0
 
@@ -591,7 +600,8 @@ class ChartPainter:
             max_lbl_w = max([fm.horizontalAdvance(t) for t in lbl_texts] + [24.0])
             left_margin = max_lbl_w + 6.0
             date_widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats or []]
-            turned = turns_date_labels(
+            upright = stands_labels(chart, date_widths, area.width() - left_margin)
+            turned = not upright and turns_date_labels(
                 chart, date_widths, cat_fm, area.width() - left_margin, area.height()
             )
             if turned:  # the first label reaches out to the left
@@ -600,6 +610,8 @@ class ChartPainter:
             bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
             if turned:
                 bottom_margin = turned_height(date_widths, cat_fm)
+            elif upright:
+                bottom_margin = upright_height(date_widths, area.height())
 
             plot_rect = QRectF(
                 area.left() + left_margin,
@@ -646,8 +658,17 @@ class ChartPainter:
             if turned:
                 painter.setPen(QPen(cat_lbl_col))
                 draw_turned_dates(painter, chart, plot_rect, cat_fm)
+            elif upright:
+                painter.setPen(QPen(cat_lbl_col))
+                slots = max(1, n_cats - 1) if on_edges else n_cats
+                centers = [
+                    plot_rect.left() + (ci + (0.0 if on_edges else 0.5)) * plot_rect.width() / slots
+                    for ci in range(n_cats)
+                ]
+                top, room = plot_rect.bottom() + GAP, bottom_margin - GAP
+                draw_upright(painter, [str(c) for c in chart.cats], centers, top, room, cat_fm)
             for ci, cat in enumerate(chart.cats):
-                if turned or ci % step != 0:
+                if turned or upright or ci % step != 0:
                     continue
                 cx = plot_rect.left() + ci * slot_w
                 if on_edges:

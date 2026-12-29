@@ -165,7 +165,7 @@ def draw_radar(
     spokes = _directions(n_cats)
     max_radius = _web_radius(plot_rect, labels, spokes, QFontMetricsF(_axis_font(chart, "c")))
 
-    all_vals = [v for s in series for v in s.vals]
+    all_vals = [v for s in series for v in s.shown_vals()]
     lo = min(0.0, min(all_vals) if all_vals else 0.0)
     hi = max(all_vals) if all_vals else 1.0
 

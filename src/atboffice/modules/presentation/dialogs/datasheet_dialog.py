@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 from PySide6.QtCore import QRectF, Qt, Signal
@@ -268,7 +269,7 @@ class DatasheetDialog(QDialog):
             # Columns 1..N: Values
             for ci in range(len(cats)):
                 val = s.vals[ci] if ci < len(s.vals) else 0.0
-                val_item = QTableWidgetItem(str(val))
+                val_item = QTableWidgetItem("" if math.isnan(val) else str(val))
                 val_item.setTextAlignment(
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                 )
@@ -327,7 +328,7 @@ class DatasheetDialog(QDialog):
                 try:
                     val = float(text)
                 except ValueError:
-                    val = 0.0
+                    val = 0.0 if text else math.nan  # an emptied cell is a blank point
                 while len(self.chart.series[ser_idx].vals) <= cat_idx:
                     self.chart.series[ser_idx].vals.append(0.0)
                 self.chart.series[ser_idx].vals[cat_idx] = val

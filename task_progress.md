@@ -1,21 +1,19 @@
-# Epic #1204: PowerPoint vs. Lectern, Round 15
+# Epic #1210: Excel vs. Ledger, Round 16
 
-**Branch:** `agent/epic-1204-powerpoint-craft-diff-r15` (base `main@a3d1c3e`)
+**Branch:** `agent/epic-1210-excel-craft-diff-r16` (base `main@ccbe9ed`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the files they link are the
-specification. The paired `POWERPNT.EXE` scenarios cannot run here.
+specification. The paired `EXCEL.EXE` scenarios cannot run here.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1205 | run gradients along a path, see-through stops, outline details | done |
-| 2 | #1206 | a glow without a radius has none | done |
-| 3 | #1207 | SmartArt text turned back half round is upright | done |
-| 4 | #1208 | centred text that overflows does so above and below | done |
-| 5 | #1209 | empty paragraphs have the height of their `a:endParaRPr` | done |
+| 1 | #1218 | blank chart points stay blank; date axis | done |
+| 2 | #1219 | crowded and multi-level category labels stay in the chart | open |
+| 3 | #1220 | value and colours of ActiveX controls from their binary part | open |
+| 4 | #1221 | merged cells across pages in Page Layout | open |
 
 Notes:
-- #1205: a gradient that is more than stops and an angle keeps its `a:gradFill` markup in
-  `TextRun.grad["xml"]`; another fill replaces `grad` and so drops it.
-- #1207: only Lectern can turn text half round in a shape. Quire and Ledger read the same
-  `dsp:txXfrm` but have no such text direction, so nothing changes there.
-- #1208: titles that are taller than their placeholder move up a little in existing decks.
+- #1218: a blank is `nan` in `SeriesData.vals`, `None` in the chart's dictionary, and never
+  reaches a renderer: `with_gaps` gives them 0 and names the points not to draw. A date axis
+  is laid out for painting only (`on_date_axis`). Blank cells of a chart made from a range are
+  gaps too. Without `c:dispBlanksAs` a chart leaves gaps, as the issue asks.

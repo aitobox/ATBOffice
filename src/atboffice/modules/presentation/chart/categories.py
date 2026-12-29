@@ -10,6 +10,7 @@ from typing import Any
 
 from atboffice.drawing.locale_dates import display_format
 from atboffice.drawing.numfmt import format_value
+from atboffice.modules.presentation.chart.blanks import points_by_index
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,12 @@ def _axis_format(plot_area: Any, ns: dict[str, str]) -> str:
     return ""
 
 
+def point_texts(source: Any, ns: dict[str, str]) -> list[str]:
+    """The texts of the points in ``source``, "" where one is missing."""
+    points = points_by_index(source, ns)
+    return [pt.findtext("c:v", "", ns) if pt is not None else "" for pt in points]
+
+
 def read_categories(
     ser: Any, chart_space: Any, plot_area: Any, ns: dict[str, str]
 ) -> tuple[list[str], dict[str, Any]]:
@@ -54,7 +61,7 @@ def read_categories(
     if numbers is None:
         numbers = cat.find(".//c:numLit", ns)
     if numbers is None:
-        return [v.text or "" for v in cat.findall(".//c:pt//c:v", ns)], {}
+        return point_texts(cat, ns), {}
     own = _axis_format(plot_area, ns)
     common = numbers.findtext("c:formatCode", "", ns)
     epoch = chart_space.find("c:date1904", ns)
@@ -63,9 +70,12 @@ def read_categories(
     values: list[str] = []
     formatted = False
     numeric = True
-    for pt in numbers.findall("c:pt", ns):
-        text = pt.findtext("c:v", "", ns)
+    for pt in points_by_index(numbers, ns):
+        text = pt.findtext("c:v", "", ns) if pt is not None else ""
         values.append(text)
+        if not text:  # a blank cell
+            labels.append("")
+            continue
         code = own or pt.get("formatCode") or common
         if code and code.lower() != "general":
             try:

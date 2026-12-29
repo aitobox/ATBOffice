@@ -145,6 +145,11 @@ def _number(value: Any) -> float | None:
     return None
 
 
+def _point(value: Any) -> float | None:
+    """The value a cell gives a chart: None for a blank one, 0 for text, as in Excel."""
+    return None if value is None or value == "" else _number(value) or 0.0
+
+
 def _label(value: Any) -> str:
     if value is None:
         return ""
@@ -295,7 +300,7 @@ def series_refs(cdata: dict[str, Any], workbook: Any, default_sheet: Any) -> dic
 
 def table_from_range(
     sheet: Any, rect: tuple[int, int, int, int], series_in_rows: bool = False
-) -> tuple[list[str], list[tuple[str, list[float]]]]:
+) -> tuple[list[str], list[tuple[str, list[float | None]]]]:
     """Read categories and (name, values) series from a rectangular block.
 
     A first row / first column made of text labels is treated as series names and
@@ -314,10 +319,10 @@ def table_from_range(
         if header_col
         else [str(i + 1) for i in range(len(data_rows))]
     )
-    series: list[tuple[str, list[float]]] = []
+    series: list[tuple[str, list[float | None]]] = []
     for col in range(first_data_col, n_cols):
         name = _label(grid[0][col]) if header_row else ""
-        vals = [_number(row[col]) or 0.0 for row in data_rows]
+        vals = [_point(row[col]) for row in data_rows]
         series.append((name, vals))
     return cats, series
 
@@ -333,7 +338,7 @@ def build_chart_data(
     ``axis_code`` is the number format an existing chart's category axis sets itself.
     """
     cats: list[str] = []
-    series: list[tuple[str, list[float]]] = []
+    series: list[tuple[str, list[float | None]]] = []
     custom = spec.get("custom_series") or []
     if custom:
         for idx, item in enumerate(custom):
@@ -343,7 +348,7 @@ def build_chart_data(
             sh, rect = vals_ref
             r1, c1, r2, c2 = _clamp_points(sh, *rect)
             vals = [
-                _number(sh.get_cell_value(r, c)) or 0.0
+                _point(sh.get_cell_value(r, c))
                 for r in range(r1, r2 + 1)
                 for c in range(c1, c2 + 1)
             ]
@@ -500,9 +505,29 @@ def refresh_chart_data(cdata: dict[str, Any], workbook: Any, default_sheet: Any)
         new_series.append(merged)
     if cdata.get("cats") == fresh["cats"] and old == new_series:
         return False
+    if cdata.get("cats") != fresh["cats"]:
+        _follow_dates(cdata, fresh["cats"], next(filter(None, refs), ""), workbook, default_sheet)
     cdata["cats"] = fresh["cats"]
     cdata["series"] = new_series
     return True
+
+
+def _follow_dates(
+    cdata: dict[str, Any], cats: list[str], ref: str, workbook: Any, default_sheet: Any
+) -> None:
+    """Take the dates of a date axis from its cells too; text there ends the date axis."""
+    axis = (cdata.get("ax") or {}).get("c") or {}
+    found = resolve_range(ref, workbook, default_sheet) if axis.get("date") else None
+    if found is None or not isinstance(axis.get("num"), dict):
+        return
+    sheet, rect = found
+    r1, c1, r2, c2 = _clamp_points(sheet, *rect)
+    cells = [sheet.get_cell_value(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+    if len(cells) != len(cats) or any(_is_label(v) for v in cells):
+        return
+    dates = ["" if v is None or v == "" else f"{_number(v):.15g}" for v in cells]
+    num = {**axis["num"], "cats": list(cats), "vals": dates}
+    cdata["ax"] = {**cdata["ax"], "c": {**axis, "num": num}}
 
 
 def with_cell_formats(chart: Any, source: Any, workbook: Any, default_sheet: Any) -> Any:

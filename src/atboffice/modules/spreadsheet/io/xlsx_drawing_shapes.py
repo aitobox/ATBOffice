@@ -813,6 +813,9 @@ def _chart_look(data: object) -> object:
     if not isinstance(data, dict):
         return None
     look = {k: v for k, v in data.items() if k not in _CHART_VALUES and k != "series"}
+    axis = (data.get("ax") or {}).get("c") or {}
+    if axis.get("date"):  # the dates themselves follow the cells
+        look["ax"] = {**data["ax"], "c": {k: v for k, v in axis.items() if k != "num"}}
     look["series"] = [
         {k: v for k, v in series.items() if k not in _SERIES_VALUES}
         for series in data.get("series") or []

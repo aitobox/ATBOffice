@@ -70,7 +70,7 @@ def _chart_of(shape: Shape) -> dict[str, Any] | None:
         "kind": chart.kind,
         "title": chart.title,
         "categories": list(chart.cats),
-        "series": [{"name": s.name, "values": list(s.vals)} for s in chart.series],
+        "series": [{"name": s["name"], "values": s["vals"]} for s in chart.to_dict()["series"]],
     }
 
 
