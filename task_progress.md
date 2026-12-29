@@ -11,7 +11,7 @@ Word pictures attached to the issues.
 | 1 | #1241 | theme colours and series borders of bar charts | done |
 | 2 | #1242 | no shadow through translucent fills | done |
 | 3 | #1243 | miter limit and glow of shapes | done |
-| 4 | #1244 | vertical text boxes that grow to fit | open |
+| 4 | #1244 | vertical text boxes that grow to fit | done |
 | 5 | #1245 | theme fonts of SmartArt text | open |
 | 6 | #1246 | width of math delimiters drawn as text | open |
 | 7 | #1247 | DrawingML WordArt warps | open |
@@ -25,3 +25,5 @@ Notes:
   star); without any shadow it would be `#FFFFD6`.
 - #1243: the spike came from segments 0.0003 pt long in the path of `blockArc`, not from the miter
   limit, which is honoured all the same. The glow starts at the outer edge of the outline.
+- #1244: the box keeps its left edge and grows to the right, as in the Word picture (the issue text
+  says to the left). The width in the file is written back unless a person changes it.
