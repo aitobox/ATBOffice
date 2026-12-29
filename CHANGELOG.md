@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Several tabs in a row to a stop at the right margin no longer fill line after line with underscores (#1176).
 - **Quire (word processor)**: A floating table in a header or footer is where the file puts it, no longer pushes the page text down, and text is set around it (#1177).
 - **Quire (word processor)**: Text starts beside a floating table that another table pushed down, not above it (#1178).
+- **Lectern (presentations)**: Text keeps and shows round and rectangular gradients, see-through gradient colours, and see-through or dotted outlines, and text that says it has no outline keeps saying so (Epic #1204, #1205).
+- **Lectern (presentations)**: A shape whose glow has no radius no longer gets a halo when it is shown or saved (#1206).
+- **Lectern (presentations)**: Labels in the turned parts of a SmartArt matrix are upright (#1207).
+- **Lectern (presentations)**: Text centred in a box that is too low for it runs out above and below alike, not only below (#1208).
+- **Lectern (presentations)**: Empty paragraphs are as high as the size the file gives them (#1209).
 
 ## [1.7.0] - 2026-12-27
 
