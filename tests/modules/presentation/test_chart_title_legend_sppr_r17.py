@@ -126,6 +126,8 @@ def test_the_white_text_of_the_sample_is_on_dark_boxes(qapp) -> None:
         assert box["t"] == "grad"
         assert all(QColor(stop[1]).lightness() < 190 for stop in box["stops"])
     image = _paint(chart)
-    # Beside the title's text and between the entries of the legend
-    for x, y in ((BOX.center().x(), 20), (24, 200)):
+    # Beside the title's text and the entries of the legend, just inside the places the file
+    # gives the two boxes (#1260)
+    for layout in (chart.title_layout, chart.legend_layout):
+        x, y = layout["x"] * BOX.width() + 3, layout["y"] * BOX.height() + 3
         assert image.pixelColor(int(x), int(y)).lightness() < 190

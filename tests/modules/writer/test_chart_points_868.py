@@ -74,10 +74,12 @@ def test_chart_point_colors_and_percent_labels_are_read(chart_item):
 
 def test_chart_slices_and_legend_keys_share_the_point_color(chart_item):
     image = _paint(chart_item.chart)
+    legend = chart_item.chart.legend_layout["x"] * image.width()  # as the file has it (#1260)
     for color in (GREEN, RED):
         cols = _columns_of(image, color)
         assert min(cols) < 150, "slice"
-        assert max(cols) > 200, "legend key"
+        assert legend < max(cols) < legend + 24, "legend key"
+        assert not any(legend - 5 < x < legend for x in cols), "the slices end before the legend"
 
 
 def test_chart_pie_without_point_colors_matches_its_legend(qapp):

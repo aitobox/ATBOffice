@@ -856,17 +856,38 @@ def _is_cjk_family_name(family: str) -> bool:
 _CJK_SANS_NAME_PARTS = ("黑", "圆", "圓", "等线", "等線", "sans", "gothic")
 
 
-def worksheet_family(family: str) -> str:
-    """``family``, or 宋体 for a Chinese face this system neither has nor knows.
+#: Narrow Office faces. What Qt puts in the place of a missing one is wider, and cuts off
+#: text that fits its column in Excel (#1259); Carlito is the narrowest bundled face.
+_NARROW_WORKSHEET_FACES = frozenset(
+    {"tw cen mt", "tw cen mt condensed", "tw cen mt condensed extra bold", "futura lt bt"}
+)
 
-    Excel shows such a face in SimSun, not in a sans face (#1028).
+
+def worksheet_family(family: str) -> str:
+    """``family``, or its stand-in in cells where this system does not have it.
+
+    Excel shows a Chinese face it neither has nor knows in SimSun, not in a sans face
+    (#1028). A narrow Latin face gets a narrow one.
     """
     known = _WORKSHEET_FAMILIES.get(family)
     if known is None:
-        known = "宋体" if _is_missing_chinese_face(family) else family
+        if _is_missing_narrow_face(family):
+            known = "Carlito"
+        else:
+            known = "宋体" if _is_missing_chinese_face(family) else family
         if QGuiApplication.instance() is not None:
             _WORKSHEET_FAMILIES[family] = known
     return known
+
+
+def _is_missing_narrow_face(family: str) -> bool:
+    return (
+        family.casefold() in _NARROW_WORKSHEET_FACES
+        and QGuiApplication.instance() is not None
+        and not QFontDatabase.hasFamily(family)
+        and not (_EMBEDDED and embedded_family(family) is not None)
+        and QFontDatabase.hasFamily("Carlito")
+    )
 
 
 def _is_missing_chinese_face(family: str) -> bool:

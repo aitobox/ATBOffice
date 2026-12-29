@@ -227,6 +227,8 @@ class GridViewport(
             | None
         ) = None
         self._hover_comment_cell: tuple[int, int] | None = None
+        # Top left corner of the empty page under the pointer, in scrolled grid pixels
+        self._hover_blank_page: QPoint | None = None
         self.last_status_message: str = ""
         self._updating_scrollbars: bool = False
 
@@ -586,6 +588,7 @@ class GridViewport(
         self._reset_transient_state()
         # Hover state refers to the previous sheet's cells; never carry it over.
         self._hover_comment_cell = None
+        self._hover_blank_page = None
         self._merge_row_cache = None
         self._initial_active_reveal = None
         QToolTip.hideText()

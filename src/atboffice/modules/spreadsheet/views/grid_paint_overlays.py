@@ -445,13 +445,17 @@ class GridOverlayPaintMixin:
                             painter, lines, align, runs, QColor(0, 0, 0), footer=band.top() != top
                         )
         # A page with nothing on it asks for data where its first cell is (#990), in the
-        # thin strokes Excel gives Chinese text beside a Latin default font (#1028).
+        # thin strokes Excel gives Chinese text beside a Latin default font (#1028). On a
+        # sheet with data only the page in use does (#1261).
         font.setPointSizeF(18.0)
         if get_i18n_manager().current_locale == "zh-CN":
             font.setFamily("宋体")
         painter.setFont(font)
         painter.setPen(QColor(current_theme_tokens(self).page_data_prompt))
+        no_data = all(cell.value in (None, "") for cell in self.model.cells.values())
         for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y):
+            if not (no_data or self._page_in_use(rect, scroll_x, scroll_y)):
+                continue
             if setup.print_area and self._page_has_data(rect, scroll_x, scroll_y):
                 continue  # cells outside the print area still show their content
             cells = rect.adjusted(
@@ -463,6 +467,32 @@ class GridOverlayPaintMixin:
                 safe_tr("单击可添加数据"),
             )
         painter.restore()
+
+    def _page_in_use(self, paper: QRect, scroll_x: int, scroll_y: int) -> bool:
+        """Whether the pointer or the active cell is on an empty page of Page Layout view."""
+        if self._hover_blank_page == paper.topLeft() + QPoint(scroll_x, scroll_y):
+            return True
+        geo = self.geometry_mapper
+        r, c = self.selection.active_cell
+        return paper.contains(
+            self.row_header_width + geo.col_pos(c) - scroll_x,
+            self.col_header_height + geo.row_pos(r) - scroll_y,
+        )
+
+    def _track_blank_page(self, pos: QPoint | None) -> None:
+        """Note the empty page of Page Layout view under ``pos``, whose prompt then shows."""
+        page = None
+        if pos is not None and self._view_mode == "page_layout":
+            sx, sy = self.horizontalScrollBar().value(), self.verticalScrollBar().value()
+            area = QRect(pos, pos)
+            if pos.x() >= self.row_header_width and pos.y() >= self.col_header_height:
+                for paper in self._page_layout_blank_pages(area, sx, sy):
+                    if paper.contains(pos):
+                        page = paper.topLeft() + QPoint(sx, sy)
+                        break
+        if page != self._hover_blank_page:
+            self._hover_blank_page = page
+            self.viewport().update()
 
     def _page_has_data(self, paper: QRect, scroll_x: int, scroll_y: int) -> bool:
         """Whether a cell on this page of Page Layout view has a value."""

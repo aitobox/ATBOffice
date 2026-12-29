@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -301,6 +302,8 @@ def draw_legend(
     font_size: float = 9.0,
     text_color: QColor | None = None,
     paint_box: Callable[[QRectF], None] | None = None,
+    place: Callable[[QRectF], QRectF] | None = None,
+    on_plot: list[Callable[[], None]] | None = None,
 ) -> QRectF:
     """Draw chart legend and return the remaining area for the plot.
 
@@ -308,6 +311,10 @@ def draw_legend(
     An item may name a marker symbol third; it is drawn in place of the square swatch, which
     may have an outline, named fourth.
     ``paint_box`` paints the box of a legend that has one into the rectangle around its items.
+    ``place`` turns that rectangle into the one the file gives the legend by hand; the area
+    for the plot ends at it where that is larger than the legend's own strip. Such a legend
+    may lie on the plot, so what paints it is added to ``on_plot`` when that is given, to be
+    called after the plot is painted.
     """
     top_aligned = legend_pos == "tr"  # Excel's "corner": right side, at the top
     if top_aligned:
@@ -328,6 +335,20 @@ def draw_legend(
     item_spacing = 12.0
 
     rem_rect = QRectF(chart_rect)
+
+    def paint_placed(box: QRectF, *, across: bool) -> None:
+        def paint() -> None:
+            if paint_box is not None:
+                paint_box(box)
+            painter.setFont(font)
+            _draw_placed_items(
+                painter, items, box, text_color, sw_w, sw_size, text_h, across=across
+            )
+
+        if on_plot is None:
+            paint()
+        else:
+            on_plot.append(paint)
 
     if legend_pos in ("r", "l"):
         max_item_w = 0.0
@@ -361,9 +382,13 @@ def draw_legend(
             else max(leg_rect.top() + pad, leg_rect.center().y() - total_h / 2.0)
         )
         x0 = leg_rect.left() + pad
+        edge = gap + max(0.0, text_h - sw_size) / 2.0
+        box = QRectF(leg_rect.left(), cur_y - edge, leg_w, total_h - gap + 2.0 * edge)
+        if place is not None:
+            box = place(box)
+            paint_placed(box, across=False)
+            return _beside(rem_rect, box, legend_pos, pad)
         if paint_box is not None:
-            edge = gap + max(0.0, text_h - sw_size) / 2.0
-            box = QRectF(leg_rect.left(), cur_y - edge, leg_w, total_h - gap + 2.0 * edge)
             paint_box(box.intersected(leg_rect))
 
         # Entries that do not fit are left out, as in Office: a chart can have hundreds.
@@ -407,10 +432,14 @@ def draw_legend(
         total_w = sum(item_widths) + max(0, len(items) - 1) * item_spacing
         cur_x = max(leg_rect.left() + pad, leg_rect.center().x() - total_w / 2.0)
         cur_y = leg_rect.center().y() - sw_size / 2.0
+        box_h = max(sw_size, text_h) + gap * 2.0
+        top = leg_rect.center().y() - box_h / 2.0
+        box = QRectF(cur_x - pad, top, total_w + pad * 2.0, box_h)
+        if place is not None:
+            box = place(box)
+            paint_placed(box, across=True)
+            return _beside(rem_rect, box, legend_pos, pad)
         if paint_box is not None:
-            box_h = max(sw_size, text_h) + gap * 2.0
-            top = leg_rect.center().y() - box_h / 2.0
-            box = QRectF(cur_x - pad, top, total_w + pad * 2.0, box_h)
             paint_box(box.intersected(chart_rect))
 
         for (name, col, *sym), iw in zip(items, item_widths, strict=False):
@@ -428,6 +457,75 @@ def draw_legend(
             cur_x += iw + item_spacing
 
     return rem_rect
+
+
+def _beside(area: QRectF, box: QRectF, side: str, pad: float) -> QRectF:
+    """``area`` without what a legend ``box`` placed by hand takes of it at its ``side``.
+
+    A box far from its side, which would take more than half, takes nothing.
+    """
+    left, top, right, bottom = area.left(), area.top(), area.right(), area.bottom()
+    if side == "r":
+        right = min(right, box.left() - pad)
+    elif side == "l":
+        left = max(left, box.right() + pad)
+    elif side == "b":
+        bottom = min(bottom, box.top() - pad)
+    else:
+        top = max(top, box.bottom() + pad)
+    rest = QRectF(left, top, right - left, bottom - top)
+    if rest.width() < area.width() / 2.0 or rest.height() < area.height() / 2.0:
+        return area
+    return rest
+
+
+def _draw_placed_items(
+    painter: QPainter,
+    items: Sequence[LegendItem],
+    box: QRectF,
+    text_color: QColor | None,
+    key_w: float,
+    key_h: float,
+    text_h: float,
+    *,
+    across: bool = False,
+) -> None:
+    """Fill the ``box`` a legend is given by hand with its items, spread over its height.
+
+    They stand below each other, in more columns only when there is no height for that. Those
+    of a legend that runs ``across`` stand side by side as far as there is width.
+    """
+    gap = 4.0
+    fm = QFontMetricsF(painter.font())
+    item_w = key_w + gap + max(fm.horizontalAdvance(name) for name, *_ in items)
+    fitting = max(1, int((box.width() + gap) / (item_w + 2.0 * gap)))
+    if across:
+        n_cols = min(len(items), fitting)
+    else:
+        n_lines = max(1, int(box.height() / text_h))
+        n_cols = min(fitting, math.ceil(len(items) / n_lines))
+    n_rows = math.ceil(len(items) / n_cols)
+    row_h = max(text_h, box.height() / n_rows)
+    col_w = box.width() / n_cols
+    # The keys keep some space at the left, where the names leave it.
+    pad = max(2.0, min(8.0, (col_w - item_w) / 2.0))
+    if across:
+        pad = max(2.0, (col_w - item_w) / 2.0)
+    align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+    painter.save()
+    painter.setClipRect(box, Qt.ClipOperation.IntersectClip)
+    for i, (name, col, *sym) in enumerate(items):
+        row, column = divmod(i, n_cols)
+        middle = box.top() + (row + 0.5) * row_h
+        if row and middle + text_h / 2.0 > box.bottom() + 0.5:
+            break  # what does not fit is left out, as in a legend of its own place
+        x = box.left() + column * col_w + pad
+        _draw_swatch(painter, QRectF(x, middle - key_h / 2.0, key_w, key_h), col, sym)
+        painter.setPen(QPen(text_color or QColor("#333333")))
+        left = x + key_w + gap
+        room = box.left() + (column + 1) * col_w - left
+        painter.drawText(QRectF(left, middle - text_h / 2.0, room, text_h), align, name)
+    painter.restore()
 
 
 def label_text(

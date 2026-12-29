@@ -188,6 +188,8 @@ def _apply(data: dict[str, Any], settings: dict[str, Any]) -> None:
         if settings.get(name) is not None:
             data[key] = bool(settings[name])
     if settings.get("legend") is not None:
+        if settings["legend"] != data.get("legend", "r"):
+            data.pop("legendLayout", None)  # it stood elsewhere by hand
         data["legend"] = settings["legend"]
     for name, key in (("plot_fill", "plotBg"), ("chart_fill", "bg")):
         if settings.get(name) is not None:

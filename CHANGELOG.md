@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern and Quire**: Each paragraph of WordArt round a circle has a circle of its own (#1252).
 - **Lectern (presentations)**: A paragraph that says it has no bullet no longer inherits one, also after its text is edited (#1253).
 - **Lectern (presentations)**: A soft edge fades lines and their arrowheads too; a thin line with a wide soft edge is not seen, as in PowerPoint (#1254).
+- **Ledger (spreadsheets)**: Data bars with a gradient end in a pale tint of their colour, as in Excel, no longer in white (Epic #1257, #1258).
+- **Ledger (spreadsheets)**: The text of a header ends at its filter button instead of running on behind it. Cells in Tw Cen MT or Futura Lt BT get a narrow font where these are missing, so their text fits its column (#1259).
+- **Charts (all editors)**: A title or legend that was moved by hand is shown there and stays there when saved (#1260).
+- **Ledger (spreadsheets)**: On a sheet with data, Page Layout view asks for data only on the empty page under the pointer or with the active cell (#1261).
+- **Charts (all editors)**: Charts with round corners show them, and the boxes of titles and legends show their shadows; both are kept when saved (#1262).
 
 ## [1.7.0] - 2026-12-27
 
