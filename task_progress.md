@@ -27,3 +27,6 @@ Notes:
   limit, which is honoured all the same. The glow starts at the outer edge of the outline.
 - #1244: the box keeps its left edge and grows to the right, as in the Word picture (the issue text
   says to the left). The width in the file is written back unless a person changes it.
+- #1246: a delimiter drawn as a character takes the width of the character, a narrow one too, so
+  `|4|` is no longer wider on one side. The Word picture of this sample shows the page at 10 %, so
+  only the overlap could be checked against the issue.
