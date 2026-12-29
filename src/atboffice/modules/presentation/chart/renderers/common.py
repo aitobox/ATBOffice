@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 )
 
 from atboffice.drawing.dml_painter import build_dml_pen
+from atboffice.modules.presentation.chart.label_box import paint_label_box
 from atboffice.modules.presentation.chart.model import CH_PALETTE, SeriesData
 from atboffice.modules.presentation.chart.value_format import value_text
 from atboffice.utils.font_registry import with_glyph_fallbacks
@@ -157,6 +158,8 @@ def draw_label(
     w, h = label_size(painter.font(), text.split("\n"))
     painter.setPen(QPen(resolve_color(fmt.get("color"), default_color)))
     rect = QRectF(center.x() - w / 2.0, center.y() - h / 2.0, w, h)
+    if fmt.get("box"):
+        paint_label_box(painter, fmt["box"], rect, PX_PER_PT)
     flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip
     painter.drawText(rect, int(flags), text)
     painter.restore()

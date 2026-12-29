@@ -5,7 +5,8 @@
 
 A label format is a plain dict: ``show`` (bool), ``kind`` ("value", "percent",
 "category", "series", or several joined by "+"), ``pos`` (``c:dLblPos``), ``sz`` in
-points, ``b``, ``color``, ``face``, and ``fmt`` and ``fmtOwn`` as an axis has them.
+points, ``b``, ``color``, ``face``, ``box`` (see ``label_box``), and ``fmt`` and ``fmtOwn``
+as an axis has them.
 ``leader`` (bool) says whether a line joins a moved label to its slice. A series format
 may hold ``pts``: the formats of single points, keyed by the point index as text. Those
 may also hold ``text``, written in place of the values, and ``dx`` and ``dy``: how far the
@@ -17,9 +18,10 @@ from __future__ import annotations
 
 import html
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from atboffice.modules.presentation.chart.label_box import label_box_xml, read_label_box
 from atboffice.modules.presentation.chart.value_format import read_label_format, value_format_xml
 
 logger = logging.getLogger(__name__)
@@ -135,14 +137,19 @@ def parse_labels(
     color_of: ColorOf,
     default_color: str = "",
     points: Any = None,
+    theme: Mapping[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """The label format of a ``c:dLbls`` element; None when it shows no label at all.
 
-    ``points`` is the ``c:val`` or ``c:yVal`` of the series.
+    ``points`` is the ``c:val`` or ``c:yVal`` of the series; ``theme`` has the colours the
+    boxes of the labels name.
     """
     if d_lbls is None:
         return None
     out = _label_format(d_lbls, ns, color_of)
+    box = read_label_box(d_lbls, theme or {})
+    if box:
+        out["box"] = box
     pts: dict[str, dict[str, Any]] = {}
     for d_lbl in d_lbls.findall("c:dLbl", ns):
         idx = _index(d_lbl, ns)
@@ -151,6 +158,9 @@ def parse_labels(
             pts[str(idx)] = fmt | _own_text(d_lbl, ns) if fmt["show"] else fmt
             if fmt["show"] and d_lbl.find("c:numFmt", ns) is not None:
                 pts[str(idx)] |= read_label_format(d_lbl, points, ns)
+            own_box = read_label_box(d_lbl, theme or {}) if fmt["show"] else None
+            if own_box or (box and own_box is not None):
+                pts[str(idx)]["box"] = own_box
     if not out["show"] and not any(p["show"] for p in pts.values()):
         return None
     out |= read_label_format(d_lbls, points, ns)
@@ -243,6 +253,7 @@ def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
         text += f"<c:tx><c:rich><a:bodyPr/><a:lstStyle/>{paragraphs}</c:rich></c:tx>"
     if fmt.get("fmt"):
         text += value_format_xml(fmt)
+    text += label_box_xml(fmt.get("box"))
     if not fmt.get("text") and (attrs or body):
         text += (
             f"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}>{body}</a:defRPr>"

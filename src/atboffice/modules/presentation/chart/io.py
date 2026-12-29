@@ -1430,6 +1430,7 @@ def parse_chart_xml(
                         color_of,
                         lbl_color,
                         ser.find("c:yVal" if ser.find("c:val", ns) is None else "c:val", ns),
+                        dml_theme,
                     ),
                 )
             )
