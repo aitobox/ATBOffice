@@ -36,6 +36,7 @@ from atboffice.modules.presentation.chart.axis_xml import (
     x_axis_xml,
 )
 from atboffice.modules.presentation.chart.blanks import MODES, read_mode, read_values
+from atboffice.modules.presentation.chart.box_layout import layout_xml, overlay_xml, read_layout
 from atboffice.modules.presentation.chart.categories import (
     axis_format,
     number_source,
@@ -248,7 +249,8 @@ def chart_to_xml(
             )
         title_xml = (
             f"<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>"
-            f'{"".join(para_xmls)}</c:rich></c:tx><c:overlay val="0"/>'
+            f"{''.join(para_xmls)}</c:rich></c:tx>"
+            f"{layout_xml(c.title_layout)}{overlay_xml(c.title_layout)}"
             f"{_box_props_xml(c.title_bg, c.title_border)}</c:title>"
             f'<c:autoTitleDeleted val="0"/>'
         )
@@ -259,7 +261,8 @@ def chart_to_xml(
     legend_xml = ""
     if c.legend and c.legend != "none":
         legend_xml = (
-            f'<c:legend><c:legendPos val="{c.legend}"/><c:overlay val="0"/>'
+            f'<c:legend><c:legendPos val="{c.legend}"/>'
+            f"{layout_xml(c.legend_layout)}{overlay_xml(c.legend_layout)}"
             f"{_box_props_xml(c.legend_bg, c.legend_border)}{_legend_text_xml(c.ax)}</c:legend>"
         )
 
@@ -1534,7 +1537,9 @@ def parse_chart_xml(
     if title_elem is not None:
         chart.title_tx = _title_text_props(title_elem, ns, dml_theme)
         chart.title_bg, chart.title_border = _read_box(title_elem, ns, dml_theme)
+        chart.title_layout = read_layout(title_elem, ns)
     chart.legend_bg, chart.legend_border = _read_box(legend_elem, ns, dml_theme)
+    chart.legend_layout = read_layout(legend_elem, ns)
     if worksheet_defaults:
         _apply_worksheet_defaults(
             chart, root, chart_elem, ns, dml_theme, implicit_fill=implicit_fill

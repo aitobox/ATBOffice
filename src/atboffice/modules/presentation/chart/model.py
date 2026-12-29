@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,6 +46,30 @@ CH_KINDS: list[tuple[str, str]] = [
     ("radar", "Radar"),
     ("radarFilled", "Filled Radar"),
 ]
+
+
+# The numbers and the modes of a ``c:manualLayout``, see ``box_layout``
+LAYOUT_NUMBERS = ("x", "y", "w", "h")
+LAYOUT_MODES = tuple(f"{name}Mode" for name in LAYOUT_NUMBERS)
+
+
+def clean_layout(value: Any) -> dict[str, Any] | None:
+    """The usable part of a place; None without any."""
+    if not isinstance(value, Mapping):
+        return None
+    out: dict[str, Any] = {m: value[m] for m in LAYOUT_MODES if value.get(m) in ("edge", "factor")}
+    found = False
+    for name in LAYOUT_NUMBERS:
+        try:
+            number = float(value[name])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            out[name] = number
+            found = True
+    if found and value.get("overlay"):
+        out["overlay"] = True
+    return out if found else None
 
 
 @dataclass
@@ -213,6 +238,10 @@ class ChartData:
     title_border: dict[str, Any] | None = None
     legend_bg: dict[str, Any] | None = None
     legend_border: dict[str, Any] | None = None
+    # Where the title and the legend stand when placed by hand, see ``box_layout``;
+    # None: where the chart puts them
+    title_layout: dict[str, Any] | None = None
+    legend_layout: dict[str, Any] | None = None
     pie_colors: list[str] = field(default_factory=list)
     embedded_workbook: bytes | None = None
     # 3-D view of a bar3DChart or pie3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
@@ -319,6 +348,10 @@ class ChartData:
             d["legendBg"] = copy.deepcopy(self.legend_bg)
         if self.legend_border:
             d["legendBorder"] = copy.deepcopy(self.legend_border)
+        if self.title_layout:
+            d["titleLayout"] = dict(self.title_layout)
+        if self.legend_layout:
+            d["legendLayout"] = dict(self.legend_layout)
         if self.grid_x:
             d["gridX"] = True
         if self.pie_colors:
@@ -386,6 +419,8 @@ class ChartData:
             title_border=copy.deepcopy(data.get("titleBorder")),
             legend_bg=copy.deepcopy(data.get("legendBg")),
             legend_border=copy.deepcopy(data.get("legendBorder")),
+            title_layout=clean_layout(data.get("titleLayout")),
+            legend_layout=clean_layout(data.get("legendLayout")),
             pie_colors=list(data.get("pieColors", [])),
             embedded_workbook=data.get("embedded_workbook"),
             view3d=dict(data["view3D"]) if data.get("view3D") else None,

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from functools import partial
 from typing import Any
 
@@ -24,6 +25,7 @@ from atboffice.drawing.dml_painter import build_gradient_brush
 from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
 from atboffice.modules.presentation.chart.blanks import with_gaps
+from atboffice.modules.presentation.chart.box_layout import place_box
 from atboffice.modules.presentation.chart.category_groups import draw_rows, plan_rows
 from atboffice.modules.presentation.chart.date_axis import on_date_axis
 from atboffice.modules.presentation.chart.date_labels import (
@@ -158,6 +160,35 @@ def _paint_box(
     painter.restore()
 
 
+def _paint_title_text(
+    painter: QPainter,
+    title_tx: dict[str, Any],
+    lines: list[str],
+    font: QFont,
+    rect: QRectF,
+    color: QColor,
+) -> None:
+    """Paint the ``lines`` of a title in the middle of ``rect``, with its effects."""
+    painter.setFont(font)
+    painter.setPen(QPen(color))
+    shadow = title_tx.get("shadow")
+    if effects := title_tx.get("effects"):
+        paint_title(painter, lines, font, rect, color.name(), effects, PX_PER_PT)
+        shadow, lines = None, []
+    if isinstance(shadow, dict):
+        # The title's drop shadow, offset in points like the text (#772)
+        shade = QColor(str(shadow.get("color", "#000000")))
+        shade.setAlphaF(max(0.0, min(1.0, float(shadow.get("alpha", 0.4)))))
+        painter.setPen(QPen(shade))
+        painter.drawText(
+            rect.translated(float(shadow.get("dx", 0)), float(shadow.get("dy", 0))),
+            int(Qt.AlignmentFlag.AlignCenter),
+            "\n".join(lines),
+        )
+        painter.setPen(QPen(color))
+    painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), "\n".join(lines))
+
+
 def _axis_font(chart: ChartData, key: str) -> QFont:
     """Label font of an axis: the size the file gives it, else the chart's."""
     font = chart_font()
@@ -276,6 +307,9 @@ class ChartPainter:
         pad_y = min(pad, _TURNED_PAD) if perspective_bars else pad
         rem_rect = bounds.adjusted(pad, pad_y, -pad, -pad_y)
 
+        # A title and a legend placed by hand may lie on the plot: they are painted after it.
+        on_plot: list[Callable[[], None]] = []
+
         # 3. Title
         base_fsz = max(1.0, float(chart.fsz) if chart.fsz else 10.0)
         if chart.title:
@@ -294,39 +328,37 @@ class ChartPainter:
             th = len(lines) * fm.lineSpacing()
 
             boxed = bool(chart.title_bg or chart.title_border)
+            untitled = QRectF(rem_rect)
             if boxed:
                 rem_rect.setTop(rem_rect.top() + _TITLE_BOX_PAD)
-                wide = max((fm.horizontalAdvance(line) for line in lines), default=0.0)
-                box = QRectF(0.0, 0.0, wide + 2 * _TITLE_BOX_PAD, th + 2 * _TITLE_BOX_PAD)
-                box.moveCenter(QPointF(rem_rect.center().x(), rem_rect.top() + th / 2.0))
-                _paint_box(painter, chart.title_bg, chart.title_border, box)
+            wide = max((fm.horizontalAdvance(line) for line in lines), default=0.0)
+            box = QRectF(0.0, 0.0, wide + 2 * _TITLE_BOX_PAD, th + 2 * _TITLE_BOX_PAD)
+            box.moveCenter(QPointF(rem_rect.center().x(), rem_rect.top() + th / 2.0))
+            if chart.title_layout:
+                box = place_box(chart.title_layout, box, bounds, sized=False)
 
             title_color = resolve_color(chart.title_tx.get("color"), default_text_hex)
-            painter.setPen(QPen(title_color))
-
             title_rect = QRectF(rem_rect.left(), rem_rect.top(), rem_rect.width(), th)
-            shadow = chart.title_tx.get("shadow")
-            if effects := chart.title_tx.get("effects"):
-                paint_title(
-                    painter, lines, title_font, title_rect, title_color.name(), effects, PX_PER_PT
+            if chart.title_layout:
+                title_rect.moveCenter(box.center())
+
+            def paint_title_box(box: QRectF = box, title_rect: QRectF = title_rect) -> None:
+                if boxed:
+                    _paint_box(painter, chart.title_bg, chart.title_border, box)
+                _paint_title_text(
+                    painter, chart.title_tx, lines, title_font, title_rect, title_color
                 )
-                shadow, lines = None, []
-            if isinstance(shadow, dict):
-                # The title's drop shadow, offset in points like the text (#772)
-                shade = QColor(str(shadow.get("color", "#000000")))
-                shade.setAlphaF(max(0.0, min(1.0, float(shadow.get("alpha", 0.4)))))
-                painter.setPen(QPen(shade))
-                painter.drawText(
-                    title_rect.translated(float(shadow.get("dx", 0)), float(shadow.get("dy", 0))),
-                    int(Qt.AlignmentFlag.AlignCenter),
-                    "\n".join(lines),
-                )
-                painter.setPen(QPen(title_color))
-            painter.drawText(title_rect, int(Qt.AlignmentFlag.AlignCenter), "\n".join(lines))
+
+            if chart.title_layout:
+                on_plot.append(paint_title_box)
+            else:
+                paint_title_box()
 
             rem_rect.setTop(rem_rect.top() + th + 6.0 + (pad - pad_y))
             if boxed:
                 rem_rect.setTop(rem_rect.top() + _TITLE_BOX_PAD)
+            if chart.title_layout and chart.title_layout.get("overlay"):
+                rem_rect = untitled
 
         # 4. Legend items
         legend_items: list[LegendItem] = []
@@ -355,7 +387,8 @@ class ChartPainter:
                     legend_items.append((s_name, col))
 
         leg_text_col = resolve_color((chart.ax or {}).get("legendColor"), default_text_hex)
-        plot_area = draw_legend(
+        legend_place = chart.legend_layout
+        beside_legend = draw_legend(
             painter,
             legend_items,
             chart.legend,
@@ -365,7 +398,11 @@ class ChartPainter:
             paint_box=partial(_paint_box, painter, chart.legend_bg, chart.legend_border)
             if chart.legend_bg or chart.legend_border
             else None,
+            place=(lambda box: place_box(legend_place, box, bounds)) if legend_place else None,
+            on_plot=on_plot,
         )
+        overlaid = bool(legend_place and legend_place.get("overlay"))
+        plot_area = rem_rect if overlaid else beside_legend
 
         plot_area = draw_axis_titles(painter, chart, plot_area, default_text_hex)
 
@@ -456,6 +493,8 @@ class ChartPainter:
         draw_analysis(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)
+        for paint_placed in on_plot:
+            paint_placed()
         paint_user_shapes(painter, chart.user_shapes, bounds)
 
         painter.restore()

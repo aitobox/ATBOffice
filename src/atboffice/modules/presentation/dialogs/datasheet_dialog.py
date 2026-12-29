@@ -291,6 +291,8 @@ class DatasheetDialog(QDialog):
     def _on_legend_changed(self) -> None:
         leg = self.cb_legend.currentData()
         if leg:
+            if leg != self.chart.legend:
+                self.chart.legend_layout = None  # it stood elsewhere by hand
             self.chart.legend = leg
             self._refresh_preview()
 
