@@ -8,7 +8,7 @@ specification. The paired `EXCEL.EXE` scenarios cannot run here.
 | Step | Issue | Subject | Status |
 |---|---|---|---|
 | 1 | #1218 | blank chart points stay blank; date axis | done |
-| 2 | #1219 | crowded and multi-level category labels stay in the chart | open |
+| 2 | #1219 | crowded and multi-level category labels stay in the chart | done |
 | 3 | #1220 | value and colours of ActiveX controls from their binary part | open |
 | 4 | #1221 | merged cells across pages in Page Layout | open |
 
@@ -17,3 +17,6 @@ Notes:
   reaches a renderer: `with_gaps` gives them 0 and names the points not to draw. A date axis
   is laid out for painting only (`on_date_axis`). Blank cells of a chart made from a range are
   gaps too. Without `c:dispBlanksAs` a chart leaves gaps, as the issue asks.
+- #1219: Excel draws the six levels of the pivot chart over each other. Ledger shows the levels
+  that fit, innermost first. Crowded single-level labels read upwards as in Excel; short ones
+  (numbers) are thinned as before.

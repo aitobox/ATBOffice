@@ -23,6 +23,7 @@ from atboffice.drawing.dml_painter import build_gradient_brush
 from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
 from atboffice.modules.presentation.chart.blanks import with_gaps
+from atboffice.modules.presentation.chart.category_groups import draw_rows, plan_rows
 from atboffice.modules.presentation.chart.date_axis import on_date_axis
 from atboffice.modules.presentation.chart.date_labels import (
     SIN_45,
@@ -600,18 +601,24 @@ class ChartPainter:
             max_lbl_w = max([fm.horizontalAdvance(t) for t in lbl_texts] + [24.0])
             left_margin = max_lbl_w + 6.0
             date_widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats or []]
-            upright = stands_labels(chart, date_widths, area.width() - left_margin)
+            upright = stands_labels(chart, date_widths, cat_fm, area.width() - left_margin)
             turned = not upright and turns_date_labels(
                 chart, date_widths, cat_fm, area.width() - left_margin, area.height()
             )
             if turned:  # the first label reaches out to the left
                 left_margin = max(left_margin, max(date_widths) * SIN_45)
-            group_h = cat_fm.height() + 6.0  # one row per outer level of a multi-level axis
-            bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
+            bottom_margin = cat_fm.height() + 8.0
             if turned:
                 bottom_margin = turned_height(date_widths, cat_fm)
             elif upright:
                 bottom_margin = upright_height(date_widths, area.height())
+            leaf_h = bottom_margin - (0.0 if upright else 2.0)
+            groups = (
+                plan_rows(chart, cat_fm, area.width() - left_margin, area.height(), leaf_h)
+                if chart.cat_groups and not hide_cat
+                else []
+            )
+            bottom_margin += sum(row.height for row in groups)
 
             plot_rect = QRectF(
                 area.left() + left_margin,
@@ -665,8 +672,11 @@ class ChartPainter:
                     plot_rect.left() + (ci + (0.0 if on_edges else 0.5)) * plot_rect.width() / slots
                     for ci in range(n_cats)
                 ]
-                top, room = plot_rect.bottom() + GAP, bottom_margin - GAP
-                draw_upright(painter, [str(c) for c in chart.cats], centers, top, room, cat_fm)
+                top, room = plot_rect.bottom() + GAP, leaf_h - GAP
+                skip = int(c_ax.get("tick_lbl_skip") or 1)
+                draw_upright(
+                    painter, [str(c) for c in chart.cats], centers, top, room, cat_fm, skip
+                )
             for ci, cat in enumerate(chart.cats):
                 if turned or upright or ci % step != 0:
                     continue
@@ -682,53 +692,14 @@ class ChartPainter:
                     "" if hide_cat else cat,
                 )
 
-            if chart.cat_groups and not hide_cat:
-                cls._draw_category_groups(
-                    painter, chart, plot_rect, slot_w, cat_fm.height() + 6.0, group_h, cat_lbl_col
-                )
+            if groups:
+                draw_rows(painter, groups, plot_rect, slot_w, leaf_h, cat_fm, cat_lbl_col)
 
             # Axis lines
             painter.setPen(QPen(axis_line_col, 1.0))
             painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
             painter.drawLine(plot_rect.topLeft(), plot_rect.bottomLeft())
             return plot_rect, dep
-
-    @staticmethod
-    def _draw_category_groups(
-        painter: QPainter,
-        chart: ChartData,
-        plot_rect: QRectF,
-        slot_w: float,
-        leaf_h: float,
-        group_h: float,
-        color: QColor,
-    ) -> None:
-        """Outer rows of a multi-level category axis: each group's label centred under
-        its categories, with dividers between groups as Excel draws them."""
-        n_cats = len(chart.cats)
-        divider = QColor(color)
-        divider.setAlphaF(divider.alphaF() * 0.5)
-        top = plot_rect.bottom() + 2.0
-        bottom = plot_rect.bottom() + leaf_h + group_h * len(chart.cat_groups)
-        for row, level in enumerate(chart.cat_groups):
-            y = plot_rect.bottom() + leaf_h + group_h * row
-            starts = [i for i, _label in level if 0 <= i < n_cats]
-            for k, (start, label) in enumerate(level):
-                if not 0 <= start < n_cats:
-                    continue
-                end = next((i for i in starts if i > start), n_cats)
-                x1 = plot_rect.left() + start * slot_w
-                x2 = plot_rect.left() + end * slot_w
-                painter.setPen(QPen(color))
-                painter.drawText(
-                    QRectF(x1, y, x2 - x1, group_h),
-                    int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter),
-                    label,
-                )
-                painter.setPen(QPen(divider, 0.75))
-                if k == 0:
-                    painter.drawLine(QPointF(x1, top), QPointF(x1, bottom))
-                painter.drawLine(QPointF(x2, top), QPointF(x2, bottom))
 
     @classmethod
     def _draw_perspective_bar_chart(
