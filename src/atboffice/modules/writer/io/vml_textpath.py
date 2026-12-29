@@ -50,8 +50,8 @@ WORDART_PRESETS: dict[int, str] = {
     163: "textDeflateBottom",
     164: "textInflateTop",
     165: "textDeflateTop",
-    166: "textDeflate",  # deflate and inflate in lines
-    167: "textDeflate",
+    166: "textDeflateInflate",
+    167: "textDeflateInflateDeflate",
     168: "textFadeRight",
     169: "textFadeLeft",
     170: "textFadeUp",

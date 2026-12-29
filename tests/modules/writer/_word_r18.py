@@ -33,6 +33,7 @@ NS = (
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
     'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
 )
+_PACKAGE = "http://schemas.openxmlformats.org/package/2006/"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 
 
@@ -53,22 +54,26 @@ def docx(
     write_docx(Document(), plain)
     with zipfile.ZipFile(plain) as old:
         content = {name: old.read(name) for name in old.namelist()}
+    # The writer's own parts have a prefix, so what is added names its namespace.
     links = "".join(
-        f'<Relationship Id="{rid}" Type="{_REL}{kind}" Target="{target}"/>'
+        f'<Relationship xmlns="{_PACKAGE}relationships" Id="{rid}" Type="{_REL}{kind}" '
+        f'Target="{target}"/>'
         for rid, (kind, target) in (rels or {}).items()
     )
     name = "word/_rels/document.xml.rels"
-    content[name] = content[name].replace(b"</Relationships>", f"{links}</Relationships>".encode())
+    content[name] = re.sub(
+        rb"</(\w+:)?Relationships>\s*$", lambda m: links.encode() + m[0], content[name]
+    )
     content["word/styles.xml"] = re.sub(
         rb"</(\w+:)?styles>\s*$", lambda m: styles.encode() + m[0], content["word/styles.xml"]
     )
     types = "".join(
-        f'<Default Extension="{ext}" ContentType="image/{ext}"/>'
+        f'<Default xmlns="{_PACKAGE}content-types" Extension="{ext}" ContentType="image/{ext}"/>'
         for ext in ("png", "jpeg")
         if f'Extension="{ext}"'.encode() not in content["[Content_Types].xml"]
     )
     content["[Content_Types].xml"] = re.sub(
-        rb"(<Types[^>]*>)", lambda m: m[0] + types.encode(), content["[Content_Types].xml"]
+        rb"(<(\w+:)?Types[^>]*>)", lambda m: m[0] + types.encode(), content["[Content_Types].xml"]
     )
     with zipfile.ZipFile(path, "w") as new:
         for name, data in {**content, **parts}.items():

@@ -178,10 +178,11 @@ def _bands(preset: str, adj: float | None) -> list[Warp]:
     return [between(top, bottom) for top, bottom in zip(tops, bottoms)]
 
 
+#: Presets with a band of its own for each line of the text.
+BAND_PRESETS: frozenset[str] = frozenset({"textDeflateInflate", "textDeflateInflateDeflate"})
+
 #: Presets that stretch the text over the whole box; the others put it along a curve.
-BOX_PRESETS: frozenset[str] = frozenset(
-    {*_EDGES, *_FADES, "textPlain", "textDeflateInflate", "textDeflateInflateDeflate"}
-)
+BOX_PRESETS: frozenset[str] = frozenset({*_EDGES, *_FADES, "textPlain"}) | BAND_PRESETS
 
 #: Every preset there is a geometry for, in a box or along a curve.
 WARPED_PRESETS: frozenset[str] = BOX_PRESETS | frozenset(DEFAULT_ARC_ADJ)
@@ -440,6 +441,7 @@ def fitted_text_path(
 
 
 __all__ = [
+    "BAND_PRESETS",
     "BOX_PRESETS",
     "WARPED_PRESETS",
     "box_adjustment",

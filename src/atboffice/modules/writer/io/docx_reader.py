@@ -4592,6 +4592,7 @@ class DocxReader:
                         _get_attr,
                         self._vml_shapetypes,
                         lambda el: self._vml_image(el)[0],
+                        self._resolve_rel_bytes,
                     )
                     vml_shape.float_pr = float_pr
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()

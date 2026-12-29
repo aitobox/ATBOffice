@@ -22,6 +22,7 @@ from atboffice.drawing.dml import (
     MediaResolver,
     child,
     first_color,
+    local_attr,
     local_name,
     parse_fill,
     theme_map,
@@ -707,6 +708,32 @@ def _vml_text_dir(textbox: ET.Element | None, attr: Callable[[ET.Element, str], 
     return "horz"
 
 
+def _vml_picture_fill(
+    shape: ET.Element,
+    attr: Callable[[ET.Element, str], str | None],
+    media_resolver: MediaResolver | None,
+) -> DmlFill | None:
+    """The picture of ``v:fill type="tile"`` or ``"frame"`` (#1270); None without one."""
+    fill = child(shape, "fill")
+    kind = (attr(fill, "type") or "").lower() if fill is not None else ""
+    # ``r:id`` in Word's files, ``o:relid`` in those of other programs; ``id`` names the element.
+    rid = local_attr(fill, "relid") or _relation_id(fill)
+    if kind not in ("tile", "frame") or not rid or media_resolver is None:
+        return None
+    image = media_resolver(rid)
+    if not image:
+        return None
+    return DmlFill(kind="blip", blip_rid=rid, image_bytes=image, blip_tile=kind == "tile")
+
+
+def _relation_id(el: ET.Element | None) -> str:
+    """The value of ``r:id``, whichever of the two relationship namespaces it is in."""
+    for key, value in el.attrib.items() if el is not None else ():
+        if key.endswith("}id") and "relationships" in key.lower():
+            return value
+    return ""
+
+
 def parse_vml_shape(
     shape: ET.Element,
     width: float,
@@ -715,11 +742,13 @@ def parse_vml_shape(
     attr: Callable[[ET.Element, str], str | None],
     shapetypes: Mapping[str, ET.Element] | None = None,
     image_of: ResolveBlip | None = None,
+    media_resolver: MediaResolver | None = None,
 ) -> ShapeItem:
     """Parse VML ``rect``/``roundrect``/``oval``/``shape``/``line``/``polyline``/``group``.
 
     ``shapetypes`` are the ``v:shapetype`` elements read so far, by id. ``image_of`` tells
-    the part of a picture in a group.
+    the part of a picture in a group, and ``media_resolver`` gives the picture WordArt is
+    filled with.
     """
     tag = local_name(shape.tag)
     css = _parse_vml_css(attr(shape, "style"))
@@ -771,7 +800,9 @@ def parse_vml_shape(
                     image_part=image_part,
                 )
             else:
-                sub = parse_vml_shape(child_el, c_w, c_h, collect, attr, shapetypes, image_of)
+                sub = parse_vml_shape(
+                    child_el, c_w, c_h, collect, attr, shapetypes, image_of, media_resolver
+                )
             group.children.append(ShapeChild(item=sub, x=(cx - ox) * sx, y=(cy - oy) * sy))
         return group
 
@@ -882,6 +913,9 @@ def parse_vml_shape(
         textpath_fit = parse_textpath_fit(shape, shapetypes or {}, attr)
         if textpath_fit is not None:
             textpath_fit["alpha"] = fill_alpha if filled else 0.0
+            picture = _vml_picture_fill(shape, attr, media_resolver)
+            if picture is not None:
+                textpath_fit["picture"] = picture
             textpath_fit["stroke"] = (stroke_color, stroke_w) if stroked else None
         # Watermark / WordArt paints the text itself rather than a solid rectangle box
         filled = False

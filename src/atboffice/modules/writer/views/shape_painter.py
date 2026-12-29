@@ -19,10 +19,12 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QImage,
     QPainter,
     QPainterPath,
     QPainterPathStroker,
     QPen,
+    QPixmap,
 )
 
 from atboffice.drawing.dml_painter import (
@@ -35,8 +37,9 @@ from atboffice.drawing.dml_painter import (
     stroke_dml_path,
 )
 from atboffice.drawing.effect_painter import paint_glow, shadow_brush
+from atboffice.drawing.picture_tile_painter import natural_size_pt, tile_brush
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
-from atboffice.modules.common.wordart_textpath import fitted_text_path, textpath_font
+from atboffice.modules.common.wordart_textpath import BAND_PRESETS, fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
     flip_transform,
@@ -227,7 +230,14 @@ def paint_text_path(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     text = "\n".join(plain_text(p) for p in paras)
     font = textpath_font(r_pr.font_ea or r_pr.font, bold=bool(r_pr.b), italic=bool(r_pr.i))
     path = fitted_text_path(
-        text, font, rect, spec["preset"], adj=spec["adj"], trim=bool(spec["trim"])
+        text,
+        font,
+        rect,
+        spec["preset"],
+        adj=spec["adj"],
+        trim=bool(spec["trim"]),
+        # Lines in bands of their own keep their proportions (#1270).
+        align="ctr" if spec["preset"] in BAND_PRESETS else None,
     )
     if shape.flip_h or shape.flip_v:
         origin = rect.topLeft()
@@ -237,12 +247,30 @@ def paint_text_path(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     _paint_shadow(painter, shape, path, scale)
     alpha = float(spec["alpha"])
     if alpha > 0.0:
-        color = r_pr.color if r_pr.color not in (None, "", "auto") else "000000"
-        painter.fillPath(path, QBrush(_color(f"#{str(color).lstrip('#')}", alpha)))
+        brush = _picture_brush(spec.get("picture"), rect, scale)
+        if brush is not None:
+            painter.save()
+            painter.setOpacity(painter.opacity() * alpha)
+            painter.fillPath(path, brush)
+            painter.restore()
+        else:
+            color = r_pr.color if r_pr.color not in (None, "", "auto") else "000000"
+            painter.fillPath(path, QBrush(_color(f"#{str(color).lstrip('#')}", alpha)))
     if spec["stroke"] is not None:
         color, width = spec["stroke"]
         painter.strokePath(path, QPen(_color(color), max(0.25, float(width)) * scale))
     return True
+
+
+def _picture_brush(fill: Any, rect: QRectF, scale: float) -> QBrush | None:
+    """A brush with the picture of ``fill``, tiled or stretched over ``rect`` (#1270)."""
+    image = QImage.fromData(getattr(fill, "image_bytes", None) or b"")
+    if image.isNull():
+        return None
+    width, height = rect.width(), rect.height()
+    if fill.blip_tile:
+        width, height = (side * scale for side in natural_size_pt(image))
+    return tile_brush(QPixmap.fromImage(image), (width, height), rect)
 
 
 def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: float) -> None:
