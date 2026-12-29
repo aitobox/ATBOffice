@@ -129,6 +129,7 @@ class MathRun(MathNode):
     style: str | None = None  # "b", "bi", "p", "i"
     script: str | None = None  # "double-struck", "script", "fraktur", etc.
     normal: bool = False
+    color: str = ""  # w:color of the run as RRGGBB; "" for automatic
 
 
 @dataclass
@@ -413,7 +414,16 @@ def _parse_run(elem: ET.Element) -> list[MathNode]:
     if scr:
         full_text = "".join(style_math_char(ch, scr) for ch in full_text)
 
-    return [MathRun(text=full_text, style=sty, script=scr, normal=nor)]
+    return [MathRun(text=full_text, style=sty, script=scr, normal=nor, color=_run_color(elem))]
+
+
+def _run_color(elem: ET.Element) -> str:
+    """The colour of an ``m:r`` from its ``w:rPr`` (#1227), "" when it is automatic."""
+    for r_pr in _find_children(elem, "rPr"):
+        color = (_get_val(_find_child(r_pr, "color")) or "").lstrip("#").upper()
+        if len(color) == 6 and all(ch in "0123456789ABCDEF" for ch in color):
+            return color
+    return ""
 
 
 def _parse_arg(elem: ET.Element | None) -> list[MathNode]:
@@ -692,6 +702,9 @@ def _serialize_nodes(nodes: list[MathNode], parent: ET.Element) -> None:
                 if node.normal:
                     nor = ET.SubElement(r_pr, _m("nor"))
                     nor.set(_m("val"), "1")
+            if node.color:
+                w_r_pr = ET.SubElement(r, f"{{{NS_W}}}rPr")
+                ET.SubElement(w_r_pr, f"{{{NS_W}}}color").set(f"{{{NS_W}}}val", node.color)
             t = ET.SubElement(r, _m("t"))
             t.text = node.text
 

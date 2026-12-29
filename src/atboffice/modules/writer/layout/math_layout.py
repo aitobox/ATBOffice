@@ -51,6 +51,7 @@ class RenderText:
     font_family: str
     bold: bool = False
     italic: bool = False
+    color: str = ""  # RRGGBB; "" for the colour of the formula
 
 
 @dataclass
@@ -104,6 +105,7 @@ class MathLayoutBox:
                         font_family=op.font_family,
                         bold=op.bold,
                         italic=op.italic,
+                        color=op.color,
                     )
                 )
             elif isinstance(op, RenderLine):
@@ -205,6 +207,7 @@ def layout_run(
                 font_family=font_fam,
                 bold=bold,
                 italic=italic,
+                color=run.color,
             )
         )
         x += measure_text_width(piece, font_sz, font_fam, bold, italic) + gap
@@ -826,7 +829,8 @@ def paint_math(
                 if op.italic:
                     font.setItalic(True)
                 painter.setFont(font)
-                painter.setPen(QPen(color or QColor(0, 0, 0)))
+                own = QColor(f"#{op.color}") if op.color else None
+                painter.setPen(QPen(own or color or QColor(0, 0, 0)))
 
                 pt = QPointF(left_x + op.x * zoom, top_y + op.y * zoom)
                 painter.drawText(pt, op.text)
