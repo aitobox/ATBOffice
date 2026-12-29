@@ -97,3 +97,11 @@ def test_the_ruler_shows_no_mark_for_it(qapp: Any, tmp_path: Path) -> None:
     ruler = HorizontalRuler()
     ruler._active_para = _doc(tmp_path, CLEAR + '<w:tab w:val="left" w:pos="2000"/>').main.blocks[0]
     assert [(i, t.pos) for i, t, _rect in ruler._get_tab_rects()] == [(1, 100.0)]
+
+
+@pytest.mark.parametrize("own_first", [True, False])
+def test_an_own_stop_where_one_is_cleared_stays(qapp: Any, tmp_path: Path, own_first: bool) -> None:
+    own = '<w:tab w:val="right" w:pos="3402"/>'
+    doc = _doc(tmp_path, own + CLEAR if own_first else CLEAR + own)
+    tabs = resolve_p_props(doc, doc.main.blocks[0]).tabs
+    assert [(t.pos, t.align) for t in tabs] == [(170.1, "right"), (250.0, "left")]
