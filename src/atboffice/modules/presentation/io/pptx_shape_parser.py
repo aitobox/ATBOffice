@@ -118,6 +118,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "chevron2": "chevron",
     "bprocess": "process",
     "hprocess": "process",
+    "hprocess9": "hProcess9",
     "process1": "process",
     "process2": "process",
     "process3": "process3",

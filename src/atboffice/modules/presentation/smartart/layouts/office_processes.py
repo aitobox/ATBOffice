@@ -4,7 +4,8 @@
 """Office's process diagrams that show every level of their outline.
 
 ``process3`` is Accent Process (#1307): each step has a card for its sub-items that overlaps it.
-The shares are those of the constraints in the layout definition.
+``hProcess9`` is Continuous Block Process (#1308): the steps lie on one large arrow. The shares
+are those of the constraints in the two layout definitions.
 """
 
 from __future__ import annotations
@@ -15,11 +16,12 @@ from atboffice.modules.presentation.smartart.item import SmartArtItem
 from atboffice.modules.presentation.smartart.layouts.base import node_shape, tb
 from atboffice.modules.presentation.smartart.layouts.office_lists import (
     bullet_lines,
+    card_text,
     text_lines,
 )
 from atboffice.modules.presentation.smartart.text_fitting import wrap_text
 
-#: The largest and the smallest text, in points.
+#: The largest and the smallest text of both layouts, in points.
 _LARGEST, _SMALLEST = 65.0, 5.0
 
 # Accent Process. Widths are shares of a step with its card, or of the space between steps.
@@ -132,4 +134,34 @@ def make_accent_process(items: list[SmartArtItem], box: dict[str, float]) -> lis
     return out
 
 
-__all__ = ["make_accent_process"]
+# Continuous Block Process, as shares of the frame.
+_ARROW_WIDTH = 0.85
+_BLOCK_WIDTH, _BLOCK_SPACE, _BLOCK_HEIGHT = 0.3, 0.05, 0.4
+
+
+def make_continuous_block(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Continuous Block Process: blocks in a row on an arrow as high as the diagram."""
+    if not items:
+        return []
+    count = len(items)
+    # Blocks that are too many for the row become narrower, with the space between them.
+    scale = min(1.0, 1.0 / (count * _BLOCK_WIDTH + (count - 1) * _BLOCK_SPACE))
+    width, space = _BLOCK_WIDTH * scale * box["w"], _BLOCK_SPACE * scale * box["w"]
+    height = _BLOCK_HEIGHT * box["h"]
+    left = box["x"] + (box["w"] - count * width - (count - 1) * space) / 2.0
+    top = box["y"] + (box["h"] - height) / 2.0
+    arrow = {"role": "arrow", "geom": "rightArrow", "tintShare": 0.4, "rot": 0.0, "level": 0}
+    arrow |= {"x": box["x"] + (1.0 - _ARROW_WIDTH) / 2.0 * box["w"], "y": box["y"]}
+    arrow |= {"w": _ARROW_WIDTH * box["w"], "h": box["h"]}
+    arrow |= {"itemId": items[0].id, "colorIdx": 0, "colorCnt": 1}
+    out: list[dict[str, Any]] = [arrow]
+    for index, item in enumerate(items):
+        x = left + index * (width + space)
+        text = {"box": tb(x, top, width, height), "anchor": "ctr", "align": "ctr"}
+        text |= {"margins": (0.3, 0.3), **card_text(item)}
+        extra = {"edge": 2.0, "adj": [16667], "text": text}
+        out.append(node_shape(item, index, count, "roundRect", x, top, width, height, extra))
+    return out
+
+
+__all__ = ["make_accent_process", "make_continuous_block"]
