@@ -475,10 +475,12 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
     if delm.sep_chr:
         sep_w = max(sep_w, measure_text_width(delm.sep_chr, font_sz, font_fam))
 
+    beg_gap, end_gap = (_bracket_margin(c, total_h, font_sz) for c in (delm.beg_chr, delm.end_chr))
+
     # The ends of a tall bracket reach towards the content: keep the two apart.
     pad = max(1.0, font_sz * 0.15) if total_h > font_sz * _TEXT_BRACKET_EM else 1.0
 
-    cur_x = beg_w + pad
+    cur_x = beg_gap + beg_w + pad
     res = MathLayoutBox(
         height=total_h,
         ascent=max_ascent,
@@ -504,20 +506,20 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
         cur_x += ib.width
 
     cur_x += pad
-    total_w = cur_x + end_w
+    total_w = cur_x + end_w + end_gap
     res.width = total_w
 
     # Draw left delimiter
     if delm.beg_chr:
         res.render_ops.append(
-            _make_bracket_op(delm.beg_chr, 0.0, total_h, baseline, font_sz, font_fam)
+            _make_bracket_op(delm.beg_chr, beg_gap, total_h, baseline, font_sz, font_fam)
         )
     # Draw right delimiter
     if delm.end_chr:
         res.render_ops.append(
             _make_bracket_op(
                 delm.end_chr,
-                total_w - end_w,
+                total_w - end_gap - end_w,
                 total_h,
                 baseline,
                 font_sz,
@@ -538,6 +540,13 @@ def _bracket_width(chr_str: str, height: float, font_sz: float, font_fam: str) -
     if chr_str and _is_text_bracket(chr_str, height, font_sz):
         return measure_text_width(chr_str, font_sz, font_fam)
     return max(5.0, font_sz * 0.35)
+
+
+def _bracket_margin(chr_str: str, height: float, font_sz: float) -> float:
+    """The room outside a stretched bracket, whose peak is at its very edge (#1301)."""
+    if not chr_str or _is_text_bracket(chr_str, height, font_sz):
+        return 0.0
+    return max(1.0, font_sz * 0.12)
 
 
 def _make_bracket_op(
@@ -611,8 +620,10 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
             sup_box.width if sup_box else 0.0,
         )
         total_w = limits_w + 3.0 + base_box.width
-        top_h = (sup_box.height + 2.0) if sup_box else 0.0
-        bot_h = (sub_box.height + 2.0) if sub_box else 0.0
+        # Room above and below the limits, so that they keep off the next lines (#1301).
+        clear = max(3.0, font_sz * 0.25)
+        top_h = (sup_box.height + 2.0 + clear) if sup_box else 0.0
+        bot_h = (sub_box.height + 2.0 + clear) if sub_box else 0.0
         tot_ascent = ascent + top_h
         tot_descent = descent + bot_h
         baseline = tot_ascent
@@ -636,7 +647,7 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
             )
         )
         if sup_box:
-            sup_box.offset((limits_w - sup_box.width) / 2.0, 0.0)
+            sup_box.offset((limits_w - sup_box.width) / 2.0, clear)
             res.render_ops.extend(sup_box.render_ops)
             res.children.append(sup_box)
         if sub_box:
