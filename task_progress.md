@@ -26,4 +26,5 @@ Notes:
 - #1300: the width is decided in layout; the model and the file keep `width:0`. Dragging, wrapping and
   Format Object start from the width on the page. Beside an object the line fills what is left; the
   pictures do not show what Word does there. A column that follows its text gives it 72 pt.
-- #1301: the extra room of limits is on their far side; they stay as close to the operator as before.
+- #1301: brackets keep off their neighbours only, so a formula of one bracket is as wide as before (the
+  tests of #1246). The extra room of limits is on their far side, not next to the operator.

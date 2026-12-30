@@ -48,17 +48,29 @@ def _text(box: MathLayoutBox, text: str) -> RenderText:
 
 @pytest.mark.parametrize(("beg", "end"), [("(", ")"), ("[", "]"), ("{", "}")])
 def test_a_stretched_bracket_keeps_off_its_neighbours(qapp: Any, beg: str, end: str) -> None:
-    box = _layout(_bracketed(TALL, beg, end) + _r("x"))
+    box = _layout(_r("y") + _bracketed(TALL, beg, end) + _r("x"))
+    before, tall, _after = box.children
     left, right = (
-        op
+        op.path.boundingRect()
         for op in box.render_ops
         if isinstance(op, RenderPath) and op.path.boundingRect().height() > SIZE
     )
     margin = SIZE * 0.12
-    assert left.path.boundingRect().left() == pytest.approx(margin)
-    assert _text(box, "x").x == pytest.approx(right.path.boundingRect().right() + margin)
-    # More than half of the stroke, which reaches past the path.
-    assert margin > right.pen.widthF() / 2.0
+    assert left.left() == pytest.approx(before.x + before.width + margin)
+    assert _text(box, "x").x == pytest.approx(right.right() + margin)
+    # Alone it is as wide as ever, so nothing moves where no one is beside it.
+    assert tall.width == pytest.approx(_layout(_bracketed(TALL, beg, end)).width)
+
+
+@pytest.mark.parametrize("place", ["undOvr", "subSup"])
+def test_a_bracket_that_ends_a_sum_does_too(qapp: Any, place: str) -> None:
+    """The binomial of the file the issue names: the bracket is in the sum, ``x`` after it."""
+    summed = _sum("k", "n", place).replace(_r("a"), _bracketed(TALL))
+    box = _layout(summed + _r("x"))
+    right = max(
+        op.path.boundingRect().right() for op in box.render_ops if isinstance(op, RenderPath)
+    )
+    assert _text(box, "x").x == pytest.approx(right + SIZE * 0.12)
 
 
 def test_brackets_drawn_as_characters_have_no_more_room(qapp: Any) -> None:

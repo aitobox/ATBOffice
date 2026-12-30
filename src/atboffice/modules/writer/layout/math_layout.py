@@ -88,6 +88,9 @@ class MathLayoutBox:
     baseline: float = 0.0
     render_ops: list[Any] = field(default_factory=list)
     children: list[MathLayoutBox] = field(default_factory=list)
+    # What a neighbour in the same sequence keeps off, on top of ``width`` (#1301).
+    room_before: float = 0.0
+    room_after: float = 0.0
 
     def offset(self, dx: float, dy: float) -> None:
         """Offset box and all its nested render operations."""
@@ -259,6 +262,8 @@ def layout_sequence(nodes: list[MathNode], font_sz: float, font_fam: str) -> Mat
     cur_x = 0.0
     for i, cb in enumerate(child_boxes):
         cur_x += gaps.get(i, 0.0)
+        if i > 0:
+            cur_x += child_boxes[i - 1].room_after + cb.room_before
         # Align child baseline to max_ascent
         dy = max_ascent - cb.baseline
         cb.offset(cur_x, dy)
@@ -267,6 +272,8 @@ def layout_sequence(nodes: list[MathNode], font_sz: float, font_fam: str) -> Mat
         cur_x += cb.width
 
     res_box.width = cur_x
+    res_box.room_before = child_boxes[0].room_before
+    res_box.room_after = child_boxes[-1].room_after
     return res_box
 
 
@@ -475,17 +482,17 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
     if delm.sep_chr:
         sep_w = max(sep_w, measure_text_width(delm.sep_chr, font_sz, font_fam))
 
-    beg_gap, end_gap = (_bracket_margin(c, total_h, font_sz) for c in (delm.beg_chr, delm.end_chr))
-
     # The ends of a tall bracket reach towards the content: keep the two apart.
     pad = max(1.0, font_sz * 0.15) if total_h > font_sz * _TEXT_BRACKET_EM else 1.0
 
-    cur_x = beg_gap + beg_w + pad
+    cur_x = beg_w + pad
     res = MathLayoutBox(
         height=total_h,
         ascent=max_ascent,
         descent=max_descent,
         baseline=baseline,
+        room_before=_bracket_margin(delm.beg_chr, total_h, font_sz),
+        room_after=_bracket_margin(delm.end_chr, total_h, font_sz),
     )
 
     for i, ib in enumerate(inner_boxes):
@@ -506,20 +513,20 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
         cur_x += ib.width
 
     cur_x += pad
-    total_w = cur_x + end_w + end_gap
+    total_w = cur_x + end_w
     res.width = total_w
 
     # Draw left delimiter
     if delm.beg_chr:
         res.render_ops.append(
-            _make_bracket_op(delm.beg_chr, beg_gap, total_h, baseline, font_sz, font_fam)
+            _make_bracket_op(delm.beg_chr, 0.0, total_h, baseline, font_sz, font_fam)
         )
     # Draw right delimiter
     if delm.end_chr:
         res.render_ops.append(
             _make_bracket_op(
                 delm.end_chr,
-                total_w - end_gap - end_w,
+                total_w - end_w,
                 total_h,
                 baseline,
                 font_sz,
@@ -543,7 +550,8 @@ def _bracket_width(chr_str: str, height: float, font_sz: float, font_fam: str) -
 
 
 def _bracket_margin(chr_str: str, height: float, font_sz: float) -> float:
-    """The room outside a stretched bracket, whose peak is at its very edge (#1301)."""
+    """The room between a stretched bracket and what is beside it, as the bracket's
+    peak is at the very edge of its box (#1301)."""
     if not chr_str or _is_text_bracket(chr_str, height, font_sz):
         return 0.0
     return max(1.0, font_sz * 0.12)
@@ -634,6 +642,7 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
             ascent=tot_ascent,
             descent=tot_descent,
             baseline=baseline,
+            room_after=base_box.room_after,
         )
 
         op_x = (limits_w - op_w) / 2.0
@@ -675,6 +684,7 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
         ascent=baseline,
         descent=total_h - baseline,
         baseline=baseline,
+        room_after=base_box.room_after,
     )
     res.render_ops.append(
         RenderText(
