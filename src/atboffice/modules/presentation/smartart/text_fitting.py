@@ -109,14 +109,15 @@ def fit_text(
 ) -> None:
     """Solve uniform maximum adaptive font size across all shapes of each role.
 
-    A layout can size some of its nodes apart from the others with ``fontGroup``.
+    A layout can size some of its nodes apart from the others with ``fontGroup``, and the text
+    of shapes whose size follows from it itself, with ``fontSize``.
     """
     opts = opts or {}
     measure = opts.get("measure") or measure_with()
 
     groups: dict[str, list[dict[str, Any]]] = {}
     for sh in shapes:
-        if sh.get("text"):
+        if sh.get("text") and "fontSize" not in sh:
             k = sh.get("fontGroup") or ("child" if sh.get("role") == "child" else "node")
             groups.setdefault(k, []).append(sh)
 
@@ -145,6 +146,6 @@ def fit_text(
     if node_shape and "fontSize" in node_shape:
         node_font = node_shape["fontSize"]
         cap = math.floor(node_font * 0.9 * 2.0) / 2.0
-        for s in shapes:
-            if s.get("role") == "child" and s.get("fontSize", 0.0) > cap:
+        for s in groups.get("child", []):
+            if s.get("fontSize", 0.0) > cap:
                 s["fontSize"] = cap

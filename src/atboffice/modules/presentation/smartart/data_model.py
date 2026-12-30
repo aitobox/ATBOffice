@@ -13,7 +13,7 @@ from atboffice.vfs.xml_tree import local_name
 TREE_LAYOUTS = frozenset(
     {
         *("orgChart", "hierarchy", "hHierarchy", "bulletList", "ruleList", "cycleMatrix"),
-        *("equation1", "radial3", "radial5", "pList2"),
+        *("equation1", "radial3", "radial5", "pList2", "process3"),
     }
 )
 #: How a box of an organization chart arranges those below it, where it says so itself.
@@ -22,7 +22,7 @@ BRANCHES = frozenset({"l", "r", "hang", "std"})
 _DEEPEST = 100
 
 
-def _point_text(point: Any) -> str:
+def point_text(point: Any) -> str:
     """The text of a ``dgm:pt``, with a line for each of its paragraphs."""
     lines: list[str] = []
     for body in point:
@@ -95,7 +95,7 @@ def outline_tree(data_model: Any) -> list[dict[str, Any]]:
             if kind == "doc":
                 roots.append(key)
             elif kind in ("node", "asst") and key not in nodes:
-                nodes[key] = {"id": key, "text": _point_text(elem), "kids": []}
+                nodes[key] = {"id": key, "text": point_text(elem), "kids": []}
                 if look := _point_format(elem):
                     nodes[key]["fmt"] = look
                 if kind == "asst":

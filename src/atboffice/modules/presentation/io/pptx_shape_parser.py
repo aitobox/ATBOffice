@@ -120,7 +120,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "hprocess": "process",
     "process1": "process",
     "process2": "process",
-    "process3": "process",
+    "process3": "process3",
     "process4": "process",
     "vprocess1": "vProcess",
     "vprocess2": "vProcess",
@@ -1053,6 +1053,7 @@ class PptxShapeParserMixin:
                 linear_direction,
                 outline_texts,
                 outline_tree,
+                point_text,
             )
 
             rel_ids_elem = None
@@ -1120,18 +1121,9 @@ class PptxShapeParserMixin:
                                     pt_type = pt.attrib.get("type", "node")
                                     if pt_type not in ("node", "doc"):
                                         continue
-                                    t_runs: list[str] = []
-                                    for t_node in pt.iter():
-                                        if (
-                                            t_node.tag.endswith("t")
-                                            and t_node.text
-                                            and t_node.text.strip()
-                                        ):
-                                            t_runs.append(t_node.text.strip())
-                                    if t_runs:
-                                        full_line = " ".join(t_runs).strip()
-                                        if full_line and full_line not in diag_texts:
-                                            diag_texts.append(full_line)
+                                    full_line = " ".join(point_text(pt).split())
+                                    if full_line and full_line not in diag_texts:
+                                        diag_texts.append(full_line)
                         except Exception as exc:
                             self._warnings.append(
                                 LoadWarning(scope="smartart", location=dm_path, message=str(exc))

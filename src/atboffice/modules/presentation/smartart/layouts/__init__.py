@@ -36,6 +36,9 @@ from atboffice.modules.presentation.smartart.layouts.office_lists import (
     make_picture_captions,
     make_rule_list,
 )
+from atboffice.modules.presentation.smartart.layouts.office_processes import (
+    make_accent_process,
+)
 from atboffice.modules.presentation.smartart.layouts.process_layouts import (
     make_chevron,
     make_continuous_arrow,
@@ -339,6 +342,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "desc": "Arrows from a central idea to the items around it.",
         "make": make_diverging_radial,
     },
+    {
+        "id": "process3",
+        "name": "Accent Process",
+        "cat": "process",
+        "desc": "Steps joined by arrows, each with its sub-items on a card that overlaps it.",
+        "make": make_accent_process,
+    },
 ]
 
 
@@ -371,6 +381,7 @@ __all__ = [
     "make_continuous_arrow",
     "make_v_process",
     "make_timeline",
+    "make_accent_process",
     # Cycle (3)
     "make_cycle",
     "make_multidirectional_cycle",

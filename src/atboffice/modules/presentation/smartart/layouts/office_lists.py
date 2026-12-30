@@ -59,7 +59,7 @@ def bullet_lines(item: SmartArtItem, level: int = 1) -> list[dict[str, Any]]:
     return out
 
 
-def _card_text(item: SmartArtItem) -> dict[str, Any]:
+def card_text(item: SmartArtItem) -> dict[str, Any]:
     """The lines of a block or card: its item and, smaller and below it, the bullets."""
     if not item.kids:
         return {"lines": text_lines(item, 0)}
@@ -77,7 +77,7 @@ def make_bullet_blocks(items: list[SmartArtItem], box: dict[str, float]) -> list
     shapes = make_block_list(items, box)
     for item, shape in zip(items, shapes):
         shape["text"]["margins"] = (0.3, 0.3)
-        shape["text"].update(_card_text(item))
+        shape["text"].update(card_text(item))
     return shapes
 
 
@@ -91,7 +91,7 @@ def make_picture_captions(items: list[SmartArtItem], box: dict[str, float]) -> l
         if part.kind == "node":
             # The definition turns the card half round; its lower corners are the round ones.
             text = {"box": tb(x, y, part.w, part.h), "anchor": "t", "align": "ctr"}
-            text |= {"margins": (_CARD_MARGIN, _CARD_MARGIN), **_card_text(item)}
+            text |= {"margins": (_CARD_MARGIN, _CARD_MARGIN), **card_text(item)}
             extra = {**look, "adj": [0, 10500], "lookId": item.id, "text": text}
             place = (x, y, part.w, part.h)
             out.append(node_shape(item, part.index, part.count, part.geometry, *place, extra))
@@ -160,6 +160,7 @@ def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dic
 
 __all__ = [
     "bullet_lines",
+    "card_text",
     "make_bullet_blocks",
     "make_picture_captions",
     "make_rule_list",
