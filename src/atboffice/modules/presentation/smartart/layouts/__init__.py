@@ -33,6 +33,7 @@ from atboffice.modules.presentation.smartart.layouts.matrix_layouts import (
 )
 from atboffice.modules.presentation.smartart.layouts.office_lists import (
     make_bullet_blocks,
+    make_picture_captions,
     make_rule_list,
 )
 from atboffice.modules.presentation.smartart.layouts.process_layouts import (
@@ -308,6 +309,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "cat": "cycle",
         "desc": "Four quarters of a circle, each with its sub-items on a card in the corner.",
         "make": make_cycle_matrix,
+    },
+    {
+        "id": "pList2",
+        "name": "Picture Caption List",
+        "cat": "list",
+        "desc": "Cards with their sub-items as bullets, each below a place for a picture.",
+        "make": make_picture_captions,
     },
     {
         "id": "equation1",

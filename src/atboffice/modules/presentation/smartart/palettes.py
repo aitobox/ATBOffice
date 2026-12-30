@@ -77,6 +77,25 @@ def mix_hex(c1: str, c2: str, t: float) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+def tint_hex(color: str, share: float) -> str:
+    """``a:tint``: ``share`` of the light of ``color``, and white for the rest."""
+
+    def tinted(channel: int) -> int:
+        value = channel / 255.0
+        light = value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        light = light * share + 1.0 - share
+        value = light * 12.92 if light <= 0.0031308 else 1.055 * light ** (1 / 2.4) - 0.055
+        return round(value * 255.0)
+
+    digits = color.lstrip("#")
+    r, g, b = (tinted(int(digits[i : i + 2], 16)) for i in (0, 2, 4))
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+#: The share of the colour and the opacity of the parts of a list with pictures (#1280).
+_PICTURE_PARTS = {"alignAccFollowNode1": (0.4, 0.9), "fgImgPlace1": (0.5, 1.0)}
+
+
 def style_info(style_id: str) -> list[Any]:
     """Retrieve style definition entry by style id."""
     for s in STYLES:
@@ -202,6 +221,17 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
             c = cols[0]
     else:
         c = base
+
+    if s.get("styleLbl") in _PICTURE_PARTS:
+        share, opacity = _PICTURE_PARTS[s["styleLbl"]]
+        pale = tint_hex(c, share)
+        edge = pale if role == "band" else (pal or {}).get("lt1", "#FFFFFF")
+        return {
+            "fill": {"t": "solid", "c": pale, "a": opacity},
+            "line": {"c": edge, "w": 1.0, "dash": "solid"},
+            "shadow": None,
+            "text": None,
+        }
 
     # Sub-item bullets / cards, and tinted group containers (groupedList)
     if role in ("child", "node") and s.get("tint") and not s.get("noFill"):

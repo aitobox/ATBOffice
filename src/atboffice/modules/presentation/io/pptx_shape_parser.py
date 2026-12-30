@@ -133,6 +133,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "timeline2": "timeline",
     "hlist1": "blockList",
     "hlist2": "blockList",
+    "plist2": "pList2",
     "blist1": "blockList",
     "blist2": "blockList",
     "vlist1": "verticalBullet",
@@ -1217,6 +1218,8 @@ class PptxShapeParserMixin:
             }
             if diag_layout == "cycleMatrix" and dm_xml_root is not None:
                 sa_obj["looks"] = self._diagram_node_colors(dm_xml_root)
+            if diag_layout == "pList2" and dm_xml_root is not None:
+                sa_obj["looks"] = self._picture_list_colors(dm_xml_root)
             if dsp_kids:
                 sa_obj["from_drawing"] = True
             if diag_rtl:
@@ -1318,6 +1321,28 @@ class PptxShapeParserMixin:
                         look[name] = color
             if look:
                 looks[point.get("modelId", "")] = look
+        return looks
+
+    def _picture_list_colors(self, data_model: ET.Element) -> dict[str, dict[str, Any]]:
+        """The fills the shapes of a ``pList2`` have of their own, by their ``lookId``.
+
+        They are with the points that say how the diagram is presented (#1280).
+        """
+        looks: dict[str, dict[str, Any]] = {}
+        for point in data_model.iter():
+            if _local_tag(point.tag) != "pt" or point.get("type") != "pres":
+                continue
+            props = _get_child(point, "prSet")
+            solid = _get_child(_get_child(point, "spPr"), "solidFill")
+            if props is None or solid is None:
+                continue
+            item = props.get("presAssocID", "")
+            key = {"bkgdShp": "band", "imagNode": f"picture:{item}", "node": item}.get(
+                props.get("presName", "")
+            )
+            color, alpha = self._extract_color_detail(solid, keep_scheme=True)
+            if key and color:
+                looks[key] = {"fill": color, "alpha": alpha}
         return looks
 
     def _object_face(self, spid: str, name: str, w: float, h: float, slide_path: str) -> Shape:

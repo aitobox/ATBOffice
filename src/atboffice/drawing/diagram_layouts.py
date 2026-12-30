@@ -3,8 +3,9 @@
 
 """Places of the shapes in Office diagrams, for every editor (no Qt, #1273).
 
-The measures are those of the layout definitions ``equation1``, ``radial5`` and ``vList5``. The
-parts of a diagram fill a frame of ``width`` x ``height`` and are centred in it.
+The measures are those of the layout definitions ``equation1``, ``radial5``,
+``vList5`` and ``pList2``. The parts of a diagram fill a frame of ``width`` x ``height`` and are
+centred in it.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ _INSCRIBED = 2**-0.5
 class DiagramPart:
     """A shape of a diagram: which item it shows, and where."""
 
-    kind: str  # "node", "arrow" (between two nodes, without text), "list" (the sub-items)
+    # "node", "arrow" (between two nodes, without text), "list" (the sub-items),
+    # "picture" (the place for a node's picture), "band" (behind all pictures)
+    kind: str
     item: int  # the item it belongs to
     x: float
     y: float
@@ -108,6 +111,22 @@ def radial_parts(around: int, width: float, height: float) -> list[DiagramPart]:
     return parts
 
 
+def picture_caption_parts(count: int, width: float, height: float) -> list[DiagramPart]:
+    """``pList2``: a band with a place for a picture above the card of each item."""
+    if count <= 0:
+        return []
+    band = (0.0, 0.0, width, height * 0.45)
+    parts = [DiagramPart("band", 0, *band, "roundRect", "alignAccFollowNode1", 0, 1)]
+    column = width * 0.94 / (count + 0.1 * (count - 1))
+    for i in range(count):
+        x = width * 0.03 + i * column * 1.1
+        picture = (x, height * 0.06, column, height * 0.33)
+        parts.append(DiagramPart("picture", i, *picture, "roundRect", "fgImgPlace1", i, count))
+        card = (x, height * 0.45, column, height * 0.55)
+        parts.append(DiagramPart("node", i, *card, "round2SameRect", "node1", i, count))
+    return parts
+
+
 def block_list_parts(has_items: Sequence[bool], width: float, height: float) -> list[DiagramPart]:
     """``vList5``: a block for each item and beside it, where it has any, its sub-items."""
     count = len(has_items)
@@ -178,6 +197,7 @@ __all__ = [
     "block_list_parts",
     "common_font_size",
     "equation_parts",
+    "picture_caption_parts",
     "radial_parts",
     "text_room",
 ]
