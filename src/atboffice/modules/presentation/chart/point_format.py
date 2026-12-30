@@ -103,11 +103,18 @@ def _label_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, A
     pos = el.find("c:dLblPos", ns)
     if pos is not None and pos.get("val"):
         out["pos"] = pos.get("val")
-    for path in ("c:txPr/a:bodyPr", "c:tx/c:rich/a:bodyPr"):
-        body = el.find(path, ns)
-        if body is not None and body.get("wrap") == "none":
-            out["nowrap"] = True
+    if _wrap(el, ns) == "none":
+        out["nowrap"] = True
     return out
+
+
+def _wrap(el: Any, ns: dict[str, str]) -> str | None:
+    """How the text of a label wraps, where the file says so."""
+    for path in ("c:tx/c:rich/a:bodyPr", "c:txPr/a:bodyPr"):
+        body = el.find(path, ns)
+        if body is not None and body.get("wrap"):
+            return str(body.get("wrap"))
+    return None
 
 
 def _own_text(d_lbl: Any, ns: dict[str, str]) -> dict[str, Any]:
@@ -160,6 +167,8 @@ def parse_labels(
         idx = _index(d_lbl, ns)
         if idx is not None:
             fmt = _label_format(d_lbl, ns, color_of)
+            if out.get("nowrap") and _wrap(d_lbl, ns) not in (None, "none"):
+                fmt["nowrap"] = False
             pts[str(idx)] = fmt | _own_text(d_lbl, ns) if fmt["show"] else fmt
             if fmt["show"] and d_lbl.find("c:numFmt", ns) is not None:
                 pts[str(idx)] |= read_label_format(d_lbl, points, ns)

@@ -9,7 +9,7 @@ import math
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import label_for
@@ -63,7 +63,12 @@ def _label_lines(fmt: dict[str, Any], text: str, font: QFont, bounds: QRectF) ->
     if not _is_moved(fmt) or fmt.get("nowrap"):
         return text.split("\n")
     width = _LABEL_SHARE * bounds.width() - _LABEL_MARGINS
-    return wrap_text(text, font, width) or [text]
+    metrics = QFontMetricsF(font)
+    lines: list[str] = []
+    for paragraph in text.split("\n"):
+        fits = metrics.horizontalAdvance(paragraph) <= width
+        lines += [paragraph] if fits else wrap_text(paragraph, font, width)
+    return lines
 
 
 def _inside(at: float, size: float, low: float, high: float) -> float:

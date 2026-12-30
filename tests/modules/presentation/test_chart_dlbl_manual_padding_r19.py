@@ -10,11 +10,15 @@ from pathlib import Path
 import pytest
 from lxml import etree
 from PySide6.QtCore import QPointF, QRectF
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.painter import ChartPainter
-from atboffice.modules.presentation.chart.point_format import labels_xml, parse_labels
+from atboffice.modules.presentation.chart.point_format import (
+    label_for,
+    labels_xml,
+    parse_labels,
+)
 from atboffice.modules.presentation.chart.renderers import line_area
 from atboffice.modules.presentation.chart.renderers.line_area import _label_center
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
@@ -131,3 +135,26 @@ def test_wrap_none_is_read_and_written() -> None:
     assert '<a:bodyPr wrap="none"/>' in labels_xml(chart, series)
     del fmt["nowrap"]
     assert "wrap" not in labels_xml(chart, series)
+
+
+def test_a_label_keeps_its_blank_lines_and_leading_spaces(qapp) -> None:
+    font = QFont("Arial", 9)
+    fmt = {"dx": 0.1}
+    assert line_area._label_lines(fmt, "A\n\n  B", font, BOUNDS) == ["A", "", "  B"]
+
+
+def test_a_label_may_wrap_where_the_others_do_not() -> None:
+    labels = _labels('wrap="none"')
+    for i, body in enumerate(('<a:bodyPr wrap="square"/>', "<a:bodyPr/>")):
+        labels.insert(
+            i,
+            etree.fromstring(
+                f'<c:dLbl xmlns:c="{NS["c"]}" xmlns:a="{NS["a"]}"><c:idx val="{i}"/>'
+                f'<c:txPr>{body}</c:txPr><c:showVal val="1"/></c:dLbl>'
+            ),
+        )
+    fmt = parse_labels(labels, NS, lambda _el: "")
+    assert fmt is not None
+    series = SeriesData(name="S", vals=[1.0, 2.0], lbl=fmt)
+    chart = ChartData(kind="line", cats=["a", "b"], series=[series])
+    assert [bool(label_for(chart, series, i).get("nowrap")) for i in (0, 1)] == [False, True]
