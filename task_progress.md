@@ -1,29 +1,22 @@
-# Epic #1302: PowerPoint vs. Lectern, Round 19
+# Epic #1312: Excel vs. Ledger, Round 20
 
-**Branch:** `agent/epic-1302-powerpoint-craft-diff-r19` (base `main@5f1bd5e`)
+**Branch:** `agent/epic-1312-excel-r20-parity` (base `main@9e21ab7`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the pictures attached to them are the
-specification. The decks they name are in `tests/docs/powerpoint/craft`.
+specification. The workbooks they name are in `tests/docs/excel/craft`.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1303 | gradient outlines and see-through text | done |
-| 2 | #1304 | upright text in turned shapes | done |
-| 3 | #1305 | isometric cameras | done |
-| 4 | #1306 | sides of solids in the colour of the outline | done |
-| 5 | #1307 | Accent Process (`process3`) | done |
-| 6 | #1308 | Continuous Block Process (`hProcess9`) | done |
-| 7 | #1309 | legend beside stacked columns, lines of chart titles | done |
+| 1 | #1313 | ends of a three-colour scale on ties | done |
+| 2 | #1314 | 3-D bars and columns on a date axis | done |
+| 3 | #1315 | fill and opacity of single 3-D bars | done |
+| 4 | #1316 | bold headers of PivotStyleLight16 | not done: the pictures show the opposite |
 
 Notes:
-- #1303: the markup of a gradient outline is kept and saved as it was, unless it only makes sense in
-  a theme (`phClr`). Another colour drops the gradient, and makes see-through text opaque.
-- #1304: where a shape lies more on its side than level, the text box swaps its sides, as in the
-  picture. The arrow callouts had no text rectangle of their own, so their text ran over the arrow.
-- #1305: the light is fitted to the four faces in the picture of `isometricRightUp` and used for that
-  camera only; the other three presets are tilted and keep the shades they had.
-- #1306: `lon` is 300 degrees, not 180. PowerPoint shows two greens for walls that look the same way;
-  one green between them is used, the one the issue names.
-- #1307: "c c" was one word in two runs, joined with a space when a diagram was read.
-- #1309: the title wrapped early because its line break (`a:br`) was dropped, not for want of width,
-  so the wrap width is unchanged. Bar and area charts keep their legend order: no picture of them.
+- #1313: a range of equal values is painted in the last colour, by the order the issue gives. No
+  picture shows it. Thresholds out of order are read as before.
+- #1314: bridged months and blank points get no box in any 3-D view. The labels follow the format in the
+  file (`m/d/yy`); Excel's picture has four-digit years from the regional settings of that PC.
+- #1315: opacity is kept as `#AARRGGBB` in `point_colors`. Pie slices are still painted solid.
+- #1316: in the attached Excel picture, "sszeg" in the header "Összeg" has the same pixels as in the bold
+  grand total "Végösszeg", and body text is thinner. The header is bold in Excel, as in Ledger now.
