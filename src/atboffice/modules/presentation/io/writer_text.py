@@ -161,7 +161,8 @@ def run_props_to_xml(
             f'<a:gradFill><a:gsLst>{gs}</a:gsLst><a:lin ang="{ang}" scaled="0"/></a:gradFill>'
         )
     elif color:
-        c_xml = color_to_xml(color, design=design)
+        alpha = run.alpha if isinstance(run, TextRun) else run.get("a")
+        c_xml = color_to_xml(color, alpha, design)
         inner_xml += f"<a:solidFill>{c_xml}</a:solidFill>"
 
     outline = run.outline if isinstance(run, TextRun) else run.get("ln")
@@ -403,6 +404,9 @@ def body_properties_to_xml(text_body: TextBody) -> str:
     vert = getattr(text_body, "vert", None)
     if vert:
         attrs.append(f'vert="{escape_xml(str(vert))}"')
+
+    if text_body.upright is not None:
+        attrs.append(f'upright="{int(text_body.upright)}"')
 
     inner = ""
     warp = getattr(text_body, "warp", None)

@@ -26,6 +26,7 @@ from atboffice.modules.common.wordart_textpath import (
 )
 from atboffice.modules.presentation.models.text import drawn_outline
 from atboffice.modules.presentation.views.text_picture_brush import (
+    run_color,
     text_gradient_brush,
     text_outline_pen,
     text_picture_brush,
@@ -72,7 +73,7 @@ def paint_warped_text(
     box = rect.adjusted(-left, -top, right, bottom)
     text = "\n".join(p.plain_text.strip() for p in paragraphs)
     run = next(r for p in paragraphs for r in p.runs if r.text.strip())
-    color = color_resolver(run.color) if run.color else QColor("#000000")
+    color = run_color(run, color_resolver) if run.color else QColor("#000000")
     align = paragraphs[0].props.get("algn") or "l"
     if text_body.warp in DEFAULT_ARC_ADJ:
         font = QFont()
@@ -127,6 +128,7 @@ def paint_warped_text(
     brush = picture or QBrush(color)
     if picture is None and run.grad:
         brush = text_gradient_brush(run.grad, color_resolver)
+    plain = None if picture or run.grad or run.alpha < 1.0 else color
     outline = drawn_outline(run)
     for path in paths:  # a gradient runs over each line on its own, as in PowerPoint
         if picture is None and run.grad and run.grad.get("path"):
@@ -134,7 +136,7 @@ def paint_warped_text(
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         painter.fillPath(path, brush)
         if scene3d:
-            paint_bevel(painter, path, scene3d, None if picture or run.grad else color)
+            paint_bevel(painter, path, scene3d, plain)
         if outline:
             pen = text_outline_pen(outline, color_resolver, float(outline.get("w", 0.75)))
             painter.strokePath(path, pen)

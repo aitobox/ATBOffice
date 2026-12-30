@@ -44,7 +44,12 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.bullets import bullet_glyph, format_bullet_number
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, text_area
+from atboffice.drawing.preset_geometries.text_rect import (
+    lies_across,
+    preset_text_rect,
+    text_area,
+    upright_text_rect,
+)
 from atboffice.modules.presentation.models.designs import apply_color_mods, split_color_token
 from atboffice.modules.presentation.models.placeholder_resolver import evaluate_field_text
 from atboffice.modules.presentation.models.text import (
@@ -80,6 +85,7 @@ from atboffice.modules.presentation.views.text_effects import (
 )
 from atboffice.modules.presentation.views.text_picture_brush import (
     media_of,
+    run_color,
     text_gradient_brush,
     text_outline_pen,
     text_picture_brush,
@@ -961,14 +967,23 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     def _text_frame(self, w: float, h: float) -> QRectF:
         """The part of a ``w`` x ``h`` shape like this one that holds its text."""
         shape = self.model
-        return preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
+        frame = preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
+        return upright_text_rect(frame, shape.rot) if self._is_upright() else frame
+
+    def _is_upright(self) -> bool:
+        return bool(self.model.text and self.model.text.upright)
+
+    def _box_size(self, w: float, h: float) -> tuple[float, float]:
+        """``w`` and ``h`` of the shape as its text sees them, or back again."""
+        return (h, w) if self._is_upright() and lies_across(self.model.rot) else (w, h)
 
     def _sync_geometry_from_shape(self) -> None:
         """Update editor position and bounds matching shape insets and vertical anchor."""
         w = max(10.0, self.model.w)
         h = max(10.0, self.model.h)
         insets = self.model.text.insets if self.model.text else (7.2, 3.6, 7.2, 3.6)
-        area = text_area(self._text_frame(w, h), insets, w, h)
+        frame = self._text_frame(w, h)
+        area = text_area(frame, insets, *self._box_size(w, h))
         avail_w, avail_h = area.width(), area.height()
 
         doc = self.document()
@@ -981,6 +996,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         self.setPos(area.x(), area.y() + dy)
         self.setTextWidth(avail_w)
+        if self._is_upright():
+            self.setTransformOriginPoint(frame.center() - self.pos())
+            self.setRotation(-self.model.rot)
 
     # ------------------------------------------------------------------
     # Static Rendering Helper
@@ -1294,7 +1312,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 if run.link:
                     char_fmt.setForeground(color_resolver("hlink"))
                 else:
-                    char_fmt.setForeground(color_resolver(run.color))
+                    char_fmt.setForeground(run_color(run, color_resolver))
                 _apply_run_cap_and_grad(
                     char_fmt,
                     run,
@@ -1707,8 +1725,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 if run.color and not str(run.color).startswith("#"):
                     char_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(run.color))
-                c = resolve_color("hlink" if run.link and not run.color else run.color)
-                char_fmt.setForeground(c)
+                if run.link and not run.color:
+                    char_fmt.setForeground(resolve_color("hlink"))
+                else:
+                    char_fmt.setForeground(run_color(run, resolve_color))
                 _apply_run_cap_and_grad(
                     char_fmt, run, resolve_color, font_scale, self._run_picture_brush
                 )
@@ -1921,6 +1941,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             font_ea=font_ea,
                             size=norm_sz,
                             color=color_val,
+                            alpha=round(cf.foreground().color().alphaF(), 4)
+                            if grad_val is None
+                            else 1.0,
                             bold=cf.fontWeight() >= QFont.Weight.Bold,
                             bold_off=cf.fontWeight() < QFont.Weight.Bold
                             and bool(cf.property(PROP_TEXT_BOLD_OFF)),
@@ -1963,6 +1986,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             paragraphs=paragraphs,
             vert=vert,
             body_rot=orig_tb.body_rot if orig_tb else None,
+            upright=orig_tb.upright if orig_tb else None,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_reduction,
             has_explicit_font_scale=has_explicit_fs,
@@ -2546,9 +2570,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             # The share of the shape its text gets; an arrow may leave none at all.
             w, h = max(1.0, self.model.w), max(1.0, self.model.h)
             own = self._text_frame(w, h)
-            share_w, share_h = own.width() / w, own.height() / h
+            across, down = self._box_size(w, h)
+            share_w, share_h = own.width() / across, own.height() / down
             new_w /= share_w if share_w > 0.05 else 1.0
             new_h /= share_h if share_h > 0.05 else 1.0
+            new_w, new_h = self._box_size(new_w, new_h)
             if abs(new_w - self.model.w) > 0.01 or abs(new_h - self.model.h) > 0.01:
                 self.model.w = new_w
                 self.model.h = new_h

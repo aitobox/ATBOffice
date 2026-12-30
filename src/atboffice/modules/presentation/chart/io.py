@@ -701,6 +701,15 @@ def _parse_sp_fill_spec(
     return None
 
 
+def _title_text(title_elem: ET.Element, ns: dict[str, str]) -> str:
+    """The text of a title, with a line for each paragraph and after each ``a:br`` (#1309)."""
+    lines = []
+    for para in title_elem.iterfind(".//a:p", ns):
+        parts = para.iter(f"{{{ns['a']}}}t", f"{{{ns['a']}}}br")
+        lines.append("".join("\n" if el.tag.endswith("}br") else el.text or "" for el in parts))
+    return "\n".join(lines).strip("\n")
+
+
 def _title_text_props(
     title_elem: ET.Element,
     ns: dict[str, str],
@@ -1180,8 +1189,7 @@ def parse_chart_xml(
     title = ""
     title_elem = chart_elem.find("c:title", ns)
     if title_elem is not None:
-        t_nodes = title_elem.findall(".//a:t", ns)
-        title = "".join(t.text or "" for t in t_nodes)
+        title = _title_text(title_elem, ns)
 
     # Legend
     legend = "none"

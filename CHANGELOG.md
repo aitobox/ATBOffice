@@ -91,6 +91,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Borders a table states are drawn where a cell side is "none" without a width, as Word does (#1299).
 - **Quire (word processor)**: Horizontal lines of older Word files (VML) are as wide as the text, or the share of it the file asks for (#1300).
 - **Quire (word processor)**: Tall brackets in equations no longer touch what follows them, and the limits of sums keep off the lines above and below (#1301).
+- **Lectern (presentations)**: Outlines with a gradient are shown and saved with it, and see-through text stays see-through (Epic #1302, #1303).
+- **Lectern (presentations)**: Text that is to stay upright is level in a turned shape, also while it is edited, and the text of arrow callouts stays in their box (#1304).
+- **Lectern (presentations)**: 3-D shapes under an isometric camera are tilted and lit as in PowerPoint (#1305), and the sides of a 3-D shape have the colour of its outline (#1306).
+- **Lectern (presentations)**: The SmartArt layouts Accent Process (#1307) and Continuous Block Process (#1308) look as in PowerPoint.
+- **Charts (all editors)**: The legend beside stacked columns lists the series from the top of the columns down, and chart titles keep their line breaks (#1309).
 
 ## [1.7.0] - 2026-12-27
 

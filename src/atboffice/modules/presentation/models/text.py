@@ -170,6 +170,9 @@ class TextRun:
     font_ea: str | None = None
     size: float | None = None
     color: str | None = None
+    # How opaque the plain ``color`` is (a:solidFill a:alpha, 0..1). Whatever gives the run
+    # another colour sets it back to 1.
+    alpha: float = 1.0
     bold: bool = False
     # a:rPr b="0": the run itself says it is not bold, whatever its style or table says.
     bold_off: bool = False
@@ -247,6 +250,8 @@ class TextRun:
                 d["szInherited"] = True
         if self.color:
             d["color"] = self.color
+            if self.alpha != 1.0:
+                d["a"] = self.alpha
         if self.bold:
             d["b"] = True
         elif self.bold_off:
@@ -307,6 +312,7 @@ class TextRun:
             size=size,
             size_inherited=size if data.get("szInherited") else None,
             color=data.get("color"),
+            alpha=_opacity(data.get("a")),
             bold=bool(data.get("b", False)),
             bold_off=bool(data.get("bOff", False)),
             italic=bool(data.get("i", False)),
@@ -333,6 +339,14 @@ def inherited_size_source(placeholder: Any | None, level: int) -> str:
     """Names the styles that text of ``level`` in ``placeholder`` (None: a plain shape) has."""
     where = f"{placeholder.type}:{placeholder.idx}" if placeholder is not None else ""
     return f"{where}:{level}"
+
+
+def _opacity(value: Any) -> float:
+    try:
+        opacity = float(1.0 if value is None else value)
+    except (TypeError, ValueError):
+        return 1.0
+    return opacity if 0.0 <= opacity <= 1.0 else 1.0
 
 
 def _math_to_xml(item: Any) -> str:
@@ -557,6 +571,8 @@ class TextBody:
     vert: str | None = None
     # a:bodyPr rot: degrees the text is turned against its shape, clockwise; None when unset.
     body_rot: float | None = None
+    # a:bodyPr upright: the text stays level however the shape is turned (#1304); None when unset.
+    upright: bool | None = None
     font_scale: float = 1.0  # Dynamic font scale factor (AutoFit)
     ln_spc_reduction: float = 0.0  # Line spacing reduction factor (AutoFit)
     has_explicit_font_scale: bool = False
@@ -658,6 +674,8 @@ class TextBody:
             d["vert"] = self.vert
         if self.body_rot is not None:
             d["bodyRot"] = self.body_rot
+        if self.upright is not None:
+            d["upright"] = self.upright
         if self.cols > 1:
             d["cols"] = self.cols
         if self.col_gap > 0.001:
@@ -699,6 +717,7 @@ class TextBody:
             paragraphs=[Paragraph.from_dict(p) for p in data.get("ps", [])],
             vert=data.get("vert"),
             body_rot=float(data["bodyRot"]) if data.get("bodyRot") is not None else None,
+            upright=bool(data["upright"]) if data.get("upright") is not None else None,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_red,
             has_explicit_font_scale=has_explicit_fs,

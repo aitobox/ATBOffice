@@ -233,6 +233,14 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
             "text": None,
         }
 
+    if s.get("tintShare"):  # Office's arrows: a tint of the colour, without a line (#1307)
+        return {
+            "fill": {"t": "solid", "c": tint_hex(c, s["tintShare"]), "a": 1.0},
+            "line": {"t": "none"},
+            "shadow": None,
+            "text": None,
+        }
+
     # Sub-item bullets / cards, and tinted group containers (groupedList)
     if role in ("child", "node") and s.get("tint") and not s.get("noFill"):
         return {

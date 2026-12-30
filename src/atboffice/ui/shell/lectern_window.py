@@ -1263,7 +1263,7 @@ class LecternWindow(BaseOfficeWindow):
                                 r.strike = False
                                 r.shadow = False
                                 r.baseline = 0
-                                r.color = None
+                                r.color, r.alpha = None, 1.0
                                 r.size = None
                                 r.font = None
                                 r.font_ea = None
@@ -3347,7 +3347,7 @@ class LecternWindow(BaseOfficeWindow):
                         self._ensure_body_run(b)
                         for p in b.paragraphs:
                             for r in p.runs:
-                                r.color, r.grad = color_hex, None
+                                r.color, r.grad, r.alpha = color_hex, None, 1.0
                     item.update()
                     touched = True
         self._finish_text_format(touched)
@@ -3407,7 +3407,7 @@ class LecternWindow(BaseOfficeWindow):
                     model.line = Line()
                 if model.line.type == "none":
                     model.line.type = "solid"
-                model.line.color = color_hex
+                model.line.set_color(color_hex)
             item.update()
         if ws is not None and ws.scene is not None:
             ws.scene.contentEdited.emit()

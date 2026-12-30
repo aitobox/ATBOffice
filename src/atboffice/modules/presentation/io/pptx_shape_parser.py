@@ -16,6 +16,7 @@ from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
 from atboffice.drawing.effect_list import read_effects
+from atboffice.drawing.gradient_markup import gradient_markup
 from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
 from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
@@ -117,9 +118,10 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "chevron2": "chevron",
     "bprocess": "process",
     "hprocess": "process",
+    "hprocess9": "hProcess9",
     "process1": "process",
     "process2": "process",
-    "process3": "process",
+    "process3": "process3",
     "process4": "process",
     "vprocess1": "vProcess",
     "vprocess2": "vProcess",
@@ -1052,6 +1054,7 @@ class PptxShapeParserMixin:
                 linear_direction,
                 outline_texts,
                 outline_tree,
+                point_text,
             )
 
             rel_ids_elem = None
@@ -1119,18 +1122,9 @@ class PptxShapeParserMixin:
                                     pt_type = pt.attrib.get("type", "node")
                                     if pt_type not in ("node", "doc"):
                                         continue
-                                    t_runs: list[str] = []
-                                    for t_node in pt.iter():
-                                        if (
-                                            t_node.tag.endswith("t")
-                                            and t_node.text
-                                            and t_node.text.strip()
-                                        ):
-                                            t_runs.append(t_node.text.strip())
-                                    if t_runs:
-                                        full_line = " ".join(t_runs).strip()
-                                        if full_line and full_line not in diag_texts:
-                                            diag_texts.append(full_line)
+                                    full_line = " ".join(point_text(pt).split())
+                                    if full_line and full_line not in diag_texts:
+                                        diag_texts.append(full_line)
                         except Exception as exc:
                             self._warnings.append(
                                 LoadWarning(scope="smartart", location=dm_path, message=str(exc))
@@ -2220,8 +2214,21 @@ class PptxShapeParserMixin:
                 keep_scheme=True,
             )
             if clr:
-                res.color = clr
+                res.set_color(clr)
                 res.alpha = l_alpha
+                res.type = "solid"
+
+        grad_fill = _get_child(ln_elem, "gradFill")
+        if grad_fill is not None:
+            gradient = self._parse_grad_fill_elem(
+                grad_fill,
+                ph_clr=ph_clr,
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
+            if len(gradient.stops) >= 2:
+                res.set_gradient(gradient, gradient_markup(grad_fill))
                 res.type = "solid"
 
         for j_name in ("round", "bevel", "miter"):
@@ -2256,7 +2263,9 @@ class PptxShapeParserMixin:
                 setattr(res, attr, end_dict)
 
         # A width of 0 alone does not make a line: without a fill there is none (#1278).
-        unfilled_hairline = solid_fill is None and w_emu is not None and res.width == 0.0
+        unfilled_hairline = (
+            solid_fill is None and res.grad is None and w_emu is not None and res.width == 0.0
+        )
         if (
             res.type == "none"
             and not unfilled_hairline

@@ -64,7 +64,7 @@ def run_values(fields: list[str], new: RunProperties) -> dict[str, Any]:
         values["underline"] = new.u != "none"
         values["u_style"], values["u_cmpd"] = _UNDERLINES.get(new.u, ""), ""
     if "color" in fields and new.color != "auto":
-        values["color"], values["grad"] = f"#{new.color}", None
+        values["color"], values["grad"], values["alpha"] = f"#{new.color}", None, 1.0
     if "vert" in fields:
         raised = {"superscript": _SUPERSCRIPT, "subscript": _SUBSCRIPT}
         values["baseline"] = raised.get(new.vert, 0)

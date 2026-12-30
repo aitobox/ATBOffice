@@ -401,6 +401,9 @@ def line_to_xml(
     alpha = getattr(line, "alpha", 1.0)
     c_xml = color_to_xml(line.color, alpha, design)
     inner = f"<a:solidFill>{c_xml}</a:solidFill>"
+    grad = getattr(line, "grad", None)
+    if grad is not None:
+        inner = line.grad_xml or fill_to_xml(grad, design)
 
     custom_dash = getattr(line, "custom_dash", None)
     if custom_dash:

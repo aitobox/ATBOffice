@@ -54,10 +54,16 @@ from atboffice.drawing.preset_geometries.action_buttons import (
     action_button_icon,
     shade_color,
 )
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, text_area
+from atboffice.drawing.preset_geometries.text_rect import (
+    lies_across,
+    preset_text_rect,
+    text_area,
+    upright_text_rect,
+)
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
+    has_isometric_light,
     has_oblique_light,
     is_wireframe,
     lit_front_color,
@@ -570,12 +576,19 @@ class ShapeGraphicsItem(QGraphicsObject):
         if shadow is not None:
             reach = shadow.dist + 2.0 * shadow.blur
             rect.adjust(-reach, -reach, reach, reach)
+        if s3d and str(s3d.get("camera", "") or "").startswith("isometric"):
+            solid = extruded_plane_bounds(self.model.w, self.model.h, s3d)
+            rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
         text = self.model.text
         overhang = warp_overhang(text)
         rect.adjust(-overhang, -overhang, overhang, overhang)
         if text is not None and text.scene3d and has_drawable_warp(text):
             solid = extruded_plane_bounds(self.model.w, self.model.h, text.scene3d)
             rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
+        if text is not None and text.upright and self.model.rot:
+            # Turned back, the text can reach past every side of its box.
+            reach = math.hypot(self.model.w, self.model.h) / 2.0
+            rect.adjust(-reach, -reach, reach, reach)
         route = self._route_outside_box()
         return rect if route is None else rect.united(route.adjusted(-pad, -pad, pad, pad))
 
@@ -649,7 +662,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             painter.restore()
             pic_line = self.model.line
             if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
-                painter.setPen(QPen(self._resolve_color(pic_line.color), pic_line.width))
+                painter.setPen(QPen(self._build_line_pen(pic_line, (w, h)).brush(), pic_line.width))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 if clip_path is not None and not clip_path.isEmpty():
                     painter.drawPath(clip_path)
@@ -781,14 +794,14 @@ class ShapeGraphicsItem(QGraphicsObject):
         if not empty_ph or show_prompts:
             fill_obj = getattr(self.model, "fill", None)
             if s3d and not is_open:
-                self._paint_3d_extrusion(painter, path, s3d, fill_obj)
+                self._paint_3d_extrusion(painter, path, s3d, fill_obj, self.model.line)
                 if fill_obj is not None and fill_obj.type == "solid":
                     face = self._resolve_color(fill_obj.color)
                     lit = lit_front_color(face, s3d)
                     if lit != face:
                         fill_obj = dataclasses.replace(fill_obj, color=lit.name())
             line_obj = getattr(self.model, "line", None)
-            line_pen = self._build_line_pen(line_obj)
+            line_pen = self._build_line_pen(line_obj, (w, h))
             self._paint_soft_body(painter, path, w, h, fill_obj, line_pen, self.model)
             if self.model.geom in ACTION_BUTTON_GEOMETRIES:
                 self._paint_action_button_icon(painter, w, h, geom_xf, fill_obj, line_pen)
@@ -902,8 +915,11 @@ class ShapeGraphicsItem(QGraphicsObject):
             return next(iter(pres.designs.values()), None)
         return None
 
-    def _build_line_pen(self, line_obj: Any) -> QPen:
-        """Build a QPen for a shape's Line style."""
+    def _build_line_pen(self, line_obj: Any, size: tuple[float, float] | None = None) -> QPen:
+        """Build a QPen for a shape's Line style.
+
+        ``size`` is that of the shape, which a gradient line is spread over.
+        """
         if line_obj is None or line_obj.type == "none":
             return QPen(Qt.PenStyle.NoPen)
         lc = self._resolve_color(line_obj.color)
@@ -916,7 +932,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             if isinstance(raw_lw, (int, float)) and math.isfinite(raw_lw)
             else 1.0
         )
-        return build_dml_pen(
+        pen = build_dml_pen(
             lc,
             line_w,
             dash=getattr(line_obj, "dash", "solid") or "solid",
@@ -924,6 +940,21 @@ class ShapeGraphicsItem(QGraphicsObject):
             cap=getattr(line_obj, "cap", "flat") or "flat",
             join=getattr(line_obj, "join", "miter") or "miter",
         )
+        grad = getattr(line_obj, "grad", None)
+        if grad is not None:
+            from atboffice.modules.presentation.views.background_renderer import fill_gradient
+
+            scene_slide = getattr(self.scene(), "slide", None)
+            box = QRectF(0.0, 0.0, *(size or (self.model.w, self.model.h)))
+            gradient = fill_gradient(
+                box, grad, self._current_design(), getattr(scene_slide, "clr_map_ovr", None)
+            )
+            brush = QBrush(gradient)
+            # Arrowheads and others that take one colour of the pen get that of a middle stop.
+            stops = gradient.stops()
+            brush.setColor(stops[len(stops) // 2][1])
+            pen.setBrush(brush)
+        return pen
 
     def _paint_3d_extrusion(
         self,
@@ -931,20 +962,27 @@ class ShapeGraphicsItem(QGraphicsObject):
         path: QPainterPath,
         scene3d: dict[str, Any],
         fill_obj: Any,
+        line_obj: Any = None,
     ) -> None:
-        """Render shaded 3D extruded side walls behind ``path``."""
+        """Render shaded 3D extruded side walls behind ``path``.
+
+        Without a colour of their own they have that of the outline, else of the fill (#1306).
+        """
         if is_wireframe(scene3d):
             return  # only edges, which ``_paint_soft_body`` draws
+        lit_as_measured = has_oblique_light(scene3d) or has_isometric_light(scene3d)
         ext_clr = scene3d.get("extrusion_color")
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
+        elif line_obj is not None and line_obj.is_visible:
+            base_col = self._resolve_color(line_obj.color)
         elif fill_obj is not None and getattr(fill_obj, "type", "none") == "solid":
             base_col = self._resolve_color(fill_obj.color)
-            if not has_oblique_light(scene3d):
+            if not lit_as_measured:
                 base_col = base_col.darker(130)
         elif fill_obj is not None and getattr(fill_obj, "stops", None):
             base_col = self._resolve_color(str(fill_obj.stops[0].get("c", "#808080")))
-            if not has_oblique_light(scene3d):
+            if not lit_as_measured:
                 base_col = base_col.darker(130)
         else:
             base_col = QColor("#808080")
@@ -1272,11 +1310,6 @@ class ShapeGraphicsItem(QGraphicsObject):
         if not text_body or text_body.is_empty():
             return
 
-        frame = preset_text_rect(
-            self.model.geom, w, h, self.model.flip_h, self.model.flip_v, self.model.adj
-        )
-        text_rect = text_area(frame, text_body.insets, w, h)
-
         scene = self.scene()
         slide_idx = 0
         pres = None
@@ -1291,16 +1324,33 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
 
+        painter.save()
         ShapeTextEditorItem.render_static_text(
             painter,
             text_body,
-            text_rect,
+            self._place_text(painter, self.model, text_body, w, h),
             self._resolve_color,
             slide_index=slide_idx,
             presentation=pres,
             autofit_cache_host=self if use_autofit_cache else None,
             turn=text_body.turn_in_shape(self.model.flip_v),
         )
+        painter.restore()
+
+    @staticmethod
+    def _place_text(
+        painter: QPainter, shape: Shape, text_body: TextBody, w: float, h: float
+    ) -> QRectF:
+        """Where the text of ``shape`` goes; ``painter`` is turned back for upright text."""
+        frame = preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
+        if not text_body.upright:
+            return text_area(frame, text_body.insets, w, h)
+        center = frame.center()
+        painter.translate(center)
+        painter.rotate(-shape.rot)
+        painter.translate(-center)
+        whole = (h, w) if lies_across(shape.rot) else (w, h)
+        return text_area(upright_text_rect(frame, shape.rot), text_body.insets, *whole)
 
     def retranslate_ui(self) -> None:
         """Update tooltips and labels on locale switch."""
@@ -2077,7 +2127,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                         paint_picture(painter, pix, kid, kw, kh)
                 pic_line = getattr(kid, "line", None)
                 if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
-                    painter.setPen(QPen(self._resolve_color(pic_line.color), pic_line.width))
+                    pic_pen = self._build_line_pen(pic_line, (kw, kh))
+                    painter.setPen(QPen(pic_pen.brush(), pic_line.width))
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, kw - 2 * inset, kh - 2 * inset))
@@ -2119,9 +2170,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                 )
                 kid_fill = getattr(kid, "fill", None)
                 if kid_s3d and not kid_open:
-                    self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill)
+                    self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill, kid.line)
                 line_obj = getattr(kid, "line", None)
-                line_pen = self._build_line_pen(line_obj)
+                line_pen = self._build_line_pen(line_obj, (kw, kh))
                 self._paint_soft_body(painter, path, kw, kh, kid_fill, line_pen, kid)
                 if (
                     line_obj is not None
@@ -2153,8 +2204,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                         ShapeTextEditorItem,
                     )
 
-                    frame = preset_text_rect(kid.geom, kw, kh, kid.flip_h, kid.flip_v, kid.adj)
-                    text_rect = text_area(frame, kid.text.insets, kw, kh)
+                    text_rect = self._place_text(painter, kid, kid.text, kw, kh)
                     ShapeTextEditorItem.render_static_text(
                         painter,
                         kid.text,

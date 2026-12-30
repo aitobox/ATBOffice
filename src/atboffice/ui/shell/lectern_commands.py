@@ -1361,7 +1361,7 @@ class LecternCommands:
             for r in p.runs:
                 return {
                     k: getattr(r, k)
-                    for k in ("font", "size", "color", "bold", "italic", "underline")
+                    for k in ("font", "size", "color", "alpha", "bold", "italic", "underline")
                 }
         return None
 
