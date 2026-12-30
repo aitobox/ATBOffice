@@ -21,6 +21,7 @@ from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
     draw_label,
+    has_no_bar,
     label_text,
     point_color,
 )
@@ -276,6 +277,8 @@ def _draw_boxes(
     boxes: list[tuple[float, int, int]] = []
     for si, s in enumerate(chart.series):
         for ci in range(min(n_cats, len(s.vals))):
+            if has_no_bar(s, ci):
+                continue
             spot = ((ci + 0.5) * slot, proj.h, (si + 0.5) * row)
             boxes.append((proj.depth_of(spot), si, ci))
     for _far, si, ci in sorted(boxes, reverse=True):
@@ -288,7 +291,7 @@ def _draw_boxes(
     for si, s in enumerate(chart.series):
         for ci in range(min(n_cats, len(s.vals))):
             fmt = label_for(chart, s, ci)
-            if fmt is None:
+            if fmt is None or has_no_bar(s, ci):
                 continue
             v = s.vals[ci]
             p = proj.at(((ci + 0.5) * slot, y_of(v), (si + 0.5) * row))

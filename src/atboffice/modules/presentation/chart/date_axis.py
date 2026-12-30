@@ -104,7 +104,9 @@ def on_date_axis(chart: ChartData) -> ChartData:
     source = number_source(chart.ax, chart.cats) if unit else None
     if source is None or not chart.kind.startswith(_KINDS):
         return chart
-    if chart.data_table or chart.view3d or chart.cat_groups:
+    if chart.data_table or chart.cat_groups:
+        return chart
+    if chart.view3d and not chart.kind.startswith(("col", "bar")):
         return chart
     date1904 = bool(source.get("date1904"))
     code = str(source.get("code") or "")
