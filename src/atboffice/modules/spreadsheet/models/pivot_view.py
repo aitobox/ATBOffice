@@ -38,7 +38,9 @@ class PivotStyleSpec:
     band2: TableStylePart | None = None
     subheadings: tuple[TableStylePart | None, ...] = (None, None, None)
     subtotals: tuple[TableStylePart | None, ...] = (None, None, None)
+    row_headers: TableStylePart | None = None  # the columns of the row fields
     inner_v: BorderStyle | None = None  # line between the columns, on every row
+    inner_h: BorderStyle | None = None  # line between the rows
     gridlines: bool = False  # the sheet's gridlines show between the rows
     page: TableStylePart | None = None  # report filter cells above the table
     total_column: bool = True  # the grand total column is bold like the total row
@@ -58,9 +60,11 @@ def _part(
 
 
 def builtin_pivot_style(
-    name: str | None, theme_colors: Sequence[str] | None = None
+    name: str | None, theme_colors: Sequence[str] | None = None, *, compact: bool = False
 ) -> PivotStyleSpec | None:
     """Spec of a built-in ``PivotStyle{Light,Medium,Dark}N`` (N = 1..28), else None.
+
+    ``compact`` says that the report is in compact form, its row fields in one column.
 
     Each family has four groups of seven: the first style of a group is grey, the
     next six use Accent 1..6, like the matching table styles.
@@ -115,6 +119,20 @@ def builtin_pivot_style(
                 # look like the other data columns (Pivot4 in Excel 2010, #921).
                 page=_part(fill=pale, b=edge),
                 total_column=False,
+            )
+        if k == 0 and compact:
+            # Light 22 in compact form: a grey grid with bold headers and row labels
+            # (Pivot2_Row_Compact in Excel 2010, #1290). No picture shows it in tabular
+            # form, which stays like Light 24.
+            line = _line("#808080")
+            return PivotStyleSpec(
+                whole=_part(font_color=a, t=line, b=line, l=line, r=line),
+                header=bold,
+                band1=_part(fill=pale),
+                row_headers=bold,
+                inner_v=line,
+                inner_h=line,
+                gridlines=True,
             )
         # Light 22-28: dark accent text in thin accent lines, with no bold and no shading
         # but the stripes (Pivot2_Row and Pivot2_Row_Grand_Subtotals in Excel 2010, #902).
@@ -178,6 +196,7 @@ class PivotView:
     # cells that hold an outer item in tabular form: (r, c) -> level
     heading_cells: dict[tuple[int, int], int] = field(default_factory=dict)
     grand_col: int | None = None
+    first_data_col: int | None = None  # the row fields have the columns before it
     buttons: list[tuple[int, int]] = field(default_factory=list)
     filter_cells: list[tuple[int, int]] = field(default_factory=list)
     # value cells of the report filters above the table; each has its label on its left
@@ -195,6 +214,7 @@ class PivotView:
             row_roles={r + dr: v for r, v in self.row_roles.items()},
             heading_cells={(r + dr, c + dc): v for (r, c), v in self.heading_cells.items()},
             grand_col=None if self.grand_col is None else self.grand_col + dc,
+            first_data_col=None if self.first_data_col is None else self.first_data_col + dc,
             buttons=[(r + dr, c + dc) for r, c in self.buttons],
             filter_cells=[(r + dr, c + dc) for r, c in self.filter_cells],
             page_cells=[(r + dr, c + dc) for r, c in self.page_cells],
@@ -226,12 +246,16 @@ class PivotView:
                     out.borders[side] = line
         if spec.inner_v is not None and c < self.c2:
             out.borders["r"] = spec.inner_v
+        if spec.inner_h is not None and r < self.r2:
+            out.borders["b"] = spec.inner_h
 
         if r < self.first_data_row:
             if self.show_col_headers:
                 _merge(out, spec.header)
             return None if out.is_empty() else out
 
+        if self.show_row_headers and self.first_data_col is not None and c < self.first_data_col:
+            _merge(out, spec.row_headers)
         role = self.row_roles.get(r)
         if role is None or role[0] != "grand":
             data_idx = r - self.first_data_row

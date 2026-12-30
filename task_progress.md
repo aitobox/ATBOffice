@@ -9,7 +9,7 @@ specification. The workbooks the tests use are in `tests/docs/excel/craft`.
 |---|---|---|---|
 | 1 | #1288 | underlines of text boxes and their colours | done |
 | 2 | #1289 | character spacing of text boxes | done |
-| 3 | #1290 | compact PivotTables in PivotStyleLight22 | open |
+| 3 | #1290 | compact PivotTables in PivotStyleLight22 | done |
 | 4 | #1291 | filter icons and [-] buttons of PivotTables | open |
 | 5 | #1292 | manually placed chart labels | open |
 
@@ -19,3 +19,6 @@ Notes:
   second way to draw it. Weights, dashes and place are measured on Excel's picture.
 - #1289: Qt takes letter spacing in pixels, not points, so 10 pt are 13.3 sheet pixels (the issue's
   formula lacks the 96/72); that is also what Excel's picture measures.
+- #1290: both samples have the same cell styles, so those are not the cause. The bold text and the
+  grey grid are kept to Light 22 in compact form, which Excel's picture shows; the tests of #902
+  hold tabular Light 22 to the look of Light 24, and no picture shows it otherwise.

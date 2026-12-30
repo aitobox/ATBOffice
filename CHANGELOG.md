@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: Text a document puts in its footnote separator is shown between the page and its footnotes (#1275).
 - **Ledger (spreadsheets)**: Text boxes and shapes show the underlines of their text (double, heavy, dashed, wavy and the others) in the colour the file gives them, and keep them when saved (Epic #1287, #1288).
 - **Ledger (spreadsheets)**: Letters of text boxes and shapes stand closer together or further apart where the file says so (#1289).
+- **Ledger (spreadsheets)**: A PivotTable in compact form with the style Light 22 has bold headers and row labels in a grey grid, as in Excel (#1290).
 
 ## [1.7.0] - 2026-12-27
 

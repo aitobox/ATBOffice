@@ -71,6 +71,17 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
     first_data_row = r1 + _int(loc, "firstDataRow")
     first_data_col = c1 + _int(loc, "firstDataCol")
 
+    fields = _children(_child(root, "pivotFields"), "pivotField")
+    row_fields = [_int(f, "x") for f in _children(_child(root, "rowFields"), "field")]
+    col_fields = [_int(f, "x") for f in _children(_child(root, "colFields"), "field")]
+
+    def field_el(idx: int) -> ET.Element | None:
+        return fields[idx] if 0 <= idx < len(fields) else None
+
+    def is_compact(idx: int) -> bool:
+        el = field_el(idx)
+        return _flag(el, "compact", True) and _flag(el, "outline", True)
+
     style_el = _child(root, "pivotTableStyleInfo")
     view = PivotView(
         name=root.get("name") or "",
@@ -80,8 +91,11 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
         c2=c2,
         first_data_row=first_data_row,
         style=builtin_pivot_style(
-            style_el.get("name") if style_el is not None else None, theme_colors
+            style_el.get("name") if style_el is not None else None,
+            theme_colors,
+            compact=row_fields[:1] not in ([], [_DATA_FIELD]) and is_compact(row_fields[0]),
         ),
+        first_data_col=first_data_col,
         show_row_headers=_flag(style_el, "showRowHeaders", True),
         show_col_headers=_flag(style_el, "showColHeaders", True),
         show_row_stripes=_flag(style_el, "showRowStripes", False),
@@ -90,12 +104,6 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
 
     show_drill = _flag(root, "showDrill", True)
     show_headers = _flag(root, "showHeaders", True)
-    fields = _children(_child(root, "pivotFields"), "pivotField")
-    row_fields = [_int(f, "x") for f in _children(_child(root, "rowFields"), "field")]
-    col_fields = [_int(f, "x") for f in _children(_child(root, "colFields"), "field")]
-
-    def field_el(idx: int) -> ET.Element | None:
-        return fields[idx] if 0 <= idx < len(fields) else None
 
     # Column of each row field: a compact field shares its column with the next one.
     cols: list[int] = []
@@ -103,9 +111,7 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
         if level == 0:
             cols.append(c1)
             continue
-        prev = field_el(row_fields[level - 1])
-        prev_compact = _flag(prev, "compact", True) and _flag(prev, "outline", True)
-        cols.append(cols[-1] if prev_compact else cols[-1] + 1)
+        cols.append(cols[-1] if is_compact(row_fields[level - 1]) else cols[-1] + 1)
     tabular = [not _flag(field_el(f), "outline", True) for f in row_fields]
     last_level = len(row_fields) - 1
 
