@@ -16,6 +16,7 @@ from typing import Any
 
 from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
 from atboffice.drawing.effect_list import read_effects
+from atboffice.drawing.gradient_markup import gradient_markup
 from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
 from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
@@ -2220,8 +2221,21 @@ class PptxShapeParserMixin:
                 keep_scheme=True,
             )
             if clr:
-                res.color = clr
+                res.set_color(clr)
                 res.alpha = l_alpha
+                res.type = "solid"
+
+        grad_fill = _get_child(ln_elem, "gradFill")
+        if grad_fill is not None:
+            gradient = self._parse_grad_fill_elem(
+                grad_fill,
+                ph_clr=ph_clr,
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
+            if len(gradient.stops) >= 2:
+                res.set_gradient(gradient, gradient_markup(grad_fill))
                 res.type = "solid"
 
         for j_name in ("round", "bevel", "miter"):
@@ -2256,7 +2270,9 @@ class PptxShapeParserMixin:
                 setattr(res, attr, end_dict)
 
         # A width of 0 alone does not make a line: without a fill there is none (#1278).
-        unfilled_hairline = solid_fill is None and w_emu is not None and res.width == 0.0
+        unfilled_hairline = (
+            solid_fill is None and res.grad is None and w_emu is not None and res.width == 0.0
+        )
         if (
             res.type == "none"
             and not unfilled_hairline

@@ -80,6 +80,7 @@ from atboffice.modules.presentation.views.text_effects import (
 )
 from atboffice.modules.presentation.views.text_picture_brush import (
     media_of,
+    run_color,
     text_gradient_brush,
     text_outline_pen,
     text_picture_brush,
@@ -1294,7 +1295,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 if run.link:
                     char_fmt.setForeground(color_resolver("hlink"))
                 else:
-                    char_fmt.setForeground(color_resolver(run.color))
+                    char_fmt.setForeground(run_color(run, color_resolver))
                 _apply_run_cap_and_grad(
                     char_fmt,
                     run,
@@ -1707,8 +1708,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 if run.color and not str(run.color).startswith("#"):
                     char_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(run.color))
-                c = resolve_color("hlink" if run.link and not run.color else run.color)
-                char_fmt.setForeground(c)
+                if run.link and not run.color:
+                    char_fmt.setForeground(resolve_color("hlink"))
+                else:
+                    char_fmt.setForeground(run_color(run, resolve_color))
                 _apply_run_cap_and_grad(
                     char_fmt, run, resolve_color, font_scale, self._run_picture_brush
                 )
@@ -1921,6 +1924,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             font_ea=font_ea,
                             size=norm_sz,
                             color=color_val,
+                            alpha=round(cf.foreground().color().alphaF(), 4)
+                            if grad_val is None
+                            else 1.0,
                             bold=cf.fontWeight() >= QFont.Weight.Bold,
                             bold_off=cf.fontWeight() < QFont.Weight.Bold
                             and bool(cf.property(PROP_TEXT_BOLD_OFF)),

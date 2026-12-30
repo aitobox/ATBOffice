@@ -559,6 +559,51 @@ def linear_gradient_line(rect: QRectF, angle: float) -> tuple[QPointF, QPointF]:
     )
 
 
+def fill_gradient(
+    rect: QRectF,
+    fill: Fill,
+    design: DesignTemplate | None = None,
+    clr_map_ovr: dict[str, str] | None = None,
+) -> QLinearGradient | QRadialGradient:
+    """The gradient of ``fill`` (type "grad") laid over ``rect``."""
+    stops = sorted(fill.stops, key=lambda s: s.get("p", 0.0))
+    if len(stops) < 2:
+        stops = [{"p": 0.0, "c": "#FFFFFF", "a": 1.0}, {"p": 1.0, "c": "#3366CC", "a": 1.0}]
+
+    # Radial / Rect / Shape Gradient
+    if fill.path in ("circle", "rect", "shape"):
+        ftr = getattr(fill, "fill_to_rect", None)
+        if ftr is not None:
+            left, top, right, bottom = ftr
+            fx = (left + (1.0 - right)) * 0.5
+            fy = (top + (1.0 - bottom)) * 0.5
+            center = QPointF(rect.left() + rect.width() * fx, rect.top() + rect.height() * fy)
+            corners = (rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight())
+            radius = max(
+                1.0,
+                max(math.hypot(pt.x() - center.x(), pt.y() - center.y()) for pt in corners),
+            )
+        elif fill.path == "rect":
+            center = rect.topLeft()
+            radius = math.hypot(rect.width(), rect.height())
+        else:
+            center = rect.center()
+            radius = max(rect.width(), rect.height()) / 1.414
+        gradient: QLinearGradient | QRadialGradient = QRadialGradient(center, radius)
+    # Linear Gradient
+    else:
+        p1, p2 = linear_gradient_line(rect, float(fill.angle))
+        gradient = QLinearGradient(p1, p2)
+
+    for s in stops:
+        pos = max(0.0, min(1.0, float(s.get("p", 0.0))))
+        scol = resolve_fill_color(s.get("c"), design, "#FFFFFF", clr_map_ovr)
+        salpha = max(0.0, min(1.0, float(s.get("a", 1.0))))
+        scol.setAlphaF(salpha)
+        gradient.setColorAt(pos, scol)
+    return gradient
+
+
 def paint_fill_rect(
     painter: QPainter,
     rect: QRectF,
@@ -591,43 +636,7 @@ def paint_fill_rect(
 
     # 3. Gradient Fill
     if fill.type == "grad":
-        stops = sorted(fill.stops, key=lambda s: s.get("p", 0.0))
-        if len(stops) < 2:
-            stops = [{"p": 0.0, "c": "#FFFFFF", "a": 1.0}, {"p": 1.0, "c": "#3366CC", "a": 1.0}]
-
-        # Radial / Rect / Shape Gradient
-        if fill.path in ("circle", "rect", "shape"):
-            ftr = getattr(fill, "fill_to_rect", None)
-            if ftr is not None:
-                left, top, right, bottom = ftr
-                fx = (left + (1.0 - right)) * 0.5
-                fy = (top + (1.0 - bottom)) * 0.5
-                center = QPointF(rect.left() + rect.width() * fx, rect.top() + rect.height() * fy)
-                corners = (rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight())
-                radius = max(
-                    1.0,
-                    max(math.hypot(pt.x() - center.x(), pt.y() - center.y()) for pt in corners),
-                )
-            elif fill.path == "rect":
-                center = rect.topLeft()
-                radius = math.hypot(rect.width(), rect.height())
-            else:
-                center = rect.center()
-                radius = max(rect.width(), rect.height()) / 1.414
-            gradient: QLinearGradient | QRadialGradient = QRadialGradient(center, radius)
-        # Linear Gradient
-        else:
-            p1, p2 = linear_gradient_line(rect, float(fill.angle))
-            gradient = QLinearGradient(p1, p2)
-
-        for s in stops:
-            pos = max(0.0, min(1.0, float(s.get("p", 0.0))))
-            scol = resolve_fill_color(s.get("c"), design, "#FFFFFF", clr_map_ovr)
-            salpha = max(0.0, min(1.0, float(s.get("a", 1.0))))
-            scol.setAlphaF(salpha)
-            gradient.setColorAt(pos, scol)
-
-        painter.fillRect(rect, QBrush(gradient))
+        painter.fillRect(rect, QBrush(fill_gradient(rect, fill, design, clr_map_ovr)))
         return
 
     # 4. Pattern Fill

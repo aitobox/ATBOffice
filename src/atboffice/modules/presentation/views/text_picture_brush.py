@@ -140,6 +140,14 @@ def _path_brush(
     return QBrush(gradient)
 
 
+def run_color(run: Any, color_resolver: Callable[[str | None], QColor]) -> QColor:
+    """The plain colour of a run, as see-through as the file says (#1303)."""
+    color = QColor(color_resolver(run.color))
+    if run.alpha < 1.0:
+        color.setAlphaF(color.alphaF() * max(0.0, run.alpha))
+    return color
+
+
 def text_gradient_brush(
     grad: dict[str, Any],
     color_resolver: Callable[[str], QColor],
@@ -222,4 +230,4 @@ def text_picture_brush(
     return brush
 
 
-__all__ = ["media_of", "text_gradient_brush", "text_outline_pen", "text_picture_brush"]
+__all__ = ["media_of", "run_color", "text_gradient_brush", "text_outline_pen", "text_picture_brush"]

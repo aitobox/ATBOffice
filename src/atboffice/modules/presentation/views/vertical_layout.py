@@ -26,6 +26,7 @@ from atboffice.modules.presentation.models.text import (
     Paragraph,
     TextBody,
 )
+from atboffice.modules.presentation.views.text_picture_brush import run_color
 from atboffice.modules.presentation.views.vertical_text import VERTICAL_FORMS, vertical_glyph
 from atboffice.utils.font_registry import font_style_hint, slide_font_families
 
@@ -124,7 +125,7 @@ def _run_cells(
     font.setItalic(bool(run.italic))
     font.setUnderline(bool(run.underline or run.link))
     font.setStrikeOut(bool(run.strike))
-    color = resolve("hlink") if run.link else resolve(run.color)
+    color = resolve("hlink") if run.link else run_color(run, resolve)
     latin = QFont(font)
     if run.font and run.font != family:
         latin.setFamilies(slide_font_families(run.font))
@@ -214,8 +215,10 @@ def layout_columns(
         if bullet and cells:
             indent = _number(para.props.get("indent"))
             start = max(0.0, hang + (BODY_INDENT[level] if indent is None else indent))
+            own = bullet_color(para)
+            bullet_look = {"color": own, "alpha": 1.0} if own else {}
             lead = _run_cells(
-                replace(para.runs[0], link=None, color=bullet_color(para) or para.runs[0].color),
+                replace(para.runs[0], link=None, **bullet_look),
                 bullet,
                 first_size,
                 scale,

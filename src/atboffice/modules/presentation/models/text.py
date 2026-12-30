@@ -170,6 +170,9 @@ class TextRun:
     font_ea: str | None = None
     size: float | None = None
     color: str | None = None
+    # How opaque the plain ``color`` is (a:solidFill a:alpha, 0..1). Whatever gives the run
+    # another colour sets it back to 1.
+    alpha: float = 1.0
     bold: bool = False
     # a:rPr b="0": the run itself says it is not bold, whatever its style or table says.
     bold_off: bool = False
@@ -247,6 +250,8 @@ class TextRun:
                 d["szInherited"] = True
         if self.color:
             d["color"] = self.color
+            if self.alpha != 1.0:
+                d["a"] = self.alpha
         if self.bold:
             d["b"] = True
         elif self.bold_off:
@@ -307,6 +312,7 @@ class TextRun:
             size=size,
             size_inherited=size if data.get("szInherited") else None,
             color=data.get("color"),
+            alpha=_opacity(data.get("a")),
             bold=bool(data.get("b", False)),
             bold_off=bool(data.get("bOff", False)),
             italic=bool(data.get("i", False)),
@@ -333,6 +339,14 @@ def inherited_size_source(placeholder: Any | None, level: int) -> str:
     """Names the styles that text of ``level`` in ``placeholder`` (None: a plain shape) has."""
     where = f"{placeholder.type}:{placeholder.idx}" if placeholder is not None else ""
     return f"{where}:{level}"
+
+
+def _opacity(value: Any) -> float:
+    try:
+        opacity = float(1.0 if value is None else value)
+    except (TypeError, ValueError):
+        return 1.0
+    return opacity if 0.0 <= opacity <= 1.0 else 1.0
 
 
 def _math_to_xml(item: Any) -> str:

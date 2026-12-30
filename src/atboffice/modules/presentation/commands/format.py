@@ -97,7 +97,7 @@ def _change_line(shape: Shape, params: FormatShapesParams) -> None:
     old = shape.line
     line = copy.deepcopy(old) if old.type != "none" else Line(color="#000000", width=1.0)
     if params.line_color is not None:
-        line.color = params.line_color
+        line.set_color(params.line_color)
     if params.line_width is not None:
         line.width = params.line_width
     if params.line_dash is not None:
@@ -178,7 +178,7 @@ def set_text_effects(session: DocumentSession, params: TextEffectsParams) -> dic
     with s.edit(kind="canvas"):
         for run in runs:
             if params.fill is not None:
-                run.color, run.grad = params.fill, None
+                run.color, run.grad, run.alpha = params.fill, None, 1.0
             if params.outline is not None:
                 run.outline = dict(params.outline) or None
             if params.shadow is not None:
@@ -209,7 +209,7 @@ def apply_quick_style(session: DocumentSession, params: QuickStyleParams) -> dic
             shape.effect_ref = shape.effect_ref or 2  # so Design > Effects reaches it
             for body in _bodies(shape):
                 for run in (r for p in body.paragraphs for r in p.runs):
-                    run.color, run.grad = params.text, None
+                    run.color, run.grad, run.alpha = params.text, None, 1.0
     return {"shapes": [sh.id for sh in shapes]}
 
 

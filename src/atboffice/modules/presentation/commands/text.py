@@ -166,7 +166,8 @@ def format_run(session: DocumentSession, params: FormatRunParams) -> dict[str, A
                 for key, value in params.format.items():
                     setattr(run, key, value)
                 if "color" in params.format:
-                    run.grad = None  # a plain colour replaces a gradient or picture fill
+                    # A plain, opaque colour replaces a gradient or picture fill.
+                    run.grad, run.alpha = None, 1.0
                 changed += 1
     if params.match and not changed:
         raise invalid(f"the shape's text does not contain {params.match!r}", match=params.match)

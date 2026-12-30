@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.drawing.effect_list import effects_from_dict
+from atboffice.drawing.gradient_markup import clean_gradient
 from atboffice.drawing.picture_effects import clean_effects, has_effects
 from atboffice.drawing.picture_tile import clean_tile
 from atboffice.modules.presentation.models.media_item import MediaItem
@@ -188,6 +189,22 @@ class Line:
     cmpd: str = "sng"  # "sng", "dbl", "thickThin", "thinThick", "tri"
     tail: dict[str, Any] | None = None
     head: dict[str, Any] | None = None
+    # a:ln a:gradFill (#1303), and its markup where that can be saved as it is. ``color`` then
+    # holds a middle stop for places that paint one colour; whatever gives the line another
+    # colour calls ``set_color``, which drops the gradient.
+    grad: Fill | None = None
+    grad_xml: str = field(default="", repr=False)
+
+    def set_color(self, color: str) -> None:
+        """Give the line one plain colour in place of the one or the gradient it has."""
+        self.color = color
+        self.grad, self.grad_xml = None, ""
+
+    def set_gradient(self, fill: Fill, xml: str = "") -> None:
+        """Paint the line with the gradient ``fill``, saved as ``xml`` where that is given."""
+        self.grad, self.grad_xml = fill, xml
+        self.color = str(fill.stops[len(fill.stops) // 2].get("c") or "tx1")
+        self.alpha = 1.0
 
     @classmethod
     def none(cls) -> Line:
@@ -211,14 +228,21 @@ class Line:
             d["tail"] = dict(self.tail)
         if self.head:
             d["head"] = dict(self.head)
+        if self.grad is not None:
+            d["grad"] = self.grad.to_dict()
+            if self.grad_xml:
+                d["grad_xml"] = self.grad_xml
         return d
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> Line:
         if not data or data.get("t") == "none":
             return cls.none()
+        grad = data.get("grad")
         return cls(
             type="solid",
+            grad=Fill.from_dict(grad) if isinstance(grad, dict) and grad.get("stops") else None,
+            grad_xml=clean_gradient(data.get("grad_xml")),
             color=data.get("c", "tx1"),
             alpha=float(data.get("a", 1.0)),
             width=float(data.get("w", 0.75)),

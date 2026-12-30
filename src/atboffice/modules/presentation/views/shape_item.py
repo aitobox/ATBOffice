@@ -649,7 +649,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             painter.restore()
             pic_line = self.model.line
             if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
-                painter.setPen(QPen(self._resolve_color(pic_line.color), pic_line.width))
+                painter.setPen(QPen(self._build_line_pen(pic_line, (w, h)).brush(), pic_line.width))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 if clip_path is not None and not clip_path.isEmpty():
                     painter.drawPath(clip_path)
@@ -788,7 +788,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                     if lit != face:
                         fill_obj = dataclasses.replace(fill_obj, color=lit.name())
             line_obj = getattr(self.model, "line", None)
-            line_pen = self._build_line_pen(line_obj)
+            line_pen = self._build_line_pen(line_obj, (w, h))
             self._paint_soft_body(painter, path, w, h, fill_obj, line_pen, self.model)
             if self.model.geom in ACTION_BUTTON_GEOMETRIES:
                 self._paint_action_button_icon(painter, w, h, geom_xf, fill_obj, line_pen)
@@ -902,8 +902,11 @@ class ShapeGraphicsItem(QGraphicsObject):
             return next(iter(pres.designs.values()), None)
         return None
 
-    def _build_line_pen(self, line_obj: Any) -> QPen:
-        """Build a QPen for a shape's Line style."""
+    def _build_line_pen(self, line_obj: Any, size: tuple[float, float] | None = None) -> QPen:
+        """Build a QPen for a shape's Line style.
+
+        ``size`` is that of the shape, which a gradient line is spread over.
+        """
         if line_obj is None or line_obj.type == "none":
             return QPen(Qt.PenStyle.NoPen)
         lc = self._resolve_color(line_obj.color)
@@ -916,7 +919,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             if isinstance(raw_lw, (int, float)) and math.isfinite(raw_lw)
             else 1.0
         )
-        return build_dml_pen(
+        pen = build_dml_pen(
             lc,
             line_w,
             dash=getattr(line_obj, "dash", "solid") or "solid",
@@ -924,6 +927,21 @@ class ShapeGraphicsItem(QGraphicsObject):
             cap=getattr(line_obj, "cap", "flat") or "flat",
             join=getattr(line_obj, "join", "miter") or "miter",
         )
+        grad = getattr(line_obj, "grad", None)
+        if grad is not None:
+            from atboffice.modules.presentation.views.background_renderer import fill_gradient
+
+            scene_slide = getattr(self.scene(), "slide", None)
+            box = QRectF(0.0, 0.0, *(size or (self.model.w, self.model.h)))
+            gradient = fill_gradient(
+                box, grad, self._current_design(), getattr(scene_slide, "clr_map_ovr", None)
+            )
+            brush = QBrush(gradient)
+            # Arrowheads and others that take one colour of the pen get that of a middle stop.
+            stops = gradient.stops()
+            brush.setColor(stops[len(stops) // 2][1])
+            pen.setBrush(brush)
+        return pen
 
     def _paint_3d_extrusion(
         self,
@@ -2077,7 +2095,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                         paint_picture(painter, pix, kid, kw, kh)
                 pic_line = getattr(kid, "line", None)
                 if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
-                    painter.setPen(QPen(self._resolve_color(pic_line.color), pic_line.width))
+                    pic_pen = self._build_line_pen(pic_line, (kw, kh))
+                    painter.setPen(QPen(pic_pen.brush(), pic_line.width))
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, kw - 2 * inset, kh - 2 * inset))
@@ -2121,7 +2140,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 if kid_s3d and not kid_open:
                     self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill)
                 line_obj = getattr(kid, "line", None)
-                line_pen = self._build_line_pen(line_obj)
+                line_pen = self._build_line_pen(line_obj, (kw, kh))
                 self._paint_soft_body(painter, path, kw, kh, kid_fill, line_pen, kid)
                 if (
                     line_obj is not None

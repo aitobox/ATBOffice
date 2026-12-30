@@ -1458,6 +1458,7 @@ class PptxTextParserMixin:
         font_ea: str | None = None
         size: float | None = None
         color: str | None = None
+        alpha = 1.0
         bold = bold_off = False
         italic = False
         underline = False
@@ -1524,6 +1525,8 @@ class PptxTextParserMixin:
             solid_fill = _get_child(r_pr, "solidFill")
             if solid_fill is not None:
                 color = self._extract_color(solid_fill)
+                if color:
+                    alpha = self._extract_color_detail(solid_fill)[1]  # type: ignore[attr-defined]
             else:
                 grad = self._run_gradient(_get_child(r_pr, "gradFill"))
                 if grad is None:
@@ -1550,7 +1553,7 @@ class PptxTextParserMixin:
                 elif not link:
                     link = _get_attr(hlink_elem, "action", "")
                 if link:
-                    color = "hlink"
+                    color, alpha = "hlink", 1.0
                     underline = True
 
         if color is None and default_color:
@@ -1566,6 +1569,7 @@ class PptxTextParserMixin:
             font_ea=font_ea,
             size=size,
             color=color,
+            alpha=alpha,
             bold=bold,
             bold_off=bold_off,
             italic=italic,

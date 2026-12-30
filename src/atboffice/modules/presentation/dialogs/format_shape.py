@@ -922,6 +922,7 @@ class FormatShapeDialog(QDialog):
             if line_weight <= 0.0 and not hairline:
                 s.line = Line.none()
             else:
+                old_line = s.line
                 s.line = Line(
                     color=line_color,
                     width=line_weight,
@@ -930,6 +931,8 @@ class FormatShapeDialog(QDialog):
                     head=dict(head_dict) if head_dict else None,
                     tail=dict(tail_dict) if tail_dict else None,
                 )
+                if old_line.grad is not None and line_color.upper() == old_line.color.upper():
+                    s.line.grad, s.line.grad_xml = old_line.grad, old_line.grad_xml
 
             # Position & Size
             if apply_pos:

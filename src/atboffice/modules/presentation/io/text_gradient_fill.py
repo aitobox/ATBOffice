@@ -15,6 +15,7 @@ import logging
 import math
 from typing import Any
 
+from atboffice.drawing.gradient_markup import clean_gradient
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -90,13 +91,9 @@ def details_from_dict(data: dict[str, Any], count: int) -> dict[str, Any]:
                 details.update(path=data["path"], **sides)
     except (TypeError, ValueError):
         logger.debug("Ignoring malformed text gradient details", exc_info=True)
-    xml = data.get("xml")
+    xml = clean_gradient(data.get("xml"))
     if xml:
-        try:
-            if ET.fromstring(str(xml)).tag == f"{{{NS_A}}}gradFill":
-                details["xml"] = str(xml)
-        except (ET.ParseError, ValueError):
-            logger.warning("The markup of a text gradient cannot be read and is left out")
+        details["xml"] = xml
     return details
 
 

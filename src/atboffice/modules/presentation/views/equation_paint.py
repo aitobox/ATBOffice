@@ -11,6 +11,7 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter
 
 from atboffice.modules.presentation.models.text import TextBody
+from atboffice.modules.presentation.views.text_picture_brush import run_color
 from atboffice.modules.writer.layout.math_layout import layout_math_item, paint_math
 
 # Formula sizes are points of a 96-dpi page; a slide's scene has one unit per point.
@@ -38,7 +39,7 @@ def paint_equations(painter: QPainter, body: TextBody, rect: QRectF, color_resol
         left = rect.x() + {"ctr": spare_w / 2.0, "r": spare_w}.get(algn, 0.0)
         baseline = top + max(box.baseline for _run, box in boxes)
         for run, box in boxes:
-            color = color_resolver(run.color)
+            color = run_color(run, color_resolver)
             paint_math(painter, run.math, left, baseline, font_dpi_scale=_POINTS, color=color)
             left += box.width
         top += height
