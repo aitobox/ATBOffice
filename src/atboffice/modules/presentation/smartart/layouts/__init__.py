@@ -54,6 +54,7 @@ from atboffice.modules.presentation.smartart.layouts.relationship_layouts import
     make_equation,
     make_funnel,
     make_linear_venn,
+    make_radial_venn,
     make_target,
     make_venn,
 )
@@ -318,6 +319,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "make": make_picture_captions,
     },
     {
+        "id": "radial3",
+        "name": "Radial Venn",
+        "cat": "relationship",
+        "desc": "A central idea with circles around it that overlap it.",
+        "make": make_radial_venn,
+    },
+    {
         "id": "equation1",
         "name": "Equation",
         "cat": "relationship",
@@ -379,6 +387,7 @@ __all__ = [
     "make_funnel",
     "make_equation",
     "make_diverging_radial",
+    "make_radial_venn",
     # Matrix (1)
     "make_cycle_matrix",
     "make_matrix",

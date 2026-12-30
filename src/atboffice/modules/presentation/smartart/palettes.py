@@ -321,9 +321,14 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
         }
 
     # Standard fill
+    edge_line: dict[str, Any] = {"t": "none"}
+    if s.get("edge"):  # a line in the colour of the paper, as Office gives its nodes
+        edge_line = {"c": (pal or {}).get("lt1", "#FFFFFF"), "w": s["edge"], "dash": "solid"}
+        if venn:
+            default_text = (pal or {}).get("dk1", default_text)
     return {
         "fill": {"t": "solid", "c": c, "a": alpha},
-        "line": {"t": "none"},
+        "line": edge_line,
         "shadow": shadow,
         "text": default_text,
     }
