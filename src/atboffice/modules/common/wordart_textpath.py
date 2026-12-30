@@ -215,6 +215,18 @@ def _warp(preset: str, adj: float | None) -> Warp | None:
             return inset + u * (1.0 - 2.0 * inset), v
 
         return fade
+    if preset == "textPlain":
+        # The guide is where the middle of the text would be if one end of each edge stayed.
+        a = max(0.3, min(0.7, amount(0.5)))
+        if abs(a - 0.5) < 1e-6:
+            return None
+        width, lean = 1.0 - abs(2.0 * a - 1.0), 2.0 * a - 1.0
+
+        def slant(u: float, v: float) -> tuple[float, float]:
+            # Above 0.5 the text leans like a backslash, below it like a slash (#1283).
+            return (lean * v if lean > 0.0 else -lean * (1.0 - v)) + u * width, v
+
+        return slant
     if preset not in _EDGES:
         return None
     default, top, bottom = _EDGES[preset]
