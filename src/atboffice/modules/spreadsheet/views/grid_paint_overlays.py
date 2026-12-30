@@ -32,7 +32,17 @@ from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
 from atboffice.modules.spreadsheet.models.filter_model import filtering_ranges
-from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size, pivot_indent_px
+from atboffice.modules.spreadsheet.models.pivot_view import (
+    OUTLINE_BUTTON_INSET,
+    FilterMark,
+    filter_button_size,
+    pivot_indent_px,
+)
+from atboffice.modules.spreadsheet.views.filter_glyphs import (
+    paint_filter_button,
+    paint_filter_funnel,
+    paint_sort_arrow,
+)
 from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER, current_theme_tokens
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
@@ -1249,6 +1259,11 @@ class GridOverlayPaintMixin:
                 if indent + 12 > col_w:
                     continue  # the item itself is out of view too
                 x = self.row_header_width + geo.col_pos(c) - psx + 3 + indent
+                text_w = self._right_aligned_text_width(r, c)
+                if text_w is not None:  # beside its item, unless that fills the cell (#1291)
+                    merge = self.model.get_merge_range(r, c)
+                    end = self.row_header_width + geo.col_end(merge[3] if merge else c) - psx
+                    x = max(x, end - 3 - indent - text_w - OUTLINE_BUTTON_INSET)
                 y = self.col_header_height + geo.row_pos(r) - psy + (row_h - 9) // 2
                 paint_outline_button(painter, x, y)
             for r, c in view.filter_cells:
@@ -1265,7 +1280,14 @@ class GridOverlayPaintMixin:
                     continue
                 bx = self.row_header_width + geo.col_end(c) - psx - btn - 1
                 by = self.col_header_height + geo.row_pos(r) - psy + row_h - btn - 1
-                paint_filter_button(painter, bx, by, btn)
+                mark = view.filter_marks.get((r, c)) or FilterMark()
+                if mark.filtered:
+                    paint_filter_funnel(painter, bx, by, btn, mark.descending)
+                elif mark.descending is not None:
+                    paint_filter_button(painter, bx, by, btn, arrow=False)
+                    paint_sort_arrow(painter, bx, by, btn, mark.descending)
+                else:
+                    paint_filter_button(painter, bx, by, btn)
         painter.restore()
 
 
@@ -1277,19 +1299,3 @@ def paint_outline_button(painter: QPainter, x: int, y: int) -> None:
     painter.drawRect(x, y, 8, 8)
     painter.setPen(QPen(QColor(0, 0, 0), 1))
     painter.drawLine(x + 2, y + 4, x + 6, y + 4)
-
-
-def paint_filter_button(painter: QPainter, bx: int, by: int, size: int) -> None:
-    """A field header's filter drop-down button (Office 2003 bevel, black arrow)."""
-    painter.fillRect(bx, by, size, size, QColor(236, 233, 216))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(128, 128, 128), 1))
-    painter.drawRect(bx, by, size - 1, size - 1)
-    painter.setPen(QPen(Qt.GlobalColor.white, 1))
-    painter.drawLine(bx + 1, by + 1, bx + size - 2, by + 1)
-    painter.drawLine(bx + 1, by + 1, bx + 1, by + size - 2)
-    painter.setBrush(QBrush(QColor(0, 0, 0)))
-    painter.setPen(QPen(QColor(0, 0, 0), 1))
-    cx, cy = bx + size // 2, by + size // 2
-    painter.drawPolygon([QPoint(cx - 3, cy - 1), QPoint(cx + 3, cy - 1), QPoint(cx, cy + 2)])
-    painter.setBrush(Qt.BrushStyle.NoBrush)

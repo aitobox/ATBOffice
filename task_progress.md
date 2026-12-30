@@ -10,7 +10,7 @@ specification. The workbooks the tests use are in `tests/docs/excel/craft`.
 | 1 | #1288 | underlines of text boxes and their colours | done |
 | 2 | #1289 | character spacing of text boxes | done |
 | 3 | #1290 | compact PivotTables in PivotStyleLight22 | done |
-| 4 | #1291 | filter icons and [-] buttons of PivotTables | open |
+| 4 | #1291 | filter icons and [-] buttons of PivotTables | done |
 | 5 | #1292 | manually placed chart labels | open |
 
 Notes:
@@ -22,3 +22,6 @@ Notes:
 - #1290: both samples have the same cell styles, so those are not the cause. The bold text and the
   grey grid are kept to Light 22 in compact form, which Excel's picture shows; the tests of #902
   hold tabular Light 22 to the look of Light 24, and no picture shows it otherwise.
+- #1291: the buttons are in `views/filter_glyphs.py`, for lists, tables and PivotTables alike. Row
+  fields that share a button in compact form show any filter among them and the order of the first.
+  A report filter counts as filtered when the file hides items, not when one item is picked.

@@ -176,6 +176,14 @@ def builtin_pivot_style(
     )
 
 
+@dataclass(frozen=True)
+class FilterMark:
+    """What the button of a field header says beside its arrow (#1291)."""
+
+    filtered: bool = False  # some items are hidden
+    descending: bool | None = None  # the order the items are sorted in; None: by hand
+
+
 @dataclass
 class PivotView:
     """The on-screen layout of one PivotTable read from the workbook."""
@@ -199,6 +207,8 @@ class PivotView:
     first_data_col: int | None = None  # the row fields have the columns before it
     buttons: list[tuple[int, int]] = field(default_factory=list)
     filter_cells: list[tuple[int, int]] = field(default_factory=list)
+    # the filter cells whose field is filtered or sorted
+    filter_marks: dict[tuple[int, int], FilterMark] = field(default_factory=dict)
     # value cells of the report filters above the table; each has its label on its left
     page_cells: list[tuple[int, int]] = field(default_factory=list)
 
@@ -217,6 +227,7 @@ class PivotView:
             first_data_col=None if self.first_data_col is None else self.first_data_col + dc,
             buttons=[(r + dr, c + dc) for r, c in self.buttons],
             filter_cells=[(r + dr, c + dc) for r, c in self.filter_cells],
+            filter_marks={(r + dr, c + dc): v for (r, c), v in self.filter_marks.items()},
             page_cells=[(r + dr, c + dc) for r, c in self.page_cells],
         )
 

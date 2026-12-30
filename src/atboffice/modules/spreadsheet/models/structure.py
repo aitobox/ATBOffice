@@ -571,7 +571,11 @@ def _shift_pivot_views(sheet: Any, op: _Op) -> None:
             old = {(r + dr, c + dc) for (r, c), _new in filters}
             pages = [new for _cell, new in filters if new is not None]
             others = [cell for cell in view.filter_cells if cell not in old]
-            view = replace(view, page_cells=pages, filter_cells=others + pages)
+            marks = {cell: mark for cell, mark in view.filter_marks.items() if cell not in old}
+            for (r, c), new in filters:
+                if new is not None and (r + dr, c + dc) in view.filter_marks:
+                    marks[new] = view.filter_marks[(r + dr, c + dc)]
+            view = replace(view, page_cells=pages, filter_cells=others + pages, filter_marks=marks)
         kept.append(view)
     if hasattr(sheet, "pivot_views"):
         sheet.pivot_views = kept

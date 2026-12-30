@@ -17,7 +17,11 @@ import zipfile
 from collections.abc import Sequence
 
 from atboffice.modules.spreadsheet.calc.references import parse_range
-from atboffice.modules.spreadsheet.models.pivot_view import PivotView, builtin_pivot_style
+from atboffice.modules.spreadsheet.models.pivot_view import (
+    FilterMark,
+    PivotView,
+    builtin_pivot_style,
+)
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -149,6 +153,7 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
     if any(ci.get("t") == "grand" for ci in col_items) and col_fields != [_DATA_FIELD]:
         view.grand_col = c2
 
+    filtered = {_int(f, "fld", -1) for f in _children(_child(root, "filters"), "filter")}
     if show_headers:
         label_row = first_data_row - 1
         if label_row >= r1:
@@ -158,13 +163,37 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
                 cell = (label_row, cols[level])
                 if cell not in view.filter_cells:
                     view.filter_cells.append(cell)
+                _mark_filter(view, cell, field_el(fidx), fidx in filtered)
         header_row = r1 + _int(loc, "firstHeaderRow") - 1
         if header_row >= r1:
+            shared = first_data_col  # compact fields share the button of the first one
             for j, fidx in enumerate(col_fields):
+                if j and not is_compact(col_fields[j - 1]):
+                    shared = first_data_col + j
                 if fidx != _DATA_FIELD:
                     view.filter_cells.append((header_row, first_data_col + j))
+                    _mark_filter(view, (header_row, shared), field_el(fidx), fidx in filtered)
     _place_page_fields(root, loc, view)
     return view
+
+
+def _mark_filter(
+    view: PivotView, cell: tuple[int, int], field_el: ET.Element | None, filtered: bool
+) -> None:
+    """Note at a header cell whether its field is filtered, and how it is sorted.
+
+    Of the fields that share a button any filter counts, and the order of the first.
+    """
+    hidden = any(_flag(item, "h", False) for item in _children(_child(field_el, "items"), "item"))
+    order = field_el.get("sortType") if field_el is not None else None
+    before = view.filter_marks.get(cell)
+    mark = FilterMark(
+        filtered=filtered or hidden or bool(before and before.filtered),
+        descending=before.descending
+        if before
+        else {"ascending": False, "descending": True}.get(order or ""),
+    )
+    view.filter_marks[cell] = mark
 
 
 def _place_page_fields(root: ET.Element, loc: ET.Element, view: PivotView) -> None:
@@ -173,7 +202,9 @@ def _place_page_fields(root: ET.Element, loc: ET.Element, view: PivotView) -> No
     They fill ``rowPageCount`` rows and ``colPageCount`` columns of pairs (a blank column
     between two pairs), downwards first unless ``pageOverThenDown`` is set.
     """
-    count = len(_children(_child(root, "pageFields"), "pageField"))
+    page_fields = _children(_child(root, "pageFields"), "pageField")
+    fields = _children(_child(root, "pivotFields"), "pivotField")
+    count = len(page_fields)
     if not count:
         return
     cols = max(1, _int(loc, "colPageCount", 1))
@@ -186,6 +217,10 @@ def _place_page_fields(root: ET.Element, loc: ET.Element, view: PivotView) -> No
         if top >= 0 and row < rows:
             view.page_cells.append(cell)
             view.filter_cells.append(cell)
+            index = _int(page_fields[i], "fld", -1)
+            items = _child(fields[index], "items") if 0 <= index < len(fields) else None
+            if any(_flag(item, "h", False) for item in _children(items, "item")):
+                view.filter_marks[cell] = FilterMark(filtered=True)
 
 
 def parse_pivot_views(
