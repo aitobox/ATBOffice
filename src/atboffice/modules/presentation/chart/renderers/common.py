@@ -133,7 +133,11 @@ def slice_color(chart: Any, ci: int, series: SeriesData | None = None) -> QColor
     if series is None and chart.series:
         series = chart.series[0]
     own = series.point_colors.get(ci) if series is not None else None
-    return resolve_color(own) if own else QColor(CH_PALETTE[ci % len(CH_PALETTE)])
+    if not own:
+        return QColor(CH_PALETTE[ci % len(CH_PALETTE)])
+    color = resolve_color(own)
+    color.setAlpha(255)  # slices are painted solid
+    return color
 
 
 def label_font(painter: QPainter, fmt: dict[str, Any]) -> QFont:

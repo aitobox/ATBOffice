@@ -15,7 +15,6 @@ from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
     border_pen,
     draw_label,
-    get_series_color,
     has_no_bar,
     label_text,
     point_color,
@@ -475,6 +474,6 @@ def draw_bars_perspective(
             lo = (x0, y0, z0)
             hi = (x1, y0 + bar_h, z0 + thick)
             centre = ((x0 + x1) / 2.0, y0 + bar_h / 2.0, z0 + thick / 2.0)
-            boxes.append((proj.depth_of(centre), lo, hi, get_series_color(s, si)))
+            boxes.append((proj.depth_of(centre), lo, hi, point_color(s, si, ci)))
     for _dist, lo, hi, col in sorted(boxes, key=lambda b: -b[0]):
         draw_box_3d(painter, proj, lo, hi, col)
