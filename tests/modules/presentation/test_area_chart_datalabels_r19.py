@@ -13,7 +13,7 @@ from PySide6.QtGui import QImage, QPainter
 
 from atboffice.modules.presentation.chart.io import chart_to_xml, parse_chart_xml
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
-from atboffice.modules.presentation.chart.renderers import line_area
+from atboffice.modules.presentation.chart.renderers import combo, line_area
 
 BLUE, ORANGE = [32.0, 11.0, 23.0, 44.0, 35.0], [56.0, 12.0, 11.0, 55.0, 12.0]
 PLOT = QRectF(50, 20, 400, 200)
@@ -102,3 +102,32 @@ def test_one_series_can_have_them_alone(labels_of: Any) -> None:
     chart.series[1].lbl = {"show": True, "kind": "value"}
     again = parse_chart_xml(chart_to_xml(chart))
     assert [text for text, _x, _y in labels_of(again)] == ["56", "12", "11", "55", "12"]
+
+
+def test_columns_do_not_cover_them_in_a_mixed_chart(
+    qapp: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    columns = combo.draw_columns
+
+    def draw_columns(*args: Any) -> None:
+        order.append("columns")
+        columns(*args)
+
+    monkeypatch.setattr(combo, "draw_columns", draw_columns)
+    monkeypatch.setattr(line_area, "draw_label", lambda *args: order.append(args[3]))
+    chart = ChartData(
+        kind="combo",
+        cats=["a", "b"],
+        series=[
+            SeriesData(
+                name="one", vals=[3.0, 4.0], plot="area", lbl={"show": True, "kind": "value"}
+            ),
+            SeriesData(name="two", vals=[5.0, 6.0], plot="col"),
+        ],
+    )
+    image = QImage(500, 260, QImage.Format.Format_RGB32)
+    painter = QPainter(image)
+    combo.draw_combo(painter, *combo.combo_axes(chart, 200.0), PLOT)
+    painter.end()
+    assert order == ["columns", "3", "4"]

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -261,12 +262,14 @@ def draw_areas(
     plot_rect: QRectF,
     *,
     inset: bool = False,
+    later: list[Callable[[], None]] | None = None,
 ) -> None:
     """Render Standard, Stacked, and 100% Stacked Area charts.
 
     Areas are solid unless the file gives their fill an alpha. In a combo chart they are
     ``inset`` where columns or lines have their points: in the middle of each category
-    instead of from edge to edge of the plot.
+    instead of from edge to edge of the plot. What draws the labels goes to ``later``, if
+    given: the columns and lines of a combo chart are painted over the areas.
     """
     cats = chart.cats or [""]
     series = chart.series or []
@@ -373,4 +376,7 @@ def draw_areas(
             label_places.append(pts)
 
     # Last, so that no area covers the labels of the one before it.
-    _draw_area_labels(painter, chart, plot_rect, label_places)
+    if later is None:
+        _draw_area_labels(painter, chart, plot_rect, label_places)
+    else:
+        later.append(lambda: _draw_area_labels(painter, chart, plot_rect, label_places))
