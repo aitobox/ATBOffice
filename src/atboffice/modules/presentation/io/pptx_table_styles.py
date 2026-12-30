@@ -438,7 +438,7 @@ def _remove_text_style(text_body: Any, tx: dict[str, Any]) -> None:
     for para in getattr(text_body, "paragraphs", None) or []:
         for run in para.runs:
             if tx.get("color") and run.color == tx["color"]:
-                run.color = None
+                run.color, run.alpha = None, 1.0
             if tx.get("b"):
                 run.bold = False
             if tx.get("i"):

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from atboffice.modules.presentation.models.shape import Line, Shape
+from atboffice.modules.presentation.models.shape import Fill, Line, Shape
 from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
 from tests.presentation.pptx_r9_helpers import load
 
@@ -33,7 +33,16 @@ def test_the_sides_are_forest_green_and_the_front_is_peach(qapp) -> None:
     assert _seen(pres, FRONT) == pytest.approx((247, 225, 211), abs=6)
 
 
-@pytest.mark.parametrize("line", [Line.none(), Line(color="#00B050", alpha=0.0)])
+def _hidden_gradient() -> Line:
+    line = Line()
+    stops = [{"p": p, "c": "#0000FF", "a": 0.0} for p in (0.0, 1.0)]
+    line.set_gradient(Fill.gradient(stops))
+    return line
+
+
+@pytest.mark.parametrize(
+    "line", [Line.none(), Line(color="#00B050", alpha=0.0), _hidden_gradient()]
+)
 def test_without_an_outline_to_see_the_sides_have_the_colour_of_the_fill(qapp, line) -> None:
     pres = load(DECK)
     _arrow(pres).line = line

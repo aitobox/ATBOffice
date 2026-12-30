@@ -974,7 +974,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         ext_clr = scene3d.get("extrusion_color")
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
-        elif line_obj is not None and line_obj.type != "none" and line_obj.alpha > 0.0:
+        elif line_obj is not None and line_obj.is_visible:
             base_col = self._resolve_color(line_obj.color)
         elif fill_obj is not None and getattr(fill_obj, "type", "none") == "solid":
             base_col = self._resolve_color(fill_obj.color)

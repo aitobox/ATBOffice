@@ -108,3 +108,23 @@ def test_the_gallery_and_the_basic_process_are_as_before() -> None:
     items = [{"text": "a"}, {"text": "b"}]
     shapes = SmartArtEngine().layout("process", items, BOX)["shapes"]
     assert [s["role"] for s in shapes] == ["node", "arrow", "node"]
+
+
+@pytest.mark.parametrize(
+    ("texts", "box"),
+    [
+        (["Responsibilities"] * 3, (600.0, 400.0)),
+        (["Internationalization strategy"] * 3, (600.0, 400.0)),
+        (["A rather long description of this step"] * 5, (600.0, 400.0)),
+        (["Plan"], (600.0, 200.0)),
+        (["Plan"], (480.0, 192.0)),
+    ],
+)
+def test_the_card_lies_on_its_step_whatever_the_text(texts, box) -> None:
+    items = [{"text": text, "kids": [{"text": "why"}]} for text in texts]
+    shapes = _shapes(items, {"x": 0.0, "y": 0.0, "w": box[0], "h": box[1]})
+    for step, card in zip(shapes, shapes[1:]):
+        if (step["role"], card["role"]) == ("node", "child"):
+            assert step["y"] + step["h"] >= card["y"] + 0.2 * step["h"]
+    if len(texts) == 1:
+        assert shapes[0]["fontSize"] >= 20

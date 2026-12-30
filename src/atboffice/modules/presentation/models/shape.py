@@ -206,6 +206,15 @@ class Line:
         self.color = str(fill.stops[len(fill.stops) // 2].get("c") or "tx1")
         self.alpha = 1.0
 
+    @property
+    def is_visible(self) -> bool:
+        """False without a line, and for one that is see-through all along."""
+        if self.type == "none":
+            return False
+        if self.grad is not None:
+            return any(float(stop.get("a", 1.0)) > 0.0 for stop in self.grad.stops)
+        return self.alpha > 0.0
+
     @classmethod
     def none(cls) -> Line:
         return cls(type="none", color="")

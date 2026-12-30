@@ -383,9 +383,9 @@ def has_oblique_light(scene3d: dict[str, Any] | None) -> bool:
     )
 
 
-# The same rig seen through an ``isometric...`` camera, fitted to the four faces in PowerPoint
-# 2010's picture of an extruded pentagon under ``isometricRightUp`` (#1305): what is left of a
-# colour without light, and what the way a face looks (right, down, away) adds.
+# The same rig seen through the ``isometricRightUp`` camera, fitted to the four faces in PowerPoint
+# 2010's picture of an extruded pentagon (#1305): what is left of a colour without light, and
+# what the way a face looks (right, down, away) adds. There is no such picture of the others.
 _ISOMETRIC_LIGHT = (0.396, 0.233, 0.188, -0.851)
 _ISOMETRIC_DARKEST = 0.15
 
@@ -393,10 +393,10 @@ _Vector = tuple[float, float, float]
 
 
 def has_isometric_light(scene3d: dict[str, Any] | None) -> bool:
-    """True for a solid under a ``threePt`` rig and an ``isometric...`` camera."""
+    """True for a solid under a ``threePt`` rig and the ``isometricRightUp`` camera."""
     return (
         bool(scene3d)
-        and str((scene3d or {}).get("camera", "") or "").startswith("isometric")
+        and (scene3d or {}).get("camera") == "isometricRightUp"
         and (scene3d or {}).get("rig") == "threePt"
     )
 

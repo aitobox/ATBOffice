@@ -167,7 +167,8 @@ class PptxThemeParserMixin:
             mval_str = _get_attr(m, "val")
             mval = safe_float(mval_str, 0.0) if mval_str else 0.0
             if mtag == "alpha":
-                alpha = mval / 100000.0
+                # One that is no number must not hide what it colours.
+                alpha = safe_float(mval_str, 100000.0) / 100000.0 if mval_str else 0.0
             elif mtag == "alphaMod":
                 alpha *= mval / 100000.0
             elif mtag == "alphaOff":

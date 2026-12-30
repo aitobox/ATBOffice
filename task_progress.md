@@ -20,8 +20,8 @@ Notes:
   a theme (`phClr`). Another colour drops the gradient, and makes see-through text opaque.
 - #1304: where a shape lies more on its side than level, the text box swaps its sides, as in the
   picture. The arrow callouts had no text rectangle of their own, so their text ran over the arrow.
-- #1305: the light is fitted to the four faces in the picture of `isometricRightUp`; how it falls on
-  the other three presets follows from that and is not measured.
+- #1305: the light is fitted to the four faces in the picture of `isometricRightUp` and used for that
+  camera only; the other three presets are tilted and keep the shades they had.
 - #1306: `lon` is 300 degrees, not 180. PowerPoint shows two greens for walls that look the same way;
   one green between them is used, the one the issue names.
 - #1307: "c c" was one word in two runs, joined with a space when a diagram was read.

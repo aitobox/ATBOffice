@@ -76,12 +76,14 @@ def test_other_cameras_are_not_slanted() -> None:
         assert xf.m12() == xf.m21() == 0.0
 
 
-def test_the_light_is_for_a_three_point_rig_only() -> None:
+def test_the_light_is_for_the_measured_camera_and_rig_only() -> None:
     from PySide6.QtGui import QColor
 
     scene = {"camera": "isometricRightUp", "rig": "threePt", "extrusion_h": 36.0}
     assert has_isometric_light(scene) and not has_isometric_light({**scene, "rig": "flat"})
     assert not has_isometric_light(None)
+    for camera in ("isometricTopUp", "isometricLeftDown", "isometricOffAxis1Right"):
+        assert not has_isometric_light({**scene, "camera": camera})
     base = QColor(169, 209, 142)
     assert lit_front_color(base, scene).getRgb()[:3] == pytest.approx((191, 233, 163), abs=3)
     assert lit_front_color(base, {**scene, "extrusion_h": 0.0}) == base

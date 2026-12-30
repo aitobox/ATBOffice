@@ -10,15 +10,19 @@ import copy
 import pytest
 from PySide6.QtCore import Qt
 
+from atboffice.modules.presentation.commands.tables import set_cell_text
 from atboffice.modules.presentation.dialogs.format_shape import FormatShapeDialog
 from atboffice.modules.presentation.io.pptx_reader import read_pptx
+from atboffice.modules.presentation.io.pptx_table_styles import _remove_text_style
 from atboffice.modules.presentation.io.xml_utils import line_to_xml
 from atboffice.modules.presentation.models.presentation import Presentation
 from atboffice.modules.presentation.models.shape import Fill, Line, Shape
-from atboffice.modules.presentation.models.text import TextRun
+from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
 from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
-from tests.presentation.pptx_r9_helpers import NS, fixture, load, names, part, save
+from atboffice.ui.shell import lectern_font_tools
+from atboffice.ui.shell.lectern_commands import LecternCommands
+from tests.presentation.pptx_r9_helpers import NS, fixture, load, names, part, save, with_parts
 
 DECK = "tdf149588_transparentSolidFill"
 STOPS = [{"p": 0.0, "c": "#FF0000", "a": 1.0}, {"p": 1.0, "c": "#0000FF", "a": 0.0}]
@@ -151,3 +155,39 @@ def test_the_saved_deck_reads_the_same() -> None:
     assert {n: r.alpha for n, r in _runs(again).items()} == {
         n: r.alpha for n, r in _runs(load(DECK)).items()
     }
+
+
+def _faint() -> TextBody:
+    return TextBody(paragraphs=[Paragraph(runs=[TextRun(text="x", color="#FF0000", alpha=0.2)])])
+
+
+def test_the_font_dialog_gives_an_opaque_colour() -> None:
+    new = lectern_font_tools.props_of(TextRun(text="x", color="#0000FF"))
+    values = lectern_font_tools.run_values(["color"], new)
+    assert (values["color"], values["alpha"]) == ("#0000FF", 1.0)
+    assert "alpha" not in lectern_font_tools.run_values(["b"], new)
+
+
+def test_the_format_painter_and_new_cell_text_take_the_opacity_along() -> None:
+    shape = Shape(id="s", text=_faint())
+    assert LecternCommands._first_run_format(shape)["alpha"] == 0.2
+    table = {"cols": [100.0], "rows": [{"h": 30.0, "cells": [{"tx": _faint()}]}]}
+    set_cell_text(table, 0, 0, "new")
+    (run,) = table["rows"][0]["cells"][0]["tx"].paragraphs[0].runs
+    assert (run.text, run.color, run.alpha) == ("new", "#FF0000", 0.2)
+
+
+def test_text_that_loses_the_colour_of_a_table_style_is_opaque() -> None:
+    body = _faint()
+    _remove_text_style(body, {"color": "#FF0000"})
+    run = body.paragraphs[0].runs[0]
+    assert (run.color, run.alpha) == (None, 1.0)
+
+
+def test_an_opacity_that_is_no_number_does_not_hide_the_text() -> None:
+    slide = "ppt/slides/slide1.xml"
+    data = with_parts(
+        fixture(DECK),
+        {slide: lambda xml: xml.replace(b'<a:alpha val="20000"/>', b'<a:alpha val="?"/>')},
+    )
+    assert _runs(read_pptx(data))["TextBox 40"].alpha == 1.0

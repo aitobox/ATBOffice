@@ -29,11 +29,11 @@ _STEP_SPACE = 0.3333
 _BOX = 0.83
 _ARROW_BEFORE, _ARROW_AFTER = 0.25, 0.22
 _ARROW_HEIGHT = 0.62
-#: The room for the text of a step: at most this share of its width high.
+#: The room for the text of a step, above its card: at most this share of its width high.
 _HEADING = 0.4
 #: The heights the definition gives in millimetres for a point of text, in points.
 _MM = 72.0 / 25.4
-_BOX_HEIGHT, _CARD_HEIGHT = 1.2 * _MM, 1.6 * _MM
+_HEADING_HEIGHT, _BOX_HEIGHT, _CARD_HEIGHT = 0.8 * _MM, 1.2 * _MM, 1.6 * _MM
 #: Space round the text and below that of a step, in font sizes.
 _MARGIN, _BELOW_HEADING = 0.56, 0.3
 #: Round corners, as a share of the shorter side, and how far they push the text in.
@@ -68,6 +68,7 @@ def _accent_heights(
         heading = max(heading, (len(lines) * _LINE + _MARGIN + _BELOW_HEADING) * size)
     if heading > _HEADING * width:
         return None
+    heading = max(heading, min(_HEADING_HEIGHT * size, _HEADING * width))
     card = _CARD_HEIGHT * size
     inside = room - 2.0 * _CORNER_INSET * width
     for lines_below in bullets:
@@ -76,7 +77,7 @@ def _accent_heights(
             return None
         text = (len(lines) * _CARD_LINE + 2.0 * _MARGIN) * size
         card = max(card, text / (1.0 - 2.0 * _CORNER_INSET))
-    return _HEADING * width, card
+    return heading, card
 
 
 def make_accent_process(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
@@ -99,7 +100,8 @@ def make_accent_process(items: list[SmartArtItem], box: dict[str, float]) -> lis
         heights = heading, min(heights[1], box["h"] - heading) if heights else box["h"] - heading
     assert heights is not None
     heading, card = heights
-    step = min(_BOX_HEIGHT * size, heading + card)
+    # Half as high again as its heading at least, so that the card always lies on the step.
+    step = min(max(_BOX_HEIGHT * size, 1.5 * heading), heading + card)
     top = box["y"] + (box["h"] - heading - card) / 2.0
     corner = _CORNER_INSET * min(width, card)
 

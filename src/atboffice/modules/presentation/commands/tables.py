@@ -62,7 +62,7 @@ def set_cell_text(tbl: dict[str, Any], row: int, col: int, text: str) -> None:
     if first is not None:
         for para in new.paragraphs:
             for run in para.runs:
-                for key in ("font", "size", "color", "bold", "italic", "underline"):
+                for key in ("font", "size", "color", "alpha", "bold", "italic", "underline"):
                     setattr(run, key, getattr(first, key))
     cell["tx"] = new
     cell["text"] = new.plain_text
