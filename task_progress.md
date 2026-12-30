@@ -11,7 +11,7 @@ specification. The workbooks the tests use are in `tests/docs/excel/craft`.
 | 2 | #1289 | character spacing of text boxes | done |
 | 3 | #1290 | compact PivotTables in PivotStyleLight22 | done |
 | 4 | #1291 | filter icons and [-] buttons of PivotTables | done |
-| 5 | #1292 | manually placed chart labels | open |
+| 5 | #1292 | manually placed chart labels | done |
 
 Notes:
 - #1288: Lectern and Ledger share the strokes (`drawing/text_underline.py`); Lectern's look is
@@ -25,3 +25,6 @@ Notes:
 - #1291: the buttons are in `views/filter_glyphs.py`, for lists, tables and PivotTables alike. Row
   fields that share a button in compact form show any filter among them and the order of the first.
   A report filter counts as filtered when the file hides items, not when one item is picked.
+- #1292: Excel breaks a moved label at a fifth of the chart's width, less its margins. The sample is
+  512 pixels wide in Excel's picture; where columns are narrower its third label is broken as well.
+  Labels no one moved, and labels with `wrap="none"`, stay on one line.

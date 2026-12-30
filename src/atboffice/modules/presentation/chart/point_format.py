@@ -11,7 +11,8 @@ as an axis has them.
 may hold ``pts``: the formats of single points, keyed by the point index as text. Those
 may also hold ``text``, written in place of the values, and ``dx`` and ``dy``: how far the
 label was moved, as a share of the chart's size, or
-with ``edge`` (bool) how far its corner is from the chart's.
+with ``edge`` (bool) how far its corner is from the chart's. ``nowrap`` (bool) keeps a
+moved label on one line however wide it is.
 """
 
 from __future__ import annotations
@@ -102,6 +103,10 @@ def _label_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, A
     pos = el.find("c:dLblPos", ns)
     if pos is not None and pos.get("val"):
         out["pos"] = pos.get("val")
+    for path in ("c:txPr/a:bodyPr", "c:tx/c:rich/a:bodyPr"):
+        body = el.find(path, ns)
+        if body is not None and body.get("wrap") == "none":
+            out["nowrap"] = True
     return out
 
 
@@ -236,6 +241,7 @@ def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
     body = _color_xml(fmt.get("color"))
     if fmt.get("face"):
         body += f'<a:latin typeface="{html.escape(str(fmt["face"]))}"/>'
+    body_pr = '<a:bodyPr wrap="none"/>' if fmt.get("nowrap") else "<a:bodyPr/>"
     text = ""
     if fmt.get("dx") or fmt.get("dy") or fmt.get("edge"):
         modes = '<c:xMode val="edge"/><c:yMode val="edge"/>' if fmt.get("edge") else ""
@@ -250,13 +256,13 @@ def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
             f"<a:t>{html.escape(line)}</a:t></a:r></a:p>"
             for line in str(fmt["text"]).split("\n")
         )
-        text += f"<c:tx><c:rich><a:bodyPr/><a:lstStyle/>{paragraphs}</c:rich></c:tx>"
+        text += f"<c:tx><c:rich>{body_pr}<a:lstStyle/>{paragraphs}</c:rich></c:tx>"
     if fmt.get("fmt"):
         text += value_format_xml(fmt)
     text += label_box_xml(fmt.get("box"))
-    if not fmt.get("text") and (attrs or body):
+    if not fmt.get("text") and (attrs or body or fmt.get("nowrap")):
         text += (
-            f"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}>{body}</a:defRPr>"
+            f"<c:txPr>{body_pr}<a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}>{body}</a:defRPr>"
             '</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
         )
     pos = f'<c:dLblPos val="{html.escape(str(fmt["pos"]))}"/>' if fmt.get("pos") else ""

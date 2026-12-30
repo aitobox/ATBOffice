@@ -84,6 +84,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Letters of text boxes and shapes stand closer together or further apart where the file says so (#1289).
 - **Ledger (spreadsheets)**: A PivotTable in compact form with the style Light 22 has bold headers and row labels in a grey grid, as in Excel (#1290).
 - **Ledger (spreadsheets)**: PivotTable headers show a funnel when their field is filtered and an arrow when it is sorted. The [-] button of a number or date stands beside it, and such an item is at the right edge of its cell (#1291).
+- **Charts (all editors)**: Data labels of line charts that were moved by hand keep off the frame of the chart, and wide ones are broken into lines, as in Excel (#1292).
 
 ## [1.7.0] - 2026-12-27
 
