@@ -23,6 +23,7 @@ from atboffice.modules.presentation.io.layout_parts import (
     footer_kinds,
     sync_master_footers,
 )
+from atboffice.modules.presentation.io.pptx_common import COMMENT_UNITS_PER_PT
 from atboffice.modules.presentation.io.source_controls import ControlWriter
 from atboffice.modules.presentation.io.source_frames import SourceFrameWriter
 from atboffice.modules.presentation.io.source_objects import ObjectFrameWriter
@@ -353,8 +354,8 @@ class PptxWriter:
                     cm_elem.attrib["idx"] = str(cm.idx)
 
                     pos_elem = ET.SubElement(cm_elem, f"{{{NS_P}}}pos")
-                    pos_elem.attrib["x"] = str(int(round(cm.x * 12700.0)))
-                    pos_elem.attrib["y"] = str(int(round(cm.y * 12700.0)))
+                    pos_elem.attrib["x"] = str(round(cm.x * COMMENT_UNITS_PER_PT))
+                    pos_elem.attrib["y"] = str(round(cm.y * COMMENT_UNITS_PER_PT))
 
                     text_elem = ET.SubElement(cm_elem, f"{{{NS_P}}}text")
                     text_elem.text = cm.text
@@ -1127,8 +1128,8 @@ class PptxWriter:
                     cm_elem.attrib["idx"] = str(cm.idx)
 
                     pos_elem = ET.SubElement(cm_elem, f"{{{NS_P}}}pos")
-                    pos_elem.attrib["x"] = str(int(round(cm.x * 12700.0)))
-                    pos_elem.attrib["y"] = str(int(round(cm.y * 12700.0)))
+                    pos_elem.attrib["x"] = str(round(cm.x * COMMENT_UNITS_PER_PT))
+                    pos_elem.attrib["y"] = str(round(cm.y * COMMENT_UNITS_PER_PT))
 
                     text_elem = ET.SubElement(cm_elem, f"{{{NS_P}}}text")
                     text_elem.text = cm.text

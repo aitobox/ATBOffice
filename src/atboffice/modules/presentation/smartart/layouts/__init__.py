@@ -33,6 +33,7 @@ from atboffice.modules.presentation.smartart.layouts.matrix_layouts import (
 )
 from atboffice.modules.presentation.smartart.layouts.office_lists import (
     make_bullet_blocks,
+    make_picture_captions,
     make_rule_list,
 )
 from atboffice.modules.presentation.smartart.layouts.process_layouts import (
@@ -53,6 +54,7 @@ from atboffice.modules.presentation.smartart.layouts.relationship_layouts import
     make_equation,
     make_funnel,
     make_linear_venn,
+    make_radial_venn,
     make_target,
     make_venn,
 )
@@ -310,6 +312,20 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "make": make_cycle_matrix,
     },
     {
+        "id": "pList2",
+        "name": "Picture Caption List",
+        "cat": "list",
+        "desc": "Cards with their sub-items as bullets, each below a place for a picture.",
+        "make": make_picture_captions,
+    },
+    {
+        "id": "radial3",
+        "name": "Radial Venn",
+        "cat": "relationship",
+        "desc": "A central idea with circles around it that overlap it.",
+        "make": make_radial_venn,
+    },
+    {
         "id": "equation1",
         "name": "Equation",
         "cat": "relationship",
@@ -371,6 +387,7 @@ __all__ = [
     "make_funnel",
     "make_equation",
     "make_diverging_radial",
+    "make_radial_venn",
     # Matrix (1)
     "make_cycle_matrix",
     "make_matrix",

@@ -3,8 +3,8 @@
 
 """Relationship category layouts for SmartArt (venn, target, linearVenn, funnel).
 
-``equation1`` and ``radial5`` are Office's Equation and Diverging Radial (#1273), whose measures
-all editors share (:mod:`atboffice.drawing.diagram_layouts`).
+``equation1``, ``radial5`` and ``radial3`` are Office's Equation, Diverging Radial (#1273) and
+Radial Venn (#1281), whose measures all editors share (:mod:`atboffice.drawing.diagram_layouts`).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import Any
 from atboffice.drawing.diagram_layouts import (
     DiagramPart,
     equation_parts,
+    overlapping_radial_parts,
     radial_parts,
     text_room,
 )
@@ -282,3 +283,17 @@ def make_diverging_radial(items: list[SmartArtItem], box: dict[str, float]) -> l
     # The items around the middle are no bullets in it.
     centre = SmartArtItem(id=items[0].id, text=items[0].text)
     return _placed(radial_parts(len(around), box["w"], box["h"]), [centre, *around], box)
+
+
+def make_radial_venn(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Radial Venn: see-through circles that overlap the one of the first item (#1281)."""
+    if not items:
+        return []
+    around = items[0].kids or items[1:]
+    centre = SmartArtItem(id=items[0].id, text=items[0].text)
+    parts = overlapping_radial_parts(len(around), box["w"], box["h"])
+    shapes = _placed(parts, [centre, *around], box)
+    for shape in shapes:
+        shape.update(alpha=0.5, edge=2.0)
+        shape["text"]["margins"] = (0.1, 0.1)
+    return shapes

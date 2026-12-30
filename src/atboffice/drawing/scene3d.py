@@ -351,6 +351,42 @@ def _has_three_pt_oblique_light(scene3d: dict[str, Any]) -> bool:
     )
 
 
+# The same light seen through an ``oblique...`` camera, measured on PowerPoint 2010's picture of
+# an extruded snipped rectangle (#1284). Here the walls turned to the rig are the lit ones, and
+# the shares are those of the fill itself.
+_OBLIQUE_SHADES: tuple[tuple[float, float], ...] = (
+    (-1.0, 0.15),
+    (-0.25, 0.15),
+    (0.38, 0.30),
+    (0.75, 0.74),
+    (1.0, 1.0),
+)
+_OBLIQUE_FRONT = 1.065
+
+
+def has_oblique_light(scene3d: dict[str, Any] | None) -> bool:
+    """True for a solid under a ``threePt`` rig and an ``oblique...`` (not a legacy) camera."""
+    return (
+        bool(scene3d)
+        and str((scene3d or {}).get("camera", "") or "").startswith("oblique")
+        and (scene3d or {}).get("rig") == "threePt"
+    )
+
+
+def _oblique_wall_color(base: QColor, ndotl: float) -> QColor:
+    """Shade a side wall under :func:`has_oblique_light`."""
+    return _with_highlight(base, _share(_OBLIQUE_SHADES, ndotl), 0.0)
+
+
+def _share(shades: tuple[tuple[float, float], ...], ndotl: float) -> float:
+    """What the measured ``shades`` leave of a colour at ``ndotl``."""
+    ndotl = max(shades[0][0], min(shades[-1][0], ndotl))
+    for (x0, share0), (x1, share1) in zip(shades, shades[1:]):
+        if ndotl <= x1:
+            return share0 + (share1 - share0) * (ndotl - x0) / (x1 - x0)
+    return shades[-1][1]
+
+
 def _with_highlight(color: QColor, share: float, highlight: float) -> QColor:
     channels = (color.red(), color.green(), color.blue())
     r, g, b = (max(0, min(255, round(c * share + highlight))) for c in channels)
@@ -359,11 +395,11 @@ def _with_highlight(color: QColor, share: float, highlight: float) -> QColor:
 
 def lit_front_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
     """The colour of an extruded shape's front face under its light rig."""
-    if (
-        not scene3d
-        or not _has_three_pt_oblique_light(scene3d)
-        or float(scene3d.get("extrusion_h", 0.0) or 0.0) <= 0.1
-    ):
+    if not scene3d or float(scene3d.get("extrusion_h", 0.0) or 0.0) <= 0.1:
+        return color
+    if has_oblique_light(scene3d):
+        return _with_highlight(color, _OBLIQUE_FRONT, 0.0)
+    if not _has_three_pt_oblique_light(scene3d):
         return color
     return _with_highlight(color, 1.0, _FRONT_HIGHLIGHT)
 
@@ -409,12 +445,7 @@ _TEXT_SHADES: tuple[tuple[float, float], ...] = (
 
 def text_wall_color(base: QColor, ndotl: float) -> QColor:
     """Shade a side wall of extruded text."""
-    ndotl = max(-1.0, min(1.0, ndotl))
-    for (x0, share0), (x1, share1) in zip(_TEXT_SHADES, _TEXT_SHADES[1:]):
-        if ndotl <= x1:
-            share = share0 + (share1 - share0) * (ndotl - x0) / (x1 - x0)
-            return _with_highlight(base, share, 0.0)
-    return base
+    return _with_highlight(base, _share(_TEXT_SHADES, ndotl), 0.0)
 
 
 def _is_hole(index: int, polygons: list[QPolygonF]) -> bool:
@@ -469,11 +500,14 @@ def paint_extrusion_walls(
     shade: Callable[[QColor, float], QColor] | None = None,
     with_holes: bool = False,
     vector: tuple[float, float] | None = None,
+    rotation: float = 0.0,
 ) -> bool:
     """Paint shaded 3D extruded side walls behind ``front_path``.
 
     ``shade`` replaces the shading of the light rig; ``with_holes`` lights the walls inside
     letters from their own side; ``vector`` is where the back lies, if the caller knows better.
+    ``rotation`` is how far the painter is turned, in degrees clockwise; an ``oblique...`` camera
+    has its light in place on the slide.
     Returns ``True`` if extrusion walls were painted.
     """
     ex, ey = extrusion_vector(scene3d) if vector is None else vector
@@ -483,17 +517,26 @@ def paint_extrusion_walls(
     light_dir = str(scene3d.get("light_dir", "t") or "t")
     lx, ly = _LIGHT_DIRS.get(light_dir, (-0.25, -0.97))
 
+    back = -0.85
     if shade is not None:
         pass
+    elif has_oblique_light(scene3d):
+        turn = math.radians(-rotation)
+        lx, ly = (
+            lx * math.cos(turn) - ly * math.sin(turn),
+            lx * math.sin(turn) + ly * math.cos(turn),
+        )
+        shade = _oblique_wall_color
     elif not _has_three_pt_oblique_light(scene3d):
         shade = _shade_wall_color
     else:
         # There the walls turned away from the rig's direction are the lit ones.
         lx, ly = -lx, -ly
         shade = _three_pt_wall_color
+        back = -0.33
 
     # Paint the back face first in a dark extrusion tone so no gaps appear.
-    dark_back = shade(base_color, -0.33 if shade is _three_pt_wall_color else -0.85)
+    dark_back = shade(base_color, back)
     painter.save()
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(dark_back))

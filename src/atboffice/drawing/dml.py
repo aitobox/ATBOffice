@@ -194,7 +194,7 @@ class DmlFill:
     stops: list[tuple[float, str, float]] = field(default_factory=list)  # (pos 0..1, color, alpha)
     angle: float = 90.0  # gradient direction in degrees, clockwise from +x (y down)
     grad_type: str = "lin"  # "lin", "circle", "rect", "shape"
-    fill_to_rect: tuple[float, float, float, float] | None = None  # (l, t, r, b) in 0..1
+    fill_to_rect: tuple[float, float, float, float] | None = None  # (l, t, r, b), 0..1 is inside
     pattern: str = ""
     bg_color: str = "#FFFFFF"
     bg_alpha: float = 1.0
@@ -265,6 +265,13 @@ def _parse_rect_box(el: ET.Element | None) -> tuple[float, float, float, float] 
         max(0.0, min(1.0, _pct(el, "r", 0.0))),
         max(0.0, min(1.0, _pct(el, "b", 0.0))),
     )
+
+
+def _parse_focus_rect(el: ET.Element | None) -> tuple[float, float, float, float] | None:
+    """An ``a:fillToRect``, whose sides may lie outside the shape (#1277)."""
+    if el is None:
+        return None
+    return _pct(el, "l", 0.0), _pct(el, "t", 0.0), _pct(el, "r", 0.0), _pct(el, "b", 0.0)
 
 
 def resolve_color(
@@ -395,7 +402,7 @@ def parse_fill_element(
         path_el = child(el, "path")
         if path_el is not None:
             grad_type = path_el.get("path", "circle") or "circle"
-            fill_to_rect = _parse_rect_box(child(path_el, "fillToRect"))
+            fill_to_rect = _parse_focus_rect(child(path_el, "fillToRect"))
             angle = 90.0
         lin = child(el, "lin")
         if lin is not None:

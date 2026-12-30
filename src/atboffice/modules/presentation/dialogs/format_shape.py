@@ -180,6 +180,8 @@ class ColorsLinesTab(QWidget):
         self.line_weight_spin.setDecimals(2)
         init_w = 0.0 if self.shape.line.type == "none" else getattr(self.shape.line, "width", 0.75)
         self.line_weight_spin.setValue(init_w)
+        self.weight_dirty = False
+        self.line_weight_spin.valueChanged.connect(self._on_weight_changed)
         self.line_weight_spin.setSuffix(" pt")
 
         self.line_color_label = QLabel(safe_tr("Color:"))
@@ -255,6 +257,10 @@ class ColorsLinesTab(QWidget):
 
         layout.addWidget(self.arrows_group)
         layout.addStretch()
+
+    def _on_weight_changed(self) -> None:
+        """A weight of 0 now means no line, not the hairline there was (#1278)."""
+        self.weight_dirty = True
 
     @staticmethod
     def _load_arrow_combo(
@@ -908,7 +914,12 @@ class FormatShapeDialog(QDialog):
                 s.fill = Fill.solid(color=fill_color, alpha=alpha)
 
             # Line
-            if line_weight <= 0.0:
+            hairline = (
+                s.line.type != "none"
+                and s.line.width == 0.0
+                and not self.color_lines_tab.weight_dirty
+            )
+            if line_weight <= 0.0 and not hairline:
                 s.line = Line.none()
             else:
                 s.line = Line(

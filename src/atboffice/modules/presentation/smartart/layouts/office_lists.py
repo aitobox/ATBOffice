@@ -1,18 +1,22 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""The two Office lists that show every level of their outline (#1143).
+"""The Office lists that show every level of their outline (#1143).
 
 ``bulletList`` is Office's Basic Block List (``default``) with sub-items: each block holds
 its item and, below it, the bullets. ``ruleList`` is the Vertical Box List (``list1``): bars
 one below the other, each on the upper edge of a frame for its sub-items. The proportions
 are those of the layout definitions and of PowerPoint 2010's pictures of them.
+
+``pList2`` is Picture Caption List (#1280): each item and its bullets on a card, below a band
+with a place for a picture (:func:`~atboffice.drawing.diagram_layouts.picture_caption_parts`).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from atboffice.drawing.diagram_layouts import picture_caption_parts
 from atboffice.modules.presentation.smartart.item import SmartArtItem
 from atboffice.modules.presentation.smartart.layouts.base import node_shape, tb
 from atboffice.modules.presentation.smartart.layouts.list_layouts import make_block_list
@@ -25,6 +29,8 @@ _BULLET = 0.52
 _LINE_SPACING = {"pct": 90.0}
 _AFTER_ITEM = {"pct": 35.0}
 _AFTER_CHILD = {"pct": 15.0}
+#: Room round the text of a card, in font sizes, as in a drawing PowerPoint saved.
+_CARD_MARGIN = 0.56
 
 # Shares of a bar's height: how much of it lies on its frame, and how far a frame without
 # text reaches down. A line of text in the frame adds _FRAME_LINE.
@@ -53,22 +59,48 @@ def bullet_lines(item: SmartArtItem, level: int = 1) -> list[dict[str, Any]]:
     return out
 
 
+def _card_text(item: SmartArtItem) -> dict[str, Any]:
+    """The lines of a block or card: its item and, smaller and below it, the bullets."""
+    if not item.kids:
+        return {"lines": text_lines(item, 0)}
+    head = text_lines(item, 0)
+    for line in head:
+        line["pp"] = {"lnSpc": _LINE_SPACING, "spcAft": _AFTER_ITEM}
+    below = bullet_lines(item)
+    for line in below:
+        line["scale"] = _CHILD_SCALE
+    return {"lines": head + below, "anchor": "t", "align": "l"}
+
+
 def make_bullet_blocks(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
     """Basic Block List whose blocks show their sub-items as bullets."""
     shapes = make_block_list(items, box)
     for item, shape in zip(items, shapes):
         shape["text"]["margins"] = (0.3, 0.3)
-        if not item.kids:
-            shape["text"]["lines"] = text_lines(item, 0)
-            continue
-        head = text_lines(item, 0)
-        for line in head:
-            line["pp"] = {"lnSpc": _LINE_SPACING, "spcAft": _AFTER_ITEM}
-        below = bullet_lines(item)
-        for line in below:
-            line["scale"] = _CHILD_SCALE
-        shape["text"].update(lines=head + below, anchor="t", align="l")
+        shape["text"].update(_card_text(item))
     return shapes
+
+
+def make_picture_captions(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Picture Caption List: cards that hang from a band of places for pictures."""
+    out: list[dict[str, Any]] = []
+    for part in picture_caption_parts(len(items), box["w"], box["h"]):
+        item = items[part.item]
+        x, y = box["x"] + part.x, box["y"] + part.y
+        look = {"styleLbl": part.style, "colorIdx": part.index, "colorCnt": part.count, "edge": 1.0}
+        if part.kind == "node":
+            # The definition turns the card half round; its lower corners are the round ones.
+            text = {"box": tb(x, y, part.w, part.h), "anchor": "t", "align": "ctr"}
+            text |= {"margins": (_CARD_MARGIN, _CARD_MARGIN), **_card_text(item)}
+            extra = {**look, "adj": [0, 10500], "lookId": item.id, "text": text}
+            place = (x, y, part.w, part.h)
+            out.append(node_shape(item, part.index, part.count, part.geometry, *place, extra))
+            continue
+        shape = {"role": part.kind, "geom": part.geometry, "adj": [10000], "itemId": item.id}
+        shape |= {"x": x, "y": y, "w": part.w, "h": part.h, "rot": 0.0, "level": 0, **look}
+        shape["lookId"] = "band" if part.kind == "band" else f"picture:{item.id}"
+        out.append(shape)
+    return out
 
 
 def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
@@ -126,4 +158,10 @@ def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dic
     return out
 
 
-__all__ = ["bullet_lines", "make_bullet_blocks", "make_rule_list", "text_lines"]
+__all__ = [
+    "bullet_lines",
+    "make_bullet_blocks",
+    "make_picture_captions",
+    "make_rule_list",
+    "text_lines",
+]

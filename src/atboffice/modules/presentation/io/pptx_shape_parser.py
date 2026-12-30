@@ -18,6 +18,7 @@ from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
 from atboffice.drawing.scene3d_xml import parse_scene3d
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
@@ -132,6 +133,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "timeline2": "timeline",
     "hlist1": "blockList",
     "hlist2": "blockList",
+    "plist2": "pList2",
     "blist1": "blockList",
     "blist2": "blockList",
     "vlist1": "verticalBullet",
@@ -148,7 +150,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "cycle8": "cycle",
     "radial1": "radial",
     "radial2": "radial",
-    "radial3": "radial",
+    "radial3": "radial3",
     "radial4": "radial",
     "radial6": "radial",
     "orgchart1": "orgChart",
@@ -1216,6 +1218,8 @@ class PptxShapeParserMixin:
             }
             if diag_layout == "cycleMatrix" and dm_xml_root is not None:
                 sa_obj["looks"] = self._diagram_node_colors(dm_xml_root)
+            if diag_layout == "pList2" and dm_xml_root is not None:
+                sa_obj["looks"] = self._picture_list_colors(dm_xml_root)
             if dsp_kids:
                 sa_obj["from_drawing"] = True
             if diag_rtl:
@@ -1317,6 +1321,28 @@ class PptxShapeParserMixin:
                         look[name] = color
             if look:
                 looks[point.get("modelId", "")] = look
+        return looks
+
+    def _picture_list_colors(self, data_model: ET.Element) -> dict[str, dict[str, Any]]:
+        """The fills the shapes of a ``pList2`` have of their own, by their ``lookId``.
+
+        They are with the points that say how the diagram is presented (#1280).
+        """
+        looks: dict[str, dict[str, Any]] = {}
+        for point in data_model.iter():
+            if _local_tag(point.tag) != "pt" or point.get("type") != "pres":
+                continue
+            props = _get_child(point, "prSet")
+            solid = _get_child(_get_child(point, "spPr"), "solidFill")
+            if props is None or solid is None:
+                continue
+            item = props.get("presAssocID", "")
+            key = {"bkgdShp": "band", "imagNode": f"picture:{item}", "node": item}.get(
+                props.get("presName", "")
+            )
+            color, alpha = self._extract_color_detail(solid, keep_scheme=True)
+            if key and color:
+                looks[key] = {"fill": color, "alpha": alpha}
         return looks
 
     def _object_face(self, spid: str, name: str, w: float, h: float, slide_path: str) -> Shape:
@@ -1476,6 +1502,13 @@ class PptxShapeParserMixin:
                                 # txXfrm is where the text is seen; the shape's sides are turned.
                                 insets = (insets[2], insets[3], insets[0], insets[1])
                         kid.text.insets = insets
+                    # These count from the shape's box, but text is inset from the part of
+                    # it that the preset keeps for text (#1279).
+                    own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
+                    kept = (own.x(), own.y(), kid.w - own.right(), kid.h - own.bottom())
+                    if any(side > 1e-6 for side in kept):
+                        sides = zip(kid.text.insets, kept, strict=True)
+                        kid.text.insets = tuple(inset - side for inset, side in sides)
 
             if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4:
                 new_kx = round(x + (kid.x - chx) * sx, 2)
@@ -2005,12 +2038,11 @@ class PptxShapeParserMixin:
             path_kind = _get_attr(path_el, "path", "circle") or "circle"
             ftr = _get_child(path_el, "fillToRect")
             if ftr is not None:
-                fill_to_rect = (
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "l", "0"), 0.0) / 100000.0)),
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "t", "0"), 0.0) / 100000.0)),
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "r", "0"), 0.0) / 100000.0)),
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "b", "0"), 0.0) / 100000.0)),
+                # Not limited to 0..1: the centre of the gradient may lie outside the shape.
+                left, top, right, bottom = (
+                    safe_float(_get_attr(ftr, side, "0"), 0.0) / 100000.0 for side in "ltrb"
                 )
+                fill_to_rect = (left, top, right, bottom)
         fill = Fill.gradient(stops, angle=angle, path=path_kind, fill_to_rect=fill_to_rect)
         fill.rot_with_shape = _get_attr(grad_fill, "rotWithShape") not in ("0", "false")
         return fill
@@ -2223,11 +2255,17 @@ class PptxShapeParserMixin:
                         end_dict[key] = val
                 setattr(res, attr, end_dict)
 
-        if res.type == "none" and (
-            solid_fill is not None
-            or w_emu is not None
-            or prst_dash is not None
-            or cust_dash is not None
+        # A width of 0 alone does not make a line: without a fill there is none (#1278).
+        unfilled_hairline = solid_fill is None and w_emu is not None and res.width == 0.0
+        if (
+            res.type == "none"
+            and not unfilled_hairline
+            and (
+                solid_fill is not None
+                or w_emu is not None
+                or prst_dash is not None
+                or cust_dash is not None
+            )
         ):
             res.type = "solid"
             if not res.color:

@@ -3,8 +3,9 @@
 
 """Places of the shapes in Office diagrams, for every editor (no Qt, #1273).
 
-The measures are those of the layout definitions ``equation1``, ``radial5`` and ``vList5``. The
-parts of a diagram fill a frame of ``width`` x ``height`` and are centred in it.
+The measures are those of the layout definitions ``equation1``, ``radial3``, ``radial5``,
+``vList5`` and ``pList2``. The parts of a diagram fill a frame of ``width`` x ``height`` and are
+centred in it.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ _INSCRIBED = 2**-0.5
 class DiagramPart:
     """A shape of a diagram: which item it shows, and where."""
 
-    kind: str  # "node", "arrow" (between two nodes, without text), "list" (the sub-items)
+    # "node", "arrow" (between two nodes, without text), "list" (the sub-items),
+    # "picture" (the place for a node's picture), "band" (behind all pictures)
+    kind: str
     item: int  # the item it belongs to
     x: float
     y: float
@@ -108,6 +111,46 @@ def radial_parts(around: int, width: float, height: float) -> list[DiagramPart]:
     return parts
 
 
+def overlapping_radial_parts(around: int, width: float, height: float) -> list[DiagramPart]:
+    """``radial3``: item 0 in the middle, and circles half as wide that overlap its edge."""
+    node, overlap = 0.5, 0.2 * 0.5
+    # From the middle one, and from each other, they are a fifth of their width too near.
+    radius = 0.5 + node / 2.0 - overlap
+    if around > 1:
+        radius = max(radius, (node - overlap) / (2.0 * math.sin(math.pi / around)))
+    # A single one stands on the right.
+    first = -math.pi / 2.0 if around > 1 else 0.0
+    angles = [first + 2.0 * math.pi * i / around for i in range(around)]
+    circles = [(0.0, 0.0, 1.0)]
+    circles += [(radius * math.cos(a), radius * math.sin(a), node) for a in angles]
+    x0, y0 = min(x - s / 2.0 for x, _y, s in circles), min(y - s / 2.0 for _x, y, s in circles)
+    x1, y1 = max(x + s / 2.0 for x, _y, s in circles), max(y + s / 2.0 for _x, y, s in circles)
+    unit = min(width, height) / max(x1 - x0, y1 - y0)
+    left, top = (width - unit * (x0 + x1)) / 2.0, (height - unit * (y0 + y1)) / 2.0
+    parts = []
+    for i, (x, y, size) in enumerate(circles):
+        side = size * unit
+        place = (left + x * unit - side / 2.0, top + y * unit - side / 2.0, side, side)
+        parts.append(DiagramPart("node", i, *place, "ellipse", "vennNode1", i, around + 1))
+    return parts
+
+
+def picture_caption_parts(count: int, width: float, height: float) -> list[DiagramPart]:
+    """``pList2``: a band with a place for a picture above the card of each item."""
+    if count <= 0:
+        return []
+    band = (0.0, 0.0, width, height * 0.45)
+    parts = [DiagramPart("band", 0, *band, "roundRect", "alignAccFollowNode1", 0, 1)]
+    column = width * 0.94 / (count + 0.1 * (count - 1))
+    for i in range(count):
+        x = width * 0.03 + i * column * 1.1
+        picture = (x, height * 0.06, column, height * 0.33)
+        parts.append(DiagramPart("picture", i, *picture, "roundRect", "fgImgPlace1", i, count))
+        card = (x, height * 0.45, column, height * 0.55)
+        parts.append(DiagramPart("node", i, *card, "round2SameRect", "node1", i, count))
+    return parts
+
+
 def block_list_parts(has_items: Sequence[bool], width: float, height: float) -> list[DiagramPart]:
     """``vList5``: a block for each item and beside it, where it has any, its sub-items."""
     count = len(has_items)
@@ -178,6 +221,8 @@ __all__ = [
     "block_list_parts",
     "common_font_size",
     "equation_parts",
+    "overlapping_radial_parts",
+    "picture_caption_parts",
     "radial_parts",
     "text_room",
 ]

@@ -13,6 +13,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetricsF,
     QPainter,
     QPainterPath,
     QPen,
@@ -100,7 +101,7 @@ class CommentMarkerItem(QGraphicsItem):
         option: Any,
         widget: QWidget | None = None,
     ) -> None:
-        """Render iconic speech bubble badge with author initials."""
+        """Render iconic speech bubble badge with author initials and the comment's number."""
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
@@ -137,17 +138,23 @@ class CommentMarkerItem(QGraphicsItem):
 
         painter.drawPath(path)
 
-        # Draw author initials centered
+        # Draw author initials and number centered, like "A1"
         initials = "A"
         if self.presentation:
             author = self.presentation.find_author(self.comment.author_id)
             if author and author.initials:
                 initials = author.initials[:2].upper()
 
+        # Modern comments have no number.
+        numbered = self.comment.idx > 0 and not self.comment.is_modern
+        label = f"{initials}{self.comment.idx}" if numbered else initials
         font = QFont("Helvetica", 9, QFont.Weight.Bold)
+        room, width = self.BUBBLE.width() - 4.0, QFontMetricsF(font).horizontalAdvance(label)
+        if width > room:
+            font.setPointSizeF(font.pointSizeF() * room / width)
         painter.setFont(font)
         painter.setPen(text_color)
-        painter.drawText(self.BUBBLE, Qt.AlignmentFlag.AlignCenter, initials)
+        painter.drawText(self.BUBBLE, Qt.AlignmentFlag.AlignCenter, label)
 
         painter.restore()
 

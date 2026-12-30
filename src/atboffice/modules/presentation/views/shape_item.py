@@ -54,10 +54,11 @@ from atboffice.drawing.preset_geometries.action_buttons import (
     action_button_icon,
     shade_color,
 )
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, text_area
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
+    has_oblique_light,
     is_wireframe,
     lit_front_color,
     paint_extrusion_walls,
@@ -938,12 +939,16 @@ class ShapeGraphicsItem(QGraphicsObject):
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
         elif fill_obj is not None and getattr(fill_obj, "type", "none") == "solid":
-            base_col = self._resolve_color(fill_obj.color).darker(130)
+            base_col = self._resolve_color(fill_obj.color)
+            if not has_oblique_light(scene3d):
+                base_col = base_col.darker(130)
         elif fill_obj is not None and getattr(fill_obj, "stops", None):
-            base_col = self._resolve_color(str(fill_obj.stops[0].get("c", "#808080"))).darker(130)
+            base_col = self._resolve_color(str(fill_obj.stops[0].get("c", "#808080")))
+            if not has_oblique_light(scene3d):
+                base_col = base_col.darker(130)
         else:
             base_col = QColor("#808080")
-        paint_extrusion_walls(painter, path, scene3d, base_col)
+        paint_extrusion_walls(painter, path, scene3d, base_col, rotation=self.model.rot)
 
     def _paint_action_button_icon(
         self,
@@ -1267,15 +1272,10 @@ class ShapeGraphicsItem(QGraphicsObject):
         if not text_body or text_body.is_empty():
             return
 
-        insets = text_body.insets
-        ins_l, ins_t, ins_r, ins_b = insets
-        frame = preset_text_rect(self.model.geom, w, h, self.model.flip_h, self.model.flip_v)
-        text_rect = QRectF(
-            frame.x() + ins_l,
-            frame.y() + ins_t,
-            max(10.0, frame.width() - ins_l - ins_r),
-            max(10.0, frame.height() - ins_t - ins_b),
+        frame = preset_text_rect(
+            self.model.geom, w, h, self.model.flip_h, self.model.flip_v, self.model.adj
         )
+        text_rect = text_area(frame, text_body.insets, w, h)
 
         scene = self.scene()
         slide_idx = 0
@@ -2153,14 +2153,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                         ShapeTextEditorItem,
                     )
 
-                    ins_l, ins_t, ins_r, ins_b = kid.text.insets
-                    frame = preset_text_rect(kid.geom, kw, kh, kid.flip_h, kid.flip_v)
-                    text_rect = QRectF(
-                        frame.x() + ins_l,
-                        frame.y() + ins_t,
-                        max(10.0, frame.width() - ins_l - ins_r),
-                        max(10.0, frame.height() - ins_t - ins_b),
-                    )
+                    frame = preset_text_rect(kid.geom, kw, kh, kid.flip_h, kid.flip_v, kid.adj)
+                    text_rect = text_area(frame, kid.text.insets, kw, kh)
                     ShapeTextEditorItem.render_static_text(
                         painter,
                         kid.text,

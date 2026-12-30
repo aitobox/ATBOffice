@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.bullets import bullet_glyph, format_bullet_number
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, text_area
 from atboffice.modules.presentation.models.designs import apply_color_mods, split_color_token
 from atboffice.modules.presentation.models.placeholder_resolver import evaluate_field_text
 from atboffice.modules.presentation.models.text import (
@@ -960,18 +960,16 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def _text_frame(self, w: float, h: float) -> QRectF:
         """The part of a ``w`` x ``h`` shape like this one that holds its text."""
-        return preset_text_rect(self.model.geom, w, h, self.model.flip_h, self.model.flip_v)
+        shape = self.model
+        return preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
 
     def _sync_geometry_from_shape(self) -> None:
         """Update editor position and bounds matching shape insets and vertical anchor."""
         w = max(10.0, self.model.w)
         h = max(10.0, self.model.h)
         insets = self.model.text.insets if self.model.text else (7.2, 3.6, 7.2, 3.6)
-        ins_l, ins_t, ins_r, ins_b = insets
-
-        frame = self._text_frame(w, h)
-        avail_w = max(10.0, frame.width() - ins_l - ins_r)
-        avail_h = max(10.0, frame.height() - ins_t - ins_b)
+        area = text_area(self._text_frame(w, h), insets, w, h)
+        avail_w, avail_h = area.width(), area.height()
 
         doc = self.document()
         doc.setDocumentMargin(0.0)
@@ -981,7 +979,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         anchor = self.model.text.anchor if self.model.text else "t"
         dy = anchor_offset(anchor, avail_h, doc_h)
 
-        self.setPos(frame.x() + ins_l, frame.y() + ins_t + dy)
+        self.setPos(area.x(), area.y() + dy)
         self.setTextWidth(avail_w)
 
     # ------------------------------------------------------------------
@@ -2545,8 +2543,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 insets,
                 wrap=self.model.text.wrap if self.model.text else True,
             )
-            share = self._text_frame(1.0, 1.0)
-            new_w, new_h = new_w / share.width(), new_h / share.height()
+            # The share of the shape its text gets; an arrow may leave none at all.
+            w, h = max(1.0, self.model.w), max(1.0, self.model.h)
+            own = self._text_frame(w, h)
+            share_w, share_h = own.width() / w, own.height() / h
+            new_w /= share_w if share_w > 0.05 else 1.0
+            new_h /= share_h if share_h > 0.05 else 1.0
             if abs(new_w - self.model.w) > 0.01 or abs(new_h - self.model.h) > 0.01:
                 self.model.w = new_w
                 self.model.h = new_h
