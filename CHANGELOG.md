@@ -96,6 +96,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: 3-D shapes under an isometric camera are tilted and lit as in PowerPoint (#1305), and the sides of a 3-D shape have the colour of its outline (#1306).
 - **Lectern (presentations)**: The SmartArt layouts Accent Process (#1307) and Continuous Block Process (#1308) look as in PowerPoint.
 - **Charts (all editors)**: The legend beside stacked columns lists the series from the top of the columns down, and chart titles keep their line breaks (#1309).
+- **Ledger (spreadsheets)**: Where the midpoint of a three-colour scale equals its lowest or highest value, cells have the colour of that end, as in Excel (Epic #1312, #1313).
+- **Charts (all editors)**: 3-D bars and columns on a date axis stand where their dates are, with room for the months between them, and blank points no longer leave a flat box (#1314).
+- **Charts (all editors)**: Single bars of a turned 3-D bar chart keep a colour of their own, and see-through colours of single bars and columns are shown and kept (#1315).
 
 ## [1.7.0] - 2026-12-27
 

@@ -89,7 +89,8 @@ class SeriesData:
     smooth: bool = False
     overlay: bool = False
     expl: float = 0.0
-    # Fills of single points (c:dPt), "#RRGGBB" by point index
+    # Fills of single points (c:dPt) by point index: "#RRGGBB", or "#AARRGGBB" (as Qt reads
+    # it) where the fill is see-through
     point_colors: dict[int, str] = field(default_factory=dict)
     # Outline of the bars or columns: colour ``c``, opacity ``a``, width ``w`` in points and
     # ``dash``, or {"t": "none"}. ``line`` is the line of a line chart, which must not get

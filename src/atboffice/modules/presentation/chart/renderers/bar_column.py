@@ -15,7 +15,7 @@ from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
     border_pen,
     draw_label,
-    get_series_color,
+    has_no_bar,
     label_text,
     point_color,
 )
@@ -138,6 +138,7 @@ def draw_columns(
     if n_cats == 0 or n_series == 0:
         return
 
+    solid = dep != (0.0, 0.0)
     kind = chart.kind
     is_pct = kind == "colPct"
     is_stacked = kind in ("colStacked", "colPct")
@@ -199,6 +200,8 @@ def draw_columns(
             cur_neg_y = y_zero
 
             for si, s in enumerate(series):
+                if solid and has_no_bar(s, ci):
+                    continue
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
                 col = point_color(s, si, ci)
 
@@ -227,10 +230,12 @@ def draw_columns(
         return
 
     # Clustered: side by side, or one depth row per series for standard 3-D
-    deep = dep != (0.0, 0.0) and is_deep(chart)
+    deep = solid and is_deep(chart)
     bar_w = avail_w if deep else avail_w * bar_part
     for ci, si in _draw_order(n_cats, n_series, deep):
         s = series[si]
+        if solid and has_no_bar(s, ci):
+            continue
         cat_left = plot_rect.left() + ci * slot_w + cat_pad
         v = s.vals[ci] if ci < len(s.vals) else 0.0
         col = point_color(s, si, ci)
@@ -280,6 +285,7 @@ def draw_bars(
     if n_cats == 0 or n_series == 0:
         return
 
+    solid = dep != (0.0, 0.0)
     kind = chart.kind
     is_pct = kind == "barPct"
     is_stacked = kind in ("barStacked", "barPct")
@@ -344,6 +350,8 @@ def draw_bars(
             cur_neg_x = x_zero
 
             for si, s in enumerate(series):
+                if solid and has_no_bar(s, ci):
+                    continue
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
                 col = point_color(s, si, ci)
 
@@ -370,7 +378,7 @@ def draw_bars(
                     _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect)
         return
 
-    deep = dep != (0.0, 0.0) and is_deep(chart)
+    deep = solid and is_deep(chart)
     bar_h = avail_h if deep else avail_h * bar_part
     rev = bool((chart.ax.get("c") or {}).get("rev"))
     for pos, si in _draw_order(n_cats, n_series, deep):
@@ -378,6 +386,8 @@ def draw_bars(
         # on a maxMin axis, category n_cats - 1 - pos).
         ci = n_cats - 1 - pos if rev else pos
         s = series[si]
+        if solid and has_no_bar(s, ci):
+            continue
         cat_top = slot_top(ci) + cat_pad
         v = s.vals[ci] if ci < len(s.vals) else 0.0
         col = point_color(s, si, ci)
@@ -441,6 +451,8 @@ def draw_bars_perspective(
         total = sum(abs(s.vals[ci]) for s in series if ci < len(s.vals)) or 1.0
         pos = neg = 0.0
         for si, s in enumerate(series):
+            if has_no_bar(s, ci):
+                continue
             v = s.vals[ci] if ci < len(s.vals) else 0.0
             if chart.kind == "barPct":
                 v = v / total * 100.0
@@ -462,6 +474,6 @@ def draw_bars_perspective(
             lo = (x0, y0, z0)
             hi = (x1, y0 + bar_h, z0 + thick)
             centre = ((x0 + x1) / 2.0, y0 + bar_h / 2.0, z0 + thick / 2.0)
-            boxes.append((proj.depth_of(centre), lo, hi, get_series_color(s, si)))
+            boxes.append((proj.depth_of(centre), lo, hi, point_color(s, si, ci)))
     for _dist, lo, hi, col in sorted(boxes, key=lambda b: -b[0]):
         draw_box_3d(painter, proj, lo, hi, col)

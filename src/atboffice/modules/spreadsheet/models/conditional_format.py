@@ -722,7 +722,14 @@ def evaluate_cf_for_cell(
                                 result.bg_color = hex_col
                                 has_format = True
                         elif len(th) >= 3 and len(cols) >= 3:
-                            if num_val <= th[1]:
+                            # Where thresholds coincide, Excel gives the ends their own
+                            # colours, the highest first (#1313).
+                            in_order = th[0] <= th[1] <= th[2]
+                            if in_order and num_val >= th[2]:
+                                hex_col = mix_colors(cols[1], cols[2], 1.0)
+                            elif in_order and num_val <= th[0]:
+                                hex_col = mix_colors(cols[0], cols[1], 0.0)
+                            elif num_val <= th[1]:
                                 span = th[1] - th[0]
                                 t = 1.0 if span == 0 else (num_val - th[0]) / span
                                 hex_col = mix_colors(cols[0], cols[1], t)

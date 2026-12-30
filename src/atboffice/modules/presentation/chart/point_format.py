@@ -55,14 +55,31 @@ def _index(el: Any, ns: dict[str, str]) -> int | None:
 
 
 def parse_point_colors(ser: Any, ns: dict[str, str], color_of: ColorOf) -> dict[int, str]:
-    """``{point index: "#RRGGBB"}`` for the points of ``c:ser`` that set their own fill."""
+    """``{point index: colour}`` for the points of ``c:ser`` that set their own fill.
+
+    The colour is "#RRGGBB", or "#AARRGGBB" where a solid fill is see-through.
+    """
     out: dict[int, str] = {}
     for d_pt in ser.findall("c:dPt", ns):
         idx = _index(d_pt, ns)
-        color = color_of(d_pt.find("c:spPr", ns))
+        sp_pr = d_pt.find("c:spPr", ns)
+        color = color_of(sp_pr)
         if idx is not None and color:
-            out[idx] = color
+            out[idx] = _with_alpha(color, sp_pr, ns)
     return out
+
+
+def _with_alpha(color: str, sp_pr: Any, ns: dict[str, str]) -> str:
+    """``color`` ("#RRGGBB") with the opacity its solid fill states."""
+    el = sp_pr.find("a:solidFill/*/a:alpha", ns)
+    if el is None or len(color) != 7:
+        return color
+    try:
+        alpha = round(int(el.get("val", "100000")) / 100000 * 255)
+    except ValueError:
+        logger.debug("Ignoring a malformed chart colour alpha", exc_info=True)
+        return color
+    return color if alpha >= 255 else f"#{max(0, alpha):02X}{color[1:]}"
 
 
 def _text_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, Any]:
@@ -222,20 +239,39 @@ def label_for(chart: Any, series: Any, ci: int) -> dict[str, Any] | None:
     return out if out["show"] else None
 
 
-def _color_xml(color: Any) -> str:
+def _color_xml(color: Any, percent: int = 100) -> str:
+    """The solid fill of ``color`` ("#RRGGBB"), see-through below 100 percent."""
     text = str(color or "").lstrip("#")
     if len(text) != 6:
         return ""
-    return f'<a:solidFill><a:srgbClr val="{html.escape(text.upper())}"/></a:solidFill>'
+    value = f'<a:srgbClr val="{html.escape(text.upper())}"'
+    if percent < 100:
+        value += f'><a:alpha val="{percent * 1000}"/></a:srgbClr>'
+    else:
+        value += "/>"
+    return f"<a:solidFill>{value}</a:solidFill>"
 
 
 def point_colors_xml(colors: dict[int, str]) -> str:
     """``c:dPt`` elements for the points with their own fill."""
     return "".join(
-        f'<c:dPt><c:idx val="{i}"/><c:bubble3D val="0"/><c:spPr>{_color_xml(c)}</c:spPr></c:dPt>'
+        f'<c:dPt><c:idx val="{i}"/><c:bubble3D val="0"/><c:spPr>{fill}</c:spPr></c:dPt>'
         for i, c in sorted(colors.items())
-        if _color_xml(c)
+        if (fill := _point_fill_xml(c))
     )
+
+
+def _point_fill_xml(color: str) -> str:
+    text = str(color or "").lstrip("#")
+    if len(text) != 8:
+        return _color_xml(color)
+    try:
+        # Whole percents, which 255 steps tell apart, so that 50% is written as 50%.
+        percent = round(int(text[:2], 16) / 2.55)
+    except ValueError:
+        logger.debug("Ignoring a malformed chart point colour", exc_info=True)
+        return ""
+    return _color_xml(text[2:], percent)
 
 
 def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:

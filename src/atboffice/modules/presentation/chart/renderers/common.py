@@ -109,6 +109,14 @@ def border_pen(border: dict[str, Any], *, join: str = "round") -> QPen:
     )
 
 
+def has_no_bar(series: SeriesData, ci: int) -> bool:
+    """Nothing stands at ``ci``: the point is blank, or the date axis has no date there.
+
+    A box of no height would still show its top in a 3-D chart.
+    """
+    return ci in series.gaps or ci in series.bridged
+
+
 def point_color(series: SeriesData, si: int, ci: int) -> QColor:
     """Colour of one bar or column: the point's own fill, else the series colour."""
     own = series.point_colors.get(ci)
@@ -125,7 +133,11 @@ def slice_color(chart: Any, ci: int, series: SeriesData | None = None) -> QColor
     if series is None and chart.series:
         series = chart.series[0]
     own = series.point_colors.get(ci) if series is not None else None
-    return resolve_color(own) if own else QColor(CH_PALETTE[ci % len(CH_PALETTE)])
+    if not own:
+        return QColor(CH_PALETTE[ci % len(CH_PALETTE)])
+    color = resolve_color(own)
+    color.setAlpha(255)  # slices are painted solid
+    return color
 
 
 def label_font(painter: QPainter, fmt: dict[str, Any]) -> QFont:
