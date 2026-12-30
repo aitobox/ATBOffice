@@ -58,6 +58,7 @@ from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
+    has_oblique_light,
     is_wireframe,
     lit_front_color,
     paint_extrusion_walls,
@@ -938,12 +939,14 @@ class ShapeGraphicsItem(QGraphicsObject):
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
         elif fill_obj is not None and getattr(fill_obj, "type", "none") == "solid":
-            base_col = self._resolve_color(fill_obj.color).darker(130)
+            base_col = self._resolve_color(fill_obj.color)
+            if not has_oblique_light(scene3d):
+                base_col = base_col.darker(130)
         elif fill_obj is not None and getattr(fill_obj, "stops", None):
             base_col = self._resolve_color(str(fill_obj.stops[0].get("c", "#808080"))).darker(130)
         else:
             base_col = QColor("#808080")
-        paint_extrusion_walls(painter, path, scene3d, base_col)
+        paint_extrusion_walls(painter, path, scene3d, base_col, rotation=self.model.rot)
 
     def _paint_action_button_icon(
         self,
