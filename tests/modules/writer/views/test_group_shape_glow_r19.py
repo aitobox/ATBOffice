@@ -166,3 +166,25 @@ def test_a_group_made_in_quire_saves_its_effects(qapp: Any, tmp_path: Path) -> N
     out = tmp_path / "again.docx"
     write_docx(doc, out)
     assert set(shapes(read_docx(out))[0].raw_data) == {"glow", "shadow"}
+
+
+def test_the_other_effects_of_a_group_are_kept(qapp: Any, tmp_path: Path) -> None:
+    inner = '<a:innerShdw dist="12700"><a:srgbClr val="000000"/></a:innerShdw>'
+    doc = _doc(tmp_path, _group(TWO, GLOW + inner + '<a:softEdge rad="12700"/>'))
+    _set_shadow(shapes(doc)[0], True)
+    saved = saved_part(doc, "word/document.xml")
+    places = [saved.index(tag) for tag in (b"<a:glow", b"<a:innerSh", b"<a:outerSh", b"<a:softE")]
+    assert places == sorted(places)
+
+
+def test_a_drawing_canvas_leaves_the_effects_of_its_shapes(qapp: Any, tmp_path: Path) -> None:
+    wpc = "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
+    member = _member(0, 40, 30, 20, BLUE).replace(
+        "</wps:spPr>", f"<a:effectLst>{GLOW}</a:effectLst></wps:spPr>"
+    )
+    canvas = f'<wpc:wpc xmlns:wpc="{wpc}"><wpc:bg/><wpc:whole/>{member}{member}</wpc:wpc>'
+    doc = _doc(tmp_path, canvas)
+    _set_shadow(shapes(doc)[0], True)
+    saved = saved_part(doc, "word/document.xml")
+    assert saved.count(b"<a:glow ") == 2
+    assert b"outerShdw" not in saved

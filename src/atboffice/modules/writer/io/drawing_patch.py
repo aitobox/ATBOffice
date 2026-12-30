@@ -426,9 +426,12 @@ def _patch_alt_text(container: Any, item: Any) -> None:
 
 
 def _top_props(container: Any) -> Any | None:
-    """``spPr`` of the object in ``container``, or ``grpSpPr`` when that is a group."""
+    """``spPr`` of the object in ``container``, or ``grpSpPr`` when that is a group.
+
+    A drawing canvas has neither: what is found in it belongs to one of its shapes.
+    """
     graphic = container.find(_a("graphic"))
-    if graphic is None:
+    if graphic is None or any(_local(el.tag) == "wpc" for el in graphic.iterfind("*/*")):
         return None
     for el in graphic.iter():
         if isinstance(el.tag, str) and _local(el.tag) in ("spPr", "grpSpPr"):
@@ -480,16 +483,35 @@ def effect_list(item: Any) -> Any:
     return out
 
 
+#: The effects of ``a:effectLst`` in the order of the schema, and those groups only keep.
+_EFFECT_ORDER = (
+    "blur",
+    "fillOverlay",
+    "glow",
+    "innerShdw",
+    "outerShdw",
+    "prstShdw",
+    "reflection",
+    "softEdge",
+)
+_UNSHOWN = frozenset(_EFFECT_ORDER) - {"glow", "outerShdw"}
+
+
 def _patch_effects(container: Any, item: Any) -> None:
     sp_pr = _top_props(container)
     if sp_pr is None:
         return
+    effects = effect_list(item)
     for old in list(sp_pr):
         if isinstance(old.tag, str) and _local(old.tag) in ("effectLst", "effectDag"):
+            if _local(sp_pr.tag) == "grpSpPr":  # whose other effects Quire does not show
+                kept = [el for el in old if isinstance(el.tag, str) and _local(el.tag) in _UNSHOWN]
+                effects.extend(kept)
+                effects[:] = sorted(effects, key=lambda el: _EFFECT_ORDER.index(_local(el.tag)))
             sp_pr.remove(old)
     # Also when empty: without a list of its own the shape takes the theme's effects.
     after = ("xfrm", "custGeom", "prstGeom", *_FILL_TAGS, "ln")
-    _insert_after(sp_pr, effect_list(item), after)
+    _insert_after(sp_pr, effects, after)
 
 
 def luminance_element(item: Any) -> Any | None:
