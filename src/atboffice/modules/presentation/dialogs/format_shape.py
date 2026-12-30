@@ -908,7 +908,8 @@ class FormatShapeDialog(QDialog):
                 s.fill = Fill.solid(color=fill_color, alpha=alpha)
 
             # Line
-            if line_weight <= 0.0:
+            hairline = s.line.type != "none" and s.line.width == 0.0
+            if line_weight <= 0.0 and not hairline:
                 s.line = Line.none()
             else:
                 s.line = Line(
