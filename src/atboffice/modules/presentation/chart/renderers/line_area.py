@@ -24,6 +24,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     smooth_path,
     wrap_text,
 )
+from atboffice.modules.presentation.chart.renderers.three_d import value_scale_opts
 from atboffice.modules.presentation.chart.scale import scale
 from atboffice.modules.presentation.chart.series_lines import draw_series_lines
 
@@ -231,7 +232,6 @@ def _set_area_fill(painter: QPainter, s: SeriesData, col: QColor, outline: float
     painter.setBrush(QBrush(fill))
 
 
-def draw_areas(
 def _draw_area_labels(
     painter: QPainter,
     chart: ChartData,
@@ -255,6 +255,7 @@ def _draw_area_labels(
             draw_label(painter, fmt, at, label_text(chart, s, ci, s.vals[ci], kind=fmt.get("kind")))
 
 
+def draw_areas(
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
@@ -291,7 +292,14 @@ def _draw_area_labels(
         lo = min(0.0, min(all_vals) if all_vals else 0.0)
         hi = max(all_vals) if all_vals else 1.0
 
-    sc = scale(lo, hi, chart.ax.get("v"), length=plot_rect.height(), label_sz=chart.fsz)
+    sc = scale(
+        lo,
+        hi,
+        chart.ax.get("v"),
+        length=plot_rect.height(),
+        label_sz=chart.fsz,
+        opts=value_scale_opts(chart),
+    )
     min_v, max_v = sc["min"], sc["max"]
     val_range = max_v - min_v if max_v != min_v else 1.0
 
@@ -309,6 +317,7 @@ def _draw_area_labels(
         return plot_rect.bottom() - ratio * plot_rect.height()
 
     baseline_y = val_y(0.0)
+    label_places: list[list[QPointF]] = []
 
     if is_stacked:
         totals = [0.0] * n_cats
@@ -317,7 +326,6 @@ def _draw_area_labels(
                 for ci in range(n_cats):
                     totals[ci] += abs(s.vals[ci] if ci < len(s.vals) else 0.0)
             totals = [t if t > 0 else 1.0 for t in totals]
-    label_places: list[list[QPointF]] = []
 
         accum_y = [baseline_y] * n_cats
         for si, s in enumerate(series):
@@ -341,6 +349,9 @@ def _draw_area_labels(
             _set_area_fill(painter, s, col, 1.0)
             painter.drawPath(path)
 
+            label_places.append(
+                [QPointF(cat_x(ci), (accum_y[ci] + new_y[ci]) / 2.0) for ci in range(n_cats)]
+            )
             accum_y = new_y
     else:
         for si, s in enumerate(series):
@@ -349,9 +360,6 @@ def _draw_area_labels(
             for ci in range(n_cats):
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
                 pts.append(QPointF(cat_x(ci), val_y(v)))
-            label_places.append(
-                [QPointF(cat_x(ci), (accum_y[ci] + new_y[ci]) / 2.0) for ci in range(n_cats)]
-            )
 
             path = QPainterPath()
             path.moveTo(cat_x(0), baseline_y)
