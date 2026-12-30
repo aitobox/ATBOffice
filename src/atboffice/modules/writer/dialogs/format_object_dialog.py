@@ -105,12 +105,15 @@ class FormatObjectDialog(QDialog):
         obj: Any,
         parent: QWidget | None = None,
         tops: tuple[float, float] | None = None,
+        width: float | None = None,
     ) -> None:
         """``tops`` is the height of a floating object and of its paragraph on the page:
-        with it, changing what the object moves with leaves it where it is."""
+        with it, changing what the object moves with leaves it where it is. ``width`` is
+        that of an object on the page when it states none of its own."""
         super().__init__(parent)
         self.obj = obj
         self._tops = tops
+        self._shown_width = max(1.0, float(width or getattr(obj, "width", 72.0) or 72.0))
         self.setObjectName("QuireFormatObjectDialog")
         self.setModal(True)
         self.setMinimumWidth(380)
@@ -127,7 +130,7 @@ class FormatObjectDialog(QDialog):
 
         self._is_picture = isinstance(obj, PictureItem) and not isinstance(obj, ShapeItem)
         self._start_size = (
-            max(1.0, float(getattr(obj, "width", 72.0) or 72.0)),
+            self._shown_width,
             max(1.0, float(getattr(obj, "height", 72.0) or 72.0)),
         )
         self._aspect = self._start_size[1] / self._start_size[0]
@@ -170,7 +173,7 @@ class FormatObjectDialog(QDialog):
         self.spin_width.setDecimals(1)
         self.spin_width.setSingleStep(1.0)
         self.spin_width.setSuffix(" pt")
-        self.spin_width.setValue(max(1.0, float(getattr(obj, "width", 72.0) or 72.0)))
+        self.spin_width.setValue(self._shown_width)
         self.lbl_width.setBuddy(self.spin_width)
         form_size.addRow(self.lbl_width, self.spin_width)
 

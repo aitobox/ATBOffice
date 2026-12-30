@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -143,9 +144,10 @@ def test_enter_and_exit_handout_and_notes_master_via_actions(qapp: QApplication)
         qapp.processEvents()
 
 
-def test_handout_master_view_controls_and_preview_rendering(qapp: QApplication) -> None:
+def test_handout_master_view_controls_and_preview_rendering(qapp: QApplication, qtbot: Any) -> None:
     pres = Presentation.create_new()
     view = HandoutMasterView(pres)
+    qtbot.addWidget(view)  # closed afterwards, or it covers the windows of later tests
     view.resize(1000, 720)
     view.show()
     qapp.processEvents()
@@ -186,9 +188,10 @@ def test_handout_master_view_controls_and_preview_rendering(qapp: QApplication) 
     assert img.width() > 100 and img.height() > 100
 
 
-def test_notes_master_view_controls_and_preview_rendering(qapp: QApplication) -> None:
+def test_notes_master_view_controls_and_preview_rendering(qapp: QApplication, qtbot: Any) -> None:
     pres = Presentation.create_new()
     view = NotesMasterView(pres)
+    qtbot.addWidget(view)  # closed afterwards, or it covers the windows of later tests
     view.resize(1000, 720)
     view.show()
     qapp.processEvents()

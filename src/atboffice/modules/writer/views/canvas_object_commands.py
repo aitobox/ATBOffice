@@ -15,11 +15,13 @@ from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.commands.object_format import _show_bytes
 from atboffice.modules.writer.io.drawing_patch import (
+    EFFECTS,
     FILL,
     LINE_COLOR,
     LINE_WIDTH,
     mark_raw_edit,
 )
+from atboffice.modules.writer.layout.horizontal_rule import rule_of
 from atboffice.modules.writer.models.document import reindex
 from atboffice.modules.writer.models.drawing import (
     ChartItem,
@@ -112,6 +114,14 @@ def _set_shadow(item: Any, enabled: bool) -> None:
         raw["shadow"] = dict(_DEFAULT_SHADOW)
     else:
         raw.pop("shadow", None)
+    if getattr(item, "children", None):
+        mark_raw_edit(item, EFFECTS)  # a group keeps its XML, which is patched (#1298)
+
+
+def _drawn_width(canvas: Any, item: Any) -> float | None:
+    """The width ``item`` has on the page, in points."""
+    found = canvas._object_box(item) if hasattr(canvas, "_object_box") else None
+    return float(found[1].w) if found is not None else None
 
 
 def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> None:
@@ -122,6 +132,8 @@ def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> 
 
     fp = getattr(item, "float_pr", None)
     if fp is None:
+        if rule_of(item) is not None:  # it no longer has a line to fill (#1300)
+            item.width = _drawn_width(canvas, item) or 72.0
         fp = FloatProperties(
             wrap=target_mode,
             pos_h=PositionH(rel="margin", offset=72.0),
@@ -511,7 +523,8 @@ def _position_changed(fp: FloatProperties, settings: dict[str, Any]) -> bool:
 
 def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
     """Apply FormatObjectDialog settings dictionary onto ``target``."""
-    target.width = max(1.0, float(settings["width"]))
+    if settings["width"] is not None:
+        target.width = max(1.0, float(settings["width"]))
     target.height = max(1.0, float(settings["height"]))
     target.rotation = round(float(settings["rotation"]) % 360.0, 1)
 
@@ -674,11 +687,17 @@ def format_object(
 
     from atboffice.modules.writer.dialogs.format_object_dialog import FormatObjectDialog
 
-    dlg = FormatObjectDialog(item, parent=parent, tops=anchor_tops(canvas, item))
+    # A horizontal line as wide as the text shows the width it has there (#1300).
+    width = _drawn_width(canvas, item) if rule_of(item) is not None else None
+    tops = anchor_tops(canvas, item)
+    dlg = FormatObjectDialog(item, parent=parent, tops=tops, width=width)
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return False
 
     settings = dlg.get_settings()
+    inline = settings.get("wrap_mode") == WrapMode.INLINE.value
+    if width is not None and inline and abs(settings["width"] - width) < 0.1:
+        settings["width"] = None  # left alone, it goes on following the text
     ok = bool(
         canvas.run_undoable(
             lambda: apply_format_object_settings(item, settings),

@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -140,6 +140,7 @@ def draw_combo(
     joined = dataclasses.replace(
         primary, series=[s for part in parts for s in part.series]
     ).joined_plot()
+    labels: list[Callable[[], None]] = []
     for part in parts:
         groups = _by_kind(part.series)
         for family in ("area", "col", "line"):
@@ -150,11 +151,14 @@ def draw_combo(
                 if joined != (part is secondary, kind):
                     sub.drop_lines = sub.high_low_lines = sub.up_down_bars = False
                 if family == "area":
-                    draw_areas(painter, sub, plot_rect, inset=not part.ax["v"]["midCat"])
+                    inset = not part.ax["v"]["midCat"]
+                    draw_areas(painter, sub, plot_rect, inset=inset, later=labels)
                 elif family == "col":
                     draw_columns(painter, sub, plot_rect, dep)
                 else:
                     draw_combo_lines(painter, sub, plot_rect, bounds)
+    for draw in labels:
+        draw()
     for part in parts:
         for kind, series in _by_kind(part.series).items():
             # Areas have their points where lines have them.

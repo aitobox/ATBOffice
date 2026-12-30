@@ -95,8 +95,11 @@ def is_3d_bar(chart: ChartData) -> bool:
 
 
 def value_scale_opts(chart: ChartData) -> dict[str, Any]:
-    """Options for the value-axis auto scale: Office adds no headroom above a 3-D chart."""
-    return {"noHead": True} if is_3d_bar(chart) else {}
+    """Options for the value-axis auto scale.
+
+    Office adds no headroom above a 3-D chart, nor above 100% of a stack (#1297).
+    """
+    return {"noHead": True} if chart.kind.endswith("Pct") or is_3d_bar(chart) else {}
 
 
 def is_deep(chart: ChartData) -> bool:

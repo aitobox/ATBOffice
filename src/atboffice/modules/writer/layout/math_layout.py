@@ -88,6 +88,9 @@ class MathLayoutBox:
     baseline: float = 0.0
     render_ops: list[Any] = field(default_factory=list)
     children: list[MathLayoutBox] = field(default_factory=list)
+    # What a neighbour in the same sequence keeps off, on top of ``width`` (#1301).
+    room_before: float = 0.0
+    room_after: float = 0.0
 
     def offset(self, dx: float, dy: float) -> None:
         """Offset box and all its nested render operations."""
@@ -259,6 +262,8 @@ def layout_sequence(nodes: list[MathNode], font_sz: float, font_fam: str) -> Mat
     cur_x = 0.0
     for i, cb in enumerate(child_boxes):
         cur_x += gaps.get(i, 0.0)
+        if i > 0:
+            cur_x += child_boxes[i - 1].room_after + cb.room_before
         # Align child baseline to max_ascent
         dy = max_ascent - cb.baseline
         cb.offset(cur_x, dy)
@@ -267,6 +272,8 @@ def layout_sequence(nodes: list[MathNode], font_sz: float, font_fam: str) -> Mat
         cur_x += cb.width
 
     res_box.width = cur_x
+    res_box.room_before = child_boxes[0].room_before
+    res_box.room_after = child_boxes[-1].room_after
     return res_box
 
 
@@ -484,6 +491,8 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
         ascent=max_ascent,
         descent=max_descent,
         baseline=baseline,
+        room_before=_bracket_margin(delm.beg_chr, total_h, font_sz),
+        room_after=_bracket_margin(delm.end_chr, total_h, font_sz),
     )
 
     for i, ib in enumerate(inner_boxes):
@@ -538,6 +547,14 @@ def _bracket_width(chr_str: str, height: float, font_sz: float, font_fam: str) -
     if chr_str and _is_text_bracket(chr_str, height, font_sz):
         return measure_text_width(chr_str, font_sz, font_fam)
     return max(5.0, font_sz * 0.35)
+
+
+def _bracket_margin(chr_str: str, height: float, font_sz: float) -> float:
+    """The room between a stretched bracket and what is beside it, as the bracket's
+    peak is at the very edge of its box (#1301)."""
+    if not chr_str or _is_text_bracket(chr_str, height, font_sz):
+        return 0.0
+    return max(1.0, font_sz * 0.12)
 
 
 def _make_bracket_op(
@@ -611,8 +628,10 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
             sup_box.width if sup_box else 0.0,
         )
         total_w = limits_w + 3.0 + base_box.width
-        top_h = (sup_box.height + 2.0) if sup_box else 0.0
-        bot_h = (sub_box.height + 2.0) if sub_box else 0.0
+        # Room above and below the limits, so that they keep off the next lines (#1301).
+        clear = max(3.0, font_sz * 0.25)
+        top_h = (sup_box.height + 2.0 + clear) if sup_box else 0.0
+        bot_h = (sub_box.height + 2.0 + clear) if sub_box else 0.0
         tot_ascent = ascent + top_h
         tot_descent = descent + bot_h
         baseline = tot_ascent
@@ -623,6 +642,7 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
             ascent=tot_ascent,
             descent=tot_descent,
             baseline=baseline,
+            room_after=base_box.room_after,
         )
 
         op_x = (limits_w - op_w) / 2.0
@@ -636,7 +656,7 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
             )
         )
         if sup_box:
-            sup_box.offset((limits_w - sup_box.width) / 2.0, 0.0)
+            sup_box.offset((limits_w - sup_box.width) / 2.0, clear)
             res.render_ops.extend(sup_box.render_ops)
             res.children.append(sup_box)
         if sub_box:
@@ -664,6 +684,7 @@ def layout_nary(nary: MathNary, font_sz: float, font_fam: str) -> MathLayoutBox:
         ascent=baseline,
         descent=total_h - baseline,
         baseline=baseline,
+        room_after=base_box.room_after,
     )
     res.render_ops.append(
         RenderText(

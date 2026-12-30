@@ -103,6 +103,32 @@ def build_gradient_brush(
     return QBrush(grad)
 
 
+def _colored_mask(raw: bytes, fill: Any) -> QImage:
+    """The black and white picture ``raw`` in the two colours of ``fill`` (#1295)."""
+    picture = QImage.fromData(raw)
+    if picture.isNull():
+        return picture
+    paper = QImage(picture.size(), QImage.Format.Format_RGB32)
+    paper.fill(Qt.GlobalColor.white)  # what is see-through is background too
+    canvas = QPainter(paper)
+    canvas.drawImage(0, 0, picture)
+    canvas.end()
+    mask = paper.convertToFormat(QImage.Format.Format_Grayscale8)
+    fg = dml_color(fill.color, fill.alpha)
+    bg = dml_color(fill.bg_color, fill.bg_alpha)
+    ends = list(zip(fg.getRgbF(), bg.getRgbF(), strict=True))
+    table = [
+        QColor.fromRgbF(*(a + (b - a) * level / 255.0 for a, b in ends)).rgba()
+        for level in range(256)
+    ]
+    # Grey levels and palette indexes are the same bytes.
+    bits = bytes(mask.constBits())
+    size = (mask.width(), mask.height(), mask.bytesPerLine())
+    colored = QImage(bits, *size, QImage.Format.Format_Indexed8)
+    colored.setColorTable(table)
+    return colored.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+
+
 def paint_dml_fill(
     painter: QPainter,
     path: QPainterPath,
@@ -137,7 +163,11 @@ def paint_dml_fill(
         if not raw:
             return
         pix = QPixmap()
-        if not pix.loadFromData(raw):
+        if getattr(fill, "blip_mask", False):
+            pix = QPixmap.fromImage(_colored_mask(raw, fill))
+        elif not pix.loadFromData(raw):
+            return
+        if pix.isNull():
             return
         src_rect = getattr(fill, "src_rect", None)
         if src_rect is not None:

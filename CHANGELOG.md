@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: A PivotTable in compact form with the style Light 22 has bold headers and row labels in a grey grid, as in Excel (#1290).
 - **Ledger (spreadsheets)**: PivotTable headers show a funnel when their field is filtered and an arrow when it is sorted. The [-] button of a number or date stands beside it, and such an item is at the right edge of its cell (#1291).
 - **Charts (all editors)**: Data labels of line charts that were moved by hand keep off the frame of the chart, and wide ones are broken into lines, as in Excel (#1292).
+- **Quire (word processor)**: A page background with a two-colour pattern has the colours of the file and repeats at its own size, instead of a black and white picture stretched over the page (Epic #1294, #1295).
+- **Charts (all editors)**: Area charts show their data labels (#1296), and the value axis of 100% stacked charts ends at 100% (#1297).
+- **Quire (word processor)**: The glow and shadow of a group of shapes are shown, and a shadow given to a group is saved (#1298).
+- **Quire (word processor)**: Borders a table states are drawn where a cell side is "none" without a width, as Word does (#1299).
+- **Quire (word processor)**: Horizontal lines of older Word files (VML) are as wide as the text, or the share of it the file asks for (#1300).
+- **Quire (word processor)**: Tall brackets in equations no longer touch what follows them, and the limits of sums keep off the lines above and below (#1301).
 
 ## [1.7.0] - 2026-12-27
 

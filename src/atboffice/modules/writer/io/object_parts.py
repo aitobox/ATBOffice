@@ -23,6 +23,7 @@ from atboffice.modules.writer.io.drawing_patch import (
     NS_WP,
     PICTURE,
     RAW_EDITS_KEY,
+    effect_list,
     patch_drawing_geometry,
 )
 from atboffice.modules.writer.models.drawing import PictureItem, ShapeItem
@@ -164,6 +165,9 @@ def build_group(writer: DocxWriter, group: ShapeItem) -> Any:
     ET.SubElement(xfrm, _a("ext"), **size)
     ET.SubElement(xfrm, _a("chOff"), x="0", y="0")
     ET.SubElement(xfrm, _a("chExt"), **size)
+    effects = effect_list(group)
+    if len(effects):
+        xfrm.getparent().append(effects)
     for child in group.children:
         member = _member(writer, child.item)
         if member is not None:

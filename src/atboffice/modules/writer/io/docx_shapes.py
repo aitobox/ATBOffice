@@ -332,6 +332,12 @@ def parse_group(
         flip_h=bool(xf and xf.flip_h),
         flip_v=bool(xf and xf.flip_v),
     )
+    effects = parse_effect_lst(grp_sp_pr, theme, theme_fmt=theme_fmt)
+    if effects is not None:  # those of the group as a whole (#1298)
+        if effects.outer_shadow is not None:
+            group.raw_data["shadow"] = effects.outer_shadow
+        if effects.glow is not None:
+            group.raw_data["glow"] = effects.glow
     if local_name(grp.tag) == "wpc":
         bg = child(grp, "bg")
         bg_fill = parse_fill(bg, theme, media_resolver=media_resolver) if bg is not None else None
@@ -956,7 +962,29 @@ def parse_vml_shape(
         item.raw_data["shadow"] = vml_shadow
     if textpath_fit is not None:
         item.raw_data["vml_wordart"] = textpath_fit
+    if width <= 0.0 or "width" not in css:
+        rule = _vml_horizontal_rule(shape, own_attr)
+        if rule is not None:
+            item.width = 0.0  # layout knows how wide the text is
+            item.raw_data["vml_hr"] = rule
     return item
+
+
+def _vml_horizontal_rule(
+    shape: ET.Element, attr: Callable[[ET.Element, str], str | None]
+) -> dict[str, Any] | None:
+    """How ``o:hr`` fills the width of the text (#1300); None for any other shape.
+
+    ``o:hrpct`` is in tenths of a percent, and all of the width when it is left out.
+    """
+    if (attr(shape, "hr") or "").lower() not in ("t", "true", "1"):
+        return None
+    share = _safe_float(attr(shape, "hrpct"), 1000.0) / 1000.0
+    align = (attr(shape, "hralign") or "left").lower()
+    return {
+        "pct": min(1.0, share) if share > 0.0 else 1.0,
+        "align": align if align in ("left", "center", "right") else "left",
+    }
 
 
 def _vml_color_expr(raw: str | None, fill_base: str | None = None) -> str | None:
@@ -1042,6 +1070,13 @@ def parse_document_background(
             c1 = _vml_color_expr(_vml_fill_attr(vfill, "color"), base_col) or base_col
             a1 = _vml_opacity(_vml_fill_attr(vfill, "opacity"))
             ftype = (_vml_fill_attr(vfill, "type") or "solid").lower()
+            pattern_bg: dict[str, Any] = {}
+            if ftype == "pattern":
+                # The picture only says where which of the two colours goes (#1295).
+                c2 = _vml_color_expr(_vml_fill_attr(vfill, "color2"), c1) or "#FFFFFF"
+                if c1.upper() == c2.upper():
+                    return DmlFill(kind="solid", color=c1, alpha=a1)
+                pattern_bg = {"blip_mask": True, "bg_color": c2, "bg_alpha": a1}
             if ftype in ("tile", "frame", "pattern"):
                 rid = _vml_fill_attr(vfill, "id") or _vml_fill_attr(vfill, "relid") or ""
                 if rid and media_resolver is not None:
@@ -1053,7 +1088,8 @@ def parse_document_background(
                             alpha=a1,
                             blip_rid=rid,
                             image_bytes=img,
-                            blip_tile=(ftype == "tile"),
+                            blip_tile=ftype in ("tile", "pattern"),
+                            **pattern_bg,
                         )
             if ftype in ("gradient", "gradientradial"):
                 c2 = _vml_color_expr(_vml_fill_attr(vfill, "color2"), c1) or c1

@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from atboffice.modules.writer.layout.cell_direction import is_turned
+from atboffice.modules.writer.layout.horizontal_rule import rule_of
 from atboffice.modules.writer.layout.portions import PortionType, layout_paragraph
 from atboffice.modules.writer.models.document import Cell, Document, Table
 from atboffice.modules.writer.models.drawing import WrapMode
@@ -19,6 +20,8 @@ from atboffice.modules.writer.models.table import CellMapEntry, table_map
 #: Narrowest column, in points.
 MIN_COL_WIDTH = 6.0
 MAX_SIZE = 1584.0  # Word's limit, 22 inches
+#: What a horizontal line without a width asks of a column, in points.
+_RULE_WIDTH = 72.0
 
 #: The style context a cell's paragraphs are laid out in.
 CellContext = Callable[[CellMapEntry], "dict[str, Any] | None"]
@@ -59,6 +62,9 @@ def _paragraph_widths(
     )
     narrow = wide = 0.0
     for line in layout.lines:
+        for po in line.portions:
+            if rule_of(po.data) is not None:  # as wide as its column, whatever that is (#1300)
+                po.width = min(po.width, _RULE_WIDTH)
         words = [po.width for po in line.portions if po.text.strip() or po.data is not None]
         wide = max(wide, sum(po.width for po in line.portions) + extra)
         narrow = max(narrow, max(words, default=0.0) + extra)

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -24,6 +25,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     smooth_path,
     wrap_text,
 )
+from atboffice.modules.presentation.chart.renderers.three_d import value_scale_opts
 from atboffice.modules.presentation.chart.scale import scale
 from atboffice.modules.presentation.chart.series_lines import draw_series_lines
 
@@ -231,18 +233,43 @@ def _set_area_fill(painter: QPainter, s: SeriesData, col: QColor, outline: float
     painter.setBrush(QBrush(fill))
 
 
+def _draw_area_labels(
+    painter: QPainter,
+    chart: ChartData,
+    plot_rect: QRectF,
+    places: list[list[QPointF]],
+) -> None:
+    """The data labels of areas (#1296): ``places`` has their middles, by series and category.
+
+    A label at an end of the plot stays centred on its point, as in Office, so half of it
+    is outside.
+    """
+    for s, middles in zip(chart.series, places, strict=True):
+        for ci, middle in enumerate(middles[: len(s.vals)]):
+            fmt = label_for(chart, s, ci)
+            if fmt is None:
+                continue
+            at = QPointF(
+                min(max(middle.x(), plot_rect.left()), plot_rect.right()),
+                min(max(middle.y(), plot_rect.top()), plot_rect.bottom()),
+            )
+            draw_label(painter, fmt, at, label_text(chart, s, ci, s.vals[ci], kind=fmt.get("kind")))
+
+
 def draw_areas(
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
     *,
     inset: bool = False,
+    later: list[Callable[[], None]] | None = None,
 ) -> None:
     """Render Standard, Stacked, and 100% Stacked Area charts.
 
     Areas are solid unless the file gives their fill an alpha. In a combo chart they are
     ``inset`` where columns or lines have their points: in the middle of each category
-    instead of from edge to edge of the plot.
+    instead of from edge to edge of the plot. What draws the labels goes to ``later``, if
+    given: the columns and lines of a combo chart are painted over the areas.
     """
     cats = chart.cats or [""]
     series = chart.series or []
@@ -268,7 +295,14 @@ def draw_areas(
         lo = min(0.0, min(all_vals) if all_vals else 0.0)
         hi = max(all_vals) if all_vals else 1.0
 
-    sc = scale(lo, hi, chart.ax.get("v"), length=plot_rect.height(), label_sz=chart.fsz)
+    sc = scale(
+        lo,
+        hi,
+        chart.ax.get("v"),
+        length=plot_rect.height(),
+        label_sz=chart.fsz,
+        opts=value_scale_opts(chart),
+    )
     min_v, max_v = sc["min"], sc["max"]
     val_range = max_v - min_v if max_v != min_v else 1.0
 
@@ -286,6 +320,7 @@ def draw_areas(
         return plot_rect.bottom() - ratio * plot_rect.height()
 
     baseline_y = val_y(0.0)
+    label_places: list[list[QPointF]] = []
 
     if is_stacked:
         totals = [0.0] * n_cats
@@ -317,6 +352,9 @@ def draw_areas(
             _set_area_fill(painter, s, col, 1.0)
             painter.drawPath(path)
 
+            label_places.append(
+                [QPointF(cat_x(ci), (accum_y[ci] + new_y[ci]) / 2.0) for ci in range(n_cats)]
+            )
             accum_y = new_y
     else:
         for si, s in enumerate(series):
@@ -335,3 +373,10 @@ def draw_areas(
 
             _set_area_fill(painter, s, col, 1.5)
             painter.drawPath(path)
+            label_places.append(pts)
+
+    # Last, so that no area covers the labels of the one before it.
+    if later is None:
+        _draw_area_labels(painter, chart, plot_rect, label_places)
+    else:
+        later.append(lambda: _draw_area_labels(painter, chart, plot_rect, label_places))

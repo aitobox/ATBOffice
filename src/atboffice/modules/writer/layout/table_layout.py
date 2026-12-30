@@ -121,19 +121,27 @@ def resolve_cell_borders(
     num_rows: int,
     num_cols: int,
     cond_borders: dict[str, BorderProperties] | None = None,
+    direct_borders: dict[str, BorderProperties] | None = None,
 ) -> dict[str, BorderProperties]:
     """Resolve cascading borders for a cell.
 
     Precedence: direct ``tcBorders`` > conditional ``tblStylePr`` borders >
     table-level ``tblBorders`` (outer vs insideH/insideV). Also preserves diagonal
     borders ``tl2br`` and ``tr2bl``.
+
+    ``direct_borders`` are those the table itself states, not its style. As in Word, a cell
+    side of ``val="none" sz="0"`` does not hide them; ``nil`` does (#1299).
     """
     tb = tbl_borders or {}
     cb = cond_borders or {}
     own = cell_borders or {}
+    direct = direct_borders or {}
 
     def pick(side: str, outer_key: str, inner_key: str, is_outer: bool) -> BorderProperties:
         if side in own:
+            stated = direct.get(outer_key if is_outer else inner_key)
+            if stated is not None and _is_drawn(stated) and _is_unset(own[side]):
+                return stated
             return own[side]
         if side in cb:
             return cb[side]
@@ -170,6 +178,11 @@ def _compound_room(border: BorderProperties | None) -> float:
 
 def _is_drawn(border: BorderProperties) -> bool:
     return (border.val or "none") not in ("none", "nil", "hidden")
+
+
+def _is_unset(border: BorderProperties) -> bool:
+    """``w:val="none" w:sz="0"``. A pen of no line, as Quire sets it, has a width."""
+    return border.val == "none" and border.sz == 0.0
 
 
 def _hides_its_mark(cell: Cell) -> bool:
@@ -213,6 +226,7 @@ def _merged_cell_sides(
             num_rows=num_rows,
             num_cols=num_cols,
             cond_borders=style["borders"],
+            direct_borders=table.tbl_pr.borders,
         )
         sides.append((resolved["left"], resolved["right"]))
         borders["bottom"] = resolved["bottom"]
@@ -838,6 +852,7 @@ def _layout_table_impl(
                 num_rows=num_rows,
                 num_cols=num_cols,
                 cond_borders=cs["borders"],
+                direct_borders=table.tbl_pr.borders,
             )
             # Thick borders of several lines keep off the text (#1137).
             c_mar_t += _compound_room(resolved_bds.get("top"))

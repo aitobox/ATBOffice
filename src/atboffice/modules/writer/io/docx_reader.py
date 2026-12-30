@@ -4635,6 +4635,9 @@ class DocxReader:
                         self._resolve_rel_bytes,
                     )
                     vml_shape.float_pr = float_pr
+                    if float_pr is not None and vml_shape.raw_data.pop("vml_hr", None):
+                        # Beside the text there is no line to fill (#1300).
+                        vml_shape.width = props.get("width", fallback_w)
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
                     vml_shape.raw_xml = raw_xml
                     vml_shape.hidden = props.get("visibility") == "hidden"
