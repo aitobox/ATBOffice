@@ -51,11 +51,55 @@ def inscribed_text_rect(
     return left, top, right, bottom
 
 
+#: Arrows along one axis: whether they stand upright, and have a head at the start and the end.
+_ARROWS: dict[str, tuple[bool, bool, bool]] = {
+    "rightArrow": (False, False, True),
+    "leftArrow": (False, True, False),
+    "leftRightArrow": (False, True, True),
+    "downArrow": (True, False, True),
+    "upArrow": (True, True, False),
+    "upDownArrow": (True, True, True),
+}
+
+
+def _arrow_text_rect(
+    arrow: tuple[bool, bool, bool], w: float, h: float, adjustments: Mapping[str, Any] | None
+) -> tuple[float, float, float, float]:
+    """The shaft of an arrow, prolonged into its heads as far as they are as thick (#1279)."""
+
+    def guide(name: str) -> float:
+        value = (adjustments or {}).get(name)
+        return float(value) / 100000.0 if isinstance(value, (int, float)) else 0.5
+
+    upright, at_start, at_end = arrow
+    length = h if upright else w
+    if length <= 0.0:
+        return 0.0, 0.0, 1.0, 1.0
+    thickness = max(0.0, min(1.0, guide("adj1")))
+    longest = 0.5 if at_start and at_end else 1.0
+    head = max(0.0, min(longest, guide("adj2") * min(w, h) / length))
+    beyond = head * thickness  # the part of a head that is thinner than the shaft
+    start, end = beyond if at_start else 0.0, 1.0 - beyond if at_end else 1.0
+    side = (1.0 - thickness) / 2.0
+    if upright:
+        return side, start, 1.0 - side, end
+    return start, side, end, 1.0 - side
+
+
 def preset_text_rect(
-    geom: str | None, w: float, h: float, flip_h: bool = False, flip_v: bool = False
+    geom: str | None,
+    w: float,
+    h: float,
+    flip_h: bool = False,
+    flip_v: bool = False,
+    adjustments: Mapping[str, Any] | None = None,
 ) -> QRectF:
     """Where the text of a ``w`` x ``h`` shape goes, before the insets of its text body."""
-    left, top, right, bottom = _TEXT_RECTS.get(geom or "", (0.0, 0.0, 1.0, 1.0))
+    arrow = _ARROWS.get(geom or "")
+    if arrow is not None:
+        left, top, right, bottom = _arrow_text_rect(arrow, w, h, adjustments)
+    else:
+        left, top, right, bottom = _TEXT_RECTS.get(geom or "", (0.0, 0.0, 1.0, 1.0))
     if flip_h:
         left, right = 1.0 - right, 1.0 - left
     if flip_v:

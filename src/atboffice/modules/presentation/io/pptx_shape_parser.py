@@ -18,6 +18,7 @@ from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
 from atboffice.drawing.scene3d_xml import parse_scene3d
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
@@ -1476,6 +1477,13 @@ class PptxShapeParserMixin:
                                 # txXfrm is where the text is seen; the shape's sides are turned.
                                 insets = (insets[2], insets[3], insets[0], insets[1])
                         kid.text.insets = insets
+                    # These count from the shape's box, but text is inset from the part of
+                    # it that the preset keeps for text (#1279).
+                    own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
+                    kept = (own.x(), own.y(), kid.w - own.right(), kid.h - own.bottom())
+                    if any(side > 1e-6 for side in kept):
+                        sides = zip(kid.text.insets, kept, strict=True)
+                        kid.text.insets = tuple(inset - side for inset, side in sides)
 
             if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4:
                 new_kx = round(x + (kid.x - chx) * sx, 2)

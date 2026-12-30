@@ -1269,7 +1269,9 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         insets = text_body.insets
         ins_l, ins_t, ins_r, ins_b = insets
-        frame = preset_text_rect(self.model.geom, w, h, self.model.flip_h, self.model.flip_v)
+        frame = preset_text_rect(
+            self.model.geom, w, h, self.model.flip_h, self.model.flip_v, self.model.adj
+        )
         text_rect = QRectF(
             frame.x() + ins_l,
             frame.y() + ins_t,
@@ -2154,7 +2156,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                     )
 
                     ins_l, ins_t, ins_r, ins_b = kid.text.insets
-                    frame = preset_text_rect(kid.geom, kw, kh, kid.flip_h, kid.flip_v)
+                    frame = preset_text_rect(kid.geom, kw, kh, kid.flip_h, kid.flip_v, kid.adj)
                     text_rect = QRectF(
                         frame.x() + ins_l,
                         frame.y() + ins_t,

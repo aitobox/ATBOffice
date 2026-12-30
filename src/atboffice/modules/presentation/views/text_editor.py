@@ -960,7 +960,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def _text_frame(self, w: float, h: float) -> QRectF:
         """The part of a ``w`` x ``h`` shape like this one that holds its text."""
-        return preset_text_rect(self.model.geom, w, h, self.model.flip_h, self.model.flip_v)
+        shape = self.model
+        return preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
 
     def _sync_geometry_from_shape(self) -> None:
         """Update editor position and bounds matching shape insets and vertical anchor."""
