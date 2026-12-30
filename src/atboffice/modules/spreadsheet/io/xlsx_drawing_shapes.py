@@ -469,6 +469,10 @@ def _run_style(
     if effects is not None:
         out["effects"] = effects
     _read_underline(r_pr, out, ctx)
+    if "spc" in r_pr.attrib:  # hundredths of a point (#1289)
+        out.pop("spacing", None)
+        if spacing := _int_attr(r_pr, "spc"):
+            out["spacing"] = spacing / 100.0
     return out
 
 

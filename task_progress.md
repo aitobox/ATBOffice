@@ -8,7 +8,7 @@ specification. The workbooks the tests use are in `tests/docs/excel/craft`.
 | Step | Issue | Subject | Status |
 |---|---|---|---|
 | 1 | #1288 | underlines of text boxes and their colours | done |
-| 2 | #1289 | character spacing of text boxes | open |
+| 2 | #1289 | character spacing of text boxes | done |
 | 3 | #1290 | compact PivotTables in PivotStyleLight22 | open |
 | 4 | #1291 | filter icons and [-] buttons of PivotTables | open |
 | 5 | #1292 | manually placed chart labels | open |
@@ -17,3 +17,5 @@ Notes:
 - #1288: Lectern and Ledger share the strokes (`drawing/text_underline.py`); Lectern's look is
   unchanged. Text with an underline keeps its runs even when they are all alike, so there is no
   second way to draw it. Weights, dashes and place are measured on Excel's picture.
+- #1289: Qt takes letter spacing in pixels, not points, so 10 pt are 13.3 sheet pixels (the issue's
+  formula lacks the 96/72); that is also what Excel's picture measures.

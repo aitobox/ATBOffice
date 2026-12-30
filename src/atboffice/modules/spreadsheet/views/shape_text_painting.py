@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
 """Drawing shape text whose runs differ in font, size or colour (#878), hold equations, or
-have an underline."""
+have an underline or letters set closer together or further apart."""
 
 from __future__ import annotations
 
@@ -33,6 +33,10 @@ def run_font(run: dict[str, Any], dpi: float) -> QFont:
     font.setPointSizeF(max(1.0, float(run["size"])) * 96.0 / float(dpi or 96))
     font.setBold(bool(run["bold"]))
     font.setItalic(bool(run["italic"]))
+    if run.get("spacing"):
+        # Qt takes pixels here, whatever the screen's DPI: sheet pixels are 96 to the inch.
+        spacing = float(run["spacing"]) * 96.0 / 72.0
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, spacing)
     return font
 
 

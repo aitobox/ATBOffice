@@ -36,8 +36,9 @@ RUN_FIELDS = {
 }
 
 #: Run keys that are left out unless they are set: the underline (``ST_TextUnderlineType``)
-#: and its own colour, without which it has that of the text.
-RUN_EXTRAS = ("underline", "underline_color")
+#: and its own colour, without which it has that of the text, and the points added between
+#: letters (negative when condensed).
+RUN_EXTRAS = ("underline", "underline_color", "spacing")
 
 
 def make_text_runs(obj: Any, lines: list[dict[str, Any]]) -> dict[str, Any] | None:

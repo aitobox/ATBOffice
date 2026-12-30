@@ -88,6 +88,8 @@ def _run_xml(run: dict[str, Any], effect_list: Callable[[dict[str, Any]], str]) 
     )
     if run.get("underline"):
         flags += f" u={quoteattr(str(run['underline']))}"
+    if run.get("spacing"):
+        flags += f' spc="{round(float(run["spacing"]) * 100)}"'
     line_fill = ""
     if run.get("underline") and run.get("underline_color"):
         own = _hex(run["underline_color"])
