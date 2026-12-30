@@ -794,7 +794,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         if not empty_ph or show_prompts:
             fill_obj = getattr(self.model, "fill", None)
             if s3d and not is_open:
-                self._paint_3d_extrusion(painter, path, s3d, fill_obj)
+                self._paint_3d_extrusion(painter, path, s3d, fill_obj, self.model.line)
                 if fill_obj is not None and fill_obj.type == "solid":
                     face = self._resolve_color(fill_obj.color)
                     lit = lit_front_color(face, s3d)
@@ -962,14 +962,20 @@ class ShapeGraphicsItem(QGraphicsObject):
         path: QPainterPath,
         scene3d: dict[str, Any],
         fill_obj: Any,
+        line_obj: Any = None,
     ) -> None:
-        """Render shaded 3D extruded side walls behind ``path``."""
+        """Render shaded 3D extruded side walls behind ``path``.
+
+        Without a colour of their own they have that of the outline, else of the fill (#1306).
+        """
         if is_wireframe(scene3d):
             return  # only edges, which ``_paint_soft_body`` draws
         lit_as_measured = has_oblique_light(scene3d) or has_isometric_light(scene3d)
         ext_clr = scene3d.get("extrusion_color")
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
+        elif line_obj is not None and line_obj.type != "none" and line_obj.alpha > 0.0:
+            base_col = self._resolve_color(line_obj.color)
         elif fill_obj is not None and getattr(fill_obj, "type", "none") == "solid":
             base_col = self._resolve_color(fill_obj.color)
             if not lit_as_measured:
@@ -2164,7 +2170,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 )
                 kid_fill = getattr(kid, "fill", None)
                 if kid_s3d and not kid_open:
-                    self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill)
+                    self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill, kid.line)
                 line_obj = getattr(kid, "line", None)
                 line_pen = self._build_line_pen(line_obj, (kw, kh))
                 self._paint_soft_body(painter, path, kw, kh, kid_fill, line_pen, kid)

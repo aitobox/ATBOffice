@@ -445,6 +445,22 @@ def _isometric_wall_shade(
     return share
 
 
+# A side wall under a ``twoPt`` rig and a turned camera, for the cosine between its normal and
+# the light. PowerPoint 2010's picture of an extruded arrow (#1306) has walls at 0.25 only, in
+# two greens this lies between; the ends are estimates.
+_TWO_PT_SHADES: tuple[tuple[float, float], ...] = ((-1.0, 0.25), (0.25, 0.53), (1.0, 0.85))
+_TWO_PT_HIGHLIGHT = 25.0
+
+
+def _has_two_pt_light(scene3d: dict[str, Any]) -> bool:
+    camera = str(scene3d.get("camera", "") or "")
+    return scene3d.get("rig") == "twoPt" and camera.startswith(("orthographic", "perspective"))
+
+
+def _two_pt_wall_color(base: QColor, ndotl: float) -> QColor:
+    return _with_highlight(base, _share(_TWO_PT_SHADES, ndotl), _TWO_PT_HIGHLIGHT)
+
+
 def _oblique_wall_color(base: QColor, ndotl: float) -> QColor:
     """Shade a side wall under :func:`has_oblique_light`."""
     return _with_highlight(base, _share(_OBLIQUE_SHADES, ndotl), 0.0)
@@ -599,6 +615,8 @@ def paint_extrusion_walls(
     elif has_isometric_light(scene3d):
         wall_share = _isometric_wall_shade(scene3d, rotation)
         shade = _shade_wall_color
+    elif _has_two_pt_light(scene3d):
+        shade = _two_pt_wall_color
     elif has_oblique_light(scene3d):
         turn = math.radians(-rotation)
         lx, ly = (
