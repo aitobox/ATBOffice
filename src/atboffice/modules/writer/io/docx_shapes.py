@@ -1053,7 +1053,8 @@ def parse_document_background(
                             alpha=a1,
                             blip_rid=rid,
                             image_bytes=img,
-                            blip_tile=(ftype == "tile"),
+                            blip_tile=ftype in ("tile", "pattern"),
+                            **pattern_bg,
                         )
             if ftype in ("gradient", "gradientradial"):
                 c2 = _vml_color_expr(_vml_fill_attr(vfill, "color2"), c1) or c1
@@ -1070,6 +1071,13 @@ def parse_document_background(
                             if scol:
                                 stops.append((_vml_stop_pos(tokens[0]), scol, a1))
                 if not stops:
+            pattern_bg: dict[str, Any] = {}
+            if ftype == "pattern":
+                # The picture only says where which of the two colours goes (#1295).
+                c2 = _vml_color_expr(_vml_fill_attr(vfill, "color2"), c1) or "#FFFFFF"
+                if c1.upper() == c2.upper():
+                    return DmlFill(kind="solid", color=c1, alpha=a1)
+                pattern_bg = {"blip_mask": True, "bg_color": c2, "bg_alpha": a1}
                     if ftype == "gradientradial":
                         if focus >= 0.999:
                             stops = [(0.0, c1, a1), (1.0, c2, a2)]
