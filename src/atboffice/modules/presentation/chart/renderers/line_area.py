@@ -232,6 +232,29 @@ def _set_area_fill(painter: QPainter, s: SeriesData, col: QColor, outline: float
 
 
 def draw_areas(
+def _draw_area_labels(
+    painter: QPainter,
+    chart: ChartData,
+    plot_rect: QRectF,
+    places: list[list[QPointF]],
+) -> None:
+    """The data labels of areas (#1296): ``places`` has their middles, by series and category.
+
+    A label at an end of the plot stays centred on its point, as in Office, so half of it
+    is outside.
+    """
+    for s, middles in zip(chart.series, places, strict=True):
+        for ci, middle in enumerate(middles[: len(s.vals)]):
+            fmt = label_for(chart, s, ci)
+            if fmt is None:
+                continue
+            at = QPointF(
+                min(max(middle.x(), plot_rect.left()), plot_rect.right()),
+                min(max(middle.y(), plot_rect.top()), plot_rect.bottom()),
+            )
+            draw_label(painter, fmt, at, label_text(chart, s, ci, s.vals[ci], kind=fmt.get("kind")))
+
+
     painter: QPainter,
     chart: ChartData,
     plot_rect: QRectF,
@@ -294,6 +317,7 @@ def draw_areas(
                 for ci in range(n_cats):
                     totals[ci] += abs(s.vals[ci] if ci < len(s.vals) else 0.0)
             totals = [t if t > 0 else 1.0 for t in totals]
+    label_places: list[list[QPointF]] = []
 
         accum_y = [baseline_y] * n_cats
         for si, s in enumerate(series):
@@ -325,6 +349,9 @@ def draw_areas(
             for ci in range(n_cats):
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
                 pts.append(QPointF(cat_x(ci), val_y(v)))
+            label_places.append(
+                [QPointF(cat_x(ci), (accum_y[ci] + new_y[ci]) / 2.0) for ci in range(n_cats)]
+            )
 
             path = QPainterPath()
             path.moveTo(cat_x(0), baseline_y)
@@ -335,3 +362,7 @@ def draw_areas(
 
             _set_area_fill(painter, s, col, 1.5)
             painter.drawPath(path)
+            label_places.append(pts)
+
+    # Last, so that no area covers the labels of the one before it.
+    _draw_area_labels(painter, chart, plot_rect, label_places)
