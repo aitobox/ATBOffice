@@ -168,7 +168,7 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
         if header_row >= r1:
             shared = first_data_col  # compact fields share the button of the first one
             for j, fidx in enumerate(col_fields):
-                if j and not is_compact(col_fields[j - 1]):
+                if j and (col_fields[j - 1] == _DATA_FIELD or not is_compact(col_fields[j - 1])):
                     shared = first_data_col + j
                 if fidx != _DATA_FIELD:
                     view.filter_cells.append((header_row, first_data_col + j))

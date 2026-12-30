@@ -175,6 +175,16 @@ def test_filters_and_orders_are_read_from_every_field() -> None:
     assert _parse(fields, rows="0").filter_marks[(5, 0)] == FilterMark(descending=True)
 
 
+def test_a_field_after_the_values_field_has_a_button_of_its_own() -> None:
+    fields = [
+        f'<pivotField axis="axisRow" compact="0" outline="0">{SHOWN}</pivotField>',
+        f'<pivotField axis="axisCol" compact="0" outline="0">{HIDDEN}</pivotField>',
+    ]
+    view = _parse(fields, rows="0", cols="-2 1")
+    assert (4, 2) in view.filter_cells and view.filter_marks[(4, 2)].filtered
+    assert (4, 1) not in view.filter_marks
+
+
 def test_report_filters_are_marked_and_move_with_their_cells() -> None:
     fields = [
         f'<pivotField axis="axisRow">{SHOWN}</pivotField>',
