@@ -61,7 +61,8 @@ def test_the_labels_of_the_sample_are_below_the_line(qapp, placed) -> None:
     (drawing,) = read_xlsx(FIXTURE).sheets[0].drawings
     chart = ChartData.from_dict(drawing.chart_data)
     _paint(chart)
-    assert [text for text, *_ in placed] == [
+    # In a chart this narrow the longer ones are broken (#1292).
+    assert [text.replace("\n", " ") for text, *_ in placed] == [
         "First data point, 2",
         "Second data point, 3",
         "Third data point, 8",

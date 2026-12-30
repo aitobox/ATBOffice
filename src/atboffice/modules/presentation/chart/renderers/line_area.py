@@ -9,7 +9,7 @@ import math
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import label_for
@@ -22,6 +22,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     label_size,
     label_text,
     smooth_path,
+    wrap_text,
 )
 from atboffice.modules.presentation.chart.scale import scale
 from atboffice.modules.presentation.chart.series_lines import draw_series_lines
@@ -43,6 +44,37 @@ def line_marker(chart: ChartData, s: SeriesData) -> str:
 
 #: Pixels from a point to the side of a label left or right of it, as in Excel.
 _LABEL_REACH = 9.0
+
+#: Pixels a moved label that would leave the chart keeps from its frame, as in Excel (#1292).
+_LABEL_EDGE = 8.0
+
+#: Share of the chart's width a moved label may have before Office breaks its text, and the
+#: margins left and right of the text in it (3 pt each).
+_LABEL_SHARE = 0.2
+_LABEL_MARGINS = 6.0 * PX_PER_PT
+
+
+def _is_moved(fmt: dict[str, Any]) -> bool:
+    return bool(fmt.get("dx") or fmt.get("dy") or fmt.get("edge"))
+
+
+def _label_lines(fmt: dict[str, Any], text: str, font: QFont, bounds: QRectF) -> list[str]:
+    """The lines of a label: one that a person moved is broken where it gets too wide (#1292)."""
+    if not _is_moved(fmt) or fmt.get("nowrap"):
+        return text.split("\n")
+    width = _LABEL_SHARE * bounds.width() - _LABEL_MARGINS
+    metrics = QFontMetricsF(font)
+    lines: list[str] = []
+    for paragraph in text.split("\n"):
+        fits = metrics.horizontalAdvance(paragraph) <= width
+        lines += [paragraph] if fits else wrap_text(paragraph, font, width)
+    return lines
+
+
+def _inside(at: float, size: float, low: float, high: float) -> float:
+    """The middle ``at`` of a label ``size`` long, moved to keep off the frame it would pass."""
+    edge = max(0.0, min(_LABEL_EDGE, (high - low - size) / 2.0))
+    return max(low + edge + size / 2.0, min(at, high - edge - size / 2.0))
 
 
 def _label_center(
@@ -73,9 +105,10 @@ def _label_center(
         return pt + places.get(pos, QPointF(0.0, -9.0))
     center = pt + places.get(pos, places["r"]) + move
     # Office does not let a moved label leave the chart.
-    x = max(bounds.left() + w / 2.0, min(center.x(), bounds.right() - w / 2.0))
-    y = max(bounds.top() + h / 2.0, min(center.y(), bounds.bottom() - h / 2.0))
-    return QPointF(x, y)
+    return QPointF(
+        _inside(center.x(), w, bounds.left(), bounds.right()),
+        _inside(center.y(), h, bounds.top(), bounds.bottom()),
+    )
 
 
 def draw_lines(
@@ -182,8 +215,12 @@ def draw_lines(
             if fmt is not None:
                 value = s.vals[ci] if ci < len(s.vals) else 0.0
                 text = label_text(chart, s, ci, value, kind=fmt.get("kind"))
-                size = label_size(label_font(painter, fmt), text.split("\n"))
-                draw_label(painter, fmt, _label_center(fmt, pt, size, bounds or plot_rect), text)
+                frame = bounds or plot_rect
+                font = label_font(painter, fmt)
+                lines = _label_lines(fmt, text, font, frame)
+                size = label_size(font, lines)
+                at = _label_center(fmt, pt, size, frame)
+                draw_label(painter, fmt, at, "\n".join(lines))
 
 
 def _set_area_fill(painter: QPainter, s: SeriesData, col: QColor, outline: float) -> None:

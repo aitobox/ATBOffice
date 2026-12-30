@@ -56,6 +56,7 @@ from atboffice.modules.spreadsheet.models.table_style import (
     table_style_at,
 )
 from atboffice.modules.spreadsheet.views.cf_icons import draw_icon, icon_size
+from atboffice.modules.spreadsheet.views.filter_glyphs import paint_filter_funnel, paint_sort_arrow
 from atboffice.utils.font_registry import worksheet_family
 
 if TYPE_CHECKING:
@@ -1607,7 +1608,8 @@ class GridPaintMixin:
 
         eff_h = cell.get_effective_align_h()
         eff_v = cell.get_effective_align_v()
-        indent_px = pivot_indent_px(self.model, r, c) + pivot_text_inset(self.model, r, c)
+        button_px = pivot_text_inset(self.model, r, c)
+        indent_px = pivot_indent_px(self.model, r, c) + button_px
 
         if cell.rich_runs:
             text_w = int(math.ceil(self._measure_rich_runs_width(cell)))
@@ -1673,19 +1675,7 @@ class GridPaintMixin:
             )
             return
 
-        font = self._cell_font(cell.font_family, cell.font_size)
-        is_bold = cf_res.bold if (cf_res and cf_res.bold is not None) else cell.bold
-        is_italic = cf_res.italic if (cf_res and cf_res.italic is not None) else cell.italic
-        font.setBold(is_bold)
-        font.setItalic(is_italic)
-        font.setUnderline(cell.underline)
-        font.setStrikeOut(bool(cell.strike))
-        # Superscript / subscript: smaller text raised or lowered by a third.
-        vert_shift = 0.0
-        if cell.vert_align in ("superscript", "subscript") and font.pointSizeF() > 0:
-            full = font.pointSizeF()
-            font.setPointSizeF(max(1.0, full * 0.65))
-            vert_shift = full * (-0.33 if cell.vert_align == "superscript" else 0.25)
+        font, vert_shift = self._styled_cell_font(cell, cf_res)
         cell_fm = self._fm(font)
 
         fmt_res = self._format_cell_for_paint(
@@ -1771,7 +1761,7 @@ class GridPaintMixin:
             align_flag |= Qt.TextFlag.TextWordWrap
 
         if can_spill and eff_h == "right":
-            rect_r = col_x + col_w - 3 - indent_px
+            rect_r = col_x + col_w - 3 - indent_px + button_px
             rect_l = min(clip_l + 3, rect_r - text_w - 4)
             text_rect = QRect(rect_l, row_y, max(0, rect_r - rect_l), row_h)
         elif can_spill and eff_h in ("center", "centerContinuous"):
@@ -1797,8 +1787,9 @@ class GridPaintMixin:
                     row_h,
                 )
             elif eff_h == "right":
+                # The [-] button of a PivotTable item is on the left of its text.
                 text_rect = QRect(
-                    col_x + 3,
+                    col_x + 3 + button_px,
                     row_y,
                     max(0, span_w - 6 - indent_px),
                     row_h,
@@ -1882,6 +1873,44 @@ class GridPaintMixin:
         else:
             painter.drawText(QRectF(text_rect).translated(0.0, vert_shift), align_flag, text)
         painter.restore()
+
+    def _styled_cell_font(self, cell: CellData, cf_res: Any) -> tuple[QFont, float]:
+        """The font of a cell's plain text, and how far the text is moved down."""
+        font = self._cell_font(cell.font_family, cell.font_size)
+        is_bold = cf_res.bold if (cf_res and cf_res.bold is not None) else cell.bold
+        is_italic = cf_res.italic if (cf_res and cf_res.italic is not None) else cell.italic
+        font.setBold(is_bold)
+        font.setItalic(is_italic)
+        font.setUnderline(cell.underline)
+        font.setStrikeOut(bool(cell.strike))
+        # Superscript / subscript: smaller text raised or lowered by a third.
+        vert_shift = 0.0
+        if cell.vert_align in ("superscript", "subscript") and font.pointSizeF() > 0:
+            full = font.pointSizeF()
+            font.setPointSizeF(max(1.0, full * 0.65))
+            vert_shift = full * (-0.33 if cell.vert_align == "superscript" else 0.25)
+        return font, vert_shift
+
+    def _right_aligned_text_width(self, r: int, c: int) -> int | None:
+        """Width of the text of (r, c); None unless it is one line at the right edge."""
+        cell = self.model.cells.get((r, c))
+        if (
+            cell is None
+            or cell.get_effective_align_h() != "right"
+            or cell.wrap_text
+            or cell.text_rotation
+            or cell.rich_runs
+        ):
+            return None
+        disp_val = cell.get_display_value()
+        if disp_val is None or disp_val == "":
+            return None
+        cf_res = self._cell_format_overlay(r, c, cell)
+        fm = self._fm(self._styled_cell_font(cell, cf_res)[0])
+        col_w = self.geometry_mapper.col_size(c)
+        number_format = cf_res.number_format if cf_res else None
+        shown = self._format_cell_for_paint(cell, disp_val, fm, col_w, number_format)
+        return int(math.ceil(self._measure_formatted_width(shown, fm)))
 
     @staticmethod
     def _shrinks(cell: CellData, eff_h: str) -> bool:
@@ -2382,53 +2411,3 @@ def _table_filter_cols(tbl: Any) -> Any:
     if isinstance(cols, dict) and cols:
         return cols
     return set(getattr(tbl, "filtered_columns", ()) or ())
-
-
-def paint_sort_arrow(painter: QPainter, bx: int, by: int, size: int, descending: bool) -> None:
-    """An AutoFilter button of a sorted column: a small drop arrow beside an arrow that
-    points up (ascending) or down (descending), as Excel draws it."""
-    color = QColor(0, 0, 0)
-    painter.save()
-    painter.setPen(QPen(color, 1))
-    painter.setBrush(QBrush(color))
-    ax, ay = bx + 3, by + size // 2 - 1
-    painter.drawPolygon([QPoint(ax, ay), QPoint(ax + 4, ay), QPoint(ax + 2, ay + 2)])
-    x = bx + size - 5
-    top, bottom = by + 3, by + size - 4
-    painter.drawLine(x, top, x, bottom)
-    if descending:
-        painter.drawPolygon(
-            [QPoint(x - 2, bottom - 2), QPoint(x + 2, bottom - 2), QPoint(x, bottom)]
-        )
-    else:
-        painter.drawPolygon([QPoint(x - 2, top + 2), QPoint(x + 2, top + 2), QPoint(x, top)])
-    painter.restore()
-
-
-def paint_filter_funnel(painter: QPainter, bx: int, by: int, size: int) -> None:
-    """An AutoFilter button of a filtered column: Excel's funnel beside a small arrow."""
-    painter.save()
-    painter.fillRect(bx, by, size, size, QColor(236, 233, 216))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.setPen(QPen(QColor(128, 128, 128), 1))
-    painter.drawRect(bx, by, size - 1, size - 1)
-    color = QColor(0, 0, 0)
-    painter.setPen(QPen(color, 1))
-    painter.setBrush(QBrush(color))
-    # Small arrow on the left
-    ax, ay = bx + 3, by + size // 2 - 1
-    painter.drawPolygon([QPoint(ax, ay), QPoint(ax + 4, ay), QPoint(ax + 2, ay + 2)])
-    # Funnel on the right: a wide top narrowing to a short stem
-    fx, fy = bx + size // 2 - 1, by + 3
-    w = size // 2 - 1
-    painter.drawPolygon(
-        [
-            QPoint(fx, fy),
-            QPoint(fx + w, fy),
-            QPoint(fx + w // 2 + 1, fy + w // 2 + 1),
-            QPoint(fx + w // 2 + 1, by + size - 4),
-            QPoint(fx + w // 2 - 1, by + size - 4),
-            QPoint(fx + w // 2 - 1, fy + w // 2 + 1),
-        ]
-    )
-    painter.restore()
