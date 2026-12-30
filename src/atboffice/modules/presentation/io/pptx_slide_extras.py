@@ -603,7 +603,7 @@ class PptxSlideExtrasMixin:
                             x_val = round(fx / 12700.0, 2) if fx > 2000.0 else round(fx, 2)
                             y_val = round(fy / 12700.0, 2) if fy > 2000.0 else round(fy, 2)
                         else:
-                            x_val, y_val = comment_position(fx, fy)
+                            x_val, y_val = comment_position(fx, fy, (pres.w, pres.h))
 
                     # Extract text
                     text = ""

@@ -145,7 +145,9 @@ class CommentMarkerItem(QGraphicsItem):
             if author and author.initials:
                 initials = author.initials[:2].upper()
 
-        label = f"{initials}{self.comment.idx}" if self.comment.idx > 0 else initials
+        # Modern comments have no number.
+        numbered = self.comment.idx > 0 and not self.comment.is_modern
+        label = f"{initials}{self.comment.idx}" if numbered else initials
         font = QFont("Helvetica", 9, QFont.Weight.Bold)
         room, width = self.BUBBLE.width() - 4.0, QFontMetricsF(font).horizontalAdvance(label)
         if width > room:

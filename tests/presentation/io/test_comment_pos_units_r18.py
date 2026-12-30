@@ -50,15 +50,22 @@ def test_a_new_deck_has_the_right_units_too() -> None:
 
 
 def test_places_lectern_saved_in_emus_are_still_right() -> None:
-    assert comment_position(50 * 12700.0, 1 * 12700.0) == (50.0, 1.0)
-    assert comment_position(56 * 72 * 8.0, 0.0) == (4032.0, 0.0)  # on the widest slide
+    slide = (720.0, 540.0)
+    assert comment_position(50 * 12700.0, 1 * 12700.0, slide) == (50.0, 1.0)
+    assert comment_position(12700.0, 12700.0, slide) == (1.0, 1.0)
+    assert comment_position(5760.0, 4320.0, slide) == slide
+    assert comment_position(-80.0, 0.0, slide) == (-10.0, 0.0)
+    assert comment_position(56 * 72 * 8.0, 0.0, (4032.0, 720.0)) == (4032.0, 0.0)
 
 
-@pytest.mark.parametrize(("idx", "label"), [(1, "A1"), (0, "A"), (1234, "A1234")])
-def test_the_bubble_shows_the_initials_and_the_number(qapp, monkeypatch, idx, label) -> None:
+@pytest.mark.parametrize(
+    ("idx", "modern", "label"),
+    [(1, False, "A1"), (0, False, "A"), (1234, False, "A1234"), (1, True, "A")],
+)
+def test_the_bubble_shows_the_initials_and_the_number(qapp, idx, modern, label) -> None:
     pres = load(DECK)
     comment = pres.slides[0].comments[0]
-    comment.idx = idx
+    comment.idx, comment.is_modern = idx, modern
     drawn = []
 
     class Recorder(QPainter):

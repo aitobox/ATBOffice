@@ -20,13 +20,15 @@ small ones the tests use are in `tests/docs/powerpoint/craft`.
 Notes:
 - #1277: the shared reader (`drawing/dml.py`) had the same limit, so shapes in Ledger and charts keep
   their focus as well. `srcRect` is still limited.
-- #1278: OK in Format AutoShape turned a hairline into no line; it now keeps it.
+- #1278: OK in Format AutoShape turned a hairline into no line; it now keeps it
+  unless its weight is changed. A width of 0 without any fill is still no line.
 - #1279: all six straight arrows have the text rectangle of ECMA-376. Drawings of diagrams give the
   place of their text themselves; the reader takes the preset's own margins off, so it stays there.
   Rotated text that is too long for its shape still runs out of it, as in PowerPoint.
 - #1280: the picture is a placeholder; a picture of its own in the data model is not shown.
 - #1282: PowerPoint has the *corner* of its bubble at the comment's place, Lectern the tip of the
-  tail, as before. Files that Lectern saved with EMUs are recognised: they lie off any slide.
+  tail, as before. Files that Lectern saved with EMUs are recognised: they lie far off the
+  slide. Modern comments have no number and show the initials only.
 - #1283: the letters in PowerPoint's picture are solid, not hollow, only narrowed by the slant, so the
   fill is unchanged. Lectern still sets the lines closer together than PowerPoint does; that is so
   for upright text as well and was to stay as it is.

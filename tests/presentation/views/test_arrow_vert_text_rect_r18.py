@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPainter
 
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, text_area
 from atboffice.modules.presentation.io.pptx_reader import read_pptx
 from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
 from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
@@ -91,3 +91,24 @@ def test_an_arrow_of_a_diagram_keeps_the_place_its_drawing_gives_the_text() -> N
     frame = preset_text_rect(arrow.geom, arrow.w, arrow.h, adjustments=arrow.adj)
     placed = frame.adjusted(left, top, -right, -bottom)
     assert _near(placed, 10, 20, 150, 60)
+
+
+def test_a_thin_arrow_keeps_its_text_in_the_middle() -> None:
+    insets = (7.2, 3.6, 7.2, 3.6)
+    frame = preset_text_rect("rightArrow", 120, 20)
+    area = text_area(frame, insets, 120, 20)
+    assert (area.center().y(), area.height()) == (10.0, 10.0)
+    # Other shapes keep the area they had, which grows downwards.
+    assert text_area(QRectF(0, 0, 120, 8), insets, 120, 8) == QRectF(7.2, 3.6, 105.6, 10.0)
+
+
+@pytest.mark.parametrize("guides", [(100000.0, 100000.0), (0.0, 50000.0), (50000.0, 50000.0)])
+def test_an_arrow_that_grows_with_its_text_can_be_edited(qapp, guides) -> None:
+    shape = load(DECK).slides[0].shapes[0]
+    shape.w, shape.h = 200.0, 100.0
+    shape.adj = dict(zip(("adj1", "adj2"), guides, strict=True))
+    shape.text.autofit, shape.text.vert = "shape", None
+    shape.text.insets = (7.2, 3.6, 7.2, 3.6)
+    editor = ShapeTextEditorItem(ShapeGraphicsItem(shape))
+    editor.setPlainText("Go")
+    assert 0.0 < shape.w < 2000.0 and 0.0 < shape.h < 2000.0

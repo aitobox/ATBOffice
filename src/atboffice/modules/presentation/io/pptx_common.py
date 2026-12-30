@@ -93,16 +93,14 @@ NS_P188 = "http://schemas.microsoft.com/office/powerpoint/2018/8/main"
 EMUS_PER_PT = 12700.0
 #: The place of a comment (``p:cm/p:pos``) counts in eighths of a point.
 COMMENT_UNITS_PER_PT = 8.0
-#: The width of the widest slide there is (56 inches) in those units.
-_FARTHEST_COMMENT = 56 * 72 * COMMENT_UNITS_PER_PT
 
 
-def comment_position(x: float, y: float) -> tuple[float, float]:
-    """The place in points of a ``p:pos``.
+def comment_position(x: float, y: float, slide: tuple[float, float]) -> tuple[float, float]:
+    """The place in points of a ``p:pos`` on a ``slide`` of that width and height.
 
-    Lectern wrote EMUs there before #1282; such a place lies off any slide in the right units.
+    Lectern wrote EMUs there before #1282; in the right units they lie far off the slide.
     """
-    emus = max(abs(x), abs(y)) > _FARTHEST_COMMENT
+    emus = max(abs(x), abs(y)) > 2.0 * max(slide) * COMMENT_UNITS_PER_PT
     per_pt = EMUS_PER_PT if emus else COMMENT_UNITS_PER_PT
     return round(x / per_pt, 2), round(y / per_pt, 2)
 

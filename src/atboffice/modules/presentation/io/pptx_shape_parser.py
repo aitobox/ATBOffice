@@ -2255,11 +2255,17 @@ class PptxShapeParserMixin:
                         end_dict[key] = val
                 setattr(res, attr, end_dict)
 
-        if res.type == "none" and (
-            solid_fill is not None
-            or w_emu is not None
-            or prst_dash is not None
-            or cust_dash is not None
+        # A width of 0 alone does not make a line: without a fill there is none (#1278).
+        unfilled_hairline = solid_fill is None and w_emu is not None and res.width == 0.0
+        if (
+            res.type == "none"
+            and not unfilled_hairline
+            and (
+                solid_fill is not None
+                or w_emu is not None
+                or prst_dash is not None
+                or cust_dash is not None
+            )
         ):
             res.type = "solid"
             if not res.color:

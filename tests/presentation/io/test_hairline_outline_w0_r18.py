@@ -5,10 +5,23 @@
 
 from __future__ import annotations
 
+import pytest
+
 from atboffice.modules.presentation.dialogs.format_shape import FormatShapeDialog
+from atboffice.modules.presentation.io.pptx_reader import read_pptx
 from atboffice.modules.presentation.io.xml_utils import line_to_xml
 from atboffice.modules.presentation.models.shape import Line
-from tests.presentation.pptx_r9_helpers import NS, edited, load
+from tests.presentation.pptx_r9_helpers import (
+    NS,
+    SLIDE,
+    add_textbox,
+    edited,
+    fixture,
+    load,
+    part,
+    save,
+    with_parts,
+)
 
 DECK = "tdf149551_vert_and_padding"
 
@@ -44,3 +57,27 @@ def test_the_dialog_keeps_a_hairline(qtbot) -> None:
     dialog.color_lines_tab.line_weight_spin.setValue(0.0)
     dialog.apply_changes()
     assert shape.line.type == "none"
+
+
+def test_a_weight_set_to_nothing_removes_hairlines_too(qtbot) -> None:
+    pres = load(DECK)
+    thick, hairline = pres.slides[0].shapes[:2]
+    thick.line = Line(color="#3465A4", width=1.0)
+    dialog = FormatShapeDialog([thick, hairline], presentation=pres)
+    qtbot.addWidget(dialog)
+    dialog.color_lines_tab.line_weight_spin.setValue(0.0)
+    dialog.apply_changes()
+    assert [thick.line.type, hairline.line.type] == ["none", "none"]
+
+
+@pytest.mark.parametrize("inner", [b"", b"<a:round/>", b'<a:prstDash val="dash"/>'])
+def test_a_width_of_nothing_without_a_fill_is_no_line(inner: bytes) -> None:
+    fill = b'<a:solidFill><a:srgbClr val="3465A4"/></a:solidFill></a:ln>'
+
+    def unfilled(slide: bytes) -> bytes:
+        return slide.replace(fill, inner + b"</a:ln>")
+
+    pres = read_pptx(with_parts(fixture(DECK), {SLIDE: unfilled}))
+    add_textbox(pres)
+    lines = part(save(pres)).findall(".//p:spPr/a:ln", NS)[:2]
+    assert all(line.find("a:noFill", NS) is not None for line in lines)
