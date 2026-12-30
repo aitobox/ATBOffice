@@ -2005,12 +2005,11 @@ class PptxShapeParserMixin:
             path_kind = _get_attr(path_el, "path", "circle") or "circle"
             ftr = _get_child(path_el, "fillToRect")
             if ftr is not None:
-                fill_to_rect = (
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "l", "0"), 0.0) / 100000.0)),
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "t", "0"), 0.0) / 100000.0)),
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "r", "0"), 0.0) / 100000.0)),
-                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "b", "0"), 0.0) / 100000.0)),
+                # Not limited to 0..1: the centre of the gradient may lie outside the shape.
+                left, top, right, bottom = (
+                    safe_float(_get_attr(ftr, side, "0"), 0.0) / 100000.0 for side in "ltrb"
                 )
+                fill_to_rect = (left, top, right, bottom)
         fill = Fill.gradient(stops, angle=angle, path=path_kind, fill_to_rect=fill_to_rect)
         fill.rot_with_shape = _get_attr(grad_fill, "rotWithShape") not in ("0", "false")
         return fill
