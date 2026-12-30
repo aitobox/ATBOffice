@@ -425,14 +425,20 @@ def _patch_alt_text(container: Any, item: Any) -> None:
         doc_pr.attrib.pop("title", None)
 
 
-def _top_sp_pr(container: Any) -> Any | None:
+def _top_props(container: Any) -> Any | None:
+    """``spPr`` of the object in ``container``, or ``grpSpPr`` when that is a group."""
     graphic = container.find(_a("graphic"))
     if graphic is None:
         return None
     for el in graphic.iter():
         if isinstance(el.tag, str) and _local(el.tag) in ("spPr", "grpSpPr"):
-            return el if _local(el.tag) == "spPr" else None
+            return el
     return None
+
+
+def _top_sp_pr(container: Any) -> Any | None:
+    props = _top_props(container)
+    return props if props is not None and _local(props.tag) == "spPr" else None
 
 
 def _solid_fill(color: Any, alpha: float = 1.0) -> Any:
@@ -475,7 +481,7 @@ def effect_list(item: Any) -> Any:
 
 
 def _patch_effects(container: Any, item: Any) -> None:
-    sp_pr = _top_sp_pr(container)
+    sp_pr = _top_props(container)
     if sp_pr is None:
         return
     for old in list(sp_pr):

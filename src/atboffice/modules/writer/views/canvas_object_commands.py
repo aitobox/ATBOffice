@@ -15,6 +15,7 @@ from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.commands.object_format import _show_bytes
 from atboffice.modules.writer.io.drawing_patch import (
+    EFFECTS,
     FILL,
     LINE_COLOR,
     LINE_WIDTH,
@@ -112,6 +113,8 @@ def _set_shadow(item: Any, enabled: bool) -> None:
         raw["shadow"] = dict(_DEFAULT_SHADOW)
     else:
         raw.pop("shadow", None)
+    if getattr(item, "children", None):
+        mark_raw_edit(item, EFFECTS)  # a group keeps its XML, which is patched (#1298)
 
 
 def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> None:

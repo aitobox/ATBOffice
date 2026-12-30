@@ -332,6 +332,12 @@ def parse_group(
         flip_h=bool(xf and xf.flip_h),
         flip_v=bool(xf and xf.flip_v),
     )
+    effects = parse_effect_lst(grp_sp_pr, theme, theme_fmt=theme_fmt)
+    if effects is not None:  # those of the group as a whole (#1298)
+        if effects.outer_shadow is not None:
+            group.raw_data["shadow"] = effects.outer_shadow
+        if effects.glow is not None:
+            group.raw_data["glow"] = effects.glow
     if local_name(grp.tag) == "wpc":
         bg = child(grp, "bg")
         bg_fill = parse_fill(bg, theme, media_resolver=media_resolver) if bg is not None else None

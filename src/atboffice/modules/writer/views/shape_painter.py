@@ -25,6 +25,7 @@ from PySide6.QtGui import (
     QPainterPathStroker,
     QPen,
     QPixmap,
+    QTransform,
 )
 
 from atboffice.drawing.dml_painter import (
@@ -64,7 +65,8 @@ from atboffice.modules.writer.layout.shape_text import (
     shape_view as shape_view,
 )
 from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
-from atboffice.modules.writer.models.drawing import ChartItem, ShapeItem
+from atboffice.modules.writer.models.drawing import ChartItem, ShapeChild, ShapeItem
+from atboffice.modules.writer.views.picture_effects import shadow_spec
 from atboffice.modules.writer.views.shape_solid import ShapeSolid, shape_solid
 from atboffice.modules.writer.views.text_warp import paint_warped_text
 
@@ -143,19 +145,13 @@ def paint_shape(
             sy = rect.height() / shape.height if shape.height > 0 else scale
             if shape.fill is not None and shape.fill.kind != "none":
                 painter.fillRect(rect, fill_brush(shape.fill, rect))
+            if shape.raw_data and (shape.raw_data.get("glow") or shadow_spec(shape)):
+                # Those of the group run round all that is in it (#1298).
+                _paint_shadow(painter, shape, _group_outline(shape, rect, scale), scale)
             for ch in shape.children:
                 if ch.item.hidden:
                     continue
-                child_rect = QRectF(
-                    rect.left() + ch.x * sx,
-                    rect.top() + ch.y * sy,
-                    ch.item.width * sx,
-                    ch.item.height * sy,
-                )
-                if shape.flip_h:
-                    child_rect.moveLeft(2 * rect.left() + rect.width() - child_rect.right())
-                if shape.flip_v:
-                    child_rect.moveTop(2 * rect.top() + rect.height() - child_rect.bottom())
+                child_rect = _child_rect(shape, ch, rect, sx, sy)
                 if isinstance(ch.item, ChartItem) or (ch.item.image_part and not ch.item.children):
                     if paint_image is not None:
                         paint_image(painter, ch.item, child_rect)
@@ -210,6 +206,66 @@ def paint_shape(
                 paint_table(painter, origin, tb.layout, tb.x, tb.y)
     finally:
         painter.restore()
+
+
+def _child_rect(group: ShapeItem, ch: ShapeChild, rect: QRectF, sx: float, sy: float) -> QRectF:
+    """Where a member of ``group``, which is painted into ``rect``, goes."""
+    place = QRectF(
+        rect.left() + ch.x * sx,
+        rect.top() + ch.y * sy,
+        ch.item.width * sx,
+        ch.item.height * sy,
+    )
+    if group.flip_h:
+        place.moveLeft(2 * rect.left() + rect.width() - place.right())
+    if group.flip_v:
+        place.moveTop(2 * rect.top() + rect.height() - place.bottom())
+    return place
+
+
+def _group_outline(group: ShapeItem, rect: QRectF, scale: float) -> QPainterPath:
+    """All that the members of ``group`` cover in ``rect``, before the group is turned."""
+    sx = rect.width() / group.width if group.width > 0 else scale
+    sy = rect.height() / group.height if group.height > 0 else scale
+    out = QPainterPath()
+    for ch in group.children:
+        item, place = ch.item, _child_rect(group, ch, rect, sx, sy)
+        if item.hidden or place.width() <= 0 or place.height() <= 0:
+            continue
+        if isinstance(item, ShapeItem) and item.children:
+            part = _group_outline(item, place, scale)
+        elif isinstance(item, ChartItem) or item.image_part:
+            part = QPainterPath()
+            part.addRect(place)
+        else:
+            part = _painted_area(item, place, scale)
+        if rot := float(item.rotation or 0.0):
+            middle = place.center()
+            turn = QTransform().translate(middle.x(), middle.y()).rotate(rot)
+            part = turn.translate(-middle.x(), -middle.y()).map(part)
+        out = out.united(part)
+    return out
+
+
+def _painted_area(shape: ShapeItem, rect: QRectF, scale: float) -> QPainterPath:
+    """What the fill and the outline of ``shape`` cover."""
+    path = _shape_path(shape, rect)
+    area = QPainterPath()
+    filled = shape.fill is not None and shape.fill.kind != "none"
+    if filled and shape.geometry not in OPEN_GEOMETRIES:
+        area = path
+    pen = outline_pen(shape.line, scale)
+    return area if pen.style() == Qt.PenStyle.NoPen else area.united(_outline_area(path, pen))
+
+
+def _shape_path(shape: ShapeItem, rect: QRectF) -> QPainterPath:
+    w, h = max(1.0, rect.width()), max(1.0, rect.height())
+    adj = shape.adjustments or None
+    path = create_shape_path(shape.geometry, w, h, adj, shape.custom_path)
+    if shape.flip_h or shape.flip_v:
+        path = flip_transform(w, h, shape.flip_h, shape.flip_v).map(path)
+    path.translate(rect.left(), rect.top())
+    return path
 
 
 def paint_text_path(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: float) -> bool:
@@ -274,12 +330,7 @@ def _picture_brush(fill: Any, rect: QRectF, scale: float) -> QBrush | None:
 
 
 def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: float) -> None:
-    w, h = max(1.0, rect.width()), max(1.0, rect.height())
-    adj = shape.adjustments or None
-    path = create_shape_path(shape.geometry, w, h, adj, shape.custom_path)
-    if shape.flip_h or shape.flip_v:
-        path = flip_transform(w, h, shape.flip_h, shape.flip_v).map(path)
-    path.translate(rect.left(), rect.top())
+    path = _shape_path(shape, rect)
     is_open = shape.geometry in OPEN_GEOMETRIES
     solid = None if is_open else shape_solid(shape, rect, scale)
     if solid is not None:
@@ -340,8 +391,6 @@ def _paint_shadow(
 
     With ``rect``, that of the shape, its fill weakens the shadow where it is see-through.
     """
-    from atboffice.modules.writer.views.picture_effects import shadow_spec
-
     pen_w = pen.widthF() if (pen is not None and pen.style() != Qt.PenStyle.NoPen) else 1.0
     spec = shadow_spec(shape)
     if spec is not None:
