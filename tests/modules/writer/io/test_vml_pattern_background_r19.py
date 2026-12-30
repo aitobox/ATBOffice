@@ -20,12 +20,12 @@ from tests.modules.writer._word_r18 import docx, paragraph, saved_part
 BLACK, WHITE = QColor("black"), QColor("white")
 
 
-def _mask() -> bytes:
+def _mask(white: QColor = WHITE) -> bytes:
     """Word's 25% pattern: 8 by 8 pixels, a quarter of them black."""
-    image = QImage(8, 8, QImage.Format.Format_RGB32)
+    image = QImage(8, 8, QImage.Format.Format_ARGB32)
     for y in range(8):
         for x in range(8):
-            image.setPixelColor(x, y, BLACK if x % 4 == (y % 2) * 2 else WHITE)
+            image.setPixelColor(x, y, BLACK if x % 4 == (y % 2) * 2 else white)
     data = QByteArray()
     buffer = QBuffer(data)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -90,6 +90,13 @@ def test_the_pattern_has_the_colours_of_the_file_and_repeats(qapp: Any, tmp_path
 def test_the_second_colour_is_white_when_left_out(qapp: Any, tmp_path: Path) -> None:
     image = _background(_doc(tmp_path, 'type="pattern"', "#ff0000"))
     assert set(_names(image)) == {"#ff0000", "#ffffff"}
+
+
+def test_what_is_see_through_is_background(qapp: Any, tmp_path: Path) -> None:
+    doc = _doc(tmp_path, 'color2="#00ff00" type="pattern"', "#ff0000")
+    whole = _background(doc)
+    doc.background.image_bytes = _mask(QColor(0, 0, 0, 0))
+    assert _background(doc) == whole
 
 
 def test_a_missing_picture_leaves_the_first_colour(qapp: Any, tmp_path: Path) -> None:

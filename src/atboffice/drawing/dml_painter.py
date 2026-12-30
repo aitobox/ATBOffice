@@ -105,9 +105,15 @@ def build_gradient_brush(
 
 def _colored_mask(raw: bytes, fill: Any) -> QImage:
     """The black and white picture ``raw`` in the two colours of ``fill`` (#1295)."""
-    mask = QImage.fromData(raw).convertToFormat(QImage.Format.Format_Grayscale8)
-    if mask.isNull():
-        return mask
+    picture = QImage.fromData(raw)
+    if picture.isNull():
+        return picture
+    paper = QImage(picture.size(), QImage.Format.Format_RGB32)
+    paper.fill(Qt.GlobalColor.white)  # what is see-through is background too
+    canvas = QPainter(paper)
+    canvas.drawImage(0, 0, picture)
+    canvas.end()
+    mask = paper.convertToFormat(QImage.Format.Format_Grayscale8)
     fg = dml_color(fill.color, fill.alpha)
     bg = dml_color(fill.bg_color, fill.bg_alpha)
     ends = list(zip(fg.getRgbF(), bg.getRgbF(), strict=True))
