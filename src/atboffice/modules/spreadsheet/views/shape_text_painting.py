@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
+from unicodedata import bidirectional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -43,9 +44,9 @@ def run_font(run: dict[str, Any], dpi: float) -> QFont:
 def _layout(line: dict[str, Any], default: QFont, width: float | None, dpi: float) -> QTextLayout:
     """``line`` broken into rows of ``width`` (one row when None)."""
     runs = line["runs"]
-    layout = QTextLayout(
-        "".join(r["text"] for r in runs), run_font(runs[0], dpi) if runs else default
-    )
+    # Within a paragraph only the line separator breaks a line here.
+    text = "".join(r["text"] for r in runs).replace("\n", "\u2028")
+    layout = QTextLayout(text, run_font(runs[0], dpi) if runs else default)
     option = QTextOption()
     option.setWrapMode(
         QTextOption.WrapMode.NoWrap
@@ -203,16 +204,43 @@ def _underline(
     paint_underline(painter, run["underline"], x1, x2, baseline, em, metrics, color)
 
 
+def _stretches(
+    row: QTextLine, lo: int, hi: int, *, mixed: bool, gap: float
+) -> list[tuple[float, float]]:
+    """Where the characters ``lo`` to ``hi`` of ``row`` are, from left to right.
+
+    They are in one piece, unless right-to-left letters are ``mixed`` in: then the glyphs
+    tell, which stand up to ``gap`` pixels apart.
+    """
+    if not mixed:
+        x1, x2 = sorted((row.cursorToX(lo)[0], row.cursorToX(hi)[0]))
+        return [(x1, x2)]
+    glyphs: list[tuple[float, float]] = []
+    for run in row.glyphRuns(lo, hi - lo):
+        advances = run.rawFont().advancesForGlyphIndexes(run.glyphIndexes())
+        for at, advance in zip(run.positions(), advances, strict=True):
+            glyphs.append((at.x(), at.x() + advance.x()))
+    out: list[tuple[float, float]] = []
+    for x1, x2 in sorted(glyphs):
+        if out and x1 <= out[-1][1] + gap:
+            out[-1] = (out[-1][0], max(out[-1][1], x2))
+        else:
+            out.append((x1, x2))
+    return out
+
+
 def _paint_underlines(
     painter: QPainter, line: dict[str, Any], row: QTextLine, origin: QPointF, last: bool, dpi: float
 ) -> None:
     """Draw the underlines of the runs in ``row``, the ``last`` one of ``line`` or not."""
+    mixed = any(bidirectional(ch) in ("R", "AL") for run in line["runs"] for ch in run["text"])
     start = 0
     for run in line["runs"]:
         begin = start
         start += len(run["text"].encode("utf-16-le")) // 2
         if not run.get("underline"):
             continue
+        gap = 1.0 + max(0.0, float(run.get("spacing") or 0.0)) * 96.0 / 72.0
         spans = [(begin, start)]
         if run["underline"] == "words":
             text = run["text"]
@@ -224,11 +252,11 @@ def _paint_underlines(
             lo, hi = max(lo, row.textStart()), min(hi, row.textStart() + row.textLength())
             if hi <= lo:
                 continue
-            x1, x2 = sorted((row.cursorToX(lo)[0], row.cursorToX(hi)[0]))
-            if not last:  # the space a row was broken at hangs over its end
-                x2 = min(x2, row.naturalTextWidth())
             baseline = origin.y() + row.y() + row.ascent()
-            _underline(painter, run, origin.x() + x1, origin.x() + x2, baseline, dpi)
+            for x1, x2 in _stretches(row, lo, hi, mixed=mixed, gap=gap):
+                if not last:  # the space a row was broken at hangs over its end
+                    x2 = min(x2, row.naturalTextWidth())
+                _underline(painter, run, origin.x() + x1, origin.x() + x2, baseline, dpi)
 
 
 def paint_text_lines(

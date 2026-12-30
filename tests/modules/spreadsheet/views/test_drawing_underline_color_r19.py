@@ -186,3 +186,32 @@ def test_underlines_survive_when_the_drawing_is_written_anew() -> None:
     assert [_runs(box) for box in again] == [_runs(box) for box in _boxes()]
     copied = [FloatingObject.from_dict(box.to_dict()) for box in again]
     assert [_runs(box) for box in copied] == [_runs(box) for box in again]
+
+
+def test_a_line_break_inside_a_run_still_breaks_the_line(qapp) -> None:
+    obj = _box({"text": "ab\ncd", "underline": "sng", "underline_color": RED})
+    rows = _rows(_paint(obj), RED, 15)
+    assert _bands(rows) == 2 and rows[-1] - rows[0] > 15
+
+
+def _red_columns(obj: FloatingObject) -> list[tuple[int, int]]:
+    """The pieces of red underline, as their first and last pixel."""
+    img = _paint(obj, w=300)
+    (y, *_rest) = _rows(img, RED, 3)
+    red = [x for x in range(img.width()) if img.pixel(x, y) == QColor(RED).rgb()]
+    starts = [x for x in red if x - 1 not in red]
+    return [(x, next(e for e in range(x, 300) if e + 1 not in red)) for x in starts]
+
+
+def test_an_underline_follows_its_letters_through_mixed_directions(qapp) -> None:
+    lined = {"underline": "sng", "underline_color": RED}
+    word = _red_columns(_box({"text": "abc def", **lined}))
+    ((x1, x2),) = word
+    # The Latin words after Hebrew ones are underlined over their whole width.
+    pieces = _red_columns(_box({"text": "\u05e9\u05dc\u05d5\u05dd"}, {"text": " abc def", **lined}))
+    assert max(b - a for a, b in pieces) >= x2 - x1 - 1
+    # A run of both directions, whose last letter stands beyond plain ones, is in two pieces.
+    apart = _red_columns(_box({"text": "abc \u05e9", **lined}, {"text": "\u05dc\u05d5\u05dd def"}))
+    assert len(apart) == 2
+    spaced = {**lined, "text": "\u05e9\u05dc\u05d5\u05dd", "spacing": 4.0}
+    assert len(_red_columns(_box(spaced))) == 1
