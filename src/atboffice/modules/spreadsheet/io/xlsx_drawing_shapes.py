@@ -468,7 +468,25 @@ def _run_style(
     effects = _text_effects(r_pr, ctx)
     if effects is not None:
         out["effects"] = effects
+    _read_underline(r_pr, out, ctx)
     return out
+
+
+def _read_underline(r_pr: ET.Element, out: dict[str, Any], ctx: DrawingContext) -> None:
+    """The underline of a run and its own colour (#1288); ``uFillTx`` is that of the text."""
+    if "u" in r_pr.attrib:
+        out.pop("underline", None)
+        if r_pr.get("u") != "none":
+            out["underline"] = r_pr.get("u")
+    fill = child(r_pr, "uFill")
+    own = child(fill if fill is not None else child(r_pr, "uLn"), "solidFill")
+    color = first_color(own, ctx.theme)
+    if color is not None:
+        out["underline_color"] = color[0]
+    elif child(r_pr, "uFillTx") is not None:
+        out.pop("underline_color", None)
+    if "underline" not in out:
+        out.pop("underline_color", None)
 
 
 def _equation_run(

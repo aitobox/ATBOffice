@@ -86,10 +86,17 @@ def _run_xml(run: dict[str, Any], effect_list: Callable[[dict[str, Any]], str]) 
     flags = "".join(
         f' {attr}="1"' for attr, key in (("b", "bold"), ("i", "italic")) if run.get(key)
     )
+    if run.get("underline"):
+        flags += f" u={quoteattr(str(run['underline']))}"
+    line_fill = ""
+    if run.get("underline") and run.get("underline_color"):
+        own = _hex(run["underline_color"])
+        line_fill = f'<a:uFill><a:solidFill><a:srgbClr val="{own}"/></a:solidFill></a:uFill>'
     text_run = (
         f'<a:r><a:rPr lang="en-US" sz="{round(float(run["size"]) * 100)}"{flags}>'
         f"{_outline_xml(effects.get('line'))}{_fill_xml(effects.get('fill'), _hex(run['color']))}"
-        f"{effect_list(effects)}<a:latin typeface={face}/><a:ea typeface={face}/></a:rPr>"
+        f"{effect_list(effects)}{line_fill}"
+        f"<a:latin typeface={face}/><a:ea typeface={face}/></a:rPr>"
         f"<a:t>{escape(run['text'])}</a:t></a:r>"
     )
     return _equation_xml(run, text_run) if run.get("math") else text_run

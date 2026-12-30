@@ -80,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SmartArt (all editors)**: Equation and Diverging Radial diagrams saved without a drawing have their own shapes instead of a list of bars; in Quire and Ledger Vertical Block List diagrams do too (#1273).
 - **Quire (word processor)**: Text with a 3-D format shows its contour and bevel (#1274).
 - **Quire (word processor)**: Text a document puts in its footnote separator is shown between the page and its footnotes (#1275).
+- **Ledger (spreadsheets)**: Text boxes and shapes show the underlines of their text (double, heavy, dashed, wavy and the others) in the colour the file gives them, and keep them when saved (Epic #1287, #1288).
 
 ## [1.7.0] - 2026-12-27
 

@@ -1,7 +1,8 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Drawing shape text whose runs differ in font, size or colour (#878), or hold equations."""
+"""Drawing shape text whose runs differ in font, size or colour (#878), hold equations, or
+have an underline."""
 
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ from PySide6.QtGui import (
     QTextLine,
     QTextOption,
 )
+
+from atboffice.drawing.text_underline import paint_underline
 
 
 def run_font(run: dict[str, Any], dpi: float) -> QFont:
@@ -141,6 +144,10 @@ def _paint_equation_row(painter: QPainter, row: _Row, x: float, y: float, dpi: f
             painter.setFont(run_font(run, dpi))
             painter.setPen(color)
             painter.drawText(QPointF(x, baseline), what)
+            if run.get("underline"):
+                spaces = 0 if run["underline"] != "words" else len(what) - len(what.lstrip())
+                skip = painter.fontMetrics().horizontalAdvance(what[:spaces])
+                _underline(painter, run, x + skip, x + width, baseline, dpi)
         else:
             scale = 72.0 / float(dpi or 96)
             paint_math(painter, what, x, baseline, font_dpi_scale=scale, color=color)
@@ -181,6 +188,43 @@ def _paint_styled_runs(
                 path.addPath(face.pathForGlyph(index).translated(origin + at))
         baseline = origin.y() + row.y() + row.ascent()
         paint_text_path(painter, path, run["effects"], run["color"], baseline)
+
+
+def _underline(
+    painter: QPainter, run: dict[str, Any], x1: float, x2: float, baseline: float, dpi: float
+) -> None:
+    color = QColor(run.get("underline_color") or run["color"])
+    metrics = QFontMetricsF(run_font(run, dpi), painter.device())
+    em = max(1.0, float(run["size"])) * 96.0 / 72.0
+    paint_underline(painter, run["underline"], x1, x2, baseline, em, metrics, color)
+
+
+def _paint_underlines(
+    painter: QPainter, line: dict[str, Any], row: QTextLine, origin: QPointF, last: bool, dpi: float
+) -> None:
+    """Draw the underlines of the runs in ``row``, the ``last`` one of ``line`` or not."""
+    start = 0
+    for run in line["runs"]:
+        begin = start
+        start += len(run["text"].encode("utf-16-le")) // 2
+        if not run.get("underline"):
+            continue
+        spans = [(begin, start)]
+        if run["underline"] == "words":
+            text = run["text"]
+            spans = [
+                tuple(begin + len(text[:at].encode("utf-16-le")) // 2 for at in m.span())
+                for m in re.finditer(r"\S+", text)
+            ]
+        for lo, hi in spans:
+            lo, hi = max(lo, row.textStart()), min(hi, row.textStart() + row.textLength())
+            if hi <= lo:
+                continue
+            x1, x2 = sorted((row.cursorToX(lo)[0], row.cursorToX(hi)[0]))
+            if not last:  # the space a row was broken at hangs over its end
+                x2 = min(x2, row.naturalTextWidth())
+            baseline = origin.y() + row.y() + row.ascent()
+            _underline(painter, run, origin.x() + x1, origin.x() + x2, baseline, dpi)
 
 
 def paint_text_lines(
@@ -224,8 +268,10 @@ def paint_text_lines(
             row = layout.lineAt(i)
             spare = rect.width() - row.naturalTextWidth()
             shift = {"center": spare / 2.0, "right": spare}.get(line["align"], 0.0)
-            _paint_styled_runs(painter, line, layout, row, QPointF(rect.left() + shift, y))
-            row.draw(painter, QPointF(rect.left() + shift, y))
+            origin = QPointF(rect.left() + shift, y)
+            _paint_underlines(painter, line, row, origin, i == layout.lineCount() - 1, dpi)
+            _paint_styled_runs(painter, line, layout, row, origin)
+            row.draw(painter, origin)
         if layout.lineCount():
             last = layout.lineAt(layout.lineCount() - 1)
             y += last.y() + last.height()

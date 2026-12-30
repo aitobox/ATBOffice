@@ -15,6 +15,9 @@ base value was changed for the whole text, so it applies to every run.
 A run (and ``base``) with WordArt styling also has ``"effects"``, as in
 ``FloatingObject.text_effects``; each part of it (fill, outline...) follows the same rule.
 
+A run may also have the keys of ``RUN_EXTRAS``, which no field holds for the whole text; a
+text with any of them keeps its runs even when they are all alike.
+
 An equation is a run with ``"math"``, its Office Math XML; its ``"text"`` is the equation
 in the linear format (``e^x=1+x/1!``).
 """
@@ -32,13 +35,22 @@ RUN_FIELDS = {
     "color": "text_color",
 }
 
+#: Run keys that are left out unless they are set: the underline (``ST_TextUnderlineType``)
+#: and its own colour, without which it has that of the text.
+RUN_EXTRAS = ("underline", "underline_color")
+
 
 def make_text_runs(obj: Any, lines: list[dict[str, Any]]) -> dict[str, Any] | None:
     """``text_runs`` for ``obj`` from parsed ``lines``; None when one format covers them all."""
-    styles = {tuple(run[key] for key in RUN_FIELDS) for line in lines for run in line["runs"]}
+    styles = {
+        (*(run[key] for key in RUN_FIELDS), *(run.get(key) for key in RUN_EXTRAS))
+        for line in lines
+        for run in line["runs"]
+    }
     aligns = {line["align"] for line in lines if line["runs"]}
     effects = [run.get("effects") or {} for line in lines for run in line["runs"]]
-    plain = not any(run.get("math") for line in lines for run in line["runs"])
+    own = ("math", *RUN_EXTRAS)
+    plain = not any(run.get(key) for line in lines for run in line["runs"] for key in own)
     if plain and len(styles) <= 1 and len(aligns) <= 1 and all(e == effects[0] for e in effects):
         return None
     base = {key: getattr(obj, name) for key, name in RUN_FIELDS.items()}
@@ -110,7 +122,7 @@ def retext(obj: Any, new_text: str) -> None:
     formats: list[tuple[dict[str, Any], str]] = []
     for i, line in enumerate(lines):
         for run in line["runs"]:
-            style = {key: run.get(key) for key in (*RUN_FIELDS, "effects")}
+            style = {key: run.get(key) for key in (*RUN_FIELDS, *RUN_EXTRAS, "effects")}
             if run.get("math"):
                 style["equation"] = len(equations)  # equations side by side stay apart
                 equations.append(run)
