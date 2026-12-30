@@ -435,6 +435,10 @@ class ChartPainter:
                 else:
                     legend_items.append((s_name, col))
 
+        if chart.kind in ("colStacked", "colPct") and chart.legend in ("r", "l", "tr"):
+            # Beside the plot the entries stand as the parts of the columns do (#1309).
+            legend_items.reverse()
+
         leg_text_col = resolve_color((chart.ax or {}).get("legendColor"), default_text_hex)
         legend_place = chart.legend_layout
         beside_legend = draw_legend(
