@@ -571,6 +571,8 @@ class TextBody:
     vert: str | None = None
     # a:bodyPr rot: degrees the text is turned against its shape, clockwise; None when unset.
     body_rot: float | None = None
+    # a:bodyPr upright: the text stays level however the shape is turned (#1304); None when unset.
+    upright: bool | None = None
     font_scale: float = 1.0  # Dynamic font scale factor (AutoFit)
     ln_spc_reduction: float = 0.0  # Line spacing reduction factor (AutoFit)
     has_explicit_font_scale: bool = False
@@ -672,6 +674,8 @@ class TextBody:
             d["vert"] = self.vert
         if self.body_rot is not None:
             d["bodyRot"] = self.body_rot
+        if self.upright is not None:
+            d["upright"] = self.upright
         if self.cols > 1:
             d["cols"] = self.cols
         if self.col_gap > 0.001:
@@ -713,6 +717,7 @@ class TextBody:
             paragraphs=[Paragraph.from_dict(p) for p in data.get("ps", [])],
             vert=data.get("vert"),
             body_rot=float(data["bodyRot"]) if data.get("bodyRot") is not None else None,
+            upright=bool(data["upright"]) if data.get("upright") is not None else None,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_red,
             has_explicit_font_scale=has_explicit_fs,

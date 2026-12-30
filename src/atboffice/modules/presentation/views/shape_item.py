@@ -54,7 +54,12 @@ from atboffice.drawing.preset_geometries.action_buttons import (
     action_button_icon,
     shade_color,
 )
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, text_area
+from atboffice.drawing.preset_geometries.text_rect import (
+    lies_across,
+    preset_text_rect,
+    text_area,
+    upright_text_rect,
+)
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
@@ -576,6 +581,10 @@ class ShapeGraphicsItem(QGraphicsObject):
         if text is not None and text.scene3d and has_drawable_warp(text):
             solid = extruded_plane_bounds(self.model.w, self.model.h, text.scene3d)
             rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
+        if text is not None and text.upright and self.model.rot:
+            # Turned back, the text can reach past every side of its box.
+            reach = math.hypot(self.model.w, self.model.h) / 2.0
+            rect.adjust(-reach, -reach, reach, reach)
         route = self._route_outside_box()
         return rect if route is None else rect.united(route.adjusted(-pad, -pad, pad, pad))
 
@@ -1290,11 +1299,6 @@ class ShapeGraphicsItem(QGraphicsObject):
         if not text_body or text_body.is_empty():
             return
 
-        frame = preset_text_rect(
-            self.model.geom, w, h, self.model.flip_h, self.model.flip_v, self.model.adj
-        )
-        text_rect = text_area(frame, text_body.insets, w, h)
-
         scene = self.scene()
         slide_idx = 0
         pres = None
@@ -1309,16 +1313,33 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
 
+        painter.save()
         ShapeTextEditorItem.render_static_text(
             painter,
             text_body,
-            text_rect,
+            self._place_text(painter, self.model, text_body, w, h),
             self._resolve_color,
             slide_index=slide_idx,
             presentation=pres,
             autofit_cache_host=self if use_autofit_cache else None,
             turn=text_body.turn_in_shape(self.model.flip_v),
         )
+        painter.restore()
+
+    @staticmethod
+    def _place_text(
+        painter: QPainter, shape: Shape, text_body: TextBody, w: float, h: float
+    ) -> QRectF:
+        """Where the text of ``shape`` goes; ``painter`` is turned back for upright text."""
+        frame = preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
+        if not text_body.upright:
+            return text_area(frame, text_body.insets, w, h)
+        center = frame.center()
+        painter.translate(center)
+        painter.rotate(-shape.rot)
+        painter.translate(-center)
+        whole = (h, w) if lies_across(shape.rot) else (w, h)
+        return text_area(upright_text_rect(frame, shape.rot), text_body.insets, *whole)
 
     def retranslate_ui(self) -> None:
         """Update tooltips and labels on locale switch."""
@@ -2172,8 +2193,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                         ShapeTextEditorItem,
                     )
 
-                    frame = preset_text_rect(kid.geom, kw, kh, kid.flip_h, kid.flip_v, kid.adj)
-                    text_rect = text_area(frame, kid.text.insets, kw, kh)
+                    text_rect = self._place_text(painter, kid, kid.text, kw, kh)
                     ShapeTextEditorItem.render_static_text(
                         painter,
                         kid.text,

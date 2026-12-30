@@ -691,6 +691,11 @@ class PptxTextParserMixin:
                 (tb.body_rot for tb in (lp_tb, mp_tb) if tb and tb.body_rot is not None), None
             )
 
+        if text_body.upright is None:
+            text_body.upright = next(
+                (tb.upright for tb in (lp_tb, mp_tb) if tb and tb.upright is not None), None
+            )
+
         if text_body.wrap:
             if lp_tb and not lp_tb.wrap:
                 text_body.wrap = False
@@ -965,6 +970,7 @@ class PptxTextParserMixin:
         scene3d: dict[str, Any] | None = None
         vert: str | None = None
         body_rot: float | None = None
+        upright: bool | None = None
         if body_pr is not None:
             l_ins = emu_to_pt(_get_attr(body_pr, "lIns"), default=7.2)
             t_ins = emu_to_pt(_get_attr(body_pr, "tIns"), default=3.6)
@@ -997,6 +1003,10 @@ class PptxTextParserMixin:
             rot_val = safe_float(_get_attr(body_pr, "rot"), math.nan)
             if math.isfinite(rot_val):
                 body_rot = rot_val / 60000.0
+
+            upright_val = _get_attr(body_pr, "upright")
+            if upright_val is not None:
+                upright = upright_val in ("1", "true")
 
             num_col_attr = _get_attr(body_pr, "numCol")
             if num_col_attr:
@@ -1115,6 +1125,7 @@ class PptxTextParserMixin:
             scene3d=scene3d,
             vert=vert,
             body_rot=body_rot,
+            upright=upright,
         )
 
     def _parse_paragraph(

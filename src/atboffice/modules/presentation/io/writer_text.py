@@ -405,6 +405,9 @@ def body_properties_to_xml(text_body: TextBody) -> str:
     if vert:
         attrs.append(f'vert="{escape_xml(str(vert))}"')
 
+    if text_body.upright is not None:
+        attrs.append(f'upright="{int(text_body.upright)}"')
+
     inner = ""
     warp = getattr(text_body, "warp", None)
     if warp:
