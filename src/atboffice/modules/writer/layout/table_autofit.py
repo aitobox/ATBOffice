@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from atboffice.modules.writer.layout.cell_direction import is_turned
+from atboffice.modules.writer.layout.horizontal_rule import rule_of
 from atboffice.modules.writer.layout.portions import PortionType, layout_paragraph
 from atboffice.modules.writer.models.document import Cell, Document, Table
 from atboffice.modules.writer.models.drawing import WrapMode
@@ -59,8 +60,10 @@ def _paragraph_widths(
     )
     narrow = wide = 0.0
     for line in layout.lines:
-        words = [po.width for po in line.portions if po.text.strip() or po.data is not None]
-        wide = max(wide, sum(po.width for po in line.portions) + extra)
+        # A horizontal line is as wide as its column, so it asks for no width (#1300).
+        shown = [po for po in line.portions if rule_of(po.data) is None]
+        words = [po.width for po in shown if po.text.strip() or po.data is not None]
+        wide = max(wide, sum(po.width for po in shown) + extra)
         narrow = max(narrow, max(words, default=0.0) + extra)
         run = 0.0
         for po in line.portions:  # a word may change format in the middle

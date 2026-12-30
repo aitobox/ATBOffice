@@ -35,6 +35,7 @@ from atboffice.modules.writer.layout.composed_text import (
     fit_text,
 )
 from atboffice.modules.writer.layout.distribute import distribute_line
+from atboffice.modules.writer.layout.horizontal_rule import fit_rules, rule_alignment
 from atboffice.modules.writer.layout.note_marks import NoteMarks, note_marks
 from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments, rotated_size
 from atboffice.modules.writer.models.asian_layout import EqItem, in_two_lines
@@ -2583,6 +2584,7 @@ def layout_paragraph(
 
     first_line_available = max(10.0, container_width - ind_left - ind_right - ind_first)
     subsequent_line_available = max(10.0, container_width - ind_left - ind_right)
+    fit_rules(portions, first_line_available, subsequent_line_available)
 
     lines: list[LayoutLine] = []
     current_portions: list[Portion] = []
@@ -2802,6 +2804,7 @@ def layout_paragraph(
 
         # Handle Justification (jc == 'both') and Horizontal Alignment (center / right)
         line_jc = _display_math_jc(trimmed_portions, math_only) or p_jc
+        line_jc = rule_alignment(trimmed_portions) or line_jc
         slack = avail_w - actual_content_width
         if slack < 0.0:
             slack = 0.0
