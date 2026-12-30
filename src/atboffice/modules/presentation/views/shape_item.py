@@ -63,6 +63,7 @@ from atboffice.drawing.preset_geometries.text_rect import (
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
+    has_isometric_light,
     has_oblique_light,
     is_wireframe,
     lit_front_color,
@@ -575,6 +576,9 @@ class ShapeGraphicsItem(QGraphicsObject):
         if shadow is not None:
             reach = shadow.dist + 2.0 * shadow.blur
             rect.adjust(-reach, -reach, reach, reach)
+        if s3d and str(s3d.get("camera", "") or "").startswith("isometric"):
+            solid = extruded_plane_bounds(self.model.w, self.model.h, s3d)
+            rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
         text = self.model.text
         overhang = warp_overhang(text)
         rect.adjust(-overhang, -overhang, overhang, overhang)
@@ -962,16 +966,17 @@ class ShapeGraphicsItem(QGraphicsObject):
         """Render shaded 3D extruded side walls behind ``path``."""
         if is_wireframe(scene3d):
             return  # only edges, which ``_paint_soft_body`` draws
+        lit_as_measured = has_oblique_light(scene3d) or has_isometric_light(scene3d)
         ext_clr = scene3d.get("extrusion_color")
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
         elif fill_obj is not None and getattr(fill_obj, "type", "none") == "solid":
             base_col = self._resolve_color(fill_obj.color)
-            if not has_oblique_light(scene3d):
+            if not lit_as_measured:
                 base_col = base_col.darker(130)
         elif fill_obj is not None and getattr(fill_obj, "stops", None):
             base_col = self._resolve_color(str(fill_obj.stops[0].get("c", "#808080")))
-            if not has_oblique_light(scene3d):
+            if not lit_as_measured:
                 base_col = base_col.darker(130)
         else:
             base_col = QColor("#808080")

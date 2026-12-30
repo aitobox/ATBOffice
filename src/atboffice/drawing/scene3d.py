@@ -101,6 +101,9 @@ def camera_turn(scene3d: dict[str, Any]) -> tuple[float, float, float]:
     rev = float(scene3d.get("rev", 0.0) or 0.0)
     if abs(lat) < 1e-3 and abs(lon) < 1e-3 and abs(rev) < 1e-3:
         camera = str(scene3d.get("camera", "") or "")
+        if camera in _ISOMETRIC_TURNS:
+            lat, lon, rev = _ISOMETRIC_TURNS[camera]
+            return lat, -lon, rev
         return _PERSPECTIVE_TURNS.get(camera, (0.0, 0.0, 0.0))
     return lat, -lon, rev
 
@@ -150,6 +153,8 @@ def scene3d_transform(w: float, h: float, scene3d: dict[str, Any] | None) -> QTr
     if camera.startswith("perspective") and w > 0 and h > 0:
         fov = float(scene3d.get("fov", _DEFAULT_FOV) or _DEFAULT_FOV)
         return _perspective_transform(w, h, lat, lon, rev, fov)
+    if camera.startswith("isometric"):
+        return turned_plane_transform(w, h, scene3d)
 
     cx, cy = w * 0.5, h * 0.5
     sx = max(0.2, abs(math.cos(math.radians(lon))))
@@ -171,6 +176,7 @@ def turned_plane_transform(w: float, h: float, scene3d: dict[str, Any] | None) -
 
     Unlike :func:`scene3d_transform`, which only narrows a shape under an orthographic
     camera, this slants it as well: turned about both axes, a level line rises or falls.
+    An ``isometric...`` camera shows shapes like this too (#1305).
     """
     if not scene3d or str(scene3d.get("camera", "") or "").startswith("perspective"):
         return scene3d_transform(w, h, scene3d)
@@ -204,6 +210,10 @@ def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
         ux, uy = _OBLIQUE_DIRS.get(f"legacyO{camera[1:]}", (0.0, 0.0))
         scale = ext_h * 0.75 * _OBLIQUE_DEPTH
         return ux * scale, uy * scale
+
+    if camera.startswith("isometric") and any((lat, lon, _rev)):
+        ux, uy = depth_direction(scene3d)
+        return ux * ext_h, uy * ext_h
 
     if camera.startswith("isometric"):
         low = camera.lower()
@@ -373,6 +383,68 @@ def has_oblique_light(scene3d: dict[str, Any] | None) -> bool:
     )
 
 
+# The same rig seen through an ``isometric...`` camera, fitted to the four faces in PowerPoint
+# 2010's picture of an extruded pentagon under ``isometricRightUp`` (#1305): what is left of a
+# colour without light, and what the way a face looks (right, down, away) adds.
+_ISOMETRIC_LIGHT = (0.396, 0.233, 0.188, -0.851)
+_ISOMETRIC_DARKEST = 0.15
+
+_Vector = tuple[float, float, float]
+
+
+def has_isometric_light(scene3d: dict[str, Any] | None) -> bool:
+    """True for a solid under a ``threePt`` rig and an ``isometric...`` camera."""
+    return (
+        bool(scene3d)
+        and str((scene3d or {}).get("camera", "") or "").startswith("isometric")
+        and (scene3d or {}).get("rig") == "threePt"
+    )
+
+
+def _axes_on_screen(scene3d: dict[str, Any]) -> tuple[_Vector, _Vector, _Vector]:
+    """Where the turned shape's right, down and back point: right, down and away on screen."""
+    lat, lon, rev = (math.radians(angle) for angle in camera_turn(scene3d))
+
+    def spun(x: float, y: float, z: float) -> _Vector:
+        return x * math.cos(rev) + y * math.sin(rev), y * math.cos(rev) - x * math.sin(rev), z
+
+    return (
+        spun(math.cos(lon), -math.sin(lon) * math.sin(lat), math.sin(lon) * math.cos(lat)),
+        spun(0.0, math.cos(lat), math.sin(lat)),
+        spun(-math.sin(lon), -math.cos(lon) * math.sin(lat), math.cos(lon) * math.cos(lat)),
+    )
+
+
+def _isometric_share(normal: _Vector, rotation: float = 0.0) -> float:
+    """What the light leaves of the colour of a face; ``rotation`` is that of the painter."""
+    x, y, z = normal
+    turn = math.radians(rotation)
+    x, y = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
+    ambient, right, down, away = _ISOMETRIC_LIGHT
+    return max(_ISOMETRIC_DARKEST, ambient + right * x + down * y + away * z)
+
+
+def _isometric_wall_shade(
+    scene3d: dict[str, Any], rotation: float
+) -> Callable[[float, float], float] | None:
+    """The share of its colour a side wall keeps, by the run of its front edge on screen."""
+    right, down, _back = _axes_on_screen(scene3d)
+    det = right[0] * down[1] - right[1] * down[0]
+    if abs(det) < 1e-6:
+        return None
+
+    def share(dx: float, dy: float) -> float:
+        # The edge in the plane of the shape, and square to it the way the wall looks.
+        along = (dx * down[1] - dy * down[0]) / det
+        across = (right[0] * dy - right[1] * dx) / det
+        length = math.hypot(along, across) or 1.0
+        x, y, z = ((across * r - along * d) / length for r, d in zip(right, down, strict=True))
+        # Only walls that face the viewer are painted.
+        return _isometric_share((x, y, z) if z <= 0.0 else (-x, -y, -z), rotation)
+
+    return share
+
+
 def _oblique_wall_color(base: QColor, ndotl: float) -> QColor:
     """Shade a side wall under :func:`has_oblique_light`."""
     return _with_highlight(base, _share(_OBLIQUE_SHADES, ndotl), 0.0)
@@ -399,6 +471,9 @@ def lit_front_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
         return color
     if has_oblique_light(scene3d):
         return _with_highlight(color, _OBLIQUE_FRONT, 0.0)
+    if has_isometric_light(scene3d):
+        x, y, z = _axes_on_screen(scene3d)[2]
+        return _with_highlight(color, _isometric_share((-x, -y, -z)), 0.0)
     if not _has_three_pt_oblique_light(scene3d):
         return color
     return _with_highlight(color, 1.0, _FRONT_HIGHLIGHT)
@@ -518,8 +593,12 @@ def paint_extrusion_walls(
     lx, ly = _LIGHT_DIRS.get(light_dir, (-0.25, -0.97))
 
     back = -0.85
+    wall_share: Callable[[float, float], float] | None = None
     if shade is not None:
         pass
+    elif has_isometric_light(scene3d):
+        wall_share = _isometric_wall_shade(scene3d, rotation)
+        shade = _shade_wall_color
     elif has_oblique_light(scene3d):
         turn = math.radians(-rotation)
         lx, ly = (
@@ -571,7 +650,10 @@ def paint_extrusion_walls(
             if nx * ex + ny * ey <= 0.0:
                 continue  # behind the front face
             ndotl = nx * lx + ny * ly
-            wall_col = shade(base_color, ndotl)
+            if wall_share is not None:
+                wall_col = _with_highlight(base_color, wall_share(dx, dy), 0.0)
+            else:
+                wall_col = shade(base_color, ndotl)
             mx = (p0.x() + p1.x()) * 0.5
             my = (p0.y() + p1.y()) * 0.5
             depth = mx * ex + my * ey
