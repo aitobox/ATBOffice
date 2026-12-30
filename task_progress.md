@@ -23,6 +23,7 @@ Notes:
 - #1298: a shadow switched on or off for a group in Format Object is now visible, so it is saved too.
 - #1299: only `val="none"` with `sz="0"`, and only against borders the table itself states. A pen of
   no line that Quire writes keeps its width and still removes a border.
-- #1300: the width is decided in layout; the model and the file keep `width:0`. Such a line asks for
-  no width in columns that follow their contents.
+- #1300: the width is decided in layout; the model and the file keep `width:0`. Dragging, wrapping and
+  Format Object start from the width on the page. Beside an object the line fills what is left; the
+  pictures do not show what Word does there. A column that follows its text gives it 72 pt.
 - #1301: the extra room of limits is on their far side; they stay as close to the operator as before.

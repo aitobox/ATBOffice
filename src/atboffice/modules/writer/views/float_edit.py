@@ -17,6 +17,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
+from atboffice.modules.writer.layout.horizontal_rule import rule_of
 from atboffice.modules.writer.models.drawing import AnchorHandle, WrapDist, drag_handle_resize
 from atboffice.modules.writer.models.groups import leave_simple_pos
 from atboffice.modules.writer.models.groups import move_object as apply_move
@@ -396,6 +397,9 @@ def apply_drag(drag: FloatDrag, end: QPointF, lock_aspect: bool = False) -> bool
     if abs(dx) < 0.5 and abs(dy) < 0.5:
         return False
     item = drag.item
+    rule = drag.handle is not None and rule_of(item) is not None
+    if rule:  # a horizontal line as wide as the text starts from the width it has there (#1300)
+        item.width = float(drag.box[2])
     if drag.handle is None:
         if getattr(item, "float_pr", None) is None:
             return False  # inline objects move in the text, not by offsets (#565)
@@ -416,6 +420,8 @@ def apply_drag(drag: FloatDrag, end: QPointF, lock_aspect: bool = False) -> bool
         # the dragged handle stays put (#515).
         apply_move(item, drag.box[0], drag.box[1], 0.0, 0.0)
         drag_handle_resize(item, AnchorHandle(drag.handle), dx, dy, lock_aspect=lock_aspect)
+        if rule and drag.handle in ("n", "s"):
+            item.width = 0.0  # still as wide as the text
     return True
 
 

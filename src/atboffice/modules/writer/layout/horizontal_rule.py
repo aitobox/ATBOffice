@@ -13,10 +13,21 @@ def rule_of(item: Any) -> dict[str, Any] | None:
     """Share of the text width and alignment of a line that states no width of its own."""
     raw = getattr(item, "raw_data", None)
     rule = raw.get("vml_hr") if isinstance(raw, dict) else None
-    # Once somebody drags the line to a width, it keeps that.
+    # A line somebody dragged to a width of its own keeps that.
     if not isinstance(rule, dict) or float(getattr(item, "width", 0.0) or 0.0) > 0.0:
         return None
     return rule
+
+
+def _share(rule: dict[str, Any], room: float) -> float:
+    return max(1.0, room * float(rule["pct"]))
+
+
+def fit_beside_floats(portion: Any, room: float) -> None:
+    """Keep a horizontal line within the ``room`` that objects beside it leave."""
+    rule = rule_of(portion.data)
+    if rule is not None and portion.width > 0.0:
+        portion.width = _share(rule, room)
 
 
 def fit_rules(portions: Iterable[Any], first_width: float, width: float) -> None:
@@ -28,7 +39,7 @@ def fit_rules(portions: Iterable[Any], first_width: float, width: float) -> None
     for portion in portions:
         rule = rule_of(portion.data)
         if rule is not None and portion.width > 0.0:  # a floating one takes no room
-            portion.width = max(1.0, room * float(rule["pct"]))
+            portion.width = _share(rule, room)
         if portion.width > 0.0:
             room = width
 

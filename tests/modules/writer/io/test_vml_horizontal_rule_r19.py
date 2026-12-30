@@ -9,10 +9,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtCore import QPointF
+from PySide6.QtWidgets import QDialog
 
+from atboffice.modules.writer.dialogs.format_object_dialog import FormatObjectDialog
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.layout.portions import LayoutLine, layout_paragraph
 from atboffice.modules.writer.layout.table_autofit import _paragraph_widths
+from atboffice.modules.writer.views.canvas_object_commands import (
+    _apply_wrap_to_item,
+    format_object,
+)
+from atboffice.modules.writer.views.canvas_view import WriterCanvasView
+from atboffice.modules.writer.views.float_edit import FloatDrag, apply_drag
 from tests.modules.writer._word_r18 import docx, page_image, saved_part, shapes
 
 HR = 'o:hrstd="t" o:hr="t"'
@@ -101,9 +110,88 @@ def test_other_rectangles_are_as_before(qapp: Any, tmp_path: Path) -> None:
     assert _rule(line)[1] == pytest.approx(72.0)
 
 
-def test_it_does_not_widen_a_column_that_follows_its_text(qapp: Any, tmp_path: Path) -> None:
+def test_a_column_that_follows_its_text_is_no_wider_for_it(qapp: Any, tmp_path: Path) -> None:
     doc = _doc(tmp_path)
-    assert max(_paragraph_widths(doc, doc.main.blocks[0], None)) < 1.0
+    assert _paragraph_widths(doc, doc.main.blocks[0], None) == pytest.approx((72.0, 72.0))
+
+
+@pytest.mark.parametrize(("place", "left"), [(0, 100.0), (300, 0.0)])
+def test_it_keeps_off_an_object_beside_it(
+    qapp: Any, tmp_path: Path, place: float, left: float
+) -> None:
+    body = (
+        '<w:p><w:r><w:pict><v:rect id="box" style="position:absolute;'
+        f'margin-left:{place}pt;margin-top:0;width:132pt;height:60pt;z-index:1"><w10:wrap '
+        'xmlns:w10="urn:schemas-microsoft-com:office:word" type="square"/></v:rect></w:pict></w:r>'
+        f'<w:r><w:pict><v:rect id="rule" style="width:0;height:2pt" {HR}/></w:pict></w:r></w:p>'
+    )
+    doc = read_docx(docx(tmp_path / "beside.docx", body))
+    canvas = WriterCanvasView(doc)
+    box, rule = (canvas._object_box(item)[1] for item in shapes(doc))
+    right = canvas.pagination.pages[0].body_left + canvas.pagination.pages[0].body_width
+    assert rule.y < box.y + box.h
+    assert rule.x >= box.x + box.w - 0.1 if left else rule.x + rule.w <= box.x + 0.1
+    assert rule.x + rule.w <= right + 0.1
+    assert rule.w > 200.0
+
+
+@pytest.mark.parametrize(
+    ("handle", "dx", "dy", "width", "height"),
+    [("e", -100, 0, -100, 0), ("w", 100, 0, -100, 0), ("s", 0, 5, None, 5), ("se", -50, 5, -50, 5)],
+)
+def test_dragging_a_handle_starts_from_what_is_seen(
+    qapp: Any, tmp_path: Path, handle: str, dx: float, dy: float, width: float | None, height: float
+) -> None:
+    doc = _doc(tmp_path, style="width:0;height:3pt")
+    (item,) = shapes(doc)
+    box = WriterCanvasView(doc)._object_box(item)[1]
+    sides = (box.x, box.y, box.w, box.h)
+    drag = FloatDrag(
+        item=item,
+        page_index=0,
+        start=QPointF(0, 0),
+        handle=handle,
+        box=sides,
+    )
+    assert apply_drag(drag, QPointF(dx, dy))
+    # Only the height was dragged: it goes on filling the text.
+    assert item.width == pytest.approx(0.0 if width is None else box.w + width, abs=0.02)
+    assert item.height == pytest.approx(3.0 + height)
+
+
+def test_wrapping_it_keeps_its_width(qapp: Any, tmp_path: Path) -> None:
+    doc = _doc(tmp_path)
+    (item,) = shapes(doc)
+    canvas = WriterCanvasView(doc)
+    seen = canvas._object_box(item)[1].w
+    _apply_wrap_to_item(item, "square", canvas)
+    assert item.width == pytest.approx(seen)
+
+
+@pytest.mark.parametrize("change", [None, 200.0])
+def test_format_object_shows_and_keeps_its_width(
+    qapp: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: float | None
+) -> None:
+    doc = _doc(tmp_path)
+    (item,) = shapes(doc)
+    canvas = WriterCanvasView(doc)
+    seen = canvas._object_box(item)[1].w
+    canvas.select_float(0, item)
+
+    def accept(dialog: FormatObjectDialog) -> QDialog.DialogCode:
+        assert dialog.spin_width.value() == pytest.approx(seen, abs=0.06)
+        if change is not None:
+            dialog.spin_width.setValue(change)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(FormatObjectDialog, "exec", accept)
+    assert format_object(canvas)
+    assert item.width == pytest.approx(change or 0.0)
+
+
+def test_one_placed_beside_the_text_has_a_width(qapp: Any, tmp_path: Path) -> None:
+    doc = _doc(tmp_path, style="position:absolute;margin-left:0;margin-top:10pt;height:3pt")
+    assert shapes(doc)[0].width == pytest.approx(72.0)
 
 
 def test_it_is_painted_across_the_page_and_saved_as_it_was(qapp: Any, tmp_path: Path) -> None:

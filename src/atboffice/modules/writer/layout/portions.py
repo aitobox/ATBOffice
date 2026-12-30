@@ -35,7 +35,11 @@ from atboffice.modules.writer.layout.composed_text import (
     fit_text,
 )
 from atboffice.modules.writer.layout.distribute import distribute_line
-from atboffice.modules.writer.layout.horizontal_rule import fit_rules, rule_alignment
+from atboffice.modules.writer.layout.horizontal_rule import (
+    fit_beside_floats,
+    fit_rules,
+    rule_alignment,
+)
 from atboffice.modules.writer.layout.note_marks import NoteMarks, note_marks
 from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments, rotated_size
 from atboffice.modules.writer.models.asian_layout import EqItem, in_two_lines
@@ -3237,6 +3241,8 @@ def layout_paragraph(
             if has_floats:
                 avail_w = target_available_width()  # the new line's, not the last one's
 
+        if has_floats and not current_portions:
+            fit_beside_floats(pt, avail_w)
         if has_floats and not current_portions and pt_type is PortionType.TEXT:
             avail_w = max(skip_narrow_spans(_word_width_at(idx)), tab_overhang_limit)
 
