@@ -130,7 +130,35 @@ def underline():
     from tests.modules.spreadsheet import test_rich_header_footer_and_page_layout_flags_r13 as t
 
     for s in ("TEXT", "&UTEXT", "&ETEXT", "Text", "&20Text"):
-        print(s, t._ink(t._drawn(s)))
+        img = t._drawn(s)
+        print(s, t._ink(img))
+        for x in (236, 250):
+            print("   x", x, [(y, img.pixelColor(x, y).lightness()) for y in range(60, 80)])
+    from atboffice.modules.spreadsheet.printing.header_footer import expand_runs
+    from atboffice.modules.spreadsheet.printing.header_footer_paint import TextRun, _font
+    from PySide6.QtGui import QImage as _QImage
+
+    dev = _QImage(500, 160, _QImage.Format.Format_RGB32)
+    base = QFont("Arial")
+    base.setPointSizeF(10.0)
+    for s in ("&UTEXT", "&ETEXT"):
+        for run in expand_runs(s, 1, 1):
+            r = TextRun(*run)
+            fnt = _font(base, r.font)
+            fm = QFontMetricsF(fnt, dev)
+            print(
+                s,
+                r,
+                "asc",
+                fm.ascent(),
+                "ls",
+                fm.lineSpacing(),
+                "ul",
+                fm.underlinePos(),
+                "lw",
+                fm.lineWidth(),
+                fnt.underline(),
+            )
     a = QFont("Arial")
     a.setPointSizeF(10.0)
     fm = QFontMetricsF(a)
@@ -204,5 +232,5 @@ def dots():
     print("arial", QFontInfo(f).family(), QFontMetricsF(f).horizontalAdvance("."))
 
 
-for fn in (distribute, watermark, underline, vertical):
+for fn in (underline, vertical):
     run(fn)

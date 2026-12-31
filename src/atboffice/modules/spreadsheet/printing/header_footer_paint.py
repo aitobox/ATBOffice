@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
@@ -102,10 +103,12 @@ def draw_section(
             painter.setPen(color)
             painter.drawText(QPointF(x, base), run.text)
             if run.font.underline == "double":  # which a QFont does not have
-                thick = fm.lineWidth()
+                # The first line where Qt draws a single underline, the second one below
+                # it, each at least a pixel thick so that it shows whatever the font says.
+                thick = max(1.0, fm.lineWidth())
+                top = base + math.ceil(fm.underlinePos()) + 0.5 - thick / 2.0
                 for below in (0.0, thick * 2.0):
-                    y = base + fm.underlinePos() + below
-                    painter.fillRect(QRectF(x, y, advance, thick), color)
+                    painter.fillRect(QRectF(x, top + below, advance, thick), color)
             x += advance
         top += step
     painter.restore()

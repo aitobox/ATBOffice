@@ -144,7 +144,10 @@ def _run_cells(
             step = max(0.5, latin_fm.horizontalAdvance(ch) + spc)
             cells.append(_Cell(ch, latin, color, step, size, True, True))
         else:
-            width = max(size, upright_fm.horizontalAdvance(ch))
+            # Ideographs stand on the grid of the font size, as in PowerPoint, even in a
+            # face that makes them a little wider (PingFang SC on macOS).
+            solid = unicodedata.east_asian_width(ch) in ("W", "F")
+            width = size if solid else max(size, upright_fm.horizontalAdvance(ch))
             step = size
             if stacked:
                 step *= _STACKED_LATIN_STEP if latin_ch else _STACKED_STEP

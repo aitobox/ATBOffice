@@ -36,25 +36,5 @@ jobs:
       - name: Diagnostics
         run: python scripts/ci_debug/diag.py
         continue-on-error: true
-      - name: Failing tests
-        run: >-
-          pytest -n 2 -p no:cacheprovider -rA --tb=short
-          tests/modules/writer/views/test_word_r8_polish_1022.py
-          tests/ui/test_quire_asian_typography_polish.py
-          tests/modules/presentation/test_embedded_fonts_976.py
-          tests/modules/writer/layout/test_mongolian_vert_textbox_r18.py
-          tests/mcp/test_lifecycle_and_discovery.py
-          tests/modules/writer/views/test_bidi_list_layout_r15.py
-          tests/test_linux_packaging.py
-          tests/gui/test_phase14_painter_and_fonts.py
-          tests/gui/test_phase11_lectern_ui_wiring.py
-          tests/modules/writer/layout/test_para_distribute_jc_r13.py
-          tests/modules/writer/layout/test_text_box_crop_font_895.py
-          tests/modules/writer/views/test_vml_watermark_render_r9.py
-          tests/modules/spreadsheet/test_rich_header_footer_and_page_layout_flags_r13.py
-          tests/gui/test_phase14_lectern_polish.py
-          tests/modules/presentation/test_vertical_text_r3.py
-          tests/ui/test_mcp_console_1070.py
-          tests/ui/test_status_bar_anchor.py
-          tests/gui/test_lectern_slideshow_renderer_presenter.py
-          | grep -vE "^PASSED"
+      - name: Full test suite
+        run: pytest -n auto -p no:cacheprovider --tb=short -q
