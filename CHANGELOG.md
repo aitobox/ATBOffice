@@ -114,6 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Charts (all editors)**: A legend with a size of its own sets its lines closer before it leaves entries out (#1338).
 - **Ledger (spreadsheets)**: A table heading whose cell is empty shows the name of its column (#1339).
 - **Ledger (spreadsheets)**: Numbers in the Text format stand at the left of their cell (#1340).
+- **All editors**: Opening a file in an open window makes that window active and gives the document the keyboard, so the blinking caret shows where a toolbar box or another window had it before. Quire shows the start of the opened document instead of the scroll position of the one before (#1342).
 
 ## [1.7.0] - 2026-12-27
 

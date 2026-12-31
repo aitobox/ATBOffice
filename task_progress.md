@@ -1,23 +1,20 @@
-# Epic #1335: Excel vs. Ledger, Round 21
+# Issue #1342: no blinking caret after opening a file
 
-**Branch:** `agent/epic-1335-excel-r21-parity` (base `main@116a2a1`)
+**Branch:** `agent/clever-lamport-y9z1zx` (base `main@aedbe5e`)
 
-One branch, one PR; issue-scoped commits. The issue bodies and the pictures attached to them are the
-specification. The workbooks they name are in `tests/docs/excel/craft`.
+A standalone issue; no Epic was open.
 
-| Step | Issue | Subject | Status |
-|---|---|---|---|
-| 1 | #1336 | order of side by side bars and of the legend beside them | done |
-| 2 | #1337 | room for large labels past the end of a bar | done |
-| 3 | #1338 | closer lines in a legend placed by hand | done |
-| 4 | #1339 | names of table columns whose heading is empty | done |
-| 5 | #1340 | numbers in the Text format at the left | done |
+| Step | Subject | Status |
+|---|---|---|
+| 1 | reproduce on Linux (X11 and offscreen) | done |
+| 2 | `open_file()` activates the window and focuses the document | done |
+| 3 | Quire: caret on after an open, view at the start of the document | done |
+| 4 | regression tests for the three editors | done |
+| 5 | check on macOS | **open**: no Mac here |
 
 Notes:
-- There is no Excel here. The results were compared with the pictures in the issues.
-- #1336: solid bars side by side run upwards too, and error bars follow their bars. No
-  picture shows those two. A category axis that runs maxMin, and depth rows, keep their order.
-- #1338: the lines go down to 1.05 times the size of the font; longer legends are cut as before.
-- #1339: the name is only shown. The cell stays empty for formulas, the formula bar, AutoFit and saving.
-- #1340: the field is `CellData.format_code`; `number_format`, which the issue names, does not exist.
-- #1316 (Epic #1312) is not part of this: it waits for a decision.
+- Reproduced: the focus stays in a toolbar box after an open; in a window Qt does not
+  consider active, typing works but no editor draws a caret; Quire keeps the old scroll position.
+- Not reproduced: a missing caret after a plain open with the focus in the document. The carets
+  of `InCellEditor`, `FormulaBar` and `ShapeTextEditorItem` blink on Linux without a change.
+- `apply_text_caret()` does restart the blink timer, through `repaginate_and_refresh()`.
