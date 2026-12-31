@@ -96,6 +96,18 @@ def bar_slot(chart: ChartData, ci: int, n_cats: int) -> int:
     return ci if rev else n_cats - 1 - ci
 
 
+def series_from_bottom(chart: ChartData) -> bool:
+    """Whether a clustered bar chart has its first series at the bottom of each category, as
+    Office puts it unless the category axis runs maxMin (#1336). Depth rows have no such order."""
+    rev = bool((chart.ax.get("c") or {}).get("rev"))
+    return chart.kind == "bar" and not rev and not is_deep(chart)
+
+
+def series_place(chart: ChartData, si: int, n_series: int) -> int:
+    """Place (0 = top or left) of series ``si`` among the bars side by side of a category."""
+    return n_series - 1 - si if series_from_bottom(chart) else si
+
+
 def _draw_order(n_cats: int, n_series: int, deep: bool) -> list[tuple[int, int]]:
     """(category, series) pairs in paint order; depth rows are painted from the back."""
     if deep:
@@ -392,7 +404,7 @@ def draw_bars(
         v = s.vals[ci] if ci < len(s.vals) else 0.0
         col = point_color(s, si, ci)
 
-        by = cat_top + (0.0 if deep else si * avail_h * step_part)
+        by = cat_top + (0.0 if deep else series_place(chart, si, n_series) * avail_h * step_part)
         x_val = val_to_x(v)
         bx = min(x_val, x_zero)
         bw = abs(x_val - x_zero)
@@ -465,7 +477,7 @@ def draw_bars_perspective(
                     neg = end
             else:
                 start, end = 0.0, v
-            y0 = top + (0.0 if (deep or stacked) else si * bar_h)
+            y0 = top + (0.0 if (deep or stacked) else series_place(chart, si, n_series) * bar_h)
             row = si if deep else 0
             # Office makes the bar as deep as it is thick, centred in its depth row.
             thick = min(bar_h, row_d)
