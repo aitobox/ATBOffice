@@ -15,7 +15,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
 
-from atboffice.modules.presentation.chart.model import ChartData, SeriesData
+from atboffice.modules.presentation.chart.model import STACKED_AREAS, ChartData, SeriesData
 from atboffice.modules.presentation.chart.renderers.common import get_series_color
 from atboffice.modules.presentation.chart.renderers.deep_columns import (
     _TICK,
@@ -38,7 +38,6 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
 from atboffice.modules.presentation.chart.scale import scale
 from atboffice.modules.presentation.chart.value_format import value_text
 
-STACKED_AREAS = ("areaStacked", "areaPct")
 _SLOPE = math.radians(45.0)
 
 

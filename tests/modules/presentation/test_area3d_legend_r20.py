@@ -163,4 +163,6 @@ def test_long_names_fit_into_the_chart(qapp: Any) -> None:
 def test_a_new_type_has_no_view_of_areas() -> None:
     assert view3d_after(VIEW, "areaStacked", "col") is None
     assert view3d_after(VIEW, "col", "areaStacked") is None
+    assert view3d_after(VIEW, "areaStacked", "area") is None
     assert view3d_after(VIEW, "areaStacked", "areaPct") == VIEW
+    assert view3d_after(VIEW, "col", "area") == VIEW  # drawn flat, and there for columns again
