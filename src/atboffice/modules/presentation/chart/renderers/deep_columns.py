@@ -120,6 +120,40 @@ class _Side:
         )
 
 
+def draw_plot_box(
+    painter: QPainter,
+    proj: Projection,
+    wall_x: float,
+    grid_ys: list[float],
+    *,
+    walls: tuple[QColor | None, QColor | None],
+    grid: QColor,
+) -> None:
+    """The walls and the floor behind the plot, and gridlines at the heights ``grid_ys``.
+
+    ``wall_x`` is where the side wall stands, and ``walls`` has the fills of the walls and
+    the floor.
+    """
+    w, h, d = proj.w, proj.h, proj.d
+    wall, floor = walls
+    faces: tuple[tuple[QColor | None, tuple[Point3, ...]], ...] = (
+        (wall, ((0.0, 0.0, d), (w, 0.0, d), (w, h, d), (0.0, h, d))),
+        (wall, ((wall_x, 0.0, 0.0), (wall_x, 0.0, d), (wall_x, h, d), (wall_x, h, 0.0))),
+        (floor, ((0.0, h, 0.0), (0.0, h, d), (w, h, d), (w, h, 0.0))),
+    )
+    painter.setPen(Qt.PenStyle.NoPen)
+    for color, corners in faces:
+        if color is not None:
+            painter.setBrush(color)
+            painter.drawPolygon(QPolygonF([proj.at(p) for p in corners]))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(grid, 0.75))
+    for y in grid_ys:
+        corner = proj.at((wall_x, y, d))
+        painter.drawLine(proj.at((wall_x, y, 0.0)), corner)
+        painter.drawLine(corner, proj.at((w - wall_x, y, d)))
+
+
 def draw_deep_columns(
     painter: QPainter,
     chart: ChartData,
@@ -182,25 +216,14 @@ def draw_deep_columns(
     def y_of(v: float) -> float:
         return h - (v - min_v) / span * h
 
-    wall, floor = walls
-    faces: tuple[tuple[QColor | None, tuple[Point3, ...]], ...] = (
-        (wall, ((0.0, 0.0, d), (w, 0.0, d), (w, h, d), (0.0, h, d))),
-        (wall, ((wall_x, 0.0, 0.0), (wall_x, 0.0, d), (wall_x, h, d), (wall_x, h, 0.0))),
-        (floor, ((0.0, h, 0.0), (0.0, h, d), (w, h, d), (w, h, 0.0))),
+    draw_plot_box(
+        painter,
+        proj,
+        wall_x,
+        [y_of(t) for t in sc["ticks"]] if chart.grid_y else [],
+        walls=walls,
+        grid=grid,
     )
-    painter.setPen(Qt.PenStyle.NoPen)
-    for color, corners in faces:
-        if color is not None:
-            painter.setBrush(color)
-            painter.drawPolygon(QPolygonF([proj.at(p) for p in corners]))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    if chart.grid_y:
-        painter.setPen(QPen(grid, 0.75))
-        for t in sc["ticks"]:
-            y = y_of(t)
-            corner = proj.at((wall_x, y, d))
-            painter.drawLine(proj.at((wall_x, y, 0.0)), corner)
-            painter.drawLine(corner, proj.at((open_x, y, d)))
 
     values, series_side = _Side(turned_left), _Side(not turned_left)
     painter.setPen(QPen(line, 1.0))

@@ -106,7 +106,7 @@ def on_date_axis(chart: ChartData) -> ChartData:
         return chart
     if chart.data_table or chart.cat_groups:
         return chart
-    if chart.view3d and not chart.kind.startswith(("col", "bar")):
+    if chart.view3d and not chart.kind.startswith(("col", "bar", "area")):
         return chart
     date1904 = bool(source.get("date1904"))
     code = str(source.get("code") or "")

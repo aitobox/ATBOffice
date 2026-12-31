@@ -187,8 +187,12 @@ class SeriesData:
 
 
 def view3d_after(view3d: Any, old_kind: str, new_kind: str) -> Any:
-    """The 3-D view of a chart made another type: that of a pie suits no other chart."""
-    return None if old_kind == "pie" and new_kind != "pie" else view3d
+    """The 3-D view of a chart made another type: that of a pie suits no other chart.
+
+    Areas neither take over that of columns nor pass theirs on: Office's plain types are flat.
+    """
+    is_new = old_kind == "pie" and new_kind != "pie"
+    return None if is_new or old_kind.startswith("area") != new_kind.startswith("area") else view3d
 
 
 # What Office 2007-2010 gives a chart title no size is stated for, in points.
