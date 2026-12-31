@@ -399,7 +399,35 @@ def has_oblique_light(scene3d: dict[str, Any] | None) -> bool:
 # The same rig seen through the ``isometricRightUp`` camera, fitted to the four faces in PowerPoint
 # 2010's picture of an extruded pentagon (#1305): what is left of a colour without light, and
 # what the way a face looks (right, down, away) adds. There is no such picture of the others.
+# The same rig seen by a ``perspective...LeftFacing`` camera, from PowerPoint 2010's picture of a
+# snipped rectangle (#1331): its right side is all but black. The shares are those of the fill.
+_LEFT_FACING_SHADES: tuple[tuple[float, float], ...] = (
+    (-1.0, 0.118),
+    (-0.3, 0.118),
+    (0.27, 0.304),
+    (0.93, 0.76),
+    (1.0, 0.80),
+)
+_LEFT_FACING_FRONT = 1.04
+
 _Vector = tuple[float, float, float]
+
+
+def has_left_facing_light(scene3d: dict[str, Any] | None) -> bool:
+    """True for a solid under a ``threePt`` rig that a perspective camera shows facing left."""
+    camera = str((scene3d or {}).get("camera", "") or "")
+    return (
+        camera.startswith("perspective")
+        and camera.endswith("LeftFacing")
+        and (scene3d or {}).get("rig") == "threePt"
+    )
+
+
+def is_lit_as_measured(scene3d: dict[str, Any] | None) -> bool:
+    """True where the shares of the light are those of the fill itself."""
+    return (
+        has_oblique_light(scene3d) or has_isometric_light(scene3d) or has_left_facing_light(scene3d)
+    )
 
 
 class _IsometricLight(NamedTuple):
@@ -505,6 +533,11 @@ def _oblique_wall_color(base: QColor, ndotl: float) -> QColor:
     return _with_highlight(base, _share(_OBLIQUE_SHADES, ndotl), 0.0)
 
 
+def _left_facing_wall_color(base: QColor, ndotl: float) -> QColor:
+    """Shade a side wall under :func:`has_left_facing_light`."""
+    return _with_highlight(base, _share(_LEFT_FACING_SHADES, ndotl), 0.0)
+
+
 def _share(shades: tuple[tuple[float, float], ...], ndotl: float) -> float:
     """What the measured ``shades`` leave of a colour at ``ndotl``."""
     ndotl = max(shades[0][0], min(shades[-1][0], ndotl))
@@ -526,6 +559,8 @@ def lit_front_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
         return color
     if has_oblique_light(scene3d):
         return _with_highlight(color, _OBLIQUE_FRONT, 0.0)
+    if has_left_facing_light(scene3d):
+        return _with_highlight(color, _LEFT_FACING_FRONT, 0.0)
     if (light := _isometric_light(scene3d)) is not None:
         x, y, z = _axes_on_screen(scene3d)[2]
         return _with_highlight(color, _isometric_share(light, (-x, -y, -z)), 0.0)
@@ -654,8 +689,8 @@ def paint_extrusion_walls(
 
     ``shade`` replaces the shading of the light rig; ``with_holes`` lights the walls inside
     letters from their own side; ``vector`` is where the back lies, if the caller knows better.
-    ``rotation`` is how far the painter is turned, in degrees clockwise; an ``oblique...`` camera
-    has its light in place on the slide.
+    ``rotation`` is how far the painter is turned, in degrees clockwise; an ``oblique...`` or
+    left-facing camera has its light in place on the slide.
     Returns ``True`` if extrusion walls were painted.
     """
     ex, ey = extrusion_vector(scene3d) if vector is None else vector
@@ -676,13 +711,13 @@ def paint_extrusion_walls(
         shade = _shade_wall_color
     elif _has_two_pt_light(scene3d):
         shade = _two_pt_wall_color
-    elif has_oblique_light(scene3d):
+    elif has_oblique_light(scene3d) or has_left_facing_light(scene3d):
         turn = math.radians(-rotation)
         lx, ly = (
             lx * math.cos(turn) - ly * math.sin(turn),
             lx * math.sin(turn) + ly * math.cos(turn),
         )
-        shade = _oblique_wall_color
+        shade = _oblique_wall_color if has_oblique_light(scene3d) else _left_facing_wall_color
     elif not _has_three_pt_oblique_light(scene3d):
         shade = _shade_wall_color
     else:

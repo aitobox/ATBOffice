@@ -63,8 +63,7 @@ from atboffice.drawing.preset_geometries.text_rect import (
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
-    has_isometric_light,
-    has_oblique_light,
+    is_lit_as_measured,
     is_wireframe,
     lit_front_color,
     lit_outline_color,
@@ -982,7 +981,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         """
         if is_wireframe(scene3d):
             return  # only edges, which ``_paint_soft_body`` draws
-        lit_as_measured = has_oblique_light(scene3d) or has_isometric_light(scene3d)
+        lit_as_measured = is_lit_as_measured(scene3d)
         ext_clr = scene3d.get("extrusion_color")
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
