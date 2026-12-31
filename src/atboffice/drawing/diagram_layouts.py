@@ -4,8 +4,8 @@
 """Places of the shapes in Office diagrams, for every editor (no Qt, #1273).
 
 The measures are those of the layout definitions ``equation1``, ``radial3``, ``radial5``,
-``vList5`` and ``pList2``. The parts of a diagram fill a frame of ``width`` x ``height`` and are
-centred in it.
+``vList5``, ``pList2`` and ``bList2``. The parts of a diagram fill a frame of
+``width`` x ``height`` and are centred in it.
 """
 
 from __future__ import annotations
@@ -151,6 +151,36 @@ def picture_caption_parts(count: int, width: float, height: float) -> list[Diagr
     return parts
 
 
+def picture_accent_parts(count: int, width: float, height: float) -> list[DiagramPart]:
+    """``bList2``: cards in rows, each on a bar with a round place for a picture (#1328)."""
+    if count <= 0:
+        return []
+    tall, gap, row_gap = 1.06, 0.08, 0.16  # in widths of a block
+    sizes = {}
+    for columns in range(1, count + 1):
+        rows = math.ceil(count / columns)
+        across = width / (columns + gap * (columns - 1))
+        sizes[columns] = min(across, height / (tall * rows + row_gap * (rows - 1)))
+    columns = max(sizes, key=lambda number: (sizes[number], -number))
+    size, rows = sizes[columns], math.ceil(count / columns)
+    top = (height - size * (tall * rows + row_gap * (rows - 1))) / 2.0
+    card_h, card_w = 0.65 * tall * size, 0.923 * size
+    bar_h, disc = 0.43 * card_h, 0.35 * card_w
+    parts = []
+    for i in range(count):
+        row, column = divmod(i, columns)
+        held = min(columns, count - row * columns)  # the last row is centred
+        x = (width - size * (held + gap * (held - 1))) / 2.0 + column * size * (1.0 + gap)
+        y = top + row * size * (tall + row_gap)
+        card = (x, y, card_w, card_h)
+        parts.append(DiagramPart("list", i, *card, "round2SameRect", "bgAcc1", i, count))
+        bar = (x, y + card_h, card_w, bar_h)
+        parts.append(DiagramPart("node", i, *bar, "rect", "alignNode1", i, count))
+        place = (x + size - disc, y + tall * size - disc, disc, disc)
+        parts.append(DiagramPart("picture", i, *place, "ellipse", "fgAccFollowNode1", i, count))
+    return parts
+
+
 def block_list_parts(has_items: Sequence[bool], width: float, height: float) -> list[DiagramPart]:
     """``vList5``: a block for each item and beside it, where it has any, its sub-items."""
     count = len(has_items)
@@ -222,6 +252,7 @@ __all__ = [
     "common_font_size",
     "equation_parts",
     "overlapping_radial_parts",
+    "picture_accent_parts",
     "picture_caption_parts",
     "radial_parts",
     "text_room",

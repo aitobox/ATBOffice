@@ -137,7 +137,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "hlist2": "blockList",
     "plist2": "pList2",
     "blist1": "blockList",
-    "blist2": "blockList",
+    "blist2": "bList2",
     "vlist1": "verticalBullet",
     "vlist2": "verticalBullet",
     "vlist3": "verticalBullet",
@@ -1214,7 +1214,7 @@ class PptxShapeParserMixin:
             }
             if diag_layout == "cycleMatrix" and dm_xml_root is not None:
                 sa_obj["looks"] = self._diagram_node_colors(dm_xml_root)
-            if diag_layout == "pList2" and dm_xml_root is not None:
+            if diag_layout in ("pList2", "bList2") and dm_xml_root is not None:
                 sa_obj["looks"] = self._picture_list_colors(dm_xml_root)
             if dsp_kids:
                 sa_obj["from_drawing"] = True
@@ -1320,7 +1320,7 @@ class PptxShapeParserMixin:
         return looks
 
     def _picture_list_colors(self, data_model: ET.Element) -> dict[str, dict[str, Any]]:
-        """The fills the shapes of a ``pList2`` have of their own, by their ``lookId``.
+        """The fills shapes of a ``pList2`` or ``bList2`` have of their own, by ``lookId``.
 
         They are with the points that say how the diagram is presented (#1280).
         """
@@ -1333,9 +1333,14 @@ class PptxShapeParserMixin:
             if props is None or solid is None:
                 continue
             item = props.get("presAssocID", "")
-            key = {"bkgdShp": "band", "imagNode": f"picture:{item}", "node": item}.get(
-                props.get("presName", "")
-            )
+            key = {
+                "bkgdShp": "band",
+                "imagNode": f"picture:{item}",
+                "node": item,
+                "childRect": f"card:{item}",
+                "parentRect": item,
+                "adorn": f"picture:{item}",
+            }.get(props.get("presName", ""))
             color, alpha = self._extract_color_detail(solid, keep_scheme=True)
             if key and color:
                 looks[key] = {"fill": color, "alpha": alpha}

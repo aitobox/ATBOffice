@@ -33,6 +33,7 @@ from atboffice.modules.presentation.smartart.layouts.matrix_layouts import (
 )
 from atboffice.modules.presentation.smartart.layouts.office_lists import (
     make_bullet_blocks,
+    make_picture_accents,
     make_picture_captions,
     make_rule_list,
 )
@@ -321,6 +322,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "cat": "list",
         "desc": "Cards with their sub-items as bullets, each below a place for a picture.",
         "make": make_picture_captions,
+    },
+    {
+        "id": "bList2",
+        "name": "Picture Accent Blocks",
+        "cat": "list",
+        "desc": "Cards with the sub-items as bullets, on bars with a round place for a picture.",
+        "make": make_picture_accents,
     },
     {
         "id": "radial3",
