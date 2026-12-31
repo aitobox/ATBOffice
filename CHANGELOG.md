@@ -105,6 +105,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (word processor)**: An empty text box that fits its text no longer hides what lies behind it (#1322).
 - **Charts (all editors)**: Stacked 3-D area charts are shown in perspective and stay 3-D, and the legend beside stacked areas lists the series from the top down (#1323).
 - **Quire (word processor)**: A table column is wide enough for a table nested in it (#1324).
+- **Lectern (presentations)**: Picture bullets are shown and kept when saved; they used to turn into dots (Epic #1326, #1327).
+- **Lectern (presentations)**: The SmartArt layouts Picture Accent Blocks (#1328) and Table List (#1329) look as in PowerPoint.
+- **Drawing (all editors)**: 3-D shapes under an off-axis isometric camera are tilted and show the right sides, also through an opening (#1330).
+- **Lectern (presentations)**: 3-D shapes have the light PowerPoint gives them under a turned harsh light (#1330) and in perspective facing left (#1331).
+- **Lectern (presentations)**: WordArt is saved without settings the file did not have, spaces after it take up room as in PowerPoint, and text in a missing Arial Black is as wide as it should be (#1332).
 
 ## [1.7.0] - 2026-12-27
 
