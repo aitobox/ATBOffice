@@ -77,6 +77,11 @@ def mix_hex(c1: str, c2: str, t: float) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+def shade_hex(color: str, share: float) -> str:
+    """``a:shade``: ``share`` of the light of ``color``, and black for the rest."""
+    return _mix_light(color, share, 0.0)
+
+
 def tint_hex(color: str, share: float) -> str:
     """``a:tint``: ``share`` of the light of ``color``, and white for the rest."""
     return _mix_light(color, share, 1.0)
@@ -103,6 +108,8 @@ _PICTURE_PARTS = {
     "fgAccFollowNode1": (0.4, 0.9),
     "fgImgPlace1": (0.5, 1.0),
 }
+#: The share of the light of the colour that a bar above or below the nodes has.
+_DARK_BAR = 0.8
 
 
 def style_info(style_id: str) -> list[Any]:
@@ -241,6 +248,14 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
             "line": {"c": edge, "w": 1.0, "dash": "solid"},
             "shadow": None,
             "text": None,
+        }
+
+    if s.get("styleLbl") == "dkBgShp":  # the bars of a Table List (#1329)
+        return {
+            "fill": {"t": "solid", "c": shade_hex(c, _DARK_BAR), "a": 1.0},
+            "line": {"t": "none"},
+            "shadow": None,
+            "text": (pal or {}).get("lt1", "#FFFFFF"),
         }
 
     if s.get("tintShare"):  # Office's arrows: a tint of the colour, without a line (#1307)

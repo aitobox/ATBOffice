@@ -135,6 +135,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "timeline2": "timeline",
     "hlist1": "blockList",
     "hlist2": "blockList",
+    "hlist3": "hList3",
     "plist2": "pList2",
     "blist1": "blockList",
     "blist2": "bList2",

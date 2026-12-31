@@ -36,6 +36,7 @@ from atboffice.modules.presentation.smartart.layouts.office_lists import (
     make_picture_accents,
     make_picture_captions,
     make_rule_list,
+    make_table_list,
 )
 from atboffice.modules.presentation.smartart.layouts.office_processes import (
     make_accent_process,
@@ -329,6 +330,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "cat": "list",
         "desc": "Cards with the sub-items as bullets, on bars with a round place for a picture.",
         "make": make_picture_accents,
+    },
+    {
+        "id": "hList3",
+        "name": "Table List",
+        "cat": "list",
+        "desc": "A bar over its sub-items, which stand side by side as in a table.",
+        "make": make_table_list,
     },
     {
         "id": "radial3",

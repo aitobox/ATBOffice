@@ -4,7 +4,7 @@
 """Places of the shapes in Office diagrams, for every editor (no Qt, #1273).
 
 The measures are those of the layout definitions ``equation1``, ``radial3``, ``radial5``,
-``vList5``, ``pList2`` and ``bList2``. The parts of a diagram fill a frame of
+``vList5``, ``pList2``, ``bList2`` and ``hList3``. The parts of a diagram fill a frame of
 ``width`` x ``height`` and are centred in it.
 """
 
@@ -181,6 +181,19 @@ def picture_accent_parts(count: int, width: float, height: float) -> list[Diagra
     return parts
 
 
+def table_list_parts(columns: int, width: float, height: float) -> list[DiagramPart]:
+    """``hList3``: a bar over ``columns`` of sub-items, and a thin one below them (#1329)."""
+    roof, base = height * 0.3, height * 0.07
+    parts = [DiagramPart("node", 0, 0.0, 0.0, width, roof, "rect", "dkBgShp", 0, 1)]
+    column = width / max(1, columns)
+    for i in range(columns):
+        place = (i * column, roof, column, height - roof - base)
+        parts.append(DiagramPart("list", i, *place, "rect", "node1", i, columns))
+    foot = (0.0, height - base, width, base)
+    parts.append(DiagramPart("band", 0, *foot, "rect", "dkBgShp", 0, 1))
+    return parts
+
+
 def block_list_parts(has_items: Sequence[bool], width: float, height: float) -> list[DiagramPart]:
     """``vList5``: a block for each item and beside it, where it has any, its sub-items."""
     count = len(has_items)
@@ -255,5 +268,6 @@ __all__ = [
     "picture_accent_parts",
     "picture_caption_parts",
     "radial_parts",
+    "table_list_parts",
     "text_room",
 ]

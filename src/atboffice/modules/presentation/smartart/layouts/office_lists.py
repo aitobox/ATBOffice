@@ -12,7 +12,7 @@ are those of the layout definitions and of PowerPoint 2010's pictures of them.
 with a place for a picture (:func:`~atboffice.drawing.diagram_layouts.picture_caption_parts`).
 
 ``bList2`` is Picture Accent Blocks (#1328): the bullets of an item on a card, above a bar with
-the item.
+the item. ``hList3`` is Table List (#1329): the first item above its sub-items, side by side.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import Any
 from atboffice.drawing.diagram_layouts import (
     picture_accent_parts,
     picture_caption_parts,
+    table_list_parts,
 )
 from atboffice.modules.presentation.smartart.item import SmartArtItem
 from atboffice.modules.presentation.smartart.layouts.base import node_shape, tb
@@ -155,6 +156,36 @@ def make_picture_accents(items: list[SmartArtItem], box: dict[str, float]) -> li
     return out
 
 
+def make_table_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Table List: a bar with the first item above its sub-items side by side.
+
+    The layout shows one item (``chMax``); the others stay in the outline.
+    """
+    if not items:
+        return []
+    head = items[0]
+    # Without sub-items there is one empty column.
+    kids: list[SmartArtItem | None] = [*head.kids] or [None]
+    out: list[dict[str, Any]] = []
+    for part in table_list_parts(len(kids), box["w"], box["h"]):
+        x, y = box["x"] + part.x, box["y"] + part.y
+        kid = kids[part.item] if part.kind == "list" else head
+        shape: dict[str, Any] = {"role": "node", "geom": part.geometry, "rot": 0.0, "level": 0}
+        shape |= {"x": x, "y": y, "w": part.w, "h": part.h, "itemId": (kid or head).id}
+        shape |= {"styleLbl": part.style, "colorIdx": part.index, "colorCnt": part.count}
+        if part.kind == "list":
+            shape["edge"] = 2.0
+        if part.kind == "band" or kid is None:
+            shape["role"] = "band"
+        else:
+            text = {"box": tb(x, y, part.w, part.h), "anchor": "ctr", "align": "ctr"}
+            lines = card_text(kid) if part.kind == "list" else {"lines": text_lines(head, 0)}
+            shape["text"] = text | {"margins": (0.3, 0.3), **lines}
+            shape["fontGroup"] = "column" if part.kind == "list" else "node"
+        out.append(shape)
+    return out
+
+
 def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
     """Vertical Box List: bars on the upper edges of frames."""
     if not items:
@@ -217,5 +248,6 @@ __all__ = [
     "make_picture_accents",
     "make_picture_captions",
     "make_rule_list",
+    "make_table_list",
     "text_lines",
 ]
