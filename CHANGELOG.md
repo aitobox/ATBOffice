@@ -99,6 +99,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Where the midpoint of a three-colour scale equals its lowest or highest value, cells have the colour of that end, as in Excel (Epic #1312, #1313).
 - **Charts (all editors)**: 3-D bars and columns on a date axis stand where their dates are, with room for the months between them, and blank points no longer leave a flat box (#1314).
 - **Charts (all editors)**: Single bars of a turned 3-D bar chart keep a colour of their own, and see-through colours of single bars and columns are shown and kept (#1315).
+- **Quire (word processor)**: Strict Open XML documents stay Strict in every part when saved; Word used to refuse them as damaged. Files saved that way before are mended by saving them again (Epic #1318, #1319).
+- **Quire (word processor)**: Page backgrounds with a pattern have their two colours the right way round (#1320).
+- **Quire (word processor)**: Shapes and text boxes of older Word files (VML) show their gradients (#1321), and their slanted, double and embossed shadows (#1325).
+- **Quire (word processor)**: An empty text box that fits its text no longer hides what lies behind it (#1322).
+- **Charts (all editors)**: Stacked 3-D area charts are shown in perspective and stay 3-D, and the legend beside stacked areas lists the series from the top down (#1323).
+- **Quire (word processor)**: A table column is wide enough for a table nested in it (#1324).
 
 ## [1.7.0] - 2026-12-27
 
