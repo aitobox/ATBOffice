@@ -30,6 +30,11 @@ def _points(raw: str | None, default: float) -> float:
     return round(value / _EMU_PER_PT, 2) if math.isfinite(value) else default
 
 
+def _angles(rot: Any) -> tuple[float, ...]:
+    """``lat``, ``lon`` and ``rev`` of an ``a:rot``, in degrees."""
+    return tuple(_number(local_attr(rot, name), 0.0) / 60000.0 for name in ("lat", "lon", "rev"))
+
+
 def parse_scene3d(
     sp_pr: ET.Element | None,
     color_of: Callable[[ET.Element], str | None],
@@ -56,6 +61,7 @@ def parse_scene3d(
     light_dir = "t"
     rig = "threePt"
     fov: float | None = None
+    light_rot: tuple[float, ...] | None = None
 
     cam_el = child(s3d_el, "camera")
     if cam_el is not None:
@@ -65,13 +71,14 @@ def parse_scene3d(
             fov = _number(fov_attr, 2700000.0) / 60000.0
         rot_el = child(cam_el, "rot")
         if rot_el is not None:
-            lat, lon, rev = (
-                _number(local_attr(rot_el, name), 0.0) / 60000.0 for name in ("lat", "lon", "rev")
-            )
+            lat, lon, rev = _angles(rot_el)
     lr_el = child(s3d_el, "lightRig")
     if lr_el is not None:
         rig = local_attr(lr_el, "rig") or "threePt"
         light_dir = local_attr(lr_el, "dir") or "t"
+        light_rot_el = child(lr_el, "rot")
+        if light_rot_el is not None:
+            light_rot = _angles(light_rot_el)
 
     extrusion_h = z_pt = contour_w = 0.0
     extrusion_color: str | None = None
@@ -128,6 +135,8 @@ def parse_scene3d(
         out["contour_color"] = contour_color
     if fov is not None:
         out["fov"] = fov
+    if light_rot is not None:
+        out["light_rot"] = light_rot
     if bevel_t is not None:
         out["bevel_t"] = bevel_t
     # Written back as it was read: the model covers only part of the markup.

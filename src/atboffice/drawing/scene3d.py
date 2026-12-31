@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
@@ -80,6 +80,19 @@ _ISOMETRIC_TURNS: dict[str, tuple[float, float, float]] = {
     "isometricRightUp": (35.0, 315.0, 0.0),
     "isometricTopUp": (324.6, 314.7, 60.2),
     "isometricBottomDown": (35.4, 314.7, 299.8),
+    # Off the axis (#1330); the first one is as in PowerPoint 2010's picture of a frame.
+    "isometricOffAxis1Right": (18.0, 334.0, 0.0),
+    "isometricOffAxis1Left": (18.0, 64.0, 0.0),
+    "isometricOffAxis1Top": (301.3, 306.5, 57.6),
+    "isometricOffAxis2Right": (18.0, 296.0, 0.0),
+    "isometricOffAxis2Left": (18.0, 26.0, 0.0),
+    "isometricOffAxis2Top": (301.3, 53.5, 302.4),
+    "isometricOffAxis3Right": (342.0, 334.0, 0.0),
+    "isometricOffAxis3Left": (342.0, 64.0, 0.0),
+    "isometricOffAxis3Bottom": (58.7, 306.5, 302.4),
+    "isometricOffAxis4Right": (342.0, 296.0, 0.0),
+    "isometricOffAxis4Left": (342.0, 26.0, 0.0),
+    "isometricOffAxis4Bottom": (58.7, 53.5, 57.6),
 }
 
 _DEFAULT_FOV = 45.0
@@ -386,19 +399,45 @@ def has_oblique_light(scene3d: dict[str, Any] | None) -> bool:
 # The same rig seen through the ``isometricRightUp`` camera, fitted to the four faces in PowerPoint
 # 2010's picture of an extruded pentagon (#1305): what is left of a colour without light, and
 # what the way a face looks (right, down, away) adds. There is no such picture of the others.
-_ISOMETRIC_LIGHT = (0.396, 0.233, 0.188, -0.851)
-_ISOMETRIC_DARKEST = 0.15
-
 _Vector = tuple[float, float, float]
 
 
-def has_isometric_light(scene3d: dict[str, Any] | None) -> bool:
-    """True for a solid under a ``threePt`` rig and the ``isometricRightUp`` camera."""
+class _IsometricLight(NamedTuple):
+    ambient: float
+    way: _Vector
+    darkest: float
+    #: What a face brighter than its colour gets on top, for each time that it is.
+    glare: float = 0.0
+
+
+_ISOMETRIC_THREE_PT = _IsometricLight(0.396, (0.233, 0.188, -0.851), 0.15)
+# A ``harsh`` rig turned by ``a:rot`` before the ``isometricOffAxis1Right`` camera, from the
+# picture of an extruded frame (#1330): it shines from the left, on no other of its faces.
+_HARSH_TURNED = _IsometricLight(0.447, (-1.186, 0.0, 0.0), 0.447, 48.0)
+_HARSH_TURN = (315.0, 330.0, 0.0)
+
+
+def _is_harsh_turned(scene3d: dict[str, Any]) -> bool:
+    turn = scene3d.get("light_rot") or ()
     return (
-        bool(scene3d)
-        and (scene3d or {}).get("camera") == "isometricRightUp"
-        and (scene3d or {}).get("rig") == "threePt"
+        scene3d.get("camera") == "isometricOffAxis1Right"
+        and scene3d.get("rig") == "harsh"
+        and len(turn) == 3
+        and all(abs(float(a) - b) < 1.0 for a, b in zip(turn, _HARSH_TURN, strict=True))
     )
+
+
+def _isometric_light(scene3d: dict[str, Any] | None) -> _IsometricLight | None:
+    if not scene3d:
+        return None
+    if scene3d.get("camera") == "isometricRightUp" and scene3d.get("rig") == "threePt":
+        return _ISOMETRIC_THREE_PT
+    return _HARSH_TURNED if _is_harsh_turned(scene3d) else None
+
+
+def has_isometric_light(scene3d: dict[str, Any] | None) -> bool:
+    """True for a solid under an isometric camera and a light rig that were measured together."""
+    return _isometric_light(scene3d) is not None
 
 
 def _axes_on_screen(scene3d: dict[str, Any]) -> tuple[_Vector, _Vector, _Vector]:
@@ -415,17 +454,17 @@ def _axes_on_screen(scene3d: dict[str, Any]) -> tuple[_Vector, _Vector, _Vector]
     )
 
 
-def _isometric_share(normal: _Vector, rotation: float = 0.0) -> float:
+def _isometric_share(light: _IsometricLight, normal: _Vector, rotation: float = 0.0) -> float:
     """What the light leaves of the colour of a face; ``rotation`` is that of the painter."""
     x, y, z = normal
     turn = math.radians(rotation)
     x, y = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
-    ambient, right, down, away = _ISOMETRIC_LIGHT
-    return max(_ISOMETRIC_DARKEST, ambient + right * x + down * y + away * z)
+    right, down, away = light.way
+    return max(light.darkest, light.ambient + right * x + down * y + away * z)
 
 
 def _isometric_wall_shade(
-    scene3d: dict[str, Any], rotation: float
+    scene3d: dict[str, Any], light: _IsometricLight, rotation: float
 ) -> Callable[[float, float], float] | None:
     """The share of its colour a side wall keeps, by the run of its front edge on screen."""
     right, down, _back = _axes_on_screen(scene3d)
@@ -440,7 +479,7 @@ def _isometric_wall_shade(
         length = math.hypot(along, across) or 1.0
         x, y, z = ((across * r - along * d) / length for r, d in zip(right, down, strict=True))
         # Only walls that face the viewer are painted.
-        return _isometric_share((x, y, z) if z <= 0.0 else (-x, -y, -z), rotation)
+        return _isometric_share(light, (x, y, z) if z <= 0.0 else (-x, -y, -z), rotation)
 
     return share
 
@@ -487,12 +526,17 @@ def lit_front_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
         return color
     if has_oblique_light(scene3d):
         return _with_highlight(color, _OBLIQUE_FRONT, 0.0)
-    if has_isometric_light(scene3d):
+    if (light := _isometric_light(scene3d)) is not None:
         x, y, z = _axes_on_screen(scene3d)[2]
-        return _with_highlight(color, _isometric_share((-x, -y, -z)), 0.0)
+        return _with_highlight(color, _isometric_share(light, (-x, -y, -z)), 0.0)
     if not _has_three_pt_oblique_light(scene3d):
         return color
     return _with_highlight(color, 1.0, _FRONT_HIGHLIGHT)
+
+
+def lit_outline_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
+    """The colour of the outline round the front face, where the light on it was measured."""
+    return lit_front_color(color, scene3d) if scene3d and _is_harsh_turned(scene3d) else color
 
 
 def _three_pt_wall_color(base: QColor, ndotl: float) -> QColor:
@@ -550,6 +594,19 @@ def _is_hole(index: int, polygons: list[QPolygonF]) -> bool:
         and other.containsPoint(own.at(0), Qt.FillRule.OddEvenFill)
         for other in polygons
     )
+
+
+def _is_opening(index: int, polygons: list[QPolygonF]) -> bool:
+    """True for a hole in a shape, such as a frame's: outlines drawn either way enclose it."""
+    own = polygons[index]
+    around = [
+        other
+        for other in polygons
+        if other is not own
+        and other.boundingRect().contains(own.boundingRect())
+        and other.containsPoint(own.at(0), Qt.FillRule.OddEvenFill)
+    ]
+    return len(around) % 2 == 1
 
 
 def paint_extruded_text(
@@ -610,10 +667,12 @@ def paint_extrusion_walls(
 
     back = -0.85
     wall_share: Callable[[float, float], float] | None = None
+    glare = 0.0
     if shade is not None:
         pass
-    elif has_isometric_light(scene3d):
-        wall_share = _isometric_wall_shade(scene3d, rotation)
+    elif (light := _isometric_light(scene3d)) is not None:
+        wall_share = _isometric_wall_shade(scene3d, light, rotation)
+        glare = light.glare
         shade = _shade_wall_color
     elif _has_two_pt_light(scene3d):
         shade = _two_pt_wall_color
@@ -639,7 +698,9 @@ def paint_extrusion_walls(
     painter.setBrush(QBrush(dark_back))
     painter.drawPath(front_path.translated(ex, ey))
 
-    quads: list[tuple[float, QPolygonF, QColor]] = []
+    # Under the other cameras the walls inside a hole are not painted.
+    shows_openings = str(scene3d.get("camera", "")).startswith("isometricOffAxis")
+    quads: list[tuple[bool, float, QPolygonF, QColor]] = []
     fine_xf = QTransform.fromScale(4.0, 4.0)
     outlines = [
         QPolygonF([QPointF(pt.x() * 0.25, pt.y() * 0.25) for pt in scaled_poly])
@@ -653,8 +714,14 @@ def paint_extrusion_walls(
         # In Y-down screen coordinates, positive area means clockwise winding
         # (interior is to the right of p0->p1, so outward normal is (dy, -dx)).
         sign = 1.0 if area >= 0.0 else -1.0
-        if with_holes and _is_hole(index, outlines):
+        if with_holes:
+            is_hole = _is_hole(index, outlines)
+        else:
+            is_hole = shows_openings and _is_opening(index, outlines)
+        if is_hole:
             sign = -sign
+        # What shows through an opening lies behind the outer walls.
+        inside = is_hole and not with_holes
         for i in range(n):
             p0 = poly.at(i)
             p1 = poly.at((i + 1) % n)
@@ -669,7 +736,8 @@ def paint_extrusion_walls(
                 continue  # behind the front face
             ndotl = nx * lx + ny * ly
             if wall_share is not None:
-                wall_col = _with_highlight(base_color, wall_share(dx, dy), 0.0)
+                left = wall_share(dx, dy)
+                wall_col = _with_highlight(base_color, left, max(0.0, left - 1.0) * glare)
             else:
                 wall_col = shade(base_color, ndotl)
             mx = (p0.x() + p1.x()) * 0.5
@@ -683,12 +751,12 @@ def paint_extrusion_walls(
                     QPointF(p0.x() + ex, p0.y() + ey),
                 ]
             )
-            quads.append((depth, quad, wall_col))
+            quads.append((inside, depth, quad, wall_col))
 
     # Painter's algorithm: farthest from camera (largest dot with extrusion vector) first.
-    quads.sort(key=lambda item: item[0], reverse=True)
+    quads.sort(key=lambda item: item[:2], reverse=True)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-    for _depth, quad, wall_col in quads:
+    for _inside, _depth, quad, wall_col in quads:
         painter.setPen(QPen(wall_col, 1.0))
         painter.setBrush(QBrush(wall_col))
         painter.drawPolygon(quad)
