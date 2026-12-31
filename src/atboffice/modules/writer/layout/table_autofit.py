@@ -23,6 +23,9 @@ MAX_SIZE = 1584.0  # Word's limit, 22 inches
 #: What a horizontal line without a width asks of a column, in points.
 _RULE_WIDTH = 72.0
 
+#: How much wider than its cell a nested table may be, in points: files round their widths.
+_NESTED_SLACK = 1.0
+
 #: The style context a cell's paragraphs are laid out in.
 CellContext = Callable[[CellMapEntry], "dict[str, Any] | None"]
 
@@ -161,3 +164,65 @@ def fit_to_contents(
     # Share what is left beyond the longest words by how much more each column wants.
     share = (room - sum(least)) / (sum(best) - sum(least))
     return [lo + (hi - lo) * share for lo, hi in zip(least, best, strict=True)]
+
+
+def _nested_width(table: Table) -> float:
+    """The width a table in a cell states; 0 for one that follows its cell or its text."""
+    pr = table.tbl_pr
+    if pr.w_type == "pct" or columns_follow_text(table):
+        return 0.0
+    return float(pr.w) if pr.w_type == "dxa" and pr.w > 0 else sum(table.grid)
+
+
+def grid_for_nested(table: Table, cell_mar: dict[str, float]) -> list[float] | None:
+    """The grid of ``table`` with columns wide enough for the tables in its cells (#1324).
+
+    None when they fit as it is, and for a fixed layout, which contents never change.
+    ``cell_mar`` has the margins of cells that state none.
+    """
+    if table.tbl_pr.layout == "fixed" or not table.grid:
+        return None
+    if not any(isinstance(b, Table) for row in table.rows for c in row.cells for b in c.blocks):
+        return None
+    grid = list(table.grid)
+    entries = [e for row in table_map(table) for e in row if not e.is_hidden]
+    for entry in sorted(entries, key=lambda e: e.span):
+        nested = [_nested_width(b) for b in entry.cell.blocks if isinstance(b, Table)]
+        cols = range(entry.col_idx, min(len(grid), entry.col_idx + entry.span))
+        if not any(nested) or not len(cols) or is_turned(entry.cell.tc_pr.text_direction):
+            continue
+        mar = {"l": 5.4, "r": 5.4, **cell_mar, **(entry.cell.tc_pr.tc_mar or {})}
+        lack = max(nested) + mar["l"] + mar["r"] - sum(grid[c] for c in cols)
+        if lack > _NESTED_SLACK:
+            for c in cols:
+                grid[c] += lack / len(cols)
+    return grid if grid != table.grid else None
+
+
+def hold_nested(
+    doc: Document,
+    table: Table,
+    widths: list[float],
+    needs: list[float],
+    room: float,
+    context_of: CellContext | None = None,
+) -> list[float]:
+    """``widths`` with the columns of nested tables as wide as in ``needs``, where that goes.
+
+    ``needs`` comes from :func:`grid_for_nested`. What such a column lacks is taken from the
+    others, as far as their longest words allow, and then the table grows up to ``room``.
+    """
+    held = [need if need > was else 0.0 for need, was in zip(needs, table.grid, strict=True)]
+    lacks = [max(0.0, need - w) for need, w in zip(held, widths, strict=True)]
+    lack = sum(lacks)
+    if lack <= 0.0:
+        return widths
+    least, _best = _column_needs(doc, table, context_of)
+    spare = [
+        0.0 if need else max(0.0, w - low) for need, w, low in zip(held, widths, least, strict=True)
+    ]
+    taken = min(lack, sum(spare))
+    grown = min(lack - taken, max(0.0, room - sum(widths)))
+    give = taken / sum(spare) if taken else 0.0
+    share = (taken + grown) / lack
+    return [w + a * share - b * give for w, a, b in zip(widths, lacks, spare, strict=True)]

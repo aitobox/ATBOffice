@@ -37,6 +37,8 @@ from atboffice.modules.writer.layout.table_autofit import (
     columns_follow_text,
     content_widths,
     fit_to_contents,
+    grid_for_nested,
+    hold_nested,
 )
 from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box
 from atboffice.modules.writer.models.document import (
@@ -751,7 +753,11 @@ def _layout_table_impl(
 ) -> TableLayout:
     container_width = max(20.0, container_width)
     style_props = resolve_table_style_props(doc, table)
-    total_raw_grid = sum(table.grid) if table.grid else container_width
+    # Columns that fit their text make room for nested tables too (see fit_to_contents).
+    follows_text = columns_follow_text(table)
+    for_nested = None if follows_text else grid_for_nested(table, style_props["cell_mar"])
+    raw_grid = for_nested or table.grid
+    total_raw_grid = sum(raw_grid) if raw_grid else container_width
     if total_raw_grid <= 0:
         total_raw_grid = container_width
 
@@ -772,11 +778,11 @@ def _layout_table_impl(
         target_w = total_raw_grid
 
     scale = target_w / total_raw_grid
-    resolved_grid = [round(g * scale, 2) for g in table.grid] if table.grid else [target_w]
+    resolved_grid = [round(g * scale, 2) for g in raw_grid] if raw_grid else [target_w]
 
     m = table_map(table)
     num_rows = len(table.rows)
-    if columns_follow_text(table):
+    if follows_text or for_nested is not None:
         n_cols = len(table.grid)
 
         def cell_context(entry: CellMapEntry) -> dict[str, Any]:
@@ -785,9 +791,13 @@ def _layout_table_impl(
             )
             return {"tbl_p_pr": style["p_pr"], "tbl_r_pr": style["r_pr"]}
 
-        resolved_grid = [
-            round(w, 2) for w in fit_to_contents(doc, table, container_width, cell_context)
-        ]
+        if for_nested is None:
+            fitted = fit_to_contents(doc, table, container_width, cell_context)
+        else:
+            fitted = hold_nested(
+                doc, table, resolved_grid, for_nested, container_width, cell_context
+            )
+        resolved_grid = [round(w, 2) for w in fitted]
     row_max_cols = max(
         (
             max(0, int(getattr(row.tr_pr, "grid_before", 0) or 0))
