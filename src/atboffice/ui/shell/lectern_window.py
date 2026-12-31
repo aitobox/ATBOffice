@@ -1384,12 +1384,13 @@ class LecternWindow(BaseOfficeWindow):
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     ed = item._text_editor
                     cur = ed.textCursor().blockFormat().property(PROP_BULLET_TYPE)
-                    ed.set_bullet_type("none" if cur == "char" else "char")
+                    ed.set_bullet_type("none" if cur in ("char", "blip") else "char")
                     touched = True
                 elif bodies := self._selected_text_bodies(item):
                     paras = [p for b in bodies for p in b.paragraphs]
                     all_char = bool(paras) and all(
-                        isinstance(p.props.get("bu"), dict) and p.props["bu"].get("t") == "char"
+                        isinstance(p.props.get("bu"), dict)
+                        and p.props["bu"].get("t") in ("char", "blip")
                         for p in paras
                     )
                     for p in paras:

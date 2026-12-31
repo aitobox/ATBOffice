@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import Any
 
 from atboffice.drawing.effect_list import merged_effects_xml
+from atboffice.modules.presentation.io.picture_bullets import picture_bullet_to_xml
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
 from atboffice.modules.presentation.io.source_bullets import keeps_text_color, kept_bullet
 from atboffice.modules.presentation.io.text_picture_fill import text_picture_to_xml
@@ -230,6 +231,9 @@ def bullet_to_xml(
     if not b_clr and keeps_text_color(b_src, b_type, b_char):
         xml += "<a:buClrTx/>"
     kept = kept_bullet(b_src, b_type, b_char)
+    if b_type == "blip":
+        pic = bullet.pic if isinstance(bullet, BulletInfo) else bullet.get("pic")
+        return xml + picture_bullet_to_xml(pic, LINK_RESOLVER.get(), kept[0] if kept else "")
     if b_type == "char" and kept is not None:
         font_xml, raw_char = kept
         return xml + f'{font_xml}<a:buChar char="{escape_xml(raw_char)}"/>'

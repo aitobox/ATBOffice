@@ -537,7 +537,9 @@ class PptxShapeParserMixin:
         if placeholder is not None and text_body is not None and layout_info is not None:
             self._apply_placeholder_text_inheritance(text_body, placeholder, layout_info, lp, mp)
         elif placeholder is None and text_body is not None:
-            self._apply_shape_text_inheritance(text_body, layout_info, shape_elem=elem)
+            self._apply_shape_text_inheritance(
+                text_body, layout_info, shape_elem=elem, rel_map=rel_map
+            )
             if text_body.vert == "horz":
                 text_body.vert = None  # the default
 

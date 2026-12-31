@@ -23,6 +23,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QKeyEvent,
     QPainter,
+    QTextBlock,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
@@ -66,6 +67,12 @@ from atboffice.modules.presentation.models.text import (
     outline_from_dict,
 )
 from atboffice.modules.presentation.views.equation_paint import paint_equations
+from atboffice.modules.presentation.views.picture_bullet_paint import (
+    PICTURE_PREFIX,
+    bullet_picture,
+    bullet_picture_size,
+    insert_picture_bullet,
+)
 from atboffice.modules.presentation.views.tab_stops import (
     line_cursor_x,
     qt_tab_positions,
@@ -145,6 +152,10 @@ PROP_TEXT_SIZE_INHERITED = QTextFormat.Property.UserProperty + 49
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 PROP_TEXT_SIZE_SOURCE = QTextFormat.Property.UserProperty + 50
 PROP_TEXT_BOLD_OFF = QTextFormat.Property.UserProperty + 48
+PROP_BULLET_PICTURE = QTextFormat.Property.UserProperty + 51
+
+#: The bullets a paragraph can have: a character, a number (two names) or a picture.
+BULLETED = ("char", "num", "auto", "blip")
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
 
@@ -285,7 +296,7 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
             # Plain text ends the lists at its level and below it; an outer one goes on (#1042).
             for lv in [k for k in counters if k >= level]:
                 del counters[lv]
-            results.append(("none", ""))
+            results.append(("blip", PICTURE_PREFIX) if bu_type == "blip" else ("none", ""))
     return results
 
 
@@ -529,7 +540,7 @@ def measure_text_body_height(
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
         bu_type, bu_prefix = prefixes[p_idx]
-        has_bullet = bu_type in ("char", "num", "auto") and bool(bu_prefix)
+        has_bullet = bu_type in BULLETED and bool(bu_prefix)
 
         mar_l_raw = para.props.get("marL")
         if (
@@ -630,7 +641,13 @@ def measure_text_body_height(
             apply_letter_spacing(char_fmt, run.spc, font_scale)
 
             prefix = ""
-            if r_idx == 0 and has_bullet:
+            if r_idx == 0 and bu_type == "blip":
+                bullet = para.props["bu"]
+                height = bullet_picture_size(bullet, sz, font_scale)
+                bullets[cursor.blockNumber()] = insert_picture_bullet(
+                    cursor, bullet, char_fmt, height, -indent
+                )
+            elif r_idx == 0 and has_bullet:
                 prefix = f"{bu_prefix}\t"
                 bullets[cursor.blockNumber()] = len(prefix)
 
@@ -1176,7 +1193,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
             # Bullet / Numbering info & margins
             bu_type, bu_prefix = prefixes[p_idx]
-            has_bullet = bu_type in ("char", "num", "auto") and bool(bu_prefix)
+            has_bullet = bu_type in BULLETED and bool(bu_prefix)
 
             if has_bullet:
                 mar_l_raw = para.props.get("marL")
@@ -1330,7 +1347,18 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 apply_letter_spacing(char_fmt, spc, font_scale)
 
                 prefix = ""
-                if r_idx == 0 and has_bullet:
+                if r_idx == 0 and bu_type == "blip":
+                    bullet = para.props["bu"]
+                    height = bullet_picture_size(bullet, sz, font_scale)
+                    picture = bullet_picture(bullet, media)
+                    bullets[cursor.blockNumber()] = insert_picture_bullet(
+                        cursor, bullet, char_fmt, height, -indent, picture
+                    )
+                    for _fx, _ldoc, layer_cursor in shadow_layers.values():
+                        insert_picture_bullet(
+                            layer_cursor, bullet, char_fmt, height, -indent, picture, visible=False
+                        )
+                elif r_idx == 0 and has_bullet:
                     prefix = f"{bu_prefix}\t"
                     bullets[cursor.blockNumber()] = len(prefix)
 
@@ -1546,7 +1574,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 if isinstance(bu_info, dict)
                 else BODY_BULLETS[level]
             )
-            has_bullet = bu_type in ("char", "num", "auto")
+            has_bullet = bu_type in BULLETED
             block_fmt.setProperty(PROP_BULLET_TYPE, bu_type)
             block_fmt.setProperty(PROP_BULLET_CHAR, bu_char)
             if isinstance(bu_info, dict):
@@ -1558,6 +1586,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     block_fmt.setProperty(PROP_BULLET_COLOR, str(bu_info["c"]))
                 if bu_info.get("src"):
                     block_fmt.setProperty(PROP_BULLET_SOURCE, json.dumps(bu_info["src"]))
+                if bu_info.get("pic"):
+                    block_fmt.setProperty(PROP_BULLET_PICTURE, json.dumps(bu_info["pic"]))
 
             mar_l_raw = para.props.get("marL")
             if (
@@ -1836,6 +1866,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     start_val = block_fmt.property(PROP_BULLET_START)
                     if start_val is not None and int(start_val) != 1:
                         bu_dict["start"] = int(start_val)
+                elif bu_type == "blip":
+                    bu_dict["pic"] = json.loads(
+                        str(block_fmt.property(PROP_BULLET_PICTURE) or "{}")
+                    )
                 bu_clr = block_fmt.property(PROP_BULLET_COLOR)
                 if bu_clr:
                     bu_dict["c"] = str(bu_clr)
@@ -2659,6 +2693,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             else:
                 for lv in [k for k in counters if k >= level]:
                     del counters[lv]
+                if bu_type == "blip":
+                    self._paint_picture_bullet(painter, block)
 
             if prefix:
                 layout = block.layout()
@@ -2693,6 +2729,28 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     )
                     painter.restore()
             block = block.next()
+
+    def _paint_picture_bullet(self, painter: QPainter, block: QTextBlock) -> None:
+        """The picture bullet of ``block``, on the line of its text (#1327)."""
+        layout, bf = block.layout(), block.blockFormat()
+        bullet = {"pic": json.loads(str(bf.property(PROP_BULLET_PICTURE) or "{}"))}
+        picture = bullet_picture(bullet, media_of(getattr(self.scene(), "presentation", None)))
+        if picture is None or layout is None or layout.lineCount() == 0:
+            return
+        line = layout.lineAt(0)
+        it = block.begin()
+        cf = it.fragment().charFormat() if not it.atEnd() else block.charFormat()
+        scale = float(getattr(self.model.text, "font_scale", 1.0) or 1.0)
+        height = bullet_picture_size(bullet, scene_pt_to_pt(cf.fontPointSize()), scale)
+        width = height * picture.width() / picture.height()
+        x = max(0.0, start_margin(bf) + bf.textIndent())
+        if is_right_to_left(bf):
+            x = self.document().size().width() - x - width
+        base = layout.position().y() + line.y() + line.ascent()
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawPixmap(QRectF(x, base - height, width, height), picture, QRectF(picture.rect()))
+        painter.restore()
 
     def sync_to_model(self) -> None:
         """Write current editor contents back to the underlying shape model."""
@@ -2793,7 +2851,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 modifiers & Qt.KeyboardModifier.ShiftModifier
             )
             bu_type = self.textCursor().blockFormat().property(PROP_BULLET_TYPE)
-            if bu_type in ("char", "num", "auto"):
+            if bu_type in BULLETED:
                 if backwards:
                     self.promote()
                 else:
@@ -2995,7 +3053,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         entries = (
             ("字体(&F)...", "format_font", None),
             ("段落(&P)...", "format_paragraph", None),
-            ("项目符号(&B)", "format_bullets", bu_type == "char"),
+            ("项目符号(&B)", "format_bullets", bu_type in ("char", "blip")),
             ("超链接(&H)...", "hyperlink", None),
         )
         for label, action_id, checked in entries:

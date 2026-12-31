@@ -41,7 +41,7 @@ def media_of(presentation: Any) -> Mapping[str, bytes]:
     return media or {}
 
 
-def _faded(pix: QPixmap, alpha: float) -> QPixmap:
+def faded_picture(pix: QPixmap, alpha: float) -> QPixmap:
     out = QPixmap(pix.size())
     out.fill(Qt.GlobalColor.transparent)
     painter = QPainter(out)
@@ -218,7 +218,7 @@ def text_picture_brush(
             )
             width, height = width * across, height * down
     if layout.alpha < 1.0:
-        pix = _faded(pix, layout.alpha)
+        pix = faded_picture(pix, layout.alpha)
     if layout.tile is not None:
         return tile_brush(pix, (width, height), rect, layout.tile)
     brush = QBrush(pix)
@@ -230,4 +230,11 @@ def text_picture_brush(
     return brush
 
 
-__all__ = ["media_of", "run_color", "text_gradient_brush", "text_outline_pen", "text_picture_brush"]
+__all__ = [
+    "faded_picture",
+    "media_of",
+    "run_color",
+    "text_gradient_brush",
+    "text_outline_pen",
+    "text_picture_brush",
+]

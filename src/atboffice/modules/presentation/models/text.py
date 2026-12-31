@@ -18,16 +18,20 @@ from atboffice.drawing.effect_list import effects_from_dict
 class BulletInfo:
     """Bullet formatting for paragraphs."""
 
-    type: str = "none"  # "none", "char", "auto", "num"
+    type: str = "none"  # "none", "char", "auto", "num", "blip"
     char: str = "•"
     color: str | None = None
     scheme: str | None = None
     start: int = 1
     # What the file said about the bullet when it read as this one (io.source_bullets).
     src: dict[str, Any] | None = field(default=None, repr=False, compare=False)
+    # The picture of a "blip" bullet (io.picture_bullets).
+    pic: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"t": self.type}
+        if self.type == "blip" and self.pic:
+            d["pic"] = dict(self.pic)
         if self.type == "char":
             d["ch"] = self.char
         if self.type in ("auto", "num"):
@@ -53,7 +57,16 @@ class BulletInfo:
             start = int(data.get("start", 1))
         except (TypeError, ValueError):
             start = 1
-        return cls(type=t, char=ch, color=c, scheme=scheme, start=start, src=data.get("src"))
+        pic = data.get("pic") if t == "blip" else None
+        return cls(
+            type=t,
+            char=ch,
+            color=c,
+            scheme=scheme,
+            start=start,
+            src=data.get("src"),
+            pic=dict(pic) if isinstance(pic, dict) else None,
+        )
 
 
 @dataclass

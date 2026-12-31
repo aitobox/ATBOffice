@@ -12,6 +12,7 @@ from typing import Any
 
 from atboffice.drawing.effect_list import read_effects
 from atboffice.modules.presentation.io import alternate_content as mce
+from atboffice.modules.presentation.io.picture_bullets import read_picture_bullet
 from atboffice.modules.presentation.io.pptx_common import (
     EMUS_PER_PT,
     NS_A,
@@ -210,8 +211,22 @@ class PptxTextParserMixin:
             return str(color)
         return "" if _get_child(p_pr, "buClrTx") is not None else None
 
-    def _parse_style_levels(self, style_elem: ET.Element | None) -> dict[int, dict[str, Any]]:
-        """Parse paragraph and run styles for levels 1..9 from a txStyles or lstStyle element."""
+    def _picture_bullet(
+        self, p_pr: ET.Element, rel_map: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        return read_picture_bullet(
+            p_pr,
+            rel_map,
+            self._read_media_part,  # type: ignore[attr-defined]
+        )
+
+    def _parse_style_levels(
+        self, style_elem: ET.Element | None, rel_map: dict[str, Any] | None = None
+    ) -> dict[int, dict[str, Any]]:
+        """Parse paragraph and run styles for levels 1..9 from a txStyles or lstStyle element.
+
+        ``rel_map`` holds the relationships of its part, for picture bullets.
+        """
         levels: dict[int, dict[str, Any]] = {}
         if style_elem is None:
             return levels
@@ -282,6 +297,8 @@ class PptxTextParserMixin:
                 props["bu"] = bu_d
             elif _get_child(lvl_elem, "buNone") is not None:
                 props["bu"] = {"t": "none"}
+            elif (bu_pic := self._picture_bullet(lvl_elem, rel_map)) is not None:
+                props["bu"] = {"t": "blip", "pic": bu_pic}
             bu_color = self._bullet_color(lvl_elem)
             if bu_color is not None:
                 props["buClr"] = bu_color
@@ -324,7 +341,7 @@ class PptxTextParserMixin:
         return levels
 
     def _extract_placeholders_from_tree(
-        self, sp_tree: ET.Element | None
+        self, sp_tree: ET.Element | None, rel_map: dict[str, Any] | None = None
     ) -> list[PlaceholderTemplate]:
         """Extract placeholder shapes and properties from an spTree element."""
         placeholders: list[PlaceholderTemplate] = []
@@ -368,7 +385,9 @@ class PptxTextParserMixin:
                     line=line,
                     text_body=text_body,
                     custom_prompt=_get_attr(ph_elem, "hasCustomPrompt") in ("1", "true"),
-                    lst_levels=self._parse_style_levels(lst_el) if lst_el is not None else {},
+                    lst_levels=self._parse_style_levels(lst_el, rel_map)
+                    if lst_el is not None
+                    else {},
                     geom=geom,
                     adj=adj,
                     custom_path=custom_path,
@@ -421,9 +440,9 @@ class PptxTextParserMixin:
 
             c_sld = _get_child(m_xml, "cSld")
             sp_tree = _get_child(c_sld, "spTree") if c_sld is not None else None
-            phs = self._extract_placeholders_from_tree(sp_tree)
-
             m_rel_map = {r.id: r for r in m_rels}
+            phs = self._extract_placeholders_from_tree(sp_tree, m_rel_map)
+
             m_decos: list[Shape] = []
             if sp_tree is not None:
                 for child in sp_tree:
@@ -443,13 +462,16 @@ class PptxTextParserMixin:
 
             tx_styles = _get_child(m_xml, "txStyles")
             t_style = self._parse_style_levels(
-                _get_child(tx_styles, "titleStyle") if tx_styles is not None else None
+                _get_child(tx_styles, "titleStyle") if tx_styles is not None else None,
+                m_rel_map,
             )
             b_style = self._parse_style_levels(
-                _get_child(tx_styles, "bodyStyle") if tx_styles is not None else None
+                _get_child(tx_styles, "bodyStyle") if tx_styles is not None else None,
+                m_rel_map,
             )
             o_style = self._parse_style_levels(
-                _get_child(tx_styles, "otherStyle") if tx_styles is not None else None
+                _get_child(tx_styles, "otherStyle") if tx_styles is not None else None,
+                m_rel_map,
             )
 
             info = MasterInfo(
@@ -496,9 +518,9 @@ class PptxTextParserMixin:
 
             c_sld = _get_child(l_xml, "cSld")
             sp_tree = _get_child(c_sld, "spTree") if c_sld is not None else None
-            phs = self._extract_placeholders_from_tree(sp_tree)
-
             l_rel_map = {r.id: r for r in l_rels}
+            phs = self._extract_placeholders_from_tree(sp_tree, l_rel_map)
+
             l_decos: list[Shape] = []
             if sp_tree is not None:
                 for child in sp_tree:
@@ -860,6 +882,7 @@ class PptxTextParserMixin:
         text_body: TextBody,
         layout_info: LayoutInfo | None,
         shape_elem: ET.Element | None = None,
+        rel_map: dict[str, Any] | None = None,
     ) -> None:
         """Apply defaultTextStyle and master otherStyle inheritance to non-placeholder shapes."""
         master_info = layout_info.master if layout_info else None
@@ -872,7 +895,7 @@ class PptxTextParserMixin:
             if tx_body_elem is not None:
                 lst_style_elem = _get_child(tx_body_elem, "lstStyle")
                 if lst_style_elem is not None:
-                    shape_lst_styles = self._parse_style_levels(lst_style_elem)
+                    shape_lst_styles = self._parse_style_levels(lst_style_elem, rel_map)
 
         default_font = master_info.minor_font if master_info and master_info.minor_font else "Arial"
         theme_fonts = (
@@ -1064,7 +1087,9 @@ class PptxTextParserMixin:
             scene3d = self._parse_scene3d(body_pr, keep_flat=True)
 
         lst_style_elem = _get_child(tx_body, "lstStyle")
-        lst_styles = self._parse_style_levels(lst_style_elem) if lst_style_elem is not None else {}
+        lst_styles = (
+            self._parse_style_levels(lst_style_elem, rel_map) if lst_style_elem is not None else {}
+        )
 
         paragraphs: list[Paragraph] = []
         for p_elem in _get_children(tx_body, "p"):
@@ -1205,6 +1230,8 @@ class PptxTextParserMixin:
                 except (TypeError, ValueError):
                     start = 1
                 bullet = BulletInfo(type="auto", char="1.", scheme=scheme, start=start)
+            elif (bu_pic := self._picture_bullet(p_pr, rel_map)) is not None:
+                bullet = BulletInfo(type="blip", pic=bu_pic)
             bu_color = self._bullet_color(p_pr)
             bullet.color = bu_color or None
             bullet.src = bullet_source(p_pr, bullet.type, bullet.char)

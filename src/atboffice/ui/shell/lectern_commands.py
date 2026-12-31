@@ -1053,7 +1053,7 @@ class LecternCommands:
             return {}
         props = dict(para.props)
         bullet = props.get("bu")
-        bulleted = isinstance(bullet, dict) and bullet.get("t") in ("char", "num", "auto")
+        bulleted = isinstance(bullet, dict) and bullet.get("t") in ("char", "num", "auto", "blip")
         level = max(0, min(8, int(para.level)))
         if "marL" not in props:
             props["marL"] = BODY_MARL[level] if bulleted else 0.0
