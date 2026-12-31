@@ -57,7 +57,7 @@ from atboffice.modules.writer.layout.shape_text import (
 from atboffice.modules.writer.layout.shape_text import (
     invalidate_shape_text as invalidate_shape_text,
 )
-from atboffice.modules.writer.layout.shape_text import is_vertical, text_clip
+from atboffice.modules.writer.layout.shape_text import is_collapsed, is_vertical, text_clip
 from atboffice.modules.writer.layout.shape_text import (
     layout_shape_text as layout_shape_text,
 )
@@ -337,9 +337,10 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
         _paint_solid(painter, shape, path, rect, scale, solid)
         return
     pen = outline_pen(shape.line, scale)
-    _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
-    if not is_open:
-        paint_dml_fill(painter, path, rect, shape.fill)
+    if not is_collapsed(shape):
+        _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
+        if not is_open:
+            paint_dml_fill(painter, path, rect, shape.fill)
     if pen.style() != Qt.PenStyle.NoPen:
         stroke_dml_path(painter, path, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
         _paint_arrow_heads(painter, shape, path, pen)

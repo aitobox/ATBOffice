@@ -45,6 +45,7 @@ from atboffice.modules.writer.io.vml_style import (
     vml_rotation_deg,
 )
 from atboffice.modules.writer.io.vml_textpath import parse_textpath_fit, preset_code
+from atboffice.modules.writer.layout.shape_text import NO_TEXT_KEY
 from atboffice.modules.writer.models.document import Paragraph, Story, TextItem
 from atboffice.modules.writer.models.drawing import (
     ChartItem,
@@ -198,6 +199,10 @@ def parse_wsp(
     solid = parse_solid(sp_pr, theme)
     if solid is not None:
         raw_data["scene3d"] = solid
+    c_nv_sp_pr = child(wsp, "cNvSpPr")
+    is_text_box = c_nv_sp_pr is not None and c_nv_sp_pr.get("txBox") in ("1", "true")
+    if is_text_box and child(wsp, "txbx") is None and child(wsp, "linkedTxbx") is None:
+        raw_data[NO_TEXT_KEY] = True
     warp = _body_warp(body_pr)
     if warp is not None:
         raw_data["dml_text_warp"] = warp

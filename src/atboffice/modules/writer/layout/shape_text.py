@@ -92,6 +92,8 @@ VERTICAL_DIRECTIONS = frozenset({"vert", "eaVert", "vert270", "mongolianVert"})
 
 # ``raw_data`` mark of a shape whose insets already say where in it the text goes.
 OWN_TEXT_FRAME_KEY = "own_text_frame"
+#: ``ShapeItem.raw_data``: a DrawingML text box the file gives no text at all (#1322).
+NO_TEXT_KEY = "no_text"
 
 # Container width used to measure text that must not wrap (bodyPr wrap="none").
 _NO_WRAP_WIDTH = 100000.0
@@ -333,6 +335,18 @@ def fits_text(shape: ShapeItem) -> bool:
         and not shape.children
         and shape.story is not None
         and bool(shape.story.blocks)
+    )
+
+
+def is_collapsed(shape: ShapeItem) -> bool:
+    """True for a text box that fits its text and has none, not even an empty paragraph.
+
+    Word gives it no height, so it hides nothing that lies behind the size in the file (#1322).
+    """
+    return (
+        getattr(shape, "autofit", "none") == "shape"
+        and shape.story is None
+        and bool((shape.raw_data or {}).get(NO_TEXT_KEY))
     )
 
 
