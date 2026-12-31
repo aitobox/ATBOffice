@@ -464,7 +464,7 @@ def chart_to_xml(
     )
 
     bar_kinds = ("col", "colStacked", "colPct", "bar", "barStacked", "barPct")
-    v3 = c.view3d if kind in (*bar_kinds, "pie") else None
+    v3 = c.view3d if kind in (*bar_kinds, "areaStacked", "areaPct", "pie") else None
     shaped = c.bar_shape in ("cone", "cylinder", "pyramid")
     bar_tag = "bar3DChart" if v3 or shaped else "barChart"
     deep = bool(v3 and v3.get("deep") and kind in ("col", "bar"))
@@ -527,9 +527,10 @@ def chart_to_xml(
             if kind == "areaStacked"
             else "standard"
         )
+        area_tag = "area3DChart" if v3 else "areaChart"
         plot_type = (
-            f'<c:areaChart><c:grouping val="{grp}"/>{all_ser}{series_lines_xml(c)}'
-            f"{ax_ids}</c:areaChart>"
+            f'<c:{area_tag}><c:grouping val="{grp}"/>{all_ser}{series_lines_xml(c)}'
+            f"{_deep_spacing_xml(v3)}{ax_ids}</c:{area_tag}>"
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
     elif kind == "pie":
@@ -1254,6 +1255,10 @@ def parse_chart_xml(
                     if grp_val == "stacked"
                     else "area"
                 )
+                if tag_name == "area3DChart" and kind != "area":
+                    # Areas in depth rows of their own are still drawn flat (#1323).
+                    view3d = _parse_view3d(chart_elem.find("c:view3D", ns), ns)
+                    view3d.update(_parse_gap(child.find("c:gapDepth", ns), "gapDepth"))
             elif tag_name in ("pieChart", "pie3DChart", "ofPieChart"):
                 kind = "pie"
                 if tag_name == "pie3DChart":

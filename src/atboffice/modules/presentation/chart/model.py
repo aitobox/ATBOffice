@@ -186,9 +186,19 @@ class SeriesData:
         )
 
 
+#: The area charts that can be drawn in 3-D (#1323).
+STACKED_AREAS = ("areaStacked", "areaPct")
+
+
 def view3d_after(view3d: Any, old_kind: str, new_kind: str) -> Any:
-    """The 3-D view of a chart made another type: that of a pie suits no other chart."""
-    return None if old_kind == "pie" and new_kind != "pie" else view3d
+    """The 3-D view of a chart made another type: that of a pie suits no other chart.
+
+    Stacked areas neither take over that of columns nor pass theirs on: Office's plain types
+    are flat.
+    """
+    if old_kind == "pie" and new_kind != "pie":
+        return None
+    return view3d if (old_kind in STACKED_AREAS) == (new_kind in STACKED_AREAS) else None
 
 
 # What Office 2007-2010 gives a chart title no size is stated for, in points.

@@ -68,6 +68,10 @@ from atboffice.modules.presentation.chart.renderers.common import (
     border_pen,
     chart_font,
 )
+from atboffice.modules.presentation.chart.renderers.deep_areas import (
+    draw_deep_areas,
+    draws_deep_areas,
+)
 from atboffice.modules.presentation.chart.renderers.deep_columns import (
     draw_deep_columns,
     draws_deep_columns,
@@ -435,8 +439,10 @@ class ChartPainter:
                 else:
                     legend_items.append((s_name, col))
 
-        if chart.kind in ("colStacked", "colPct") and chart.legend in ("r", "l", "tr"):
-            # Beside the plot the entries stand as the parts of the columns do (#1309).
+        stacked = ("colStacked", "colPct", "areaStacked", "areaPct")
+        if chart.kind in stacked and chart.legend in ("r", "l", "tr"):
+            # Beside the plot the entries stand as the parts of the columns do (#1309), and
+            # those of the areas (#1323).
             legend_items.reverse()
 
         leg_text_col = resolve_color((chart.ax or {}).get("legendColor"), default_text_hex)
@@ -493,9 +499,11 @@ class ChartPainter:
             plot_area = QRectF(
                 plot_area.left(), plot_area.top(), plot_area.width(), plot_area.height() - table_h
             )
-        deep_columns = draws_deep_columns(chart)
+        deep_columns, deep_areas = draws_deep_columns(chart), draws_deep_areas(chart)
         if deep_columns:
             plot_rect = cls._draw_deep_column_chart(painter, chart, plot_area)
+        elif deep_areas:
+            plot_rect = cls._draw_deep_area_chart(painter, chart, plot_area)
         elif perspective_bars:
             plot_rect = cls._draw_perspective_bar_chart(painter, chart, plot_area)
         elif kind in cartesian_col_line:
@@ -542,7 +550,7 @@ class ChartPainter:
             draw_bars(painter, chart, plot_rect, dep)
         elif kind in ("line", "lineMarkers", "lineStacked"):
             draw_lines(painter, chart, plot_rect, bounds)
-        elif kind in ("area", "areaStacked", "areaPct"):
+        elif kind in ("area", "areaStacked", "areaPct") and not deep_areas:
             draw_areas(painter, chart, plot_rect)
         elif kind in ("pie", "doughnut"):
             draw_pie_doughnut(painter, chart, plot_rect, bounds)
@@ -1032,6 +1040,23 @@ class ChartPainter:
             text=tuple(resolve_color(a.get("color"), plain) for a in ax),
             line=resolve_color(ax[1].get("line") or ax[0].get("line"), faint),
             grid=resolve_color(ax[0].get("grid"), faint),
+            walls=(_wall_color(chart.wall), _wall_color(chart.floor)),
+        )
+
+    @classmethod
+    def _draw_deep_area_chart(cls, painter: QPainter, chart: ChartData, area: QRectF) -> QRectF:
+        """A stacked 3-D area chart, in the colours of the chart (#1323)."""
+        dark = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
+        plain, faint = ("#D9D9D9", "#6E6E6E") if dark else ("#000000", "#868686")
+        v_ax, c_ax = chart.ax.get("v") or {}, chart.ax.get("c") or {}
+        return draw_deep_areas(
+            painter,
+            chart,
+            area,
+            base_font=chart_font(),
+            text=(resolve_color(v_ax.get("color"), plain), resolve_color(c_ax.get("color"), plain)),
+            line=resolve_color(c_ax.get("line") or v_ax.get("line"), faint),
+            grid=resolve_color(v_ax.get("grid"), faint),
             walls=(_wall_color(chart.wall), _wall_color(chart.floor)),
         )
 

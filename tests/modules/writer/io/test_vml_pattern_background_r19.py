@@ -78,9 +78,9 @@ def test_the_pattern_has_the_colours_of_the_file_and_repeats(qapp: Any, tmp_path
     image = _background(_doc(tmp_path, 'color2="#00ff00" type="pattern"', "#ff0000"))
     names = _names(image)
     assert set(names) == {"#ff0000", "#00ff00"}
-    # Black pixels of the mask take the first colour, and a tile is as large as the mask.
-    assert names.count("#ff0000") == 64 * 64 // 4
-    assert [image.pixelColor(x, 0).name() == "#ff0000" for x in range(8)] == [
+    # Black pixels of the mask take color2 (#1320), and a tile is as large as the mask.
+    assert names.count("#00ff00") == 64 * 64 // 4
+    assert [image.pixelColor(x, 0).name() == "#00ff00" for x in range(8)] == [
         True,
         *[False] * 3,
     ] * 2
@@ -92,7 +92,7 @@ def test_the_second_colour_is_white_when_left_out(qapp: Any, tmp_path: Path) -> 
     assert set(_names(image)) == {"#ff0000", "#ffffff"}
 
 
-def test_what_is_see_through_is_background(qapp: Any, tmp_path: Path) -> None:
+def test_what_is_see_through_is_like_white(qapp: Any, tmp_path: Path) -> None:
     doc = _doc(tmp_path, 'color2="#00ff00" type="pattern"', "#ff0000")
     whole = _background(doc)
     doc.background.image_bytes = _mask(QColor(0, 0, 0, 0))

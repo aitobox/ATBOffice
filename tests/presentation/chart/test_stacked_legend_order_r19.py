@@ -68,7 +68,7 @@ def test_beside_stacked_columns_the_last_series_is_on_top(qapp, monkeypatch, kin
 @pytest.mark.parametrize(
     ("kind", "place"),
     [("colStacked", "b"), ("colPct", "t"), ("col", "r"), ("barStacked", "r"), ("barPct", "r")]
-    + [("line", "r"), ("areaStacked", "r")],
+    + [("line", "r"), ("areaStacked", "b"), ("area", "r")],  # beside stacked areas: #1323,
 )
 def test_other_legends_keep_the_order_of_the_series(qapp, monkeypatch, kind, place) -> None:
     assert _legend(monkeypatch, _chart(kind, place)) == ["One", "Two", "Three"]

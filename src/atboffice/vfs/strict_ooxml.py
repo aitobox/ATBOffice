@@ -38,6 +38,8 @@ _PAIRS: tuple[tuple[str, str], ...] = (
     (_T + "officeDocument/2006/math", _S + "officeDocument/math"),
     (_T + "officeDocument/2006/bibliography", _S + "officeDocument/bibliography"),
     (_T + "officeDocument/2006/customXml", _S + "officeDocument/customXml"),
+    (_T + "wordprocessingml/2006/main", _S + "wordprocessingml/main"),
+    (_T + "drawingml/2006/wordprocessingDrawing", _S + "drawingml/wordprocessingDrawing"),
     (_T + "presentationml/2006/main", _S + "presentationml/main"),
     (_T + "presentationml/2006/ole", _S + "presentationml/ole"),
     (_T + "spreadsheetml/2006/main", _S + "spreadsheetml/main"),

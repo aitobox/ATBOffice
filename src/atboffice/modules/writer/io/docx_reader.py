@@ -114,6 +114,7 @@ from atboffice.modules.writer.models.text_effects import W14_ORDER
 from atboffice.utils.gc_pause import paused_gc
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import Relationship, SourcePackage
+from atboffice.vfs.strict_ooxml import STRICT_PREFIX, is_strict_part, transitional_view
 
 logger = logging.getLogger(__name__)
 
@@ -1359,6 +1360,7 @@ class DocxReader:
             raise ValueError("No source package provided to DocxReader.")
 
         self._discover_main_part()
+        self._use_transitional_view()
         self._load_document_relationships()
         self._load_theme()
         self._parse_styles()
@@ -1419,6 +1421,25 @@ class DocxReader:
             self.doc_format = "dotx"
         else:
             self.doc_format = "docx"
+
+    def _use_transitional_view(self) -> None:
+        """Read a Strict package through Transitional names; saving restores Strict (#1319).
+
+        Earlier versions saved a Transitional body among Strict parts. The relationships of
+        such a file are still Strict, so it is read this way too and mended when saved.
+        """
+        pkg = self.pkg
+        if pkg is None or pkg.strict_original is not None or not pkg.has_part(self.main_path):
+            return
+        rels = pkg.get_relationships(self.main_path)
+        if not any(r.type.startswith(STRICT_PREFIX) for r in rels) and (
+            STRICT_PREFIX.encode() not in pkg.read_part(self.main_path)
+            or not is_strict_part(pkg, self.main_path)
+        ):
+            return
+        self.pkg = transitional_view(pkg, percentages=True)
+        self.doc._source_pkg = self.pkg  # type: ignore[attr-defined]
+        self.doc.keep["source_pkg"] = self.pkg
 
     def _read_story_root(self, part_path: str) -> ET.Element:
         """Parse a story part and remember what its root lists in ``mc:Ignorable`` (#867)."""
@@ -2054,6 +2075,8 @@ class DocxReader:
             raise ValueError(f"Package missing main document part: {self.main_path}")
 
         root = self._read_story_root(self.main_path)
+        if conformance := root.get(f"{{{NS_W}}}conformance"):
+            self.doc.keep["conformance"] = conformance
         bg_elem = _find_elem(root, "background", W_NAMESPACES)
         if bg_elem is not None:
             self.doc.keep["background"] = {

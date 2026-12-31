@@ -12,7 +12,7 @@ from typing import Any
 
 from atboffice.drawing.numfmt import _is_date_format, date_to_serial, serial_to_parts
 from atboffice.modules.presentation.chart.categories import category_text, number_source
-from atboffice.modules.presentation.chart.model import ChartData, SeriesData
+from atboffice.modules.presentation.chart.model import STACKED_AREAS, ChartData, SeriesData
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +106,7 @@ def on_date_axis(chart: ChartData) -> ChartData:
         return chart
     if chart.data_table or chart.cat_groups:
         return chart
-    if chart.view3d and not chart.kind.startswith(("col", "bar")):
+    if chart.view3d and not chart.kind.startswith(("col", "bar", *STACKED_AREAS)):
         return chart
     date1904 = bool(source.get("date1904"))
     code = str(source.get("code") or "")

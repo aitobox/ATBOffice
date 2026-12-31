@@ -266,8 +266,8 @@ def test_new_document_keeps_the_cell_margins_in_the_table_style() -> None:
     assert margins == {"top": "0", "left": "108", "bottom": "0", "right": "108"}
 
 
-def test_kept_xml_of_a_strict_file_is_transitional() -> None:
-    """The parts are saved in the transitional namespace, so what is kept has to be too."""
+def test_kept_xml_of_a_strict_file_is_strict() -> None:
+    """A Strict file is saved Strict (#1319), so what is kept has to be too."""
     strict = "http://purl.oclc.org/ooxml/wordprocessingml/main"
     note = Document()
     note.main.blocks = [Paragraph(runs=[TextItem("x"), NoteRefItem(kind="fn", note_id="1")])]
@@ -289,6 +289,7 @@ def test_kept_xml_of_a_strict_file_is_transitional() -> None:
     saved = write_docx(read_docx(out.getvalue()))
     with zipfile.ZipFile(io.BytesIO(saved)) as z:
         for name in ("word/document.xml", "word/footnotes.xml"):
-            assert strict.encode() not in z.read(name)
+            assert W[1:-1].encode() not in z.read(name)
+            assert strict.encode() in z.read(name)
         assert b"lowerRoman" in z.read("word/document.xml")
         assert b"<w:separator" in z.read("word/footnotes.xml")

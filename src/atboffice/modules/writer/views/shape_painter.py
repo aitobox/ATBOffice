@@ -40,6 +40,7 @@ from atboffice.drawing.dml_painter import (
 from atboffice.drawing.effect_painter import paint_glow, shadow_brush
 from atboffice.drawing.picture_tile_painter import natural_size_pt, tile_brush
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
+from atboffice.drawing.shape_style import EMU_PER_PT
 from atboffice.modules.common.wordart_textpath import BAND_PRESETS, fitted_text_path, textpath_font
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
@@ -57,7 +58,7 @@ from atboffice.modules.writer.layout.shape_text import (
 from atboffice.modules.writer.layout.shape_text import (
     invalidate_shape_text as invalidate_shape_text,
 )
-from atboffice.modules.writer.layout.shape_text import is_vertical, text_clip
+from atboffice.modules.writer.layout.shape_text import is_collapsed, is_vertical, text_clip
 from atboffice.modules.writer.layout.shape_text import (
     layout_shape_text as layout_shape_text,
 )
@@ -300,7 +301,7 @@ def paint_text_path(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
         path.translate(-origin)
         path = flip_transform(rect.width(), rect.height(), shape.flip_h, shape.flip_v).map(path)
         path.translate(origin)
-    _paint_shadow(painter, shape, path, scale)
+    _paint_shadow(painter, shape, path, scale, box=rect)
     alpha = float(spec["alpha"])
     if alpha > 0.0:
         brush = _picture_brush(spec.get("picture"), rect, scale)
@@ -337,9 +338,10 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
         _paint_solid(painter, shape, path, rect, scale, solid)
         return
     pen = outline_pen(shape.line, scale)
-    _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
-    if not is_open:
-        paint_dml_fill(painter, path, rect, shape.fill)
+    if not is_collapsed(shape):
+        _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen, rect=rect)
+        if not is_open:
+            paint_dml_fill(painter, path, rect, shape.fill)
     if pen.style() != Qt.PenStyle.NoPen:
         stroke_dml_path(painter, path, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
         _paint_arrow_heads(painter, shape, path, pen)
@@ -377,6 +379,21 @@ def _outline_area(path: QPainterPath, pen: QPen) -> QPainterPath:
     return stroker.createStroke(path)
 
 
+def _cast_transform(spec: dict[str, Any], box: QRectF, scale: float) -> QTransform:
+    """The ``matrix`` of a VML shadow about its ``origin`` (#1325).
+
+    The origin is counted from the middle of ``box``, in parts of its size. The last two
+    numbers of the matrix are the perspective, for each EMU.
+    """
+    xx, xy, yx, yy, px, py = spec["matrix"]
+    ox, oy = spec["origin"]
+    x = box.center().x() + ox * box.width()
+    y = box.center().y() + oy * box.height()
+    emu = EMU_PER_PT / scale
+    turn = QTransform(xx, yx, px * emu, xy, yy, py * emu, 0.0, 0.0, 1.0)
+    return QTransform.fromTranslate(-x, -y) * turn * QTransform.fromTranslate(x, y)
+
+
 def _paint_shadow(
     painter: QPainter,
     shape: ShapeItem,
@@ -386,10 +403,12 @@ def _paint_shadow(
     is_open: bool = False,
     pen: QPen | None = None,
     rect: QRectF | None = None,
+    box: QRectF | None = None,
 ) -> None:
     """Drop shadow (``a:outerShdw``) and glow (``a:glow``) under the shape outline.
 
     With ``rect``, that of the shape, its fill weakens the shadow where it is see-through.
+    A cast shadow is turned about a point of ``box``, by default what ``path`` covers.
     """
     pen_w = pen.widthF() if (pen is not None and pen.style() != Qt.PenStyle.NoPen) else 1.0
     spec = shadow_spec(shape)
@@ -399,6 +418,20 @@ def _paint_shadow(
         blur = float(spec.get("blur", 0.0)) * scale
         color = _color(str(spec["color"]), float(spec["alpha"]))
         dx, dy = dist * math.cos(rad), dist * math.sin(rad)
+        cast = path
+        if "matrix" in spec:
+            cast = _cast_transform(spec, box or rect or path.boundingRect(), scale).map(path)
+        if second := spec.get("second"):
+            paint_blurred_path_effect(
+                painter,
+                path,
+                _color(str(second["color"]), float(spec["alpha"])),
+                blur,
+                offset_x=second["offset"][0] * scale,
+                offset_y=second["offset"][1] * scale,
+                is_open=is_open,
+                pen_width_px=pen_w,
+            )
         see_through = None
         if rect is not None and not is_open:
             see_through = shadow_brush(shape.fill, color, rect.translated(dx, dy))
@@ -406,11 +439,11 @@ def _paint_shadow(
             # The outline casts the shadow its fill does not.
             shade = QColor(color)
             shade.setAlphaF(color.alphaF() * pen.color().alphaF())
-            outline = _outline_area(path, pen)
+            outline = _outline_area(cast, pen)
             paint_blurred_path_effect(painter, outline, shade, blur, offset_x=dx, offset_y=dy)
         paint_blurred_path_effect(
             painter,
-            path,
+            cast,
             color,
             blur,
             offset_x=dx,

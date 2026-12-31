@@ -101,6 +101,7 @@ from atboffice.modules.writer.models.text_links import saved_links
 from atboffice.utils.gc_pause import paused_gc
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import (
+    NS_RELATIONSHIPS,
     PackageWriter,
     Relationship,
     SourcePackage,
@@ -108,6 +109,7 @@ from atboffice.vfs.opc import (
     resolve_part_uri,
 )
 from atboffice.vfs.order import enforce_schema_order
+from atboffice.vfs.strict_ooxml import percentages_to_strict, restore_strict, to_strict
 from atboffice.vfs.xml_tree import serialize_xml
 
 logger = logging.getLogger(__name__)
@@ -559,6 +561,12 @@ class DocxWriter:
                 if self.source_pkg.has_part(default_ext):
                     writer.delete_part(default_ext)
 
+        original = self.source_pkg.strict_original
+        if original is not None:
+            restore_strict(writer, original, self.source_pkg, percentages=True)
+            # A body an earlier version left Transitional is made Strict like the rest (#1319).
+            body = to_strict(percentages_to_strict(writer.read_part(main_path)))
+            writer.set_content(main_path, body)
         return writer.to_bytes()
 
     def _write_new(self) -> bytes:
@@ -658,7 +666,13 @@ class DocxWriter:
 
         existing_hf_rels: dict[str, Relationship] = {}
         if self.source_pkg is not None:
+            standard: set[tuple[str, str]] = set()
             for r in self.source_pkg.get_relationships(self._main_path):
+                if r.type in (REL_STYLES, REL_SETTINGS, REL_FONTS):
+                    # Earlier versions related these parts of a Strict file twice (#1319).
+                    if (r.type, r.target) in standard:
+                        continue
+                    standard.add((r.type, r.target))
                 if r.type == REL_STYLES:
                     existing_styles_id = r.id
                 elif r.type == REL_SETTINGS:
@@ -734,6 +748,9 @@ class DocxWriter:
 
         # Build Document XML
         root = self._story_root("document", self._main_path)
+        conformance = self.doc.keep.get("conformance")
+        if conformance and self.source_pkg is not None and self.source_pkg.strict_original:
+            root.set(_w("conformance"), conformance)
 
         # Serialize document background if preserved
         bg_info = self.doc.keep.get("background")
@@ -783,14 +800,12 @@ class DocxWriter:
     @staticmethod
     def _build_rels_xml(rels: list[Relationship]) -> bytes:
         """Serialize the relationships of a part."""
+        # Word wants the namespace to be the default one, without a prefix (#1319).
         rels_elem = ET.Element(
-            "{http://schemas.openxmlformats.org/package/2006/relationships}Relationships"
+            f"{{{NS_RELATIONSHIPS}}}Relationships", nsmap={None: NS_RELATIONSHIPS}
         )
         for r in rels:
-            r_elem = ET.SubElement(
-                rels_elem,
-                "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship",
-            )
+            r_elem = ET.SubElement(rels_elem, f"{{{NS_RELATIONSHIPS}}}Relationship")
             r_elem.set("Id", r.id)
             r_elem.set("Type", r.type)
             r_elem.set("Target", r.target)

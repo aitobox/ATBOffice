@@ -1,22 +1,28 @@
-# Epic #1312: Excel vs. Ledger, Round 20
+# Epic #1318: Word vs. Quire, Round 20
 
-**Branch:** `agent/epic-1312-excel-r20-parity` (base `main@9e21ab7`)
+**Branch:** `agent/epic-1318-word-r20-parity` (base `main@eb67d00`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the pictures attached to them are the
-specification. The workbooks they name are in `tests/docs/excel/craft`.
+specification. The files they name are not kept in the repository; the tests rebuild what matters.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1313 | ends of a three-colour scale on ties | done |
-| 2 | #1314 | 3-D bars and columns on a date axis | done |
-| 3 | #1315 | fill and opacity of single 3-D bars | done |
-| 4 | #1316 | bold headers of PivotStyleLight16 | not done: the pictures show the opposite |
+| 1 | #1319 | Strict packages stay Strict when saved | done; reopening in Word 2010 not tried |
+| 2 | #1320 | black and white of VML patterns | done |
+| 3 | #1321 | gradients of VML shapes and text boxes | done |
+| 4 | #1322 | empty text boxes that fit their text | done |
+| 5 | #1323 | stacked 3-D areas and their legend | done |
+| 6 | #1324 | columns as wide as a nested table | done |
+| 7 | #1325 | cast, double and embossed VML shadows | done |
 
 Notes:
-- #1313: a range of equal values is painted in the last colour, by the order the issue gives. No
-  picture shows it. Thresholds out of order are read as before.
-- #1314: bridged months and blank points get no box in any 3-D view. The labels follow the format in the
-  file (`m/d/yy`); Excel's picture has four-digit years from the regional settings of that PC.
-- #1315: opacity is kept as `#AARRGGBB` in `point_colors`. Pie slices are still painted solid.
-- #1316: in the attached Excel picture, "sszeg" in the header "Összeg" has the same pixels as in the bold
-  grand total "Végösszeg", and body text is thinner. The header is bold in Excel, as in Ledger now.
+- #1319: read and saved through `vfs/strict_ooxml.py`, as xlsx and pptx are. There is no Word here:
+  the packages were checked for mixed names, relations made twice and changed parts. Files that an
+  earlier version saved mixed are made Strict again.
+- #1322: an outline such a box has is still painted in the size the file gives.
+- #1323: areas in depth rows (`grouping="standard"`) and views with right-angle axes are still flat.
+  The colours of `c:style` are as before; Word's are lighter there.
+- #1324: the first column of the file in the issue is 28.4% of the table, as in Word. The table still
+  ends at the margin, where Word lets it run past.
+- #1325: embossed WordArt was shown as a missing picture. No picture shows how Word paints `double` and
+  `emboss`; they follow the VML reference.
