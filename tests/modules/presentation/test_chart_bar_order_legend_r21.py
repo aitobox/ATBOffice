@@ -106,3 +106,9 @@ def test_error_bars_stay_on_their_bars(qapp, monkeypatch, rev) -> None:
     painter.end()
     middles = sorted({round(p.y(), 3) for p in lines})
     assert middles == sorted(round(rect.center().y(), 3) for rect in bars)
+
+
+def test_a_chart_without_axis_options_has_an_order() -> None:
+    chart = bar_chart()
+    chart.ax = None  # type: ignore[assignment]
+    assert [bar_column.series_place(chart, si, 3) for si in range(3)] == [2, 1, 0]

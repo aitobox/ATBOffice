@@ -101,7 +101,7 @@ def bar_slot(chart: ChartData, ci: int, n_cats: int) -> int:
 def series_from_bottom(chart: ChartData) -> bool:
     """Whether a clustered bar chart has its first series at the bottom of each category, as
     Office puts it unless the category axis runs maxMin (#1336). Depth rows have no such order."""
-    rev = bool((chart.ax.get("c") or {}).get("rev"))
+    rev = bool(((chart.ax or {}).get("c") or {}).get("rev"))
     return chart.kind == "bar" and not rev and not is_deep(chart)
 
 
