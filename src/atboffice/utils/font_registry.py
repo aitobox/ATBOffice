@@ -1260,7 +1260,7 @@ def text_font_families(family: str, design: str | None = None) -> list[str]:
 #: Sans faces that PowerPoint 2010 shows in Courier New where they are not installed (#863).
 _COURIER_STAND_IN = ("poppins",)
 #: Sans faces it shows in Arial, not the narrower Calibri or Carlito (#915).
-_ARIAL_STAND_IN = ("tw cen mt",)
+_ARIAL_STAND_IN = ("tw cen mt", "arial black")
 
 
 def slide_font_families(family: str) -> list[str]:
@@ -1297,6 +1297,23 @@ def stand_in_scale(family: str | None) -> float:
     if scale == 1.0 or QGuiApplication.instance() is None or embedded_family(family or ""):
         return 1.0
     return 1.0 if family in set(scan_system_fonts()) | _BUNDLED_FAMILIES else scale
+
+
+#: How much wider than bold Arial, in percent, black faces of the same height are.
+_STAND_IN_STRETCH: dict[str, int] = {"arial black": 113}
+#: Faces with the widths of Arial.
+_ARIAL_WIDTHS = frozenset({"Arial", "Arimo", "Liberation Sans", "Helvetica"})
+
+
+def stand_in_stretch(family: str | None) -> int:
+    """Width in percent for the face drawn in place of ``family``; 100 when it is installed."""
+    stretch = _STAND_IN_STRETCH.get((family or "").casefold(), 100)
+    if stretch == 100 or QGuiApplication.instance() is None or embedded_family(family or ""):
+        return 100
+    available = {name.casefold() for name in scan_system_fonts()}
+    if (family or "").casefold() in available:
+        return 100
+    return stretch if _ARIAL_WIDTHS.intersection(slide_font_families(family or "")[1:2]) else 100
 
 
 _GLYPH_CACHE: dict[tuple[str, int], bool] = {}

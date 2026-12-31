@@ -1378,6 +1378,8 @@ class PptxTextParserMixin:
         end_effects = read_effects(_get_child(p_elem, "endParaRPr"), RUN_EFFECTS)
         if end_effects:
             end_props["fx"] = end_effects
+        if runs and _get_child(p_elem, "endParaRPr") is None:
+            end_props["absent"] = True  # saved without one again (#1332)
 
         return Paragraph(
             level=level,
@@ -1442,7 +1444,7 @@ class PptxTextParserMixin:
         if ln is None:
             return None
         width = safe_float(_get_attr(ln, "w", "9525"), 9525.0) / 12700.0
-        outline: dict[str, Any] = {"w": round(width, 3)}
+        outline: dict[str, Any] = {"w": round(width, 5)}  # to the EMU
         if _get_child(ln, "noFill") is not None:
             outline["none"] = True
         else:
@@ -1458,6 +1460,8 @@ class PptxTextParserMixin:
         outline["join"] = next(
             (name for name in OUTLINE_CHOICES["join"] if _get_child(ln, name) is not None), None
         )
+        if outline["join"] == "miter":
+            outline["lim"] = _get_attr(_get_child(ln, "miter"), "lim") or ""
         return outline_from_dict(outline)
 
     def _run_picture_fill(
@@ -1494,6 +1498,7 @@ class PptxTextParserMixin:
 
         font: str | None = None
         font_ea: str | None = None
+        font_cs = ""
         size: float | None = None
         color: str | None = None
         alpha = 1.0
@@ -1556,6 +1561,10 @@ class PptxTextParserMixin:
             if latin is not None:
                 font = _get_attr(latin, "typeface")
 
+            cs_el = _get_child(r_pr, "cs")
+            if cs_el is not None:
+                font_cs = _get_attr(cs_el, "typeface") or ""
+
             ea_el = _get_child(r_pr, "ea")
             if ea_el is not None:
                 font_ea = _get_attr(ea_el, "typeface")
@@ -1596,6 +1605,7 @@ class PptxTextParserMixin:
 
         if color is None and default_color:
             color = default_color
+        cs_latin = font
         font_inherited = None
         if font is None and default_font:
             font = font_inherited = default_font
@@ -1605,6 +1615,8 @@ class PptxTextParserMixin:
             font=font,
             font_inherited=font_inherited,
             font_ea=font_ea,
+            font_cs=font_cs,
+            cs_latin=cs_latin,
             size=size,
             color=color,
             alpha=alpha,

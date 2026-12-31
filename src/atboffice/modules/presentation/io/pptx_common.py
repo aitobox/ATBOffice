@@ -156,6 +156,7 @@ def _resolve_theme_typefaces(shapes: list[Any], major: str | None, minor: str | 
             run.font = _theme_typeface(run.font, major, minor)
             run.font_inherited = _theme_typeface(run.font_inherited, major, minor)
             run.font_ea = _theme_typeface(run.font_ea, major, minor)
+            run.cs_latin = _theme_typeface(run.cs_latin, major, minor)
 
     for sh in shapes:
         fix_body(getattr(sh, "text", None))

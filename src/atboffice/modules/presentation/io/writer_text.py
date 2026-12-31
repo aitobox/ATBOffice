@@ -88,7 +88,8 @@ def _outline_to_xml(outline: dict[str, Any], design: DesignTemplate | None) -> s
     if dash:
         body += f'<a:prstDash val="{dash}"/>'
     if join:
-        body += '<a:miter lim="800000"/>' if join == "miter" else f"<a:{join}/>"
+        limit = escape_xml(str(outline.get("lim", "800000"))) if join == "miter" else ""
+        body += f'<a:{join} lim="{limit}"/>' if limit else f"<a:{join}/>"
     cap_attr = f' cap="{cap}"' if cap else ""
     return f'<a:ln w="{width}"{cap_attr}>{body}</a:ln>'
 
@@ -196,8 +197,11 @@ def run_props_to_xml(
     font_ea = run.font_ea if isinstance(run, TextRun) else run.get("fontEA")
     if font_ea:
         inner_xml += f'<a:ea typeface="{escape_xml(font_ea)}"/>'
-    if font:
-        inner_xml += f'<a:cs typeface="{escape_xml(font)}"/>'
+    # What the file says for complex scripts stays with the font it said it for.
+    as_loaded = isinstance(run, TextRun) and bool(font) and font == run.cs_latin
+    font_cs = run.font_cs if isinstance(run, TextRun) and as_loaded else font
+    if font_cs:
+        inner_xml += f'<a:cs typeface="{escape_xml(font_cs)}"/>'
 
     link = run.link if isinstance(run, TextRun) else run.get("link")
     if link and resolver is not None and tag == "a:rPr":
@@ -355,6 +359,8 @@ def paragraph_to_xml(
                 r_pr = run_props_to_xml(r, tag="a:rPr", design=design, lang=lang)
                 runs_xml.append(f"<a:r>{r_pr}<a:t>{escape_xml(part)}</a:t></a:r>")
 
+    if runs_xml and para.end_props.get("absent"):
+        return f"<a:p>{p_pr_xml}{''.join(runs_xml)}</a:p>"
     end: TextRun | dict[str, Any] = para.end_props
     if para.runs and set(para.end_props) <= {"fx"}:
         # Only its effects are its own; the rest is as in the last run.

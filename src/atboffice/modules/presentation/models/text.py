@@ -213,7 +213,8 @@ class TextRun:
     # See-through stops, paths and tiling are there too: see io.text_gradient_fill.
     grad: dict[str, Any] | None = None
     # a:rPr a:ln glyph outline: {"w": width in points, "color": colour token or hex}, and
-    # where the file says so "alpha" (0..1), "cap", "dash" and "join" as DrawingML names them.
+    # where the file says so "alpha" (0..1), "cap", "dash" and "join" as DrawingML names them,
+    # and "lim", the limit it gives a "miter" ("" for none).
     # {"none": True} is a:noFill: text that says it has no outline.
     outline: dict[str, Any] | None = None
     # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
@@ -235,6 +236,10 @@ class TextRun:
     # placeholder or level would inherit another one, so there its size is written. Not in
     # to_dict(), as with ``font_inherited``.
     size_source: str | None = dataclasses.field(default=None, repr=False, compare=False)
+    # The a:cs typeface that came with the a:latin of the run, "" for none (#1332). It is
+    # written while ``font`` is still ``cs_latin``; a run with another font gets one for both.
+    font_cs: str = dataclasses.field(default="", repr=False, compare=False)
+    cs_latin: str | None = dataclasses.field(default=None, repr=False, compare=False)
 
     @property
     def fills_warp(self) -> bool:
@@ -257,6 +262,8 @@ class TextRun:
             d["font"] = self.font
         if self.font_ea:
             d["fontEA"] = self.font_ea
+        if self.cs_latin:
+            d["cs"] = [self.cs_latin, self.font_cs]
         if self.size is not None:
             d["sz"] = self.size
             if self.size == self.size_inherited:
@@ -318,10 +325,14 @@ class TextRun:
         if not data:
             return cls()
         size = float(data["sz"]) if "sz" in data and data["sz"] is not None else None
+        cs = data.get("cs")
+        cs_latin, font_cs = map(str, cs) if isinstance(cs, list) and len(cs) == 2 else (None, "")
         return cls(
             text=str(data.get("t", "")),
             font=data.get("font"),
             font_ea=data.get("fontEA"),
+            font_cs=font_cs,
+            cs_latin=cs_latin,
             size=size,
             size_inherited=size if data.get("szInherited") else None,
             color=data.get("color"),
@@ -422,6 +433,8 @@ def outline_from_dict(data: Any) -> dict[str, Any] | None:
     for key, allowed in OUTLINE_CHOICES.items():
         if data.get(key) in allowed:
             outline[key] = data[key]
+    if outline.get("join") == "miter" and isinstance(data.get("lim"), str):
+        outline["lim"] = data["lim"]
     return outline
 
 

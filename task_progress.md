@@ -12,4 +12,4 @@ specification. The decks they name are in `tests/docs/powerpoint/craft`.
 | 3 | #1329 | SmartArt Table List (`hList3`) | done |
 | 4 | #1330 | off-axis isometric cameras and turned light | done |
 | 5 | #1331 | dark sides of solids seen in perspective | done |
-| 6 | #1332 | WordArt saved as it was, and as wide as in PowerPoint | open |
+| 6 | #1332 | WordArt saved as it was, and as wide as in PowerPoint | done; reopening in PowerPoint not tried |

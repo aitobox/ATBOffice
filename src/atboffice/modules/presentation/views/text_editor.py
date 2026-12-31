@@ -117,7 +117,12 @@ from atboffice.modules.presentation.views.vertical_layout import (
     COLUMN_MODES,
     render_vertical_text,
 )
-from atboffice.utils.font_registry import font_style_hint, slide_font_families, stand_in_scale
+from atboffice.utils.font_registry import (
+    font_style_hint,
+    slide_font_families,
+    stand_in_scale,
+    stand_in_stretch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +158,7 @@ PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 PROP_TEXT_SIZE_SOURCE = QTextFormat.Property.UserProperty + 50
 PROP_TEXT_BOLD_OFF = QTextFormat.Property.UserProperty + 48
 PROP_BULLET_PICTURE = QTextFormat.Property.UserProperty + 51
+PROP_TEXT_FONT_CS = QTextFormat.Property.UserProperty + 52  # with the font it belongs to
 
 #: The bullets a paragraph can have: a character, a number (two names) or a picture.
 BULLETED = ("char", "num", "auto", "blip")
@@ -170,13 +176,22 @@ def scene_pt_to_pt(scene_pt: float) -> float:
     return round(float(scene_pt) / _PT_TO_SCENE_SCALE, 1)
 
 
-def _set_run_families(char_fmt: QTextCharFormat, family: str) -> None:
+def _set_run_families(
+    char_fmt: QTextCharFormat, family: str, *, weight: bool = False, replaces: bool = False
+) -> None:
     """Give a run's format its face plus same-design and per-script fallbacks.
 
     The run's own face stays first, so it is what is saved back; when it isn't installed
     a face of the same kind is used (a monospace face for Courier New, Carlito for
-    Calibri) rather than whatever the platform's default happens to be.
+    Calibri) rather than whatever the platform's default happens to be. A stand-in for a
+    black face is stretched to its width, and with ``weight`` bold; ``replaces`` says the
+    format takes the place of one that may be stretched.
     """
+    stretch = stand_in_stretch(family)
+    if stretch != 100 or replaces:
+        char_fmt.setFontStretch(stretch)
+    if weight and stretch != 100:
+        char_fmt.setFontWeight(QFont.Weight.Bold)
     char_fmt.setFontFamilies(slide_font_families(family))
     char_fmt.setFontStyleHint(font_style_hint(family))
     # Hinted advances are whole pixels, so on Windows a line held more text than in
@@ -628,7 +643,7 @@ def measure_text_body_height(
         for r_idx, run in enumerate(runs):
             char_fmt = QTextCharFormat()
             fam = run.font or "Tahoma"
-            _set_run_families(char_fmt, fam)
+            _set_run_families(char_fmt, fam, weight=True)
 
             sz = (
                 run.size if run.size is not None else empty_paragraph_size(para, BODY_SIZES[level])
@@ -782,6 +797,13 @@ def _cap_from_format(cf: QTextCharFormat) -> str | None:
         return "small"
     stored = cf.property(PROP_TEXT_CAP) if cf.hasProperty(PROP_TEXT_CAP) else None
     return "none" if stored == "none" else None
+
+
+def _complex_font(cf: QTextCharFormat) -> tuple[str | None, str]:
+    """``TextRun.cs_latin`` and ``font_cs`` as stored on a character format."""
+    raw = cf.property(PROP_TEXT_FONT_CS)
+    latin, font_cs = json.loads(str(raw)) if raw else (None, "")
+    return latin, font_cs
 
 
 def _run_look(cf: QTextCharFormat, size: float) -> TextRun:
@@ -1305,7 +1327,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             for r_idx, run in enumerate(runs):
                 char_fmt = QTextCharFormat()
                 fam = run.font or "Tahoma"
-                _set_run_families(char_fmt, fam)
+                _set_run_families(char_fmt, fam, weight=True)
 
                 sz = (
                     run.size if run.size is not None else empty_paragraph_size(para, fallback_sz)
@@ -1727,6 +1749,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_EFFECTS, json.dumps(run.effects))
                 if run.font_ea:
                     char_fmt.setProperty(PROP_TEXT_FONT_EA, str(run.font_ea))
+                if run.cs_latin:
+                    pair = json.dumps([run.cs_latin, run.font_cs])
+                    char_fmt.setProperty(PROP_TEXT_FONT_CS, pair)
                 if run.font_inherited:
                     char_fmt.setProperty(PROP_TEXT_FONT_INHERITED, str(run.font_inherited))
                 if run.size_inherited is not None:
@@ -1968,6 +1993,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     )
 
                     u_style, u_cmpd = underline_attrs(cf)
+                    cs_latin, font_cs = _complex_font(cf)
                     runs.append(
                         TextRun(
                             text=txt,
@@ -1998,6 +2024,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             outline=_outline_from_prop(cf),
                             effects=_effects_from_prop(cf),
                             font_inherited=cf.property(PROP_TEXT_FONT_INHERITED) or None,
+                            font_cs=font_cs,
+                            cs_latin=cs_latin,
                             size_inherited=cf.property(PROP_TEXT_SIZE_INHERITED) or None,
                             size_source=cf.property(PROP_TEXT_SIZE_SOURCE) or None,
                         )
@@ -2251,7 +2279,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         font_scale = self.model.text.font_scale if self.model.text else 1.0
         fmt = QTextCharFormat()
         if "font" in values:
-            _set_run_families(fmt, values["font"])
+            _set_run_families(fmt, values["font"], replaces=True)
         if "font_ea" in values:
             fmt.setProperty(PROP_TEXT_FONT_EA, str(values["font_ea"]))
         if "size" in values:
@@ -2353,7 +2381,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         family, color = self._theme_text_defaults()
         new_fmt = QTextCharFormat()
-        _set_run_families(new_fmt, family)
+        _set_run_families(new_fmt, family, replaces=True)
         new_fmt.setFontPointSize(pt_to_scene_pt(BODY_SIZES[level] * font_scale))
         new_fmt.setProperty(PROP_LOGICAL_FONT_SIZE, BODY_SIZES[level])
         new_fmt.setFontWeight(QFont.Weight.Normal)

@@ -407,6 +407,7 @@ def fitted_text_path(
     trim: bool = False,
     align: str | None = None,
     block: bool = False,
+    spaces: int = 0,
 ) -> QPainterPath:
     """The letters of ``text`` filling ``rect`` in the shape of ``preset``.
 
@@ -415,7 +416,8 @@ def fitted_text_path(
     the space the font keeps around its letters. ``align`` ("l", "ctr", "r") keeps lines
     shorter than the widest one in proportion, as DrawingML does. With ``block`` all lines
     fill the box together and keep the space between them, as in Word (#1247); without it
-    each fills its part of the box.
+    each fills its part of the box. ``spaces`` is how many a single line has after its letters
+    that take up room too.
     """
     lines = [line for line in re.split(r"\r\n|[\r\n]", text) if line.strip()]
     if not lines or rect.width() <= 0 or rect.height() <= 0:
@@ -443,6 +445,12 @@ def fitted_text_path(
             path = _flat_block(lines, font, align or "l")
         else:
             path = _flat_text(lines, font, trim=trim, align=align, widest=widest)
+            if spaces and len(lines) == 1 and not path.isEmpty():
+                room = QFontMetricsF(font).horizontalAdvance(" " * spaces)
+                letters = QPainterPath()
+                letters.addText(QPointF(0.0, 0.0), font, lines[0])
+                width = letters.boundingRect().width()
+                path = QTransform.fromScale(width / (width + room), 1.0).map(path)
         warp = _warp(preset, adj)
         if warp is not None:
             path = _bent(path, warp)
