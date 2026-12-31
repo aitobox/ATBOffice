@@ -1,4 +1,5 @@
 """Temporary: platform diagnostics for the font-metric test failures."""
+
 import sys
 from pathlib import Path
 
@@ -39,13 +40,35 @@ def bidi_justify():
             if not line.is_rtl:
                 continue
             g = v._line_geometry(line)
-            print(i, len(f.lines), line.jc, [round(e, 1) for e in t._edges(v, line)],
-                  "w", round(line.width, 1), "xblank", round(getattr(line, "extra_space_per_blank", 0), 2),
-                  "mode", g.mode, "nat", round(g.rtl_line.natural_width(), 1) if g.rtl_line else None)
+            print(
+                i,
+                len(f.lines),
+                line.jc,
+                [round(e, 1) for e in t._edges(v, line)],
+                "w",
+                round(line.width, 1),
+                "xblank",
+                round(getattr(line, "extra_space_per_blank", 0), 2),
+                "mode",
+                g.mode,
+                "nat",
+                round(g.rtl_line.natural_width(), 1) if g.rtl_line else None,
+            )
             for po in line.portions[:6]:
                 font, fm, _c = v._get_portion_font_and_metrics(po)
-                print("    ", po.type.name, repr(po.text[:12]), round(po.width, 2), font.family(), font.families()[:3],
-                      QFontInfo(font).family(), "adv", round(fm.horizontalAdvance(po.text), 2), "k*w", round(v.pt_to_px(po.width), 2))
+                print(
+                    "    ",
+                    po.type.name,
+                    repr(po.text[:12]),
+                    round(po.width, 2),
+                    font.family(),
+                    font.families()[:3],
+                    QFontInfo(font).family(),
+                    "adv",
+                    round(fm.horizontalAdvance(po.text), 2),
+                    "k*w",
+                    round(v.pt_to_px(po.width), 2),
+                )
 
 
 def distribute():
@@ -59,12 +82,29 @@ def distribute():
     canvas = WriterCanvasView(doc)
     page = canvas.pagination.pages[0]
     line = page.regions[0].columns[0].fragments[0].p_layout.lines[0]
-    print("places", [round(p, 2) for p in t._places(canvas, line)], "body", page.body_width, line.jc)
+    print(
+        "places", [round(p, 2) for p in t._places(canvas, line)], "body", page.body_width, line.jc
+    )
     for po in line.portions:
         font, fm, _c = canvas._get_portion_font_and_metrics(po)
-        print("  ", po.type.name, repr(po.text), round(po.width, 2), "ls", round(po.letter_spacing, 2),
-              "tail", getattr(po, "tail_spacing", 0), QFontInfo(font).family(), font.families()[:3],
-              "adv", round(fm.horizontalAdvance(po.text), 2), "k", canvas.pt_to_px(1.0), font.letterSpacing(), font.letterSpacingType())
+        print(
+            "  ",
+            po.type.name,
+            repr(po.text),
+            round(po.width, 2),
+            "ls",
+            round(po.letter_spacing, 2),
+            "tail",
+            getattr(po, "tail_spacing", 0),
+            QFontInfo(font).family(),
+            font.families()[:3],
+            "adv",
+            round(fm.horizontalAdvance(po.text), 2),
+            "k",
+            canvas.pt_to_px(1.0),
+            font.letterSpacing(),
+            font.letterSpacingType(),
+        )
 
 
 def watermark():
@@ -72,7 +112,11 @@ def watermark():
     from tests.modules.writer.views import test_vml_watermark_render_r9 as t
 
     shape = t._shape()
-    print("text", repr(getattr(shape, "text", None))[:80], {k: getattr(shape, k, None) for k in ("font", "font_family", "textpath")})
+    print(
+        "text",
+        repr(getattr(shape, "text", None))[:80],
+        {k: getattr(shape, k, None) for k in ("font", "font_family", "textpath")},
+    )
     image = t._painted(shape)
     image.save("diag_watermark.png")
     for cols in (range(50, 194), range(194, 338)):
@@ -87,8 +131,28 @@ def underline():
 
     for s in ("TEXT", "&UTEXT", "&ETEXT", "Text", "&20Text"):
         print(s, t._ink(t._drawn(s)))
+    a = QFont("Arial")
+    a.setPointSizeF(10.0)
+    fm = QFontMetricsF(a)
+    print(
+        "arial10",
+        QFontInfo(a).family(),
+        "ulpos",
+        fm.underlinePos(),
+        "lw",
+        fm.lineWidth(),
+        "asc",
+        fm.ascent(),
+        "desc",
+        fm.descent(),
+    )
     f = QFont()
-    print("default font", QFontInfo(f).family(), QFontMetricsF(f).underlinePos(), QFontMetricsF(f).descent())
+    print(
+        "default font",
+        QFontInfo(f).family(),
+        QFontMetricsF(f).underlinePos(),
+        QFontMetricsF(f).descent(),
+    )
 
 
 def vertical():
@@ -100,14 +164,38 @@ def vertical():
     _l, top, _r, bottom = shape.text.insets
     cols = t._columns(shape.text, shape.h - top - bottom)
     for c in cols:
-        print("col", repr("".join(x.text for x in c.cells)), "len", round(c.length, 2), "width", round(c.width, 3), "pitch", round(c.pitch, 3))
+        print(
+            "col",
+            repr("".join(x.text for x in c.cells)),
+            "len",
+            round(c.length, 2),
+            "width",
+            round(c.width, 3),
+            "pitch",
+            round(c.pitch, 3),
+            "min",
+            c.min_width,
+        )
+        print("   cells", [(x.text, round(x.width, 3), round(x.step, 3)) for x in c.cells])
         for cell in c.cells[:2]:
             fnt = getattr(cell, "font", None)
             if fnt is not None:
-                print("   ", QFontInfo(fnt).family(), fnt.families()[:4], fnt.pointSizeF(), QFontMetricsF(fnt).height(), QFontMetricsF(fnt).ascent(), QFontMetricsF(fnt).descent())
+                print(
+                    "   ",
+                    QFontInfo(fnt).family(),
+                    fnt.families()[:4],
+                    fnt.pointSizeF(),
+                    QFontMetricsF(fnt).height(),
+                    QFontMetricsF(fnt).ascent(),
+                    QFontMetricsF(fnt).descent(),
+                )
     for p in shape.text.paragraphs:
         for r in p.runs:
-            print("  run", repr(r.text), {k: getattr(r, k, None) for k in ("font", "ea_font", "latin_font", "size")})
+            print(
+                "  run",
+                repr(r.text),
+                {k: getattr(r, k, None) for k in ("font", "ea_font", "latin_font", "size")},
+            )
 
 
 def dots():
@@ -116,5 +204,5 @@ def dots():
     print("arial", QFontInfo(f).family(), QFontMetricsF(f).horizontalAdvance("."))
 
 
-for fn in (bidi_justify, distribute, watermark, underline, vertical, dots):
+for fn in (distribute, watermark, underline, vertical):
     run(fn)

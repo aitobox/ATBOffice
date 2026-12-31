@@ -31,9 +31,10 @@ class RtlLine(Protocol):
     def xToCursor(self, x: float) -> int: ...  # noqa: N802 - Qt API name
 
 
-# Build the RTL text line of some portions for (portions, box_width, fill). Each portion keeps
-# its own font and height above the baseline; ``fill`` is the width to spread the spaces to.
-RtlLayoutFn = Callable[[Sequence[Any], float, "float | None"], "RtlLine | None"]
+# Build the RTL text line of some portions for (portions, box_width, fill, by_letter). Each
+# portion keeps its own font and height above the baseline; ``fill`` is the width to spread
+# the spaces to, or with ``by_letter`` the letters of a distributed line.
+RtlLayoutFn = Callable[[Sequence[Any], float, "float | None", bool], "RtlLine | None"]
 
 _TEXTUAL = (PortionType.TEXT, PortionType.BLANK)
 
@@ -151,7 +152,7 @@ class LineVisualGeometry:
         if label is not None:
             label_w = self._advance(label)
             label_box = label_w + 8.0
-            label_line = rtl_layout([label], label_box, None)
+            label_line = rtl_layout([label], label_box, None, False)
             if label_line is None:
                 return False
             slot = PortionSlot(label, right - label_w, label_w)
@@ -161,11 +162,23 @@ class LineVisualGeometry:
         tail = self._k * sum(getattr(po, "tail_spacing", 0.0) for po in text_pts)
         box_w = max(20.0, self._k * max(self.line.width, 10.0) + 8.0) + tail
         if full_text:
-            spread = abs(getattr(self.line, "extra_space_per_blank", 0.0)) > 1e-6
-            tline = rtl_layout(text_pts, box_w, right if spread and right > 0.0 else None)
+            # A justified line meets both margins whatever the paint font measures: layout
+            # measures right-to-left text letter by letter in the stand-in face, so the
+            # shaped line can be narrower, with nothing left to spread (Windows, #1202).
+            # A distributed line likewise has its letter spacing evened out (#1159).
+            by_letter = getattr(self.line, "jc", "") == "distribute" and tail > 0.0
+            spread = by_letter or (
+                abs(getattr(self.line, "extra_space_per_blank", 0.0)) > 1e-6
+                or getattr(self.line, "jc", "") == "both"
+            )
+            fill = right if spread and right > 0.0 else None
+            tline = rtl_layout(text_pts, box_w, fill, by_letter)
             if tline is None:
                 return False
             self.rtl_line = tline
+            # Qt keeps a letter's spacing on its right, so evening it out also moves the
+            # line's right end.
+            tail += getattr(tline, "extra_tail", 0.0)
         self.mode = "rtl"
         self.rtl_box_width = box_w
         self._rtl_tail = tail

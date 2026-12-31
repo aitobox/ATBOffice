@@ -155,6 +155,8 @@ class _QtRtlLine:
     def __init__(self, layout: QTextLayout, line: Any) -> None:
         self._layout = layout
         self._line = line
+        #: Device units the spacing right of the line grew by when it was evened out.
+        self.extra_tail = 0.0
 
     def cursorToX(self, cursor_pos: int) -> Any:  # noqa: N802 - Qt API name
         return self._line.cursorToX(cursor_pos)
@@ -1332,24 +1334,57 @@ class CanvasPaintMixin:
         return LineVisualGeometry(line, measure, self.pt_to_px(1.0), self._rtl_text_line)
 
     def _rtl_text_line(
-        self, portions: Sequence[Any], box_w: float, fill: float | None
+        self, portions: Sequence[Any], box_w: float, fill: float | None, by_letter: bool = False
     ) -> _QtRtlLine | None:
-        """``portions`` as one right-to-left line, against the right side of ``box_w``."""
+        """``portions`` as one right-to-left line, against the right side of ``box_w``.
+
+        With ``fill`` the line spans that width: its spaces are widened, or with
+        ``by_letter`` the spacing of its distributed letters is evened out. Layout measured
+        the letters in the stand-in face, the installed face may be a little narrower or
+        wider (Times New Roman's Hebrew on macOS).
+        """
         text = "".join(po.text for po in portions)
         line = self._set_rtl_line(text, portions, box_w, 0.0)
+        if line is None or fill is None:
+            return line
+        if by_letter:
+            spaced = [po for po in portions if po.letter_spacing]
+            gaps = sum(len(po.text) for po in spaced) - (1 if portions[-1] in spaced else 0)
+            # Qt sets each letter's spacing on its right: the first letter's is the tail
+            # on the right of the line, not between letters.
+            ends = [line.cursorToX(i) for i in (0, len(text))]
+            first, last = (float(x[0] if isinstance(x, tuple) else x) for x in ends)
+            shown = abs(first - last) - self.pt_to_px(portions[0].letter_spacing)
+            extra = (fill - shown) / gaps if gaps > 0 else 0.0
+            if abs(extra) < 0.01:
+                return line
+            evened = self._set_rtl_line(text, portions, box_w, 0.0, extra)
+            if evened is not None and portions[0].letter_spacing:
+                evened.extra_tail = extra
+            return evened
         gaps = len(re.findall(" +", text))  # Qt widens a run of spaces once
-        if line is None or fill is None or not gaps:
+        if not gaps:
             return line
         return self._set_rtl_line(text, portions, box_w, (fill - line.natural_width()) / gaps)
 
     def _set_rtl_line(
-        self, text: str, portions: Sequence[Any], box_w: float, word_spacing: float
+        self,
+        text: str,
+        portions: Sequence[Any],
+        box_w: float,
+        word_spacing: float,
+        letter_extra: float = 0.0,
     ) -> _QtRtlLine | None:
         def look(po: Any) -> tuple[QFont, QColor, float]:
             font, _fm, color = self._get_portion_font_and_metrics(po)
-            if word_spacing:
+            if word_spacing or (letter_extra and po.letter_spacing):
                 font = QFont(font)
+            if word_spacing:
                 font.setWordSpacing(word_spacing)
+            if letter_extra and po.letter_spacing:
+                font.setLetterSpacing(
+                    QFont.SpacingType.AbsoluteSpacing, font.letterSpacing() + letter_extra
+                )
             return font, color, po.baseline_shift
 
         base = look(rtl_base_portion(portions))

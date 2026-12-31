@@ -279,9 +279,13 @@ def _flat_text(
             frame = ink
         else:
             ascent, descent = metrics.ascent(), metrics.descent()
+            frame = QRectF(0.0, -ascent, metrics.horizontalAdvance(line), ascent + descent)
             if _is_east_asian(line):
                 ascent, descent = (part * _OUTLINE_PX for part in _EAST_ASIAN_LINE)
-            frame = QRectF(0.0, -ascent, metrics.horizontalAdvance(line), ascent + descent)
+                # The em box of SimSun; another face's letters can reach below it (macOS),
+                # and they must stay inside the shape all the same.
+                top, bottom = min(-ascent, ink.top()), max(descent, ink.bottom())
+                frame = QRectF(0.0, top, frame.width(), bottom - top)
         if ink.isEmpty() or frame.width() <= 0.0 or frame.height() <= 0.0:
             continue
         place = QTransform()
