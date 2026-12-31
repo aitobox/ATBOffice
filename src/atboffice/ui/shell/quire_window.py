@@ -2055,6 +2055,7 @@ class QuireWindow(BaseOfficeWindow):
 
         if path.stat().st_size == 0:
             self.writer_view.canvas_view.set_document(read_document(path).model)
+            self._show_document_start()
             return True
 
         # 1. Check if legacy or disguised binary document
@@ -2093,7 +2094,15 @@ class QuireWindow(BaseOfficeWindow):
                 logger.exception("Could not restore the previous document after a failed load")
             raise bind_err
 
+        self._show_document_start()
         return True
+
+    def _show_document_start(self) -> None:
+        """Leave the scroll position of the document shown before; the caret is at the start."""
+        canvas = self.writer_view.canvas_view
+        canvas.verticalScrollBar().setValue(0)
+        if self.isVisible():
+            canvas.scroll_to_caret()
 
     def _setup_toolbars(self) -> None:
         """Initialize Word 2003 Luna 10 toolbars cluster."""

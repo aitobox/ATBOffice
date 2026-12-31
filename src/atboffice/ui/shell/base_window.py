@@ -913,6 +913,7 @@ class BaseOfficeWindow(QMainWindow):
             logger.warning("Could not add %s to the recent files", path, exc_info=True)
 
         self._tell_content_mismatch(path)
+        self._focus_opened_document()
         return True
 
     def restore_recovery_draft(self, draft_path: str | Path) -> bool:
@@ -1005,6 +1006,19 @@ class BaseOfficeWindow(QMainWindow):
         current = self.focusWidget()
         if current is None or not (current is target or target.isAncestorOf(current)):
             target.setFocus()
+
+    def _focus_opened_document(self) -> None:
+        """After an open: make a window on screen the active one, its document focused (#1342).
+
+        A caret is only drawn in the focused widget of the active window. The file dialog, a
+        toolbar box or a drop from another program can leave either of them elsewhere. A
+        window not shown yet is given the focus by ``showEvent``.
+        """
+        if not self.isVisible():
+            return
+        if not self.isActiveWindow():
+            self.activateWindow()
+        self.focus_document()
 
     # -- Document session ------------------------------------------------------
 

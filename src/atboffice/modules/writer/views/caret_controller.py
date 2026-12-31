@@ -281,6 +281,9 @@ class CaretController(QObject):
         self._last_edit_structural = True
         self._invalidate_local_para_index()
         self._ensure_valid_pos()
+        self.caret_visible = True
+        if self._blink_timer.isActive():  # stopped while the canvas has no focus
+            self._blink_timer.start()
         self.caret_changed.emit()
 
     def _invalidate_local_para_index(self) -> None:
