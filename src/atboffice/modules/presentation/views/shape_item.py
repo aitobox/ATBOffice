@@ -63,10 +63,10 @@ from atboffice.drawing.preset_geometries.text_rect import (
 from atboffice.drawing.scene3d import (
     extruded_plane_bounds,
     extrusion_vector,
-    has_isometric_light,
-    has_oblique_light,
+    is_lit_as_measured,
     is_wireframe,
     lit_front_color,
+    lit_outline_color,
     paint_extrusion_walls,
     paint_wireframe,
     scene3d_transform,
@@ -795,12 +795,10 @@ class ShapeGraphicsItem(QGraphicsObject):
             fill_obj = getattr(self.model, "fill", None)
             if s3d and not is_open:
                 self._paint_3d_extrusion(painter, path, s3d, fill_obj, self.model.line)
-                if fill_obj is not None and fill_obj.type == "solid":
-                    face = self._resolve_color(fill_obj.color)
-                    lit = lit_front_color(face, s3d)
-                    if lit != face:
-                        fill_obj = dataclasses.replace(fill_obj, color=lit.name())
+                fill_obj = self._lit(fill_obj, lit_front_color, s3d)
             line_obj = getattr(self.model, "line", None)
+            if s3d and not is_open:
+                line_obj = self._lit(line_obj, lit_outline_color, s3d)
             line_pen = self._build_line_pen(line_obj, (w, h))
             self._paint_soft_body(painter, path, w, h, fill_obj, line_pen, self.model)
             if self.model.geom in ACTION_BUTTON_GEOMETRIES:
@@ -956,6 +954,19 @@ class ShapeGraphicsItem(QGraphicsObject):
             pen.setBrush(brush)
         return pen
 
+    def _lit(
+        self,
+        look: Any,
+        light: Callable[[QColor, dict[str, Any] | None], QColor],
+        scene3d: dict[str, Any],
+    ) -> Any:
+        """A solid fill or line of the front of a solid, in its colour under the light."""
+        if look is None or look.type != "solid" or getattr(look, "grad", None) is not None:
+            return look
+        color = self._resolve_color(look.color)
+        lit = light(color, scene3d)
+        return look if lit == color else dataclasses.replace(look, color=lit.name())
+
     def _paint_3d_extrusion(
         self,
         painter: QPainter,
@@ -970,7 +981,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         """
         if is_wireframe(scene3d):
             return  # only edges, which ``_paint_soft_body`` draws
-        lit_as_measured = has_oblique_light(scene3d) or has_isometric_light(scene3d)
+        lit_as_measured = is_lit_as_measured(scene3d)
         ext_clr = scene3d.get("extrusion_color")
         if ext_clr:
             base_col = self._resolve_color(str(ext_clr))
@@ -2172,6 +2183,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                 if kid_s3d and not kid_open:
                     self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill, kid.line)
                 line_obj = getattr(kid, "line", None)
+                if kid_s3d and not kid_open:
+                    kid_fill = self._lit(kid_fill, lit_front_color, kid_s3d)
+                    line_obj = self._lit(line_obj, lit_outline_color, kid_s3d)
                 line_pen = self._build_line_pen(line_obj, (kw, kh))
                 self._paint_soft_body(painter, path, kw, kh, kid_fill, line_pen, kid)
                 if (

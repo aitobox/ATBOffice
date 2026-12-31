@@ -197,7 +197,9 @@ def layout_columns(
     paragraphs = text_body.paragraphs or [Paragraph(level=0)]
     columns: list[_Column] = []
     after = 0.0
-    for para, (_kind, bullet) in zip(paragraphs, drawn_paragraph_prefixes(paragraphs)):
+    for para, (kind, bullet) in zip(paragraphs, drawn_paragraph_prefixes(paragraphs)):
+        if kind == "blip":
+            bullet = "•"  # stands in for a picture, which these cells cannot hold
         level = clamp_outline_level(para.level)
         base = 18.0 if level == 0 and not is_ph else BODY_SIZES[level]
         first_size = ((para.runs[0].size if para.runs else None) or base) * scale

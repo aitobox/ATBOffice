@@ -77,23 +77,39 @@ def mix_hex(c1: str, c2: str, t: float) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+def shade_hex(color: str, share: float) -> str:
+    """``a:shade``: ``share`` of the light of ``color``, and black for the rest."""
+    return _mix_light(color, share, 0.0)
+
+
 def tint_hex(color: str, share: float) -> str:
     """``a:tint``: ``share`` of the light of ``color``, and white for the rest."""
+    return _mix_light(color, share, 1.0)
 
-    def tinted(channel: int) -> int:
+
+def _mix_light(color: str, share: float, rest: float) -> str:
+    """``share`` of the light of ``color`` and ``rest`` (0 black, 1 white) for what is left."""
+
+    def mixed(channel: int) -> int:
         value = channel / 255.0
         light = value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-        light = light * share + 1.0 - share
+        light = light * share + rest * (1.0 - share)
         value = light * 12.92 if light <= 0.0031308 else 1.055 * light ** (1 / 2.4) - 0.055
         return round(value * 255.0)
 
     digits = color.lstrip("#")
-    r, g, b = (tinted(int(digits[i : i + 2], 16)) for i in (0, 2, 4))
+    r, g, b = (mixed(int(digits[i : i + 2], 16)) for i in (0, 2, 4))
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
 #: The share of the colour and the opacity of the parts of a list with pictures (#1280).
-_PICTURE_PARTS = {"alignAccFollowNode1": (0.4, 0.9), "fgImgPlace1": (0.5, 1.0)}
+_PICTURE_PARTS = {
+    "alignAccFollowNode1": (0.4, 0.9),
+    "fgAccFollowNode1": (0.4, 0.9),
+    "fgImgPlace1": (0.5, 1.0),
+}
+#: The share of the light of the colour that a bar above or below the nodes has.
+_DARK_BAR = 0.8
 
 
 def style_info(style_id: str) -> list[Any]:
@@ -225,12 +241,21 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
     if s.get("styleLbl") in _PICTURE_PARTS:
         share, opacity = _PICTURE_PARTS[s["styleLbl"]]
         pale = tint_hex(c, share)
-        edge = pale if role == "band" else (pal or {}).get("lt1", "#FFFFFF")
+        follows = role == "band" or s["styleLbl"] == "fgAccFollowNode1"
+        edge = pale if follows else (pal or {}).get("lt1", "#FFFFFF")
         return {
             "fill": {"t": "solid", "c": pale, "a": opacity},
             "line": {"c": edge, "w": 1.0, "dash": "solid"},
             "shadow": None,
             "text": None,
+        }
+
+    if s.get("styleLbl") == "dkBgShp":  # the bars of a Table List (#1329)
+        return {
+            "fill": {"t": "solid", "c": shade_hex(c, _DARK_BAR), "a": 1.0},
+            "line": {"t": "none"},
+            "shadow": None,
+            "text": (pal or {}).get("lt1", "#FFFFFF"),
         }
 
     if s.get("tintShare"):  # Office's arrows: a tint of the colour, without a line (#1307)
@@ -252,7 +277,7 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
     if s.get("frame"):
         return {
             "fill": {"t": "solid", "c": (pal or {}).get("lt1", "#FFFFFF"), "a": 0.9},
-            "line": {"c": c, "w": 2.0, "dash": "solid"},
+            "line": {"c": c, "w": s.get("edge", 2.0), "dash": "solid"},
             "shadow": None,
             "text": (pal or {}).get("dk1", "#1F2937"),
         }
@@ -311,6 +336,8 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
 
     # Text color
     default_text = "#1F2937" if venn else texts[idx % len(texts)]
+    if s.get("styleLbl") == "alignNode1":  # its style has the light colour (#1328)
+        default_text = (pal or {}).get("lt1", default_text)
 
     if lang == "outline":
         return {

@@ -10,13 +10,20 @@ are those of the layout definitions and of PowerPoint 2010's pictures of them.
 
 ``pList2`` is Picture Caption List (#1280): each item and its bullets on a card, below a band
 with a place for a picture (:func:`~atboffice.drawing.diagram_layouts.picture_caption_parts`).
+
+``bList2`` is Picture Accent Blocks (#1328): the bullets of an item on a card, above a bar with
+the item. ``hList3`` is Table List (#1329): the first item above its sub-items, side by side.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from atboffice.drawing.diagram_layouts import picture_caption_parts
+from atboffice.drawing.diagram_layouts import (
+    picture_accent_parts,
+    picture_caption_parts,
+    table_list_parts,
+)
 from atboffice.modules.presentation.smartart.item import SmartArtItem
 from atboffice.modules.presentation.smartart.layouts.base import node_shape, tb
 from atboffice.modules.presentation.smartart.layouts.list_layouts import make_block_list
@@ -26,6 +33,10 @@ _CHILD_SCALE = 0.78
 _BULLET_STEP = 0.44
 #: Room for a bullet; one that is wider would push its text to the next tab stop.
 _BULLET = 0.52
+#: The same beside text of its own size, as PowerPoint sets it for about 16 pt.
+_WIDE_BULLET = 0.84
+#: The corners of a card of Picture Accent Blocks, as a share of its shorter side.
+_CARD_CORNER = 0.08
 _LINE_SPACING = {"pct": 90.0}
 _AFTER_ITEM = {"pct": 35.0}
 _AFTER_CHILD = {"pct": 15.0}
@@ -103,6 +114,78 @@ def make_picture_captions(items: list[SmartArtItem], box: dict[str, float]) -> l
     return out
 
 
+def _own_size(shape: dict[str, Any]) -> None:
+    """Margins follow the size of the text; lines that all say theirs are not fitted."""
+    sizes = [line.get("sz") for line in shape["text"]["lines"]]
+    if sizes and all(sizes):
+        shape["fontSize"] = max(sizes)
+
+
+def make_picture_accents(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Picture Accent Blocks: a card of bullets on a bar with the item and a place for a picture."""
+    out: list[dict[str, Any]] = []
+    for part in picture_accent_parts(len(items), box["w"], box["h"]):
+        item = items[part.item]
+        x, y = box["x"] + part.x, box["y"] + part.y
+        look = {"styleLbl": part.style, "colorIdx": part.index, "colorCnt": part.count}
+        shape: dict[str, Any] = {"role": part.kind, "geom": part.geometry, "itemId": item.id}
+        shape |= {"x": x, "y": y, "w": part.w, "h": part.h, "rot": 0.0, "level": 0, **look}
+        if part.kind == "picture":
+            shape["lookId"] = f"picture:{item.id}"
+        elif part.kind == "node":
+            # The rest of the bar is under the picture.
+            text = {"box": tb(x, y, part.w * 0.65 / 0.923, part.h), "anchor": "ctr", "align": "l"}
+            text |= {"margins": (0.3, 0.0), "lines": text_lines(item, 0)}
+            shape |= {"lookId": item.id, "text": text}
+        else:
+            lines = bullet_lines(item)
+            for line in lines:
+                level = line["lvl"] - 1
+                line["em"] = {"marL": _BULLET_STEP * level + _WIDE_BULLET, "indent": -_WIDE_BULLET}
+            # Round corners keep the text of a shape away from its edges.
+            inset = 0.29 * _CARD_CORNER * min(part.w, part.h)
+            inner = tb(x + inset, y + inset, part.w - 2.0 * inset, part.h - inset)
+            text = {"box": inner, "anchor": "t", "align": "l"}
+            text |= {"margins": (0.1, 0.3), "lines": lines}
+            shape |= {"role": "child", "frame": True, "edge": 1.0}
+            shape["adj"] = [_CARD_CORNER * 100000, 0]
+            shape |= {"lookId": f"card:{item.id}", "fontGroup": "card", "text": text}
+        if "text" in shape:
+            _own_size(shape)
+        out.append(shape)
+    return out
+
+
+def make_table_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Table List: a bar with the first item above its sub-items side by side.
+
+    The layout shows one item (``chMax``); the others stay in the outline.
+    """
+    if not items:
+        return []
+    head = items[0]
+    # Without sub-items there is one empty column.
+    kids: list[SmartArtItem | None] = [*head.kids] or [None]
+    out: list[dict[str, Any]] = []
+    for part in table_list_parts(len(kids), box["w"], box["h"]):
+        x, y = box["x"] + part.x, box["y"] + part.y
+        kid = kids[part.item] if part.kind == "list" else head
+        shape: dict[str, Any] = {"role": "node", "geom": part.geometry, "rot": 0.0, "level": 0}
+        shape |= {"x": x, "y": y, "w": part.w, "h": part.h, "itemId": (kid or head).id}
+        shape |= {"styleLbl": part.style, "colorIdx": part.index, "colorCnt": part.count}
+        if part.kind == "list":
+            shape["edge"] = 2.0
+        if part.kind == "band" or kid is None:
+            shape["role"] = "band"
+        else:
+            text = {"box": tb(x, y, part.w, part.h), "anchor": "ctr", "align": "ctr"}
+            lines = card_text(kid) if part.kind == "list" else {"lines": text_lines(head, 0)}
+            shape["text"] = text | {"margins": (0.3, 0.3), **lines}
+            shape["fontGroup"] = "column" if part.kind == "list" else "node"
+        out.append(shape)
+    return out
+
+
 def make_rule_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
     """Vertical Box List: bars on the upper edges of frames."""
     if not items:
@@ -162,7 +245,9 @@ __all__ = [
     "bullet_lines",
     "card_text",
     "make_bullet_blocks",
+    "make_picture_accents",
     "make_picture_captions",
     "make_rule_list",
+    "make_table_list",
     "text_lines",
 ]

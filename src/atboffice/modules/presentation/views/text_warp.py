@@ -72,6 +72,9 @@ def paint_warped_text(
     left, top, right, bottom = text_body.insets
     box = rect.adjusted(-left, -top, right, bottom)
     text = "\n".join(p.plain_text.strip() for p in paragraphs)
+    # PowerPoint gives the spaces after a line their part of the shape (#1332).
+    whole = paragraphs[0].plain_text if len(paragraphs) == 1 else ""
+    spaces = len(whole) - len(whole.rstrip(" "))
     run = next(r for p in paragraphs for r in p.runs if r.text.strip())
     color = run_color(run, color_resolver) if run.color else QColor("#000000")
     align = paragraphs[0].props.get("algn") or "l"
@@ -100,6 +103,7 @@ def paint_warped_text(
             adj=box_adjustment(str(text_body.warp), text_body.warp_adj),
             trim=True,
             align=align if align in ("ctr", "r") else "l",
+            spaces=spaces if "\n" not in text else 0,
         )
         paths = [path]
     painter.save()

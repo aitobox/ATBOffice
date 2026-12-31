@@ -65,7 +65,7 @@ def test_the_named_camera_is_the_one_with_its_angles(camera) -> None:
 
 
 def test_an_isometric_camera_without_known_angles_stays_as_it_was() -> None:
-    scene = {"camera": "isometricOffAxis1Right", "extrusion_h": 10.0}
+    scene = {"camera": "isometricRightDown", "extrusion_h": 10.0}
     assert scene3d_transform(80.0, 40.0, scene).isIdentity()
     assert extrusion_vector(scene) == pytest.approx((6.0, 4.5))
 

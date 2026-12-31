@@ -1,28 +1,28 @@
-# Epic #1318: Word vs. Quire, Round 20
+# Epic #1326: PowerPoint vs. Lectern, Round 20
 
-**Branch:** `agent/epic-1318-word-r20-parity` (base `main@eb67d00`)
+**Branch:** `agent/epic-1326-powerpoint-r20-parity` (base `main@31909fc`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the pictures attached to them are the
-specification. The files they name are not kept in the repository; the tests rebuild what matters.
+specification. The decks they name are in `tests/docs/powerpoint/craft`.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1319 | Strict packages stay Strict when saved | done; reopening in Word 2010 not tried |
-| 2 | #1320 | black and white of VML patterns | done |
-| 3 | #1321 | gradients of VML shapes and text boxes | done |
-| 4 | #1322 | empty text boxes that fit their text | done |
-| 5 | #1323 | stacked 3-D areas and their legend | done |
-| 6 | #1324 | columns as wide as a nested table | done |
-| 7 | #1325 | cast, double and embossed VML shadows | done |
+| 1 | #1327 | picture bullets | done |
+| 2 | #1328 | SmartArt Picture Accent Blocks (`bList2`) | done |
+| 3 | #1329 | SmartArt Table List (`hList3`) | done |
+| 4 | #1330 | off-axis isometric cameras and turned light | done |
+| 5 | #1331 | dark sides of solids seen in perspective | done |
+| 6 | #1332 | WordArt saved as it was, and as wide as in PowerPoint | done; reopening in PowerPoint not tried |
 
 Notes:
-- #1319: read and saved through `vfs/strict_ooxml.py`, as xlsx and pptx are. There is no Word here:
-  the packages were checked for mixed names, relations made twice and changed parts. Files that an
-  earlier version saved mixed are made Strict again.
-- #1322: an outline such a box has is still painted in the size the file gives.
-- #1323: areas in depth rows (`grouping="standard"`) and views with right-angle axes are still flat.
-  The colours of `c:style` are as before; Word's are lighter there.
-- #1324: the first column of the file in the issue is 28.4% of the table, as in Word. The table still
-  ends at the margin, where Word lets it run past.
-- #1325: embossed WordArt was shown as a missing picture. No picture shows how Word paints `double` and
-  `emboss`; they follow the VML reference.
+- There is no PowerPoint here. The pictures in the issues were measured; nothing was reopened.
+- #1327: in vertical text a dot stands in for the picture. Bullets of table cells are read without
+  their pictures, as before.
+- #1328, #1329: the lines are 1 pt and 2 pt wide, as in the two decks; the theme's width is not read.
+- #1330: the angles of the off-axis cameras are those of the Office presets. Only
+  `isometricOffAxis1Right` was compared with a picture. The harsh light is for that camera and the
+  turn in the deck; other turns are read and saved, and lit as before.
+- #1331: the sides are as dark as in PowerPoint, but still run back in parallel.
+- #1332: which of the added settings moved the letters in PowerPoint is not known, so none is added
+  any more. The issue says the WordArt was drawn too narrow; against the picture it was too wide,
+  as the space after it was left out.
