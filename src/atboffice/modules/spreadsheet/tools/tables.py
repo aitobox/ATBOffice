@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
@@ -17,6 +18,8 @@ from atboffice.modules.spreadsheet.models.table_style import (
 
 Rect = tuple[int, int, int, int]
 DEFAULT_STYLE = "TableStyleMedium2"
+#: The name Excel files give a column without a heading.
+_DEFAULT_HEADING = re.compile(r"Column(\d+)")
 
 
 class TableStyleError(ValueError):
@@ -34,6 +37,27 @@ def unique_name(name: str, taken: set[str], joiner: str = "") -> str:
         out, n = f"{name}{joiner}{n}", n + 1
     taken.add(out.lower())
     return out
+
+
+def blank_heading(sheet: Any, r: int, c: int) -> str:
+    """What to show in (r, c) when it is a heading of a table and its cell is empty.
+
+    That is the name of the table column, as Excel shows it (#1339): "Column1" and the like
+    in the language of the program. "" for any other cell. Nothing is written to the cell.
+    """
+    tables = getattr(sheet, "tables", None)
+    table = sheet.table_at(r, c) if tables else None
+    if table is None or not table.has_header or r != table.r1:
+        return ""
+    i = c - table.c1
+    if i >= len(table.columns) or not sheet.is_empty(r, c):
+        return ""
+    cell = sheet.get_cell(r, c)
+    if cell is not None and cell.formula:
+        return ""
+    name = table.columns[i].name
+    default = _DEFAULT_HEADING.fullmatch(name)
+    return f"{safe_tr('列')}{default[1]}" if default else name
 
 
 def _overlaps(a: Rect, b: Rect) -> bool:

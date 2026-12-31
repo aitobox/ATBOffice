@@ -129,7 +129,7 @@ def parse_table_part(
             table.columns.append(
                 TableColumn(
                     id=_int(col, "id", i),
-                    name=col.get("name", ""),
+                    name=_unescaped(col.get("name", "")),
                     totals_row_function=col.get("totalsRowFunction"),
                     totals_row_label=col.get("totalsRowLabel"),
                 )

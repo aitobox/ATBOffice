@@ -55,6 +55,7 @@ from atboffice.modules.spreadsheet.models.table_style import (
     overlay_table_style,
     table_style_at,
 )
+from atboffice.modules.spreadsheet.tools.tables import blank_heading
 from atboffice.modules.spreadsheet.views.cf_icons import draw_icon, icon_size
 from atboffice.modules.spreadsheet.views.filter_glyphs import paint_filter_funnel, paint_sort_arrow
 from atboffice.utils.font_registry import worksheet_family
@@ -611,6 +612,9 @@ class GridPaintMixin:
 
         # Pass 2: Cell text (with bidirectional spill) and offscreen overflow
         for r, c, cell, merge, item_rect, cf_res in items:
+            if heading := blank_heading(self.model, r, c):
+                cell = cell.clone() if cell is not None else self.model.new_cell(r, c)
+                cell.value, cell.rich_runs = heading, None
             if cell is None:
                 continue
             self._paint_cell_item_text(
