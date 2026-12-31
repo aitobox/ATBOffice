@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-31
+
 ### Added
 - **Quire (word processor)**: WordArt made in Word 2010 or later is bent as its Transform preset says: waves, arches, circles and the others Lectern shows (#1247).
 
@@ -115,6 +117,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: A table heading whose cell is empty shows the name of its column (#1339).
 - **Ledger (spreadsheets)**: Numbers in the Text format stand at the left of their cell (#1340).
 - **All editors**: Opening a file in an open window makes that window active and gives the document the keyboard, so the blinking caret shows where a toolbar box or another window had it before. Quire shows the start of the opened document instead of the scroll position of the one before (#1342).
+- **macOS**: Restored the blinking text caret after opening files on macOS (#1342; `079324fe`).
+- **Tooling & Docs**: Added CDN asset links, interactive GUI CRUD checks, and the `atb-office-anything-diff` skill (`24f1e901`), and updated the cross-platform download/installation guide and documentation (`bf17bbea`, `3aff6339`).
 
 ## [1.7.0] - 2026-12-27
 
@@ -720,7 +724,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/aitobox/ATBOffice/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/aitobox/ATBOffice/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/aitobox/ATBOffice/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/aitobox/ATBOffice/compare/v1.4.0...v1.5.0
