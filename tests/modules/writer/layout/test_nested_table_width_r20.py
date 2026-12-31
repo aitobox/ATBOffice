@@ -37,7 +37,7 @@ def _cell(text: str, w: float, *tables: Table) -> Cell:
 
 
 def _inner(w: float = 70.85) -> Table:
-    return _table([w], [Cell(blocks=[Paragraph(runs=[TextItem("Inner, border")])])], w)
+    return _table([w], [Cell(blocks=[Paragraph(runs=[TextItem("Inner")])])], w)
 
 
 def _outer(

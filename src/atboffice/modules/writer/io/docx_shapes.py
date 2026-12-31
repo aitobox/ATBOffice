@@ -517,21 +517,63 @@ def _vml_opacity(raw: str | None) -> float:
         return 1.0
 
 
-def _vml_shadow(el: ET.Element, attr: Any) -> dict[str, Any] | None:
-    """A ``v:shadow`` as a drop-shadow spec (offset in points, angle in degrees)."""
-    if (attr(el, "on") or "f").lower() not in ("t", "true"):
-        return None
-    parts = [p.strip() for p in (attr(el, "offset") or "2pt,2pt").split(",")]
+def _vml_offset(raw: str | None) -> tuple[float, float]:
+    """A shadow offset in points; VML's default is 2 points each way."""
+    parts = [p.strip() for p in (raw or "2pt,2pt").split(",")]
     dx = _vml_length_pt(parts[0] or None, 2.0)
     dy = _vml_length_pt(parts[1] if len(parts) > 1 and parts[1] else None, 2.0)
+    return dx, dy
+
+
+def _vml_numbers(raw: str | None, defaults: tuple[float, ...]) -> tuple[float, ...]:
+    """Comma separated fractions, ``f`` ones in 65536ths; one left out has its default."""
+    out = list(defaults)
+    for i, part in enumerate((raw or "").split(",")[: len(out)]):
+        text = part.strip().lower()
+        try:
+            value = float(text[:-1]) / 65536.0 if text.endswith("f") else float(text or out[i])
+        except ValueError:
+            logger.debug("Ignoring a malformed VML number", exc_info=True)
+            continue
+        if math.isfinite(value):
+            out[i] = value
+    return tuple(out)
+
+
+_NO_TRANSFORM = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def _vml_shadow(el: ET.Element, attr: Any, bases: Mapping[str, str]) -> dict[str, Any] | None:
+    """A ``v:shadow`` as a drop-shadow spec (offset in points, angle in degrees).
+
+    A cast shadow (``type="perspective"``) also has its ``matrix`` and ``origin``, and a
+    double or embossed one a ``second`` shadow (#1325). ``bases`` are the colours that its
+    own can be derived from.
+    """
+    if (attr(el, "on") or "f").lower() not in ("t", "true"):
+        return None
+    dx, dy = _vml_offset(attr(el, "offset"))
     alpha = _vml_opacity(attr(el, "opacity")) if attr(el, "opacity") else 1.0
-    return {
-        "color": vml_color(attr(el, "color")) or "#808080",
+    color = _vml_color_expr(attr(el, "color"), bases=bases) or "#808080"
+    spec: dict[str, Any] = {
+        "color": color,
         "alpha": alpha,
         "blur": 0.0,
         "dist": math.hypot(dx, dy),
         "angle": math.degrees(math.atan2(dy, dx)),
     }
+    kind = (attr(el, "type") or "").lower()
+    if kind == "perspective":
+        matrix = _vml_numbers(attr(el, "matrix"), _NO_TRANSFORM)
+        if matrix != _NO_TRANSFORM:
+            spec["matrix"] = matrix
+            spec["origin"] = _vml_numbers(attr(el, "origin"), (0.0, 0.0))
+    elif kind == "emboss" or (kind == "double" and attr(el, "offset2")):
+        # The light of an embossed shape comes from the side opposite to its shadow.
+        offset = (-dx, -dy) if kind == "emboss" else _vml_offset(attr(el, "offset2"))
+        second = _vml_color_expr(attr(el, "color2"), bases={**bases, "shadow": color})
+        spec["second"] = {"color": second or "#CBCBCB", "offset": offset}
+    return spec
 
 
 def _parse_vml_css(style_str: str | None) -> dict[str, str]:
@@ -673,10 +715,11 @@ def is_vml_shape(shape: ET.Element) -> bool:
         return False
     if tag == "group":
         return True
-    has_img = any(local_name(c.tag) == "imagedata" for c in shape.iter())
-    if has_img:
-        return False
-    return True
+    images = [c for c in shape.iter() if local_name(c.tag) == "imagedata"]
+    if images and child(shape, "textpath") is not None:
+        # That of embossed WordArt only has a colour (#1325).
+        images = [c for c in images if {local_name(k) for k in c.attrib} & {"id", "relid", "src"}]
+    return not images
 
 
 def _parse_vml_textpath_story(
@@ -834,7 +877,7 @@ def parse_vml_shape(
     stroke_w = _vml_length_pt(attr(shape, "strokeweight"), 0.75)
     vml_path_str = own_attr(shape, "path") or ""
     textpath_el: ET.Element | None = None
-    vml_shadow: dict[str, Any] | None = None
+    shadow_el: ET.Element | None = None
     line_style: dict[str, Any] = {}
     for c in shape:
         name = local_name(c.tag)
@@ -863,7 +906,11 @@ def parse_vml_shape(
         elif name == "textpath":
             textpath_el = c
         elif name == "shadow":
-            vml_shadow = _vml_shadow(c, attr)
+            shadow_el = c
+
+    line_or_fill = stroke_color if stroked else fill_color
+    bases = {"line": stroke_color, "fill": fill_color, "lineorfill": line_or_fill}
+    vml_shadow = _vml_shadow(shadow_el, attr, bases) if shadow_el is not None else None
 
     geometry = _VML_GEOMETRY.get(tag, "rect")
     custom_path: dict[str, Any] | None = None
@@ -998,30 +1045,39 @@ def _vml_horizontal_rule(
     }
 
 
-def _vml_color_expr(raw: str | None, fill_base: str | None = None) -> str | None:
-    """Resolve a VML color or modifier expression such as ``fill darken(118)``."""
+def _vml_color_expr(
+    raw: str | None, fill_base: str | None = None, bases: Mapping[str, str] | None = None
+) -> str | None:
+    """Resolve a VML color or modifier expression such as ``fill darken(118)``.
+
+    ``bases`` has the colours that ``line``, ``shadow`` and the like stand for; without it,
+    ``fill`` and ``line`` are both ``fill_base``.
+    """
     if not raw:
         return None
     s = raw.strip()
-    m = re.match(r"^(fill|line|[#a-zA-Z0-9]+)\s+(darken|lighten)\((\d+)\)", s, re.IGNORECASE)
-    if m:
-        target, op, amt_str = m.group(1).lower(), m.group(2).lower(), int(m.group(3))
+    m = re.match(r"^([#a-zA-Z0-9]+)\s+(darken|lighten|add|subtract)\((\d+)\)", s, re.IGNORECASE)
+    if m is None:
+        return (bases or {}).get(s.lower()) or vml_color(s)
+    target, op, amount = m.group(1).lower(), m.group(2).lower(), min(255, int(m.group(3)))
+    if bases is not None and target in bases:
+        base: str | None = bases[target]
+    else:
         base = fill_base if target in ("fill", "line") else vml_color(target)
-        if not base:
-            return None
-        hx = base.lstrip("#")
-        if len(hx) != 6:
-            return base
-        r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
-        fac = max(0, min(255, amt_str)) / 255.0
-        if op == "darken":
-            r, g, b = round(r * fac), round(g * fac), round(b * fac)
-        else:
-            r = round(255 - (255 - r) * fac)
-            g = round(255 - (255 - g) * fac)
-            b = round(255 - (255 - b) * fac)
-        return f"#{max(0, min(255, r)):02X}{max(0, min(255, g)):02X}{max(0, min(255, b)):02X}"
-    return vml_color(s)
+    if not base:
+        return None
+    hx = base.lstrip("#")
+    if len(hx) != 6:
+        return base
+    share = amount / 255.0
+    change: dict[str, Callable[[int], float]] = {
+        "darken": lambda c: c * share,
+        "lighten": lambda c: 255 - (255 - c) * share,
+        "add": lambda c: c + amount,
+        "subtract": lambda c: c - amount,
+    }
+    parts = (round(change[op](int(hx[i : i + 2], 16))) for i in (0, 2, 4))
+    return "#" + "".join(f"{max(0, min(255, c)):02X}" for c in parts)
 
 
 def _vml_stop_pos(raw: str) -> float:
