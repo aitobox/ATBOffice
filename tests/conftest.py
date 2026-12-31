@@ -314,14 +314,18 @@ def _restore_builtin_commands() -> Generator[None, None, None]:
 
 
 @pytest.fixture(autouse=True)
-def _reset_ledger_options() -> Generator[None, None, None]:
-    """Saved Tools > Options for Ledger do not leak into later tests on the worker."""
+def _reset_editor_options() -> Generator[None, None, None]:
+    """Saved Tools > Options of Ledger and Lectern do not leak into later tests on the worker.
+
+    A Lectern window applies the saved ruler and status bar options when it opens.
+    """
     yield
     from atboffice.core.settings import get_app_settings
 
     settings = get_app_settings()
-    if settings.get_value("ledger/options", ""):
-        settings.set_value("ledger/options", "")
+    for key in ("ledger/options", "lectern/options"):
+        if settings.get_value(key, ""):
+            settings.set_value(key, "")
 
 
 @pytest.fixture(autouse=True)

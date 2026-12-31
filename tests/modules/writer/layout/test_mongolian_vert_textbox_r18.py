@@ -114,6 +114,8 @@ def test_an_installed_mongolian_face_stands_in(
     qapp: Any, monkeypatch: pytest.MonkeyPatch, face: str
 ) -> None:
     real = font_registry.QFontDatabase
+    # Only ``face`` is installed: Windows comes with Mongolian Baiti, which would win.
+    others = set(font_registry._MONGOLIAN_FALLBACKS) - {face}
 
     class _WithMongolian:
         WritingSystem = real.WritingSystem
@@ -121,7 +123,8 @@ def test_an_installed_mongolian_face_stands_in(
 
         @staticmethod
         def families(*args: Any) -> list[str]:
-            return [*real.families(*args), *([] if args else [face])]
+            installed = [f for f in real.families(*args) if f not in others]
+            return [*installed, *([] if args else [face])]
 
     monkeypatch.setattr(font_registry, "QFontDatabase", _WithMongolian)
     monkeypatch.setattr(font_registry, "_glyph_fallbacks", None)

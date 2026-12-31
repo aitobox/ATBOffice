@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QByteArray
-from PySide6.QtGui import QFontDatabase, QRawFont
+from PySide6.QtGui import QFontDatabase, QGuiApplication, QRawFont
 
 from atboffice.modules.presentation.io.pptx_reader import read_pptx
 from atboffice.modules.presentation.io.pptx_writer import write_pptx
@@ -176,9 +176,15 @@ def test_font_goes_by_the_name_the_deck_uses() -> None:
     fonts = embedded_fonts.EmbeddedFonts()
     names = ["测试宋体 Heavy", "测试宋体 Light"]
     fonts.load([FontSource(name, "Regular", PLAIN, "font.fntdata") for name in names])
-    assert all(_known(name) for name in names)
+    registered = [font_registry.embedded_family(name) for name in names]
+    assert all(family and _known(family) for family in registered)
+    assert len(set(registered)) == len(names)
+    # The offscreen platform on Windows reads family names with FreeType, which keeps
+    # only Latin-1 ("???? Heavy"); the deck's name still finds its own face.
+    if not (sys.platform == "win32" and QGuiApplication.platformName() == "offscreen"):
+        assert registered == names
     fonts.release()
-    assert not any(_known(name) for name in names)
+    assert not any(_known(family) for family in registered if family)
     assert read_tables(rename_font(PLAIN, "X", "Bold", "X-Bold"))[b"glyf"]
 
 

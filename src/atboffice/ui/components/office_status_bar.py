@@ -42,6 +42,20 @@ class _ClickableStatusLabel(QLabel):
     def __init__(self, text: str, parent: QWidget | None = None) -> None:
         super().__init__(text, parent)
         self._on_click: Callable[[], None] | None = None
+        #: Wanted width; None for a permanent field, which is never narrowed.
+        self.yielding_width: int | None = None
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        hint = super().sizeHint()
+        if self.yielding_width is None:
+            return hint
+        return QSize(max(hint.width(), self.yielding_width), hint.height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        # A field on the message side gives way in a crowded bar, so the view buttons
+        # and the zoom control keep their size and place (#672).
+        hint = super().minimumSizeHint()
+        return hint if self.yielding_width is None else QSize(0, hint.height())
 
     def set_on_click(self, callback: Callable[[], None] | None) -> None:
         self._on_click = callback
@@ -142,6 +156,14 @@ class StatusBarZoomControl(QWidget):
 
         self.retranslate_ui()
 
+    def minimumSizeHint(self) -> QSize:
+        """As wide as it wants to be: a crowded bar must not squeeze the percentage.
+
+        Otherwise the control widens as soon as a message hides the other fields, and
+        the controls right of the message move (#672; macOS's wider font crowds the bar).
+        """
+        return self.sizeHint()
+
     def zoom(self) -> float:
         """Return the current zoom scale as a float (e.g. 1.0 == 100%)."""
         return self.slider.value() / 100.0
@@ -230,8 +252,11 @@ class OfficeStatusBar(QStatusBar):
         label = _ClickableStatusLabel(text, self)
         label.setProperty("statusField", True)
         label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
-        if min_width:
-            label.setMinimumWidth(min_width)
+        if permanent:
+            if min_width:
+                label.setMinimumWidth(min_width)
+        else:
+            label.yielding_width = min_width
         if on_click is not None:
             label.set_on_click(on_click)
         if tooltip:

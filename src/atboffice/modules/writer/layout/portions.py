@@ -1310,6 +1310,9 @@ def _measured_family(font_family: str) -> str | None:
     if available:
         for cand in document_font_families(font_family):
             if cand in available:
+                # A stand-in that is itself an installed Office face (Times New Roman on
+                # macOS and Windows) is measured as that face is.
+                cand = _BUNDLED_METRICS.get(get_font_key(cand), cand)
                 _measured_family_cache[font_family] = cand
                 return cand
     resolved = resolve_font_family(font_family)
