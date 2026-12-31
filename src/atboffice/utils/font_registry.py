@@ -482,7 +482,12 @@ def toolbar_font_families() -> list[str]:
     Follows ``fonts/scan_system_fonts`` like ``scan_system_fonts``; private (system UI)
     families are left out, as Office leaves them out of its font list.
     """
-    families = {f for f in scan_system_fonts() if not QFontDatabase.isPrivateFamily(f)}
+    names = scan_system_fonts()
+    if names and _should_scan_system_fonts():
+        # The platform adds the faces it falls back to as text needs them (macOS does), so
+        # ask for the installed families now, not as they were when first listed.
+        names = QFontDatabase.families()
+    families = {f for f in names if not QFontDatabase.isPrivateFamily(f)}
     return sorted(families, key=str.casefold)
 
 

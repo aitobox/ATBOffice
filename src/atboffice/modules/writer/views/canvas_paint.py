@@ -717,7 +717,11 @@ class CanvasPaintMixin:
             y = baseline + max(1.0, fm.underlinePos())
         if leader in ("dot", "middleDot"):
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            width = max(self.pt_to_px(1.0), 0.8)
+            # Without antialiasing a dot only gets the pixels whose centres it covers. At
+            # 1.5 px across it always covers one; a smaller dot can miss every pixel when
+            # the pitch is a whole number of pixels (Arial's period on Windows).
+            smallest = 0.8 if painter.testRenderHint(QPainter.RenderHint.Antialiasing) else 1.5
+            width = max(self.pt_to_px(1.0), smallest)
             # As far apart as the font's own periods and set against the text after the tab,
             # so the dots of lines with the same tab stop stand under each other (#1022).
             pitch = max(fm.horizontalAdvance("."), 2.0 * width)

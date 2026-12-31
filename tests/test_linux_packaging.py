@@ -201,8 +201,25 @@ def test_nfpm_yaml_and_referenced_files_exist() -> None:
         assert (REPO_ROOT / src).is_file(), f"Missing nfpm content file: {src}"
 
 
+def _working_bash() -> str | None:
+    """The bash on PATH, if it runs.
+
+    Run by its full path: on Windows a bare ``bash`` starts System32's WSL launcher, which
+    only prints how to install a distribution when none is set up.
+    """
+    bash = shutil.which("bash")
+    if bash is None:
+        return None
+    try:
+        probe = subprocess.run([bash, "-c", "exit 0"], capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return bash if probe.returncode == 0 else None
+
+
 def test_linux_shell_scripts_syntax() -> None:
-    if shutil.which("bash") is None:
+    bash = _working_bash()
+    if bash is None:
         pytest.skip("bash not available")
     scripts = [
         *sorted((REPO_ROOT / "scripts" / "linux").glob("*.sh")),
@@ -211,7 +228,7 @@ def test_linux_shell_scripts_syntax() -> None:
     ]
     assert len(scripts) >= 7
     for script in scripts:
-        res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+        res = subprocess.run([bash, "-n", str(script)], capture_output=True, text=True)
         assert res.returncode == 0, f"bash -n failed for {script}: {res.stderr}"
 
 

@@ -24,3 +24,8 @@
 tests/docs/word/** -text
 tests/docs/excel/** -text
 tests/docs/powerpoint/** -text
+
+# Shell scripts run on Linux and macOS: keep LF line endings on a Windows checkout too.
+*.sh text eol=lf
+packaging/linux/AppRun text eol=lf
+packaging/linux/bin-atboffice text eol=lf

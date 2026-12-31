@@ -16,11 +16,10 @@ in a process that must start without Qt.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +40,8 @@ HEALTH_PATH = "/health"
 #: hold the port is not mistaken for it.
 HEALTH_NAME = "atboffice"
 HEALTH_TIMEOUT_S = 2.0
+#: How long a connection may take before the server counts as busy rather than gone.
+CONNECT_TIMEOUT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -157,23 +158,34 @@ def probe_health(info: RuntimeInfo, *, timeout: float = HEALTH_TIMEOUT_S) -> boo
         True when it answered as this run of ATBOffice, False when something
         else (or nothing) holds the port, None when it did not answer in time.
     """
-    request = urllib.request.Request(
-        f"http://{info.host}:{info.port}{HEALTH_PATH}",
-        headers={"Authorization": f"Bearer {info.token}"},
-    )
-    # A proxy from the environment must never see a loopback request's token.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # A plain connection: no proxy from the environment ever sees the token. Connecting
+    # gets a longer wait than the answer, because Windows takes about two seconds to
+    # refuse a connection to a loopback port nobody listens on. A listening server
+    # accepts at once, however busy it is, so the wait costs nothing when it is there.
+    connection = http.client.HTTPConnection(info.host, info.port, timeout=CONNECT_TIMEOUT_S)
     try:
-        with opener.open(request, timeout=timeout) as response:
+        try:
+            connection.connect()
+        except TimeoutError:
+            return None
+        except OSError:
+            return False
+        if connection.sock is not None:
+            connection.sock.settimeout(timeout)
+        try:
+            connection.request(
+                "GET", HEALTH_PATH, headers={"Authorization": f"Bearer {info.token}"}
+            )
+            response = connection.getresponse()
+            if response.status != 200:
+                return False
             answer = json.loads(response.read(4096))
-    except urllib.error.HTTPError:
-        return False
-    except urllib.error.URLError as err:
-        return None if isinstance(err.reason, TimeoutError) else False
-    except TimeoutError:
-        return None
-    except (OSError, ValueError):
-        return False
+        except TimeoutError:
+            return None
+        except (OSError, ValueError, http.client.HTTPException):
+            return False
+    finally:
+        connection.close()
     return (
         isinstance(answer, dict)
         and answer.get("name") == HEALTH_NAME

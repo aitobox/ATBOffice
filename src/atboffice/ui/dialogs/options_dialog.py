@@ -9,6 +9,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -51,6 +52,9 @@ from atboffice.utils.font_registry import scan_system_fonts
 
 logger = logging.getLogger(__name__)
 
+#: The dialog is never smaller than this, nor than its controls need.
+_SMALLEST = QSize(480, 360)
+
 if TYPE_CHECKING:
     pass
 
@@ -77,7 +81,7 @@ class OptionsDialog(QDialog):
 
     def _build_ui(self) -> None:
         self.resize(540, 420)
-        self.setMinimumSize(480, 360)
+        self.setMinimumSize(_SMALLEST)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(16, 16, 16, 16)
@@ -780,3 +784,16 @@ class OptionsDialog(QDialog):
 
         # Buttons
         self.btn_restore_defaults.setText(safe_tr("恢复默认设置"))
+        self._fit_agent_tab()
+
+    def _fit_agent_tab(self) -> None:
+        """Wide enough for the AI assistant switches in every language and system font.
+
+        A minimum size of our own keeps the layout from growing the dialog, so it grows
+        here: macOS's wider system font squeezed the checkboxes (#1070).
+        """
+        pages = [self.tab_widget.widget(i) for i in range(self.tab_widget.count())]
+        widest = max(page.minimumSizeHint().width() for page in pages)
+        chrome = self.minimumSizeHint().width() - widest  # margins and the tab frame
+        need = QSize(self.tab_agent.minimumSizeHint().width() + chrome, 0)
+        self.setMinimumSize(_SMALLEST.expandedTo(need))
