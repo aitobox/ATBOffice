@@ -824,6 +824,7 @@ def parse_vml_shape(
     stroked = (attr(shape, "stroked") or "t").lower() not in ("f", "false")
     fill_color = vml_color(attr(shape, "fillcolor")) or "#FFFFFF"
     fill_alpha = 1.0
+    gradient_el: ET.Element | None = None
     stroke_color = vml_color(attr(shape, "strokecolor")) or "#000000"
     stroke_w = _vml_length_pt(attr(shape, "strokeweight"), 0.75)
     vml_path_str = own_attr(shape, "path") or ""
@@ -839,6 +840,8 @@ def parse_vml_shape(
             fill_color = vml_color(attr(c, "color")) or fill_color
             if attr(c, "opacity"):
                 fill_alpha = _vml_opacity(attr(c, "opacity"))
+            if (attr(c, "type") or "").lower() in ("gradient", "gradientradial"):
+                gradient_el = c
         elif name == "stroke":
             on = (attr(c, "on") or "t").lower()
             if on in ("f", "false"):
@@ -932,6 +935,13 @@ def parse_vml_shape(
     else:
         v_anchor = "t"
 
+    fill = DmlFill(kind="none")
+    if filled and gradient_el is not None:
+        ftype = (attr(gradient_el, "type") or "").lower()
+        # Word leaves a white second colour out (#1321).
+        fill = _vml_gradient(gradient_el, ftype, fill_color, fill_alpha, color2="#FFFFFF")
+    elif filled:
+        fill = DmlFill(kind="solid", color=fill_color, alpha=fill_alpha)
     fit_to_text = textbox is not None and "mso-fit-shape-to-text:t" in (
         (attr(textbox, "style") or "").replace(" ", "").lower()
     )
@@ -943,11 +953,7 @@ def parse_vml_shape(
         geometry=geometry,
         custom_path=custom_path,
         adjustments=preset_adj,
-        fill=(
-            DmlFill(kind="solid", color=fill_color, alpha=fill_alpha)
-            if filled
-            else DmlFill(kind="none")
-        ),
+        fill=fill,
         line=DmlLine(visible=stroked, color=stroke_color, width=stroke_w, **line_style),
         flip_h=flip_h,
         flip_v=flip_v,
@@ -1049,6 +1055,71 @@ def _vml_fill_attr(el: ET.Element, name: str) -> str | None:
     return None
 
 
+def _vml_gradient(vfill: ET.Element, ftype: str, c1: str, a1: float, *, color2: str) -> DmlFill:
+    """The gradient of a ``v:fill`` from ``c1`` of opacity ``a1``; ``ftype`` is its ``type``.
+
+    ``color2`` is the second colour when the file names none.
+    """
+    c2 = _vml_color_expr(_vml_fill_attr(vfill, "color2"), c1) or color2
+    a2_raw = _vml_fill_attr(vfill, "opacity2")
+    a2 = _vml_opacity(a2_raw) if a2_raw else a1
+    focus = _vml_focus(_vml_fill_attr(vfill, "focus"))
+    colors_raw = _vml_fill_attr(vfill, "colors")
+    stops: list[tuple[float, str, float]] = []
+    if colors_raw:
+        for part in colors_raw.split(";"):
+            tokens = part.strip().split(None, 1)
+            if len(tokens) == 2:
+                scol = _vml_color_expr(tokens[1], c1)
+                if scol:
+                    stops.append((_vml_stop_pos(tokens[0]), scol, a1))
+    if not stops:
+        if ftype == "gradientradial":
+            if focus >= 0.999:
+                stops = [(0.0, c1, a1), (1.0, c2, a2)]
+            elif focus <= -0.999:
+                stops = [(0.0, c2, a2), (1.0, c1, a1)]
+            elif abs(focus) < 1e-6:
+                stops = [(0.0, c2, a2), (1.0, c1, a1)]
+            elif focus > 0:
+                stops = [(0.0, c2, a2), (focus, c1, a1), (1.0, c2, a2)]
+            else:
+                stops = [(0.0, c1, a1), (1.0 + focus, c2, a2), (1.0, c1, a1)]
+        else:
+            if focus >= 0.999:
+                stops = [(0.0, c2, a2), (1.0, c1, a1)]
+            elif focus <= -0.999 or abs(focus) < 1e-6:
+                stops = [(0.0, c1, a1), (1.0, c2, a2)]
+            elif focus > 0:
+                stops = [(0.0, c1, a1), (focus, c2, a2), (1.0, c1, a1)]
+            else:
+                stops = [(0.0, c2, a2), (1.0 + focus, c1, a1), (1.0, c2, a2)]
+    if ftype == "gradientradial":
+        focus_at = _vml_fill_attr(vfill, "focusposition")
+        # "1" is "1,0", the right top corner: 0 is what VML leaves out (#1175).
+        fx, fy = _parse_vml_pair(focus_at, (0.0, 0.0) if focus_at else (0.5, 0.5))
+        fx = max(0.0, min(1.0, fx))
+        fy = max(0.0, min(1.0, fy))
+        return DmlFill(
+            kind="gradient",
+            color=c1,
+            alpha=a1,
+            stops=stops,
+            grad_type="circle",
+            fill_to_rect=(fx, fy, 1.0 - fx, 1.0 - fy),
+        )
+    vml_angle = _safe_float(_vml_fill_attr(vfill, "angle"), 0.0)
+    dml_angle = (270.0 - vml_angle) % 360.0
+    return DmlFill(
+        kind="gradient",
+        color=c1,
+        alpha=a1,
+        stops=stops,
+        angle=dml_angle,
+        grad_type="lin",
+    )
+
+
 def parse_document_background(
     bg_elem: ET.Element | None,
     solid_color: str | None = None,
@@ -1092,64 +1163,7 @@ def parse_document_background(
                             **pattern_bg,
                         )
             if ftype in ("gradient", "gradientradial"):
-                c2 = _vml_color_expr(_vml_fill_attr(vfill, "color2"), c1) or c1
-                a2_raw = _vml_fill_attr(vfill, "opacity2")
-                a2 = _vml_opacity(a2_raw) if a2_raw else a1
-                focus = _vml_focus(_vml_fill_attr(vfill, "focus"))
-                colors_raw = _vml_fill_attr(vfill, "colors")
-                stops: list[tuple[float, str, float]] = []
-                if colors_raw:
-                    for part in colors_raw.split(";"):
-                        tokens = part.strip().split(None, 1)
-                        if len(tokens) == 2:
-                            scol = _vml_color_expr(tokens[1], c1)
-                            if scol:
-                                stops.append((_vml_stop_pos(tokens[0]), scol, a1))
-                if not stops:
-                    if ftype == "gradientradial":
-                        if focus >= 0.999:
-                            stops = [(0.0, c1, a1), (1.0, c2, a2)]
-                        elif focus <= -0.999:
-                            stops = [(0.0, c2, a2), (1.0, c1, a1)]
-                        elif abs(focus) < 1e-6:
-                            stops = [(0.0, c2, a2), (1.0, c1, a1)]
-                        elif focus > 0:
-                            stops = [(0.0, c2, a2), (focus, c1, a1), (1.0, c2, a2)]
-                        else:
-                            stops = [(0.0, c1, a1), (1.0 + focus, c2, a2), (1.0, c1, a1)]
-                    else:
-                        if focus >= 0.999:
-                            stops = [(0.0, c2, a2), (1.0, c1, a1)]
-                        elif focus <= -0.999 or abs(focus) < 1e-6:
-                            stops = [(0.0, c1, a1), (1.0, c2, a2)]
-                        elif focus > 0:
-                            stops = [(0.0, c1, a1), (focus, c2, a2), (1.0, c1, a1)]
-                        else:
-                            stops = [(0.0, c2, a2), (1.0 + focus, c1, a1), (1.0, c2, a2)]
-                if ftype == "gradientradial":
-                    focus_at = _vml_fill_attr(vfill, "focusposition")
-                    # "1" is "1,0", the right top corner: 0 is what VML leaves out (#1175).
-                    fx, fy = _parse_vml_pair(focus_at, (0.0, 0.0) if focus_at else (0.5, 0.5))
-                    fx = max(0.0, min(1.0, fx))
-                    fy = max(0.0, min(1.0, fy))
-                    return DmlFill(
-                        kind="gradient",
-                        color=c1,
-                        alpha=a1,
-                        stops=stops,
-                        grad_type="circle",
-                        fill_to_rect=(fx, fy, 1.0 - fx, 1.0 - fy),
-                    )
-                vml_angle = _safe_float(_vml_fill_attr(vfill, "angle"), 0.0)
-                dml_angle = (270.0 - vml_angle) % 360.0
-                return DmlFill(
-                    kind="gradient",
-                    color=c1,
-                    alpha=a1,
-                    stops=stops,
-                    angle=dml_angle,
-                    grad_type="lin",
-                )
+                return _vml_gradient(vfill, ftype, c1, a1, color2=c1)
             return DmlFill(kind="solid", color=c1, alpha=a1)
         if filled and base_col:
             return DmlFill(kind="solid", color=base_col, alpha=1.0)
