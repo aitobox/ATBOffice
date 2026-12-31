@@ -110,6 +110,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Drawing (all editors)**: 3-D shapes under an off-axis isometric camera are tilted and show the right sides, also through an opening (#1330).
 - **Lectern (presentations)**: 3-D shapes have the light PowerPoint gives them under a turned harsh light (#1330) and in perspective facing left (#1331).
 - **Lectern (presentations)**: WordArt is saved without settings the file did not have, spaces after it take up room as in PowerPoint, and text in a missing Arial Black is as wide as it should be (#1332).
+- **Charts (all editors)**: The bars side by side in a horizontal bar chart, and the legend beside them, run from the bottom up as in Excel (Epic #1335, #1336). Large or bold labels stand past the end of their bar, not on it (#1337).
+- **Charts (all editors)**: A legend with a size of its own sets its lines closer before it leaves entries out (#1338).
+- **Ledger (spreadsheets)**: A table heading whose cell is empty shows the name of its column (#1339).
+- **Ledger (spreadsheets)**: Numbers in the Text format stand at the left of their cell (#1340).
 
 ## [1.7.0] - 2026-12-27
 

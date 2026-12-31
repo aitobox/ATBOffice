@@ -13,7 +13,11 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QPainter, QPainterPath, QPen
 
 from atboffice.modules.presentation.chart.analysis_xml import can_analyse
-from atboffice.modules.presentation.chart.renderers.bar_column import bar_slot, flat_bar_layout
+from atboffice.modules.presentation.chart.renderers.bar_column import (
+    bar_slot,
+    flat_bar_layout,
+    series_place,
+)
 from atboffice.modules.presentation.chart.renderers.common import get_series_color
 from atboffice.modules.presentation.chart.renderers.line_area import line_on_edges
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import series_xs, xy_scales
@@ -163,7 +167,8 @@ def draw_analysis(painter: QPainter, chart: Any, plot: QRectF) -> None:
         # The middle of this series' bar within its category.
         shift = 0.0
         if chart.kind in ("col", "bar"):
-            shift = ((si * step_part + bar_part / 2.0) - 0.5) * share
+            place = series_place(chart, si, n_series)
+            shift = ((place * step_part + bar_part / 2.0) - 0.5) * share
         if series.err:
             painter.setPen(QPen(color, 1.0))
             bars = error_amounts(series.err, ys)

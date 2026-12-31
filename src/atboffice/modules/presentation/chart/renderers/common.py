@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontInfo,
     QFontMetricsF,
     QPainter,
     QPainterPath,
@@ -494,6 +495,10 @@ def _beside(area: QRectF, box: QRectF, side: str, pad: float) -> QRectF:
     return rest
 
 
+#: Least height of a line in a legend given a box by hand, in sizes of its font.
+_TIGHTEST_LINE = 1.05
+
+
 def _draw_placed_items(
     painter: QPainter,
     items: Sequence[LegendItem],
@@ -521,6 +526,11 @@ def _draw_placed_items(
         n_cols = min(fitting, math.ceil(len(items) / n_lines))
     n_rows = math.ceil(len(items) / n_cols)
     row_h = max(text_h, box.height() / n_rows)
+    if not across and n_rows * text_h > box.height():
+        # Office sets the lines closer before it leaves entries out (#1338), here down to
+        # little more than the size of the font.
+        if box.height() / n_rows >= QFontInfo(painter.font()).pixelSize() * _TIGHTEST_LINE:
+            row_h = box.height() / n_rows
     col_w = box.width() / n_cols
     # The keys keep some space at the left, where the names leave it.
     pad = max(2.0, min(8.0, (col_w - item_w) / 2.0))
@@ -532,7 +542,7 @@ def _draw_placed_items(
     for i, (name, col, *sym) in enumerate(items):
         row, column = divmod(i, n_cols)
         middle = box.top() + (row + 0.5) * row_h
-        if row and middle + text_h / 2.0 > box.bottom() + 0.5:
+        if row and middle + min(text_h, row_h) / 2.0 > box.bottom() + 0.5:
             break  # what does not fit is left out, as in a legend of its own place
         x = box.left() + column * col_w + pad
         _draw_swatch(painter, QRectF(x, middle - key_h / 2.0, key_w, key_h), col, sym)

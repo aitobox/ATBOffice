@@ -59,6 +59,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
     SheetDataModel,
 )
+from atboffice.modules.spreadsheet.tools.tables import blank_heading
 from atboffice.utils.font_registry import worksheet_family
 
 if TYPE_CHECKING:
@@ -1214,7 +1215,7 @@ class GridViewport(
                 return False
         elif self._is_merged_cell(r, c):
             return False
-        return self.model.is_empty(r, c)
+        return self.model.is_empty(r, c) and not blank_heading(self.model, r, c)
 
     def _measure_rich_runs_width(self, cell: CellData) -> float:
         """Measure total horizontal width of rich text runs."""

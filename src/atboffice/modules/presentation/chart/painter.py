@@ -55,6 +55,7 @@ from atboffice.modules.presentation.chart.renderers import (
 from atboffice.modules.presentation.chart.renderers.bar_column import (
     bar_slot,
     draw_bars_perspective,
+    series_from_bottom,
 )
 from atboffice.modules.presentation.chart.renderers.combo import (
     combo_axes,
@@ -440,9 +441,10 @@ class ChartPainter:
                     legend_items.append((s_name, col))
 
         stacked = ("colStacked", "colPct", "areaStacked", "areaPct")
-        if chart.kind in stacked and chart.legend in ("r", "l", "tr"):
-            # Beside the plot the entries stand as the parts of the columns do (#1309), and
-            # those of the areas (#1323).
+        upwards = chart.kind in stacked or series_from_bottom(chart)
+        if upwards and chart.legend in ("r", "l", "tr"):
+            # Beside the plot the entries stand as the parts of the columns do (#1309), those
+            # of the areas (#1323) and the bars of a category (#1336).
             legend_items.reverse()
 
         leg_text_col = resolve_color((chart.ax or {}).get("legendColor"), default_text_hex)

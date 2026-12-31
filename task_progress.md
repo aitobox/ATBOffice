@@ -1,28 +1,23 @@
-# Epic #1326: PowerPoint vs. Lectern, Round 20
+# Epic #1335: Excel vs. Ledger, Round 21
 
-**Branch:** `agent/epic-1326-powerpoint-r20-parity` (base `main@31909fc`)
+**Branch:** `agent/epic-1335-excel-r21-parity` (base `main@116a2a1`)
 
 One branch, one PR; issue-scoped commits. The issue bodies and the pictures attached to them are the
-specification. The decks they name are in `tests/docs/powerpoint/craft`.
+specification. The workbooks they name are in `tests/docs/excel/craft`.
 
 | Step | Issue | Subject | Status |
 |---|---|---|---|
-| 1 | #1327 | picture bullets | done |
-| 2 | #1328 | SmartArt Picture Accent Blocks (`bList2`) | done |
-| 3 | #1329 | SmartArt Table List (`hList3`) | done |
-| 4 | #1330 | off-axis isometric cameras and turned light | done |
-| 5 | #1331 | dark sides of solids seen in perspective | done |
-| 6 | #1332 | WordArt saved as it was, and as wide as in PowerPoint | done; reopening in PowerPoint not tried |
+| 1 | #1336 | order of side by side bars and of the legend beside them | done |
+| 2 | #1337 | room for large labels past the end of a bar | done |
+| 3 | #1338 | closer lines in a legend placed by hand | done |
+| 4 | #1339 | names of table columns whose heading is empty | done |
+| 5 | #1340 | numbers in the Text format at the left | done |
 
 Notes:
-- There is no PowerPoint here. The pictures in the issues were measured; nothing was reopened.
-- #1327: in vertical text a dot stands in for the picture. Bullets of table cells are read without
-  their pictures, as before.
-- #1328, #1329: the lines are 1 pt and 2 pt wide, as in the two decks; the theme's width is not read.
-- #1330: the angles of the off-axis cameras are those of the Office presets. Only
-  `isometricOffAxis1Right` was compared with a picture. The harsh light is for that camera and the
-  turn in the deck; other turns are read and saved, and lit as before.
-- #1331: the sides are as dark as in PowerPoint, but still run back in parallel.
-- #1332: which of the added settings moved the letters in PowerPoint is not known, so none is added
-  any more. The issue says the WordArt was drawn too narrow; against the picture it was too wide,
-  as the space after it was left out.
+- There is no Excel here. The results were compared with the pictures in the issues.
+- #1336: solid bars side by side run upwards too, and error bars follow their bars. No
+  picture shows those two. A category axis that runs maxMin, and depth rows, keep their order.
+- #1338: the lines go down to 1.05 times the size of the font; longer legends are cut as before.
+- #1339: the name is only shown. The cell stays empty for formulas, the formula bar, AutoFit and saving.
+- #1340: the field is `CellData.format_code`; `number_format`, which the issue names, does not exist.
+- #1316 (Epic #1312) is not part of this: it waits for a decision.

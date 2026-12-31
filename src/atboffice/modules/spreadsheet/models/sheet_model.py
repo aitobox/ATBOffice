@@ -213,8 +213,8 @@ class CellData:
         if isinstance(val, (datetime.date, datetime.datetime, datetime.time)):
             return "right"
 
-        # Check numeric
-        if isinstance(val, (int, float, Decimal)):
+        # Check numeric; a number in the Text format is aligned like text (#1340)
+        if isinstance(val, (int, float, Decimal)) and (self.format_code or "").strip() != "@":
             return "right"
 
         # RTL text direction

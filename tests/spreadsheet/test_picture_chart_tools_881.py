@@ -284,8 +284,8 @@ def test_error_bars_sit_on_the_bars_of_their_own_series(qapp, monkeypatch, kind:
     ]
     assert changed
     middle = plots[0].center()
-    # the first series is the left column, or the upper bar
+    # the first series is the left column, or the lower bar (#1336)
     if kind == "col":
         assert max(x for x, _y in changed) < middle.x()
     else:
-        assert max(y for _x, y in changed) < middle.y()
+        assert min(y for _x, y in changed) > middle.y()
