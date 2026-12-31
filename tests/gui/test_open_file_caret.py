@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
+from PySide6.QtGui import QFocusEvent
+from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QWidget
 
 from atboffice.modules.presentation.models.presentation import Presentation, Shape
 from atboffice.modules.presentation.models.text import Paragraph as SlideParagraph
@@ -169,3 +170,110 @@ def test_lectern_caret_blinks_after_open(qtbot: Any, tmp_path: Path):
     assert editor.hasFocus()
     _blinks(qtbot, canvas.viewport())
     editor.commit_and_finish()
+
+
+def test_window_manager_shows_editor_before_hiding_start_center(
+    qtbot: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atboffice.core.recent_files import RecentFilesManager
+    from atboffice.core.window_manager import WindowManager
+
+    wm = WindowManager()
+    wm.recent_files = RecentFilesManager(storage_path=tmp_path / "recents.json")
+    sc = wm.show_start_center()
+    qtbot.addWidget(sc)
+    assert sc.isVisible()
+
+    events: list[str] = []
+    orig_hide = sc.hide
+
+    def tracked_hide() -> None:
+        events.append("hide_start_center")
+        orig_hide()
+
+    sc.hide = tracked_hide  # type: ignore[method-assign]
+
+    orig_create = wm._create_window
+
+    def tracked_create(app_type: str) -> Any:
+        win = orig_create(app_type)
+        qtbot.addWidget(win)
+        orig_show = win.show
+
+        def tracked_show() -> None:
+            events.append("show_editor")
+            orig_show()
+
+        win.show = tracked_show  # type: ignore[method-assign]
+        return win
+
+    monkeypatch.setattr(wm, "_create_window", tracked_create)
+
+    opened = wm.open_file_auto(_write(tmp_path / "from_sc.txt"))
+    assert opened is not None
+    try:
+        assert "show_editor" in events and "hide_start_center" in events
+        assert events.index("show_editor") < events.index("hide_start_center")
+        assert not sc.isVisible()
+        qtbot.waitUntil(lambda: opened.document_widget().hasFocus())
+        assert opened.writer_view.canvas_view.controller._blink_timer.isActive()
+    finally:
+        opened.close()
+        sc.close()
+
+
+def test_quire_caret_blinks_while_editing_if_qt_active_window_desyncs(
+    qtbot: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    win = _show(qtbot, QuireWindow())
+    canvas = win.writer_view.canvas_view
+    assert win.open_file(_write(tmp_path / "desync.txt"))
+
+    monkeypatch.setattr(canvas, "hasFocus", lambda: False)
+    monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: None))
+
+    qtbot.keyClicks(canvas, "a")
+    assert canvas._should_paint_caret()
+    assert canvas.controller._blink_timer.isActive()
+    _blinks(qtbot, canvas.viewport())
+
+    # Safety guard 1: another widget takes focus -> do not paint caret.
+    box = QLineEdit(win)
+    box.show()
+    box.setFocus()
+    assert win.focusWidget() is box
+    assert not canvas._should_paint_caret()
+
+    # Safety guard 2: back on canvas, another active window -> do not paint caret.
+    canvas.setFocus()
+    canvas._input_active = True
+    other = QWidget()
+    qtbot.addWidget(other)
+    monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: other))
+    assert not canvas._should_paint_caret()
+
+    # Safety guard 3: focusOutEvent clears active input flag -> do not paint caret.
+    monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: None))
+    assert canvas._should_paint_caret()
+    canvas.focusOutEvent(QFocusEvent(QFocusEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))
+    assert not canvas._should_paint_caret()
+
+
+def test_open_file_dialog_schedules_deferred_focus(
+    qtbot: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    win = _show(qtbot, QuireWindow())
+    target = _write(tmp_path / "picked.txt")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_kw: (str(target), ""))
+
+    scheduled: list[bool] = []
+    orig_schedule = win.schedule_focus_document
+
+    def tracked_schedule() -> None:
+        scheduled.append(True)
+        orig_schedule()
+
+    monkeypatch.setattr(win, "schedule_focus_document", tracked_schedule)
+    assert win.open_file_dialog()
+    assert scheduled
+    qtbot.waitUntil(lambda: win.document_widget().hasFocus())

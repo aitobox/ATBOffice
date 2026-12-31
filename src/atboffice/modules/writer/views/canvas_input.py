@@ -11,6 +11,7 @@ import time
 from typing import Any
 
 from PySide6.QtCore import (
+    QEvent,
     QPoint,
     QPointF,
     QRect,
@@ -31,6 +32,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QMenu,
 )
@@ -357,7 +359,7 @@ class CanvasInputMixin:
             if not in_text and self._marquee_press(page_idx, pt_doc):
                 return  # Select Objects mode: rubber band over empty space (#568)
             self._commit_ime_if_composing()
-            self.setFocus()
+            self._ensure_caret_active()
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
 
             # Triple-click selects the paragraph (Q49).
@@ -403,7 +405,7 @@ class CanvasInputMixin:
                 return
 
             self._is_dragging = True
-            self.setFocus()
+            self._ensure_caret_active()
             self.controller.set_pos(pos, extend_selection=shift)
             self.viewport().update()
 
@@ -1317,6 +1319,8 @@ class CanvasInputMixin:
                 if attr.length > 0 and attr.start >= 0:
                     self._ime_target_range = (int(attr.start), int(attr.length))
 
+        if commit_str or preedit_str:
+            self._ensure_caret_active()
         event.accept()
         self.scroll_to_caret()
         self.viewport().update()
@@ -1353,10 +1357,24 @@ class CanvasInputMixin:
             return Qt.InputMethodHint.ImhNone
         return super().inputMethodQuery(query)
 
+    def _ensure_caret_active(self) -> None:
+        """Ensure the canvas has focus, activation, and an active blink timer during edits."""
+        self._input_active = True
+        if not self.hasFocus():
+            win = self.window()
+            if win is not None and win.isVisible() and not win.isActiveWindow():
+                win.activateWindow()
+            if win is None or win.focusWidget() is not self:
+                self.setFocus()
+        self.controller.caret_visible = True
+        if hasattr(self.controller, "_blink_timer") and not self.controller._blink_timer.isActive():
+            self.controller._blink_timer.start()
+
     def focusInEvent(self, event: QFocusEvent) -> None:
         super().focusInEvent(event)
         if self.link is not None:
             self.link.active = self
+        self._input_active = True
         self.controller.caret_visible = True
         if hasattr(self.controller, "_blink_timer") and not self.controller._blink_timer.isActive():
             self.controller._blink_timer.start()
@@ -1371,6 +1389,7 @@ class CanvasInputMixin:
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         super().focusOutEvent(event)
+        self._input_active = False
         if hasattr(self.controller, "_blink_timer"):
             self.controller._blink_timer.stop()
         if event.reason() != Qt.FocusReason.PopupFocusReason and getattr(self, "_ime_preedit", ""):
@@ -1378,6 +1397,31 @@ class CanvasInputMixin:
             self._ime_cursor = 0
             self._ime_target_range = None
         self.viewport().update()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange:
+            if self.isActiveWindow() and self.hasFocus():
+                self._input_active = True
+                self.controller.caret_visible = True
+                if (
+                    hasattr(self.controller, "_blink_timer")
+                    and not self.controller._blink_timer.isActive()
+                ):
+                    self.controller._blink_timer.start()
+                self.viewport().update()
+            elif not self.isActiveWindow():
+                app = QApplication.instance()
+                active_win = app.activeWindow() if isinstance(app, QApplication) else None
+                app_inactive = (
+                    isinstance(app, QApplication)
+                    and app.applicationState() != Qt.ApplicationState.ApplicationActive
+                )
+                if app_inactive or (active_win is not None and active_win is not self.window()):
+                    self._input_active = False
+                    if hasattr(self.controller, "_blink_timer"):
+                        self.controller._blink_timer.stop()
+                    self.viewport().update()
 
     @guard_qt_event("writer_canvas", "key_press")
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -1432,6 +1476,7 @@ class CanvasInputMixin:
 
         if self.controller.handle_key_event(event):
             event.accept()
+            self._ensure_caret_active()
             self.scroll_to_caret()
             self.viewport().update()
         else:

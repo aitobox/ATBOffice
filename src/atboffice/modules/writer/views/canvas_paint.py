@@ -33,6 +33,7 @@ from PySide6.QtGui import (
     QTextOption,
     QTransform,
 )
+from PySide6.QtWidgets import QApplication
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.drawing.compound_border import border_width, compound_widths
@@ -300,7 +301,7 @@ class CanvasPaintMixin:
                 self._paint_formatting_marks(painter, visible_indices=visible_indices)
 
             # 6. Paint Blinking Caret or Active IME Preedit Composition
-            if self.hasFocus():
+            if self._should_paint_caret():
                 if getattr(self, "_ime_preedit", ""):
                     self._paint_ime_preedit(painter)
                 elif self.controller.caret_visible:
@@ -2081,6 +2082,34 @@ class CanvasPaintMixin:
         painter.setPen(QPen(COLOR_CARET, 1.5))
         painter.drawLine(QPointF(cx, y), QPointF(cx, y + box_h))
         painter.restore()
+
+    def _should_paint_caret(self) -> bool:
+        """Whether this canvas should draw its blinking caret or IME preedit.
+
+        Normally true whenever ``self.hasFocus()`` holds. Also permits painting during
+        active editing when macOS Cocoa leaves ``QApplication.activeWindow()`` as ``None``
+        after a native file dialog even though this window is receiving keyboard input
+        (#1342), while never painting if another widget, modal, popup, window, or OS app
+        is active.
+        """
+        if self.hasFocus():
+            return True
+        if not getattr(self, "_input_active", False):
+            return False
+        win = self.window()
+        if win is None or not win.isVisible() or win.focusWidget() is not self:
+            return False
+        app = QApplication.instance()
+        if not isinstance(app, QApplication):
+            return False
+        if app.activeModalWidget() is not None or app.activePopupWidget() is not None:
+            return False
+        active_win = app.activeWindow()
+        if active_win is not None and active_win is not win:
+            return False
+        if app.applicationState() != Qt.ApplicationState.ApplicationActive:
+            return False
+        return True
 
     def _paint_caret(self, painter: QPainter) -> None:
         """Render blinking caret at active position."""

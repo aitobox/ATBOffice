@@ -163,11 +163,41 @@ class WindowManager(QObject):
         self._start_center.activateWindow()
         return self._start_center
 
-    def register_window(self, win: BaseOfficeWindow) -> None:
+    def _hide_start_center(self, exclude: Any | None = None) -> None:
+        """Hide the Start Center once another document window is visible."""
+        self._forget_deleted_start_center()
+        if (
+            self._start_center is not None
+            and self._start_center is not exclude
+            and self._start_center.isVisible()
+        ):
+            self._start_center.hide()
+
+    def _present_window(self, win: BaseOfficeWindow) -> None:
+        """Show and activate ``win`` before hiding the Start Center.
+
+        On macOS, hiding the Start Center before the new window is shown leaves the app
+        with zero visible windows and can drop key-window activation after a native file
+        dialog (#1342).
+        """
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        self._hide_start_center(exclude=win)
+        if hasattr(win, "schedule_focus_document"):
+            win.schedule_focus_document()
+
+    def register_window(
+        self,
+        win: BaseOfficeWindow,
+        *,
+        hide_start_center: bool = True,
+    ) -> None:
         """Register an active document window and connect its close signal.
 
         Args:
             win: Active document window to register.
+            hide_start_center: Whether to hide the Start Center immediately.
         """
         if win is self._start_center:
             return
@@ -179,14 +209,8 @@ class WindowManager(QObject):
             except (TypeError, RuntimeError):
                 pass  # Already connected to this window.
 
-        # Hide start center when a document window is displayed
-        self._forget_deleted_start_center()
-        if (
-            self._start_center is not None
-            and self._start_center is not win
-            and self._start_center.isVisible()
-        ):
-            self._start_center.hide()
+        if hide_start_center:
+            self._hide_start_center(exclude=win)
 
     def unregister_window(self, win: Any) -> None:
         """Unregister a closed window and resurrect Start Center if active windows reach 0.
@@ -345,10 +369,8 @@ class WindowManager(QObject):
             win.deleteLater()
             raise
 
-        self.register_window(win)
-        win.show()
-        win.raise_()
-        win.activateWindow()
+        self.register_window(win, hide_start_center=False)
+        self._present_window(win)
         return win
 
     @staticmethod
@@ -369,6 +391,8 @@ class WindowManager(QObject):
             win.show()
         win.raise_()
         win.activateWindow()
+        if hasattr(win, "schedule_focus_document"):
+            win.schedule_focus_document()
 
     @staticmethod
     def _create_window(app_type: str) -> BaseOfficeWindow:
@@ -441,10 +465,8 @@ class WindowManager(QObject):
                 return None
             self.recent_files.add_file(resolved, app_type)
 
-        self.register_window(win)
-        win.show()
-        win.raise_()
-        win.activateWindow()
+        self.register_window(win, hide_start_center=False)
+        self._present_window(win)
         return win
 
     @overload

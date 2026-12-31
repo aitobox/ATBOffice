@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,9 +22,16 @@ from PySide6.QtGui import (
     QShowEvent,
 )
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
-from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QMainWindow,
+    QMessageBox,
+    QWidget,
+)
 
-from atboffice.core.fault_guard import is_alive
+from atboffice.core.fault_guard import is_alive, safe_single_shot
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.undo import UndoService
 from atboffice.model.crypto import ENCRYPTABLE_SUFFIXES
@@ -559,6 +567,7 @@ class BaseOfficeWindow(QMainWindow):
         # Mark as modified so user is prompted to save/name the new document
         self.set_modified(True)
         self.update_window_title()
+        self._focus_opened_document()
         return True
 
     def _apply_template_result(self, result: Any) -> None:
@@ -795,7 +804,10 @@ class BaseOfficeWindow(QMainWindow):
             self.get_file_filter(),
         )
         if file_path:
-            return self.open_file(file_path)
+            opened = self.open_file(file_path)
+            if opened:
+                self.schedule_focus_document()
+            return opened
         return False
 
     def _show_unreadable_file_error(self, path: Path) -> None:
@@ -943,6 +955,7 @@ class BaseOfficeWindow(QMainWindow):
         self._restored_draft = path
         self.set_modified(True)
         self.update_window_title()
+        self._focus_opened_document()
         return True
 
     def _discard_restored_draft(self) -> None:
@@ -1018,6 +1031,36 @@ class BaseOfficeWindow(QMainWindow):
             return
         if not self.isActiveWindow():
             self.activateWindow()
+        self.focus_document()
+        self.schedule_focus_document()
+
+    def schedule_focus_document(self) -> None:
+        """Re-assert window activation and document focus after native dialog teardown (#1342)."""
+        if self._is_closed or not self.isVisible():
+            return
+        safe_single_shot(0, self, self._ensure_opened_focus)
+        if sys.platform == "darwin":
+            # macOS native NSOpenPanel can finish restoring key-window state one turn later.
+            safe_single_shot(50, self, self._ensure_opened_focus)
+
+    def _ensure_opened_focus(self) -> None:
+        """Ensure this opened window is active and its document has focus, without stealing."""
+        if self._is_closed or not self.isVisible():
+            return
+        app = QApplication.instance()
+        if not isinstance(app, QApplication):
+            return
+        if app.activeModalWidget() is not None or app.activePopupWidget() is not None:
+            return
+        active = app.activeWindow()
+        if active is not None and active is not self:
+            return
+        if not self.isActiveWindow():
+            self.raise_()
+            self.activateWindow()
+            handle = self.windowHandle()
+            if handle is not None:
+                handle.requestActivate()
         self.focus_document()
 
     # -- Document session ------------------------------------------------------

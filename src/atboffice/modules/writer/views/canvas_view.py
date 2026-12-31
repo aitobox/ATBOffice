@@ -219,6 +219,8 @@ class WriterCanvasView(
         self._ime_preedit: str = ""
         self._ime_cursor: int = 0
         self._ime_target_range: tuple[int, int] | None = None
+        # Tracks active input ownership for caret painting when macOS desyncs activeWindow (#1342).
+        self._input_active: bool = False
 
         # Connect controller signals
         self.controller.caret_changed.connect(self._on_caret_changed)
@@ -451,6 +453,9 @@ class WriterCanvasView(
         ctl.pos = caret.pos
         ctl.selection = Selection(caret.anchor, caret.focus)
         ctl._ensure_valid_pos()
+        ctl.caret_visible = True
+        if ctl._blink_timer.isActive():
+            ctl._blink_timer.start()
         ctl.preferred_x = None
         ctl.repaginate_and_refresh(dirty_para_ids=dirty_para_ids, structural=structural)
         self.pagination = ctl.pagination
