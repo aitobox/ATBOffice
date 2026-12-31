@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import label_for
@@ -16,6 +16,8 @@ from atboffice.modules.presentation.chart.renderers.common import (
     border_pen,
     draw_label,
     has_no_bar,
+    label_font,
+    label_size,
     label_text,
     point_color,
 )
@@ -421,7 +423,8 @@ def draw_bars(
             text = label_text(chart, s, ci, v, kind=fmt.get("kind"))
             center = bar_rect.center()
             if fmt.get("pos") not in _INSIDE:
-                half = QFontMetricsF(painter.font()).horizontalAdvance(text) / 2.0 + 4.0
+                # Half the label as it is drawn, in its own font (#1337), and 4 px of space.
+                half = label_size(label_font(painter, fmt), text.split("\n"))[0] / 2.0 + 3.0
                 center.setX(bar_rect.right() + half if v >= 0 else bar_rect.left() - half)
             draw_label(painter, fmt, center, text)
 
