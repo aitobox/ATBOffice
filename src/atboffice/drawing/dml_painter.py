@@ -104,19 +104,22 @@ def build_gradient_brush(
 
 
 def _colored_mask(raw: bytes, fill: Any) -> QImage:
-    """The black and white picture ``raw`` in the two colours of ``fill`` (#1295)."""
+    """The black and white picture ``raw`` in the two colours of ``fill`` (#1295).
+
+    Word paints its black in ``color2`` of the VML fill and its white in ``color`` (#1320).
+    """
     picture = QImage.fromData(raw)
     if picture.isNull():
         return picture
     paper = QImage(picture.size(), QImage.Format.Format_RGB32)
-    paper.fill(Qt.GlobalColor.white)  # what is see-through is background too
+    paper.fill(Qt.GlobalColor.white)  # what is see-through is like white
     canvas = QPainter(paper)
     canvas.drawImage(0, 0, picture)
     canvas.end()
     mask = paper.convertToFormat(QImage.Format.Format_Grayscale8)
-    fg = dml_color(fill.color, fill.alpha)
-    bg = dml_color(fill.bg_color, fill.bg_alpha)
-    ends = list(zip(fg.getRgbF(), bg.getRgbF(), strict=True))
+    black = dml_color(fill.bg_color, fill.bg_alpha)
+    white = dml_color(fill.color, fill.alpha)
+    ends = list(zip(black.getRgbF(), white.getRgbF(), strict=True))
     table = [
         QColor.fromRgbF(*(a + (b - a) * level / 255.0 for a, b in ends)).rgba()
         for level in range(256)

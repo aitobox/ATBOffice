@@ -201,7 +201,7 @@ class DmlFill:
     blip_rid: str = ""
     image_bytes: bytes | None = field(default=None, repr=False, compare=False)
     blip_tile: bool = False
-    # The picture is a black and white mask: black shows ``color``, white ``bg_color`` (#1295).
+    # The picture is a black and white mask: black shows ``bg_color``, white ``color`` (#1320).
     blip_mask: bool = False
     src_rect: tuple[float, float, float, float] | None = None  # (l, t, r, b) in 0..1
 
