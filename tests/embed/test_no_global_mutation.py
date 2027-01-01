@@ -21,6 +21,7 @@ from atboffice.embed import (
     init_embedded_runtime,
     set_embed_translator,
 )
+from atboffice.embed.writer_embed import WriterEmbedWidget
 from atboffice.modules.writer import spell
 from atboffice.ui.styles.luna_2003 import active_theme_and_style
 
@@ -179,3 +180,12 @@ def test_config_is_respected(sample, qtbot) -> None:
         assert ledger._view.formula_bar.isHidden() is not shown
         assert writer._view.canvas_view._spellcheck_disabled is shown
     assert EmbedConfig() == EmbedConfig(EmbedMode.READ_ONLY, "blue", "classic", False, True, True)
+
+
+def test_views_take_the_theme_of_the_widget_they_are_in(qtbot) -> None:
+    for config in (None, EmbedConfig(theme="silver", style="classic")):
+        widget = WriterEmbedWidget(config)
+        qtbot.addWidget(widget)
+        expected = config or EmbedConfig()
+        assert (widget.current_theme, widget.current_style) == (expected.theme, expected.style)
+        assert active_theme_and_style(widget._view) == (expected.theme, expected.style)

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import sys
 import zipfile
@@ -15,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from atboffice.embed import EmbedConfig, EmbedMode, OfficeEmbedWidget, create_embed_widget
-from tests.architecture.layer_rules import EMBED_EXCLUDED
+from tests.architecture.layer_rules import EMBED_EXCLUDED, SRC_ROOT
 
 
 class ImportBlocker:
@@ -44,6 +45,13 @@ def trim(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ImportBlocker]:
         return blocker
 
     return install
+
+
+def source_environment() -> dict[str, str]:
+    """Environment of a fresh interpreter that finds the package without an installation."""
+    existing = os.environ.get("PYTHONPATH")
+    source = str(SRC_ROOT.parent)
+    return {**os.environ, "PYTHONPATH": f"{source}{os.pathsep}{existing}" if existing else source}
 
 
 #: A part none of the editors knows, in every sample package.

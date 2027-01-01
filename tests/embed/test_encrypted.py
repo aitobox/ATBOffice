@@ -163,3 +163,44 @@ def test_password_of_a_binary_workbook_is_asked_again(tmp_path, open_embed, monk
     assert open_embed(path, password=SECRET).heard["load_failed"] == []
     assert len(open_embed(path).heard["load_failed"]) == 1
     assert len(open_embed(path, password_provider=Person(None)).heard["load_failed"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("kind", "plain"), [("xlsx", "plain.xmlss"), ("xlsx", "plain.csv"), ("docx", "plain.rtf")]
+)
+def test_a_document_saved_without_protection_stays_unprotected(
+    kind, plain, protected, open_embed, tmp_path
+) -> None:
+    path = protected(kind)
+    original = path.read_bytes()
+    widget = open_embed(path, password=SECRET)
+    widget.save(tmp_path / plain)
+    again = widget.save(tmp_path / f"again.{kind}")
+    assert not is_encrypted_package(again)
+    assert open_embed(again).heard["load_failed"] == []
+    assert path.read_bytes() == original
+
+
+def test_protection_moves_along_between_package_formats(protected, open_embed, tmp_path) -> None:
+    widget = open_embed(protected("xlsx"), password=SECRET)
+    for name in ("macro.xlsm", "back.xlsx"):
+        saved = widget.save(tmp_path / name)
+        assert is_encrypted_package(saved)
+        assert decrypt_package(saved, passcode=SECRET)
+
+
+def test_a_failed_save_without_protection_keeps_the_password(
+    protected, open_embed, tmp_path, monkeypatch
+) -> None:
+    path = protected("xlsx")
+    widget = open_embed(path, password=SECRET)
+
+    def full(_target: Path) -> None:
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(widget, "_write", full)
+        with pytest.raises(OSError, match="disk full"):
+            widget.save(tmp_path / "plain.csv")
+    widget.save()
+    assert is_encrypted_package(path)

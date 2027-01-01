@@ -8,12 +8,25 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import shiboken6
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import QApplication
 
-from atboffice.embed import EmbedConfig, OfficeEmbedWidget, create_embed_widget
+from atboffice.core.search import SearchMatch
+from atboffice.embed import (
+    EmbedConfig,
+    EmbedMode,
+    OfficeEmbedWidget,
+    create_embed_widget,
+    presentation_embed,
+)
 from atboffice.model.formats import UnsupportedFormatError
+from atboffice.modules.presentation.commands import history as deck_history
+from atboffice.modules.presentation.models.shape import Shape
+from atboffice.modules.presentation.models.text import TextRun
+from atboffice.modules.presentation.tools import table_ops
+from atboffice.modules.presentation.tools.text_targets import ParagraphRef
 from tests._legacy_fixtures import build_biff8_xls
 from tests.embed.conftest import FOREIGN_PART, FOREIGN_XML, part
 
@@ -483,3 +496,226 @@ def test_dirty_is_reported_when_the_history_is_full(sample, open_embed) -> None:
     assert not widget.is_dirty()
     history.record("step", lambda: None, lambda: None)
     assert widget.is_dirty() and widget.heard["dirty_changed"][-1] is True
+
+
+# -- text being edited in a shape (#1354) ---------------------------------------------------
+
+
+def _wait_for_signals() -> None:
+    for _ in range(3):  # a 0 ms timer may start another
+        QApplication.processEvents()
+
+
+def test_asking_whether_slide_text_is_dirty_changes_nothing(
+    sample, open_embed, monkeypatch
+) -> None:
+    widget = open_embed(sample("pptx"))
+    editor = _edit_slide_text(widget)
+    _wait_for_signals()
+    assert not widget.is_dirty()
+    editor.textCursor().insertText("qr")
+    _wait_for_signals()
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("is_dirty() did more than look")
+
+    announced = list(widget.heard["dirty_changed"])
+    with monkeypatch.context() as patch:
+        patch.setattr(presentation_embed, "snapshot_presentation", refuse)
+        patch.setattr(deck_history, "snapshot_presentation", refuse)
+        patch.setattr(presentation_embed.copy, "deepcopy", refuse)
+        patch.setattr(widget._rail, "redraw", refuse)
+        patch.setattr(widget._scene, "sync_active_text_editing", refuse)
+        assert all(widget.is_dirty() for _ in range(5))
+        _wait_for_signals()
+    assert not widget.undo_service().can_undo()
+    assert widget.heard["dirty_changed"] == announced
+    assert text_of(widget) == "Needle 0"
+
+    widget.undo()
+    assert not widget.is_dirty()  # back to the text of the file
+    widget.redo()
+    assert widget.is_dirty()
+    widget._scene.finish_active_text_editing(commit=True)
+    assert widget.is_dirty()  # before the step is recorded, too
+    _wait_for_signals()
+    assert widget.is_dirty() and widget.undo_service().can_undo()
+
+
+def test_saving_while_slide_text_is_edited_leaves_nothing_unsaved(sample, open_embed) -> None:
+    path = sample("pptx")
+    widget = open_embed(path)
+    editor = _edit_slide_text(widget)
+    editor.textCursor().insertText("qr")
+    widget.save()
+    _wait_for_signals()
+    assert widget._scene.has_active_text_editing() and not widget.is_dirty()
+    saved = text_of(widget)
+    assert "qr" in saved and text_of(open_embed(path)) == saved
+    widget.undo()
+    assert widget.is_dirty()  # the file has the text, the editor does not
+    widget.redo()
+    editor.textCursor().insertText("s")
+    assert widget.is_dirty()
+
+
+def test_redo_while_editing_slide_text(sample, open_embed) -> None:
+    widget = open_embed(sample("pptx"))
+    editor = _edit_slide_text(widget)
+    editor.textCursor().insertText("qr")
+    typed = editor.toPlainText()
+    _wait_for_signals()
+    assert not widget.can_redo()
+    assert widget.heard["selection_format_changed"][-1]["can_undo"]
+    widget.undo()
+    _wait_for_signals()
+    assert widget.can_redo()
+    assert widget.heard["selection_format_changed"][-1]["can_redo"]
+    widget.config = EmbedConfig()  # read-only
+    assert not widget.can_redo()
+    widget.config = EmbedConfig(mode=EmbedMode.BASIC_EDIT)
+    widget.redo()
+    _wait_for_signals()
+    assert editor.toPlainText() == typed and not widget.can_redo()
+    assert not widget.heard["selection_format_changed"][-1]["can_redo"]
+
+
+def test_format_is_reported_while_slide_text_is_edited(sample, open_embed) -> None:
+    widget = open_embed(sample("pptx"))
+    heard = widget.heard["selection_format_changed"]
+    editor = _edit_slide_text(widget)
+    cursor = editor.textCursor()
+    cursor.setPosition(0)
+    cursor.setPosition(3, cursor.MoveMode.KeepAnchor)
+    editor.setTextCursor(cursor)
+    widget.set_bold(True)
+    _wait_for_signals()
+    assert heard[-1]["bold"] and heard[-1]["can_undo"]
+    press(widget, Qt.Key.Key_End)
+    _wait_for_signals()
+    assert not heard[-1]["bold"]
+    press(widget, Qt.Key.Key_Home)
+    press(widget, Qt.Key.Key_Right)
+    _wait_for_signals()
+    assert heard[-1]["bold"]
+    editor.set_italic(True)  # as the editor's own Ctrl+I does
+    editor.selectAll()
+    editor.set_underline(True)
+    _wait_for_signals()
+    assert heard[-1]["underline"]
+    widget.undo()
+    _wait_for_signals()
+    assert not heard[-1]["underline"] and heard[-1]["can_redo"]
+
+
+def test_clicking_into_slide_text_reports_its_format(sample, open_embed, qtbot) -> None:
+    widget = open_embed(sample("pptx"))
+    editor = _edit_slide_text(widget)
+    cursor = editor.textCursor()
+    cursor.setPosition(0)
+    cursor.setPosition(3, cursor.MoveMode.KeepAnchor)
+    editor.setTextCursor(cursor)
+    widget.set_bold(True)
+    press(widget, Qt.Key.Key_End)
+    _wait_for_signals()
+    assert not widget.heard["selection_format_changed"][-1]["bold"]
+    view = widget._view
+    start = view.mapFromScene(editor.mapToScene(2.0, editor.boundingRect().height() / 2))
+    qtbot.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    _wait_for_signals()
+    assert editor.textCursor().position() <= 1
+    assert widget.heard["selection_format_changed"][-1]["bold"]
+
+
+@pytest.mark.parametrize("end", ["finish", "focus lost", "next slide", "cleanup"])
+def test_a_closed_text_editor_is_no_longer_listened_to(end, sample, open_embed) -> None:
+    widget = open_embed(sample("pptx"))
+    editor = _edit_slide_text(widget)
+    document = editor.document()
+    _wait_for_signals()
+    assert widget._followed == (editor, document)
+    if end == "finish":
+        widget._scene.finish_active_text_editing(commit=True)
+    elif end == "focus lost":
+        widget._scene.clearFocus()
+        widget._scene.finish_active_text_editing(commit=True)
+        _wait_for_signals()
+    elif end == "next slide":
+        widget.go_to_slide(1)
+        _wait_for_signals()
+    else:
+        widget.cleanup()
+    assert widget._followed is None
+    _wait_for_signals()
+    widget._format_timer.stop()
+    if shiboken6.isValid(editor):
+        editor.formatChanged.emit()
+        document.contentsChanged.emit()
+        assert not widget._format_timer.isActive()
+
+
+def _add_table(widget: OfficeEmbedWidget) -> object:
+    table = Shape(id="table", type="table", x=80, y=200, w=300, h=80)
+    table.tbl = table_ops.new_table(2, 2, 300, 80)
+    table_ops.ensure_tx(table_ops.cell(table.tbl, 0, 0)).paragraphs[0].runs = [TextRun("hay")]
+    widget._deck.slides[0].add_shape(table)
+    widget._scene.load_slide(widget._deck.slides[0])
+    widget._settle()
+    return widget._scene.get_shape_item("table")
+
+
+def test_opening_a_table_cell_is_no_edit(sample, open_embed) -> None:
+    widget = open_embed(sample("pptx"))
+    editor = _add_table(widget).start_cell_editing(0, 0)
+    _wait_for_signals()
+    assert not widget.is_dirty() and not widget.can_undo()
+    widget.undo()
+    widget._scene.finish_active_text_editing(commit=True)
+    _wait_for_signals()
+    cell = table_ops.cell(widget._deck.slides[0].shapes[-1].tbl, 0, 0)
+    assert cell["tx"].plain_text == "hay" and not widget.is_dirty()
+    editor = widget._scene.get_shape_item("table").start_cell_editing(0, 0)
+    editor.textCursor().insertText("x")
+    assert widget.is_dirty()
+
+
+def test_find_survives_a_cell_match_in_a_shape_without_a_table(sample, open_embed) -> None:
+    widget = open_embed(sample("pptx"))
+    _add_table(widget)
+    assert widget.find("hay") == (0, 1)
+    item = widget._scene.get_shape_item("table")
+    assert item.table_sel == (0, 0, 0, 0)
+    item.table_sel = None
+    text_box = widget._deck.slides[0].shapes[0].id
+    match = SearchMatch(
+        target_id=None,
+        start=0,
+        end=1,
+        matched_text="N",
+        extra={"ref": ParagraphRef(0, ("cell", text_box, 0, 0), 0, None)},
+    )
+    widget._focus_match(match)
+    assert widget._scene.get_shape_item(text_box).isSelected()
+
+
+@pytest.mark.parametrize("where", ["shape", "cell"])
+def test_rolling_back_a_failed_open_keeps_slide_text_being_typed(
+    where, sample, open_embed, monkeypatch
+) -> None:
+    widget = open_embed(sample("pptx"))
+    if where == "cell":
+        editor = _add_table(widget).start_cell_editing(0, 0)
+    else:
+        editor = _edit_slide_text(widget)
+    editor.textCursor().insertText("qr")
+    deck, show = widget._deck, widget._show
+
+    def fail(model: object) -> None:
+        show(model)
+        if model is not deck:
+            raise RuntimeError("cannot show it")
+
+    monkeypatch.setattr(widget, "_show", fail)
+    widget.load_file(widget._path)
+    assert widget.heard["load_failed"] and widget._deck is deck and widget.is_dirty()
+    assert widget.find("qr") == (0, 1)

@@ -10,12 +10,14 @@ host leaves out of its build.
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import shiboken6
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QIcon, QKeyEvent, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QKeyEvent, QPixmap, QTextDocument
 from PySide6.QtWidgets import QListView, QListWidget, QListWidgetItem, QSplitter, QWidget
 
 from atboffice.core.search import SearchMatch, SearchOptions
@@ -34,6 +36,9 @@ from atboffice.modules.presentation.tools.text_search import PresentationSearchA
 from atboffice.modules.presentation.tools.text_targets import ParagraphRef
 from atboffice.modules.presentation.views.slide_canvas import SlideCanvasView, SlideScene
 from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
+
+logger = logging.getLogger(__name__)
 
 _ALIGNMENTS = {
     "ctr": "center",
@@ -46,6 +51,16 @@ _ALIGNMENTS = {
 }
 _ALIGN_CODES = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
 _RUN_FIELDS = {"font_family": "font", "font_size": "size"}
+#: What may move the caret of a text being edited; the text item itself does not tell.
+_CARET_EVENTS = frozenset(
+    {
+        QEvent.Type.KeyPress,
+        QEvent.Type.InputMethod,
+        QEvent.Type.GraphicsSceneMousePress,
+        QEvent.Type.GraphicsSceneMouseRelease,
+        QEvent.Type.GraphicsSceneMouseDoubleClick,
+    }
+)
 
 
 class _SlideRail(QListWidget):
@@ -121,6 +136,8 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         self._record_timer = QTimer(self)
         self._record_timer.setSingleShot(True)
         self._record_timer.timeout.connect(self._record)
+        # The open text editor whose signals are connected, and its document.
+        self._followed: tuple[ShapeTextEditorItem, QTextDocument] | None = None
 
         self._rail = _SlideRail(self)
         # "Click to add title" only helps people who can.
@@ -146,6 +163,8 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         self._scene.nudged.connect(lambda: self._note_edit("nudge"))
         self._scene.selectionChangedCustom.connect(self._note_selection)
         self._scene.cellSelectionChanged.connect(self._note_selection)
+        self._scene.focusItemChanged.connect(self._follow_text_editor)
+        self._scene.installEventFilter(self)
         self.setFocusProxy(self._view)
         self._handle_shortcuts_of(self._view)
         self._connect_history()
@@ -159,6 +178,12 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         self, source: DecryptedSource, password: str | None, provider: PasswordProvider | None
     ) -> ReadResult:
         return read_presentation(source.path, source=source.data)
+
+    def _replace_model(self, model: Any) -> None:
+        # Should showing ``model`` fail, the text typed so far is still in the deck.
+        self._scene.finish_active_text_editing(commit=True)
+        self._record()
+        super()._replace_model(model)
 
     def _show(self, model: Any) -> None:
         self._scene.finish_active_text_editing(commit=False)
@@ -200,16 +225,22 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         if self._scene.has_active_text_editing():
             self._scene.sync_active_text_editing()
             self._note_edit("canvas")
+            editor = self._view._active_text_editor()
+            if editor is not None:
+                editor.document().setModified(False)  # the deck has it all now
         self._record()
 
     def _has_pending_input(self) -> bool:
-        if not self._scene.has_active_text_editing() and self._pending is None:
-            return False
-        self._finish_input()
-        return self._dirty
+        # Hosts ask often: this must not record an undo step or touch the deck.
+        if self._pending is not None:
+            return True
+        editor = self._view._active_text_editor()
+        return editor is not None and editor.document().isModified()
 
     def _release(self) -> None:
+        self._scene.removeEventFilter(self)
         self._scene.finish_active_text_editing(commit=False)
+        self._follow_text_editor()
         self._view.set_read_only(True)
         self._record_timer.stop()
         self._rail.stop()
@@ -241,6 +272,10 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         return f"{self._index + 1 if count else 0} / {count}"
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self._scene:
+            if event.type() in _CARET_EVENTS and self._scene.has_active_text_editing():
+                self._note_selection()
+            return False
         if (
             watched is self._view
             and event.type() == QEvent.Type.KeyPress
@@ -267,6 +302,7 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
             return
         self._pending = kind if self._pending in (None, kind) else "canvas"
         self._record_timer.start(0)
+        self._note_selection()
 
     def _record(self) -> None:
         kind, self._pending = self._pending, None
@@ -315,6 +351,49 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         typed = editor is not None and editor.document().isUndoAvailable()
         return typed or self._pending is not None or super().can_undo()
 
+    def can_redo(self) -> bool:
+        if self.is_read_only():
+            return False
+        editor = self._view._active_text_editor()
+        undone = editor is not None and editor.document().isRedoAvailable()
+        return undone or super().can_redo()
+
+    # -- text being edited in a shape ------------------------------------------------------
+
+    def _follow_text_editor(self, *_args: Any) -> None:
+        """Listen to the text editor that is open now, and to no other."""
+        editor = self._view._active_text_editor()
+        if self._followed is not None:
+            if self._followed[0] is editor:
+                return
+            for source, signals in self._text_signals(*self._followed):
+                if shiboken6.isValid(source):
+                    for signal in signals:
+                        try:
+                            getattr(source, signal).disconnect(self._note_selection)
+                        except (RuntimeError, TypeError):
+                            logger.debug("%s was not connected", signal, exc_info=True)
+        self._followed = None if editor is None else (editor, editor.document())
+        if self._followed is not None:
+            for source, signals in self._text_signals(*self._followed):
+                for signal in signals:
+                    getattr(source, signal).connect(self._note_selection)
+        self._note_selection()
+
+    @staticmethod
+    def _text_signals(
+        editor: ShapeTextEditorItem, document: QTextDocument
+    ) -> tuple[tuple[QObject, tuple[str, ...]], ...]:
+        """What tells that the text or its formatting changed."""
+        return (
+            (editor, ("formatChanged",)),
+            (document, ("contentsChanged", "undoAvailable", "redoAvailable")),
+        )
+
+    def _emit_format(self) -> None:
+        self._follow_text_editor()  # one that lost the focus before it closed says nothing
+        super()._emit_format()
+
     # -- viewing ---------------------------------------------------------------------------
 
     def set_zoom(self, factor: float) -> None:
@@ -344,7 +423,7 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
             item = self._scene.get_shape_item(shape.id)
             if item is not None and _holds(shape, ref.owner[1]):
                 item.setSelected(True)
-                if ref.owner[0] == "cell" and shape.id == ref.owner[1]:
+                if ref.owner[0] == "cell" and shape.id == ref.owner[1] and shape.tbl:
                     item.table_sel = table_ops.span_of(shape.tbl, ref.owner[2], ref.owner[3])
                     item.update()
                 self._view.ensureVisible(item)

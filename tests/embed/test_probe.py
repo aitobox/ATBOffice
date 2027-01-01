@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from atboffice.embed import NUITKA_EXCLUDES, EmbedCapabilities, probe
+from atboffice.embed import NUITKA_EXCLUDES, EmbedCapabilities, create_embed_widget, probe
+from atboffice.model.formats import UnsupportedFormatError
 from tests._legacy_fixtures import build_biff8_xls
 from tests.architecture.layer_rules import EMBED_EXCLUDED
 
@@ -131,6 +132,33 @@ def test_a_bundle_can_be_opened(tmp_path, qtbot) -> None:
     with qtbot.waitSignal(widget.document_loaded, timeout=5000):
         widget.load_file(path)
     assert widget.find("title") == (0, 1)
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("notes.txt", "writer"),
+        ("notes.md", "writer"),
+        ("notes.html", "writer"),
+        ("notes.zip", "writer"),
+        ("notes.csv", "spreadsheet"),
+    ],
+)
+def test_the_factory_opens_text_files_when_asked_to(name, kind, tmp_path, qtbot) -> None:
+    path = tmp_path / name
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("notes.md", "hay")
+    else:
+        path.write_text("hay", encoding="utf-8")
+    with pytest.raises(UnsupportedFormatError):
+        create_embed_widget(path)
+    widget = create_embed_widget(path, office_only=False)
+    qtbot.addWidget(widget)
+    assert widget.KIND == kind
+    with qtbot.waitSignal(widget.document_loaded, timeout=5000):
+        widget.load_file(path)
+    assert widget.find("hay") == (0, 1)
 
 
 def test_excluded_packages_match_the_architecture_gate() -> None:

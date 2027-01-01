@@ -15,10 +15,12 @@ import pytest
 from PySide6.QtWidgets import QMainWindow, QWidget
 
 from atboffice.core import i18n
+from atboffice.embed import set_embed_translator
 from atboffice.modules.writer import spell
 from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
 from atboffice.ui.styles.luna_2003 import active_theme_and_style
+from tests.embed.conftest import source_environment
 
 
 @pytest.fixture
@@ -75,6 +77,34 @@ def test_fallback_translator_never_overrides_a_catalog() -> None:
     finally:
         i18n.set_fallback_translator(None)
     assert asked == []
+
+
+def test_fallback_translator_is_asked_for_english_texts_in_english() -> None:
+    catalog = i18n.TranslationCatalog("en")
+    texts = {"Save": "Guardar", "Page {0}": "Página {0}", "Empty": ""}
+    try:
+        i18n.set_fallback_translator(texts.get)
+        assert catalog.translate("Save") == "Guardar"
+        assert catalog.translate("Page {0}", 3) == "Página 3"
+        for unknown in ("Empty", "Open"):
+            assert catalog.translate(unknown) == unknown
+        assert catalog.translate("Line|chart") == "Line"
+    finally:
+        i18n.set_fallback_translator(None)
+    assert catalog.translate("Save") == "Save"
+    assert catalog.translate("Page {0}", 3) == "Page 3"
+
+
+def test_embed_translator_works_after_switching_to_english() -> None:
+    try:
+        i18n.load_locale("en")
+        set_embed_translator({"Save": "Guardar"}.get)
+        assert i18n.safe_tr("Save") == "Guardar"
+        set_embed_translator(None)
+        assert i18n.safe_tr("Save") == "Save"
+    finally:
+        set_embed_translator(None)
+        i18n.load_locale("zh-CN")
 
 
 def test_failing_fallback_translator_is_logged(no_locale_dir, caplog) -> None:
@@ -168,6 +198,7 @@ def test_latin_fonts_load_without_the_cjk_folder(tmp_path) -> None:
         capture_output=True,
         text=True,
         timeout=120,
+        env=source_environment(),
         check=False,
     )
     assert done.returncode == 0, done.stderr

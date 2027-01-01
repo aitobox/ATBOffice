@@ -19,6 +19,7 @@ import pytest
 
 from atboffice.embed import NUITKA_EXCLUDES
 from tests.architecture.layer_rules import SRC_ROOT
+from tests.embed.conftest import source_environment
 
 _RESOURCES = ("resources/fonts/cjk", "resources/dict", "resources/locale")
 
@@ -182,6 +183,11 @@ def test_importing_the_facade_loads_no_editor() -> None:
         " and n.endswith('.view')])"
     )
     done = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=True
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=source_environment(),
+        check=True,
     )
     assert done.stdout.strip() == "[]"
