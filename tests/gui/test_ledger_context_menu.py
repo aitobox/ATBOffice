@@ -365,7 +365,9 @@ class TestMoveCopySheetDialogAndTabContextMenu:
             mock_dlg.is_create_copy = True
             mock_dlg.selected_target_index = 2
 
-            patch_path = "atboffice.modules.spreadsheet.views.sheet_tab_bar.MoveCopySheetDialog"
+            patch_path = (
+                "atboffice.modules.spreadsheet.dialogs.move_copy_sheet_dialog.MoveCopySheetDialog"
+            )
             with patch(patch_path, return_value=mock_dlg):
                 # Trigger the branch directly using the logic tested in MoveCopySheetDialog
                 dlg = mock_dlg

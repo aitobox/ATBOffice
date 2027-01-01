@@ -53,6 +53,11 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.common.pattern_defs import (
+    PATTERN_NAMES,
+    PATTERNS,
+    create_pattern_pixmap,
+)
 from atboffice.modules.presentation.models.shape import Fill
 from atboffice.modules.presentation.views.background_renderer import (
     GRAD_PRESETS,
@@ -60,11 +65,6 @@ from atboffice.modules.presentation.views.background_renderer import (
     TEXTURE_NAMES,
     get_procedural_texture,
     paint_fill_rect,
-)
-from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
-    PATTERN_NAMES,
-    PATTERNS,
-    create_pattern_pixmap,
 )
 
 if TYPE_CHECKING:

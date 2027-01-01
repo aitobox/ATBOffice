@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.spreadsheet.calc.references import cell_name
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
 
@@ -717,7 +718,11 @@ class GridDataMixin:
         if r1 == r2 and c1 == c2:
             r1, c1, r2, c2 = self.model.current_region(r1, c1)
 
-        from atboffice.modules.spreadsheet.dialogs.sort_dialog import SortDialog
+        try:
+            from atboffice.modules.spreadsheet.dialogs.sort_dialog import SortDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         dlg = SortDialog(self.model, r1, c1, r2, c2, self)
         if dlg.exec() == SortDialog.DialogCode.Accepted:

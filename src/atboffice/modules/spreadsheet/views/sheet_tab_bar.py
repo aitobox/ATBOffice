@@ -35,9 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.dialogs.move_copy_sheet_dialog import (
-    MoveCopySheetDialog,
-)
+from atboffice.core.optional_modules import log_unavailable, package_available
 from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
 from atboffice.modules.spreadsheet.models.workbook_model import (
     WorkbookModel,
@@ -775,7 +773,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
 
     def structure_locked(self) -> bool:
         """Workbook structure protection: warn and return True when sheets may not change."""
-        from atboffice.modules.spreadsheet.dialogs.protect_dialog import workbook_is_protected
+        from atboffice.modules.spreadsheet.commands.protection import workbook_is_protected
 
         attrs = (getattr(self._workbook, "extra", {}) or {}).get("protection") or {}
         if not workbook_is_protected(self._workbook) or attrs.get("lockStructure") not in (
@@ -897,6 +895,14 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
 
     def open_move_copy_dialog(self, index: int) -> bool:
         """Edit > Move or Copy Sheet for the sheet at ``index``."""
+        try:
+            from atboffice.modules.spreadsheet.dialogs.move_copy_sheet_dialog import (
+                MoveCopySheetDialog,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
+
         dlg = MoveCopySheetDialog(self._workbook, active_index=index, parent=self)
         if not dlg.exec():
             return False
@@ -913,6 +919,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         act_delete = menu.addAction(safe_tr("删除(&D)"))
         act_rename = menu.addAction(safe_tr("重命名(&R)"))
         act_copy = menu.addAction(safe_tr("移动或复制(&M)..."))
+        act_copy.setEnabled(package_available("atboffice.modules.spreadsheet.dialogs"))
         menu.addSeparator()
         act_protect = menu.addAction(safe_tr("保护工作表(&P)..."))
         reg = getattr(self.window(), "action_registry", None)

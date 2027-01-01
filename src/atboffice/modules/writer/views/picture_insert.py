@@ -125,10 +125,60 @@ def unique_media_part(canvas: Any, name: str, ext: str) -> str:
     return part
 
 
+def make_picture_item(canvas: Any, data: bytes, name: str, ext: str = "png") -> Any | None:
+    """An inline PictureItem for encoded image bytes, sized like Word does.
+
+    The picture takes its size from its own resolution, then shrinks to fit the
+    column, table cell or text box at the caret and the page body height. It gets
+    a media part name no other picture uses. Returns None when ``data`` is not a
+    picture Quire can decode (raster, EMF, WMF or SVG).
+    """
+    from atboffice.modules.writer.models.drawing import PictureItem
+
+    decoded = decode_picture(data, ext)
+    if decoded is None:
+        return None
+    max_w, max_h = insertion_area(canvas)
+    w_pt, h_pt = fit_size(decoded.width_pt, decoded.height_pt, max_w, max_h)
+    part = unique_media_part(canvas, name, decoded.ext)
+    stem = Path(name).stem or "picture"
+    pic = PictureItem(
+        name=name,
+        width=w_pt,
+        height=h_pt,
+        raw_data={"bytes": decoded.data, "ext": decoded.ext},
+        image_part=part,
+        alt_text=stem,
+    )
+    pic.natural_width, pic.natural_height = w_pt, h_pt
+    return pic
+
+
+def insert_picture_bytes(canvas: Any, data: bytes, name: str, ext: str = "png") -> bool:
+    """Insert an inline picture from encoded image bytes, scaled to fit the text width."""
+    pic = make_picture_item(canvas, data, name, ext)
+    if pic is None:
+        return False
+    return _insert_picture_item(canvas, pic)
+
+
+def _insert_picture_item(canvas: Any, pic: Any) -> bool:
+    from atboffice.modules.writer.views import doc_actions
+
+    if canvas.refuses_edit():
+        return False
+    with canvas.controller.edit_scope("插入图片"):
+        doc_actions.insert_items(canvas, [pic])
+    canvas.refresh_layout()
+    return True
+
+
 __all__ = [
     "DecodedPicture",
     "decode_picture",
     "fit_size",
+    "insert_picture_bytes",
     "insertion_area",
+    "make_picture_item",
     "unique_media_part",
 ]

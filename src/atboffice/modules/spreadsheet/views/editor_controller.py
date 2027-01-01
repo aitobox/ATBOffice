@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QFrame, QLabel, QListWidget, QPlainTextEdit, QWidget
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
@@ -821,17 +822,23 @@ class EditorController(QObject):
         if not is_valid and dv is not None and dv.show_error_alert:
             from PySide6.QtWidgets import QMessageBox
 
-            from atboffice.modules.spreadsheet.dialogs.data_validation_dialog import (
-                ValidationAlertDialog,
-            )
-
-            dlg = ValidationAlertDialog(
-                parent=self.viewport,
-                style=dv.error_style,
-                title=dv.error_title or safe_tr("输入值无效"),
-                message=dv.error_message or safe_tr("您输入的值不在所允许的有效性范围内。"),
-            )
-            res = dlg.exec()
+            try:
+                from atboffice.modules.spreadsheet.dialogs.data_validation_dialog import (
+                    ValidationAlertDialog,
+                )
+            except ImportError as exc:
+                # Nobody can be asked: take each alert's default button, which refuses the
+                # value for Stop and Warning and accepts it for Information.
+                log_unavailable(exc)
+                res = int(QMessageBox.StandardButton.Ok)
+            else:
+                dlg = ValidationAlertDialog(
+                    parent=self.viewport,
+                    style=dv.error_style,
+                    title=dv.error_title or safe_tr("输入值无效"),
+                    message=dv.error_message or safe_tr("您输入的值不在所允许的有效性范围内。"),
+                )
+                res = dlg.exec()
             if dv.error_style == AlertStyle.STOP.value:
                 self.in_cell_editor.selectAll()
                 self.in_cell_editor.setFocus()
@@ -1166,9 +1173,13 @@ class EditorController(QObject):
         self._sync_text(new_text, pos + len(text))
 
     def _on_fx_clicked(self) -> None:
-        from atboffice.modules.spreadsheet.dialogs.function_wizard import (
-            launch_function_wizard,
-        )
+        try:
+            from atboffice.modules.spreadsheet.dialogs.function_wizard import (
+                launch_function_wizard,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         r, c = self.selection.active_cell
         parent_widget = self.viewport.window() if self.viewport else None

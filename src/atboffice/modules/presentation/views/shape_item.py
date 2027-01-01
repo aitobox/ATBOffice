@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.drawing.dml_painter import (
     DASH_PATTERNS,
     build_dml_pen,
@@ -2241,9 +2242,14 @@ class ShapeGraphicsItem(QGraphicsObject):
                 from PySide6.QtWidgets import QDialog
 
                 from atboffice.modules.presentation.chart.model import ChartData
-                from atboffice.modules.presentation.dialogs.datasheet_dialog import (
-                    DatasheetDialog,
-                )
+
+                try:
+                    from atboffice.modules.presentation.dialogs.datasheet_dialog import (
+                        DatasheetDialog,
+                    )
+                except ImportError as exc:
+                    log_unavailable(exc)
+                    return
 
                 c_data = (
                     self.model.chart

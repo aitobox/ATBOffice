@@ -18,6 +18,7 @@ from PySide6.QtGui import QAction, QImage, QPainter
 from PySide6.QtWidgets import QFileDialog, QMenu, QMessageBox, QWidget
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable, package_available
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
@@ -83,10 +84,17 @@ def build_object_menu(
     add_command(menu, safe_tr("删除(&D)"), edit("delete", "clear_contents"))
     menu.addSeparator()
 
+    def dialog(run: Callable[[], Any]) -> Callable[[], Any] | None:
+        return run if has_dialogs else None  # greyed out in a build without the dialogs
+
+    has_dialogs = package_available("atboffice.modules.spreadsheet.dialogs")
     if obj.kind == "chart":
-        add_command(menu, safe_tr("图表类型(&Y)…"), lambda: layer.open_chart_type_dialog(obj))
-        add_command(menu, safe_tr("源数据(&S)..."), lambda: layer.open_chart_source_dialog(obj))
-        add_command(menu, safe_tr("图表选项(&O)…"), lambda: layer.open_chart_options_dialog(obj))
+        for text, run in (
+            (safe_tr("图表类型(&Y)…"), lambda: layer.open_chart_type_dialog(obj)),
+            (safe_tr("源数据(&S)..."), lambda: layer.open_chart_source_dialog(obj)),
+            (safe_tr("图表选项(&O)…"), lambda: layer.open_chart_options_dialog(obj)),
+        ):
+            add_command(menu, text, dialog(run))
         menu.addSeparator()
     elif obj.kind in layer.TEXT_KINDS:
         add_command(menu, safe_tr("编辑文字(&X)"), lambda: layer.start_text_editing(obj))
@@ -111,7 +119,7 @@ def build_object_menu(
     add_command(order, safe_tr("下移一层(&B)"), lambda: layer.send_backward(obj))
     menu.addSeparator()
 
-    link = (lambda: edit_hyperlink(layer, obj)) if _runs_commands(layer) else None
+    link = dialog(lambda: edit_hyperlink(layer, obj)) if _runs_commands(layer) else None
     if obj.hyperlink:
         add_command(menu, safe_tr("编辑超链接(&H)…"), link)
         follow = getattr(grid, "follow_link", None)
@@ -121,8 +129,9 @@ def build_object_menu(
         add_command(menu, safe_tr("超链接(&H)…"), link)
     menu.addSeparator()
 
-    add_command(menu, safe_tr("大小和属性(&Z)…"), lambda: layer.open_format_dialog(obj, "size"))
-    add_command(menu, format_label(obj), lambda: layer.open_format_dialog(obj))
+    size = dialog(lambda: layer.open_format_dialog(obj, "size"))
+    add_command(menu, safe_tr("大小和属性(&Z)…"), size)
+    add_command(menu, format_label(obj), dialog(lambda: layer.open_format_dialog(obj)))
     return menu
 
 
@@ -158,7 +167,11 @@ def change_picture(
 
 def edit_hyperlink(layer: SpreadsheetObjectLayer, obj: FloatingObject) -> bool:
     """Hyperlink: add, change or remove the link on an object."""
-    from atboffice.modules.spreadsheet.dialogs.hyperlink_dialog import HyperlinkDialog
+    try:
+        from atboffice.modules.spreadsheet.dialogs.hyperlink_dialog import HyperlinkDialog
+    except ImportError as exc:
+        log_unavailable(exc)
+        return False
 
     link = obj.hyperlink or {}
     workbook = layer._workbook()

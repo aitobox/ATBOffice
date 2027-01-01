@@ -36,6 +36,7 @@ from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.spreadsheet.models.floating_object import (
     AnchorType,
     CellAnchorPoint,
@@ -1254,9 +1255,13 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         target = obj or self.selected_object
         if target is None:
             return
-        from atboffice.modules.spreadsheet.dialogs.format_object_dialog import (
-            FormatObjectDialog,
-        )
+        try:
+            from atboffice.modules.spreadsheet.dialogs.format_object_dialog import (
+                FormatObjectDialog,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         before = copy.deepcopy(getattr(self.model, "drawings", []))
         geometry = self.model.geometry if self.model is not None else None
@@ -1282,7 +1287,11 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         target = obj or self.selected_object
         if target is None or target.kind != "chart":
             return False
-        from atboffice.modules.spreadsheet.dialogs.chart_wizard import ChartWizardDialog
+        try:
+            from atboffice.modules.spreadsheet.dialogs.chart_wizard import ChartWizardDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
 
         before = copy.deepcopy(getattr(self.model, "drawings", []))
         dlg = ChartWizardDialog(

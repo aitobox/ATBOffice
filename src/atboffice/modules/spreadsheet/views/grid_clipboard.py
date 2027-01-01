@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
     quote_sheet,
@@ -210,7 +211,11 @@ class GridClipboardMixin:
             src.min_r == 0 and src.max_r == sel.max_rows - 1
         )
         if shift is None and not lines:
-            from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+            try:
+                from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+            except ImportError as exc:
+                log_unavailable(exc)
+                return False
 
             dlg = InsertCellsDialog(self)
             dlg.setWindowTitle(safe_tr("插入粘贴"))
@@ -420,9 +425,13 @@ class GridClipboardMixin:
             return
 
         if options is None:
-            from atboffice.modules.spreadsheet.dialogs.paste_special_dialog import (
-                PasteSpecialDialog,
-            )
+            try:
+                from atboffice.modules.spreadsheet.dialogs.paste_special_dialog import (
+                    PasteSpecialDialog,
+                )
+            except ImportError as exc:
+                log_unavailable(exc)
+                return
 
             dlg = PasteSpecialDialog(self)
             if not dlg.exec():

@@ -94,10 +94,6 @@ def test_chart_live_refresh_and_undo_signal(qtbot, monkeypatch) -> None:
         scene_edits += 1
 
     ws.scene.contentEdited.connect(_on_sc)
-    monkeypatch.setattr(
-        "atboffice.modules.presentation.views.chart_item.DatasheetDialog",
-        _FakeDatasheet,
-    )
     item.open_datasheet_dialog()
     assert scene_edits == 1
 

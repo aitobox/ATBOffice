@@ -154,7 +154,7 @@ def paint_dml_fill(
             painter.fillPath(path, brush)
         return
     if kind == "pattern":
-        from atboffice.modules.spreadsheet.dialogs.pattern_defs import create_pattern_brush
+        from atboffice.modules.common.pattern_defs import create_pattern_brush
 
         fg = dml_color(getattr(fill, "color", "#000000"), getattr(fill, "alpha", 1.0))
         bg = dml_color(getattr(fill, "bg_color", "#FFFFFF"), getattr(fill, "bg_alpha", 1.0))

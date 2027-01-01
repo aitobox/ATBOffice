@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
 )
@@ -351,7 +352,11 @@ class GridCellCommandsMixin:
 
     def insert_cells_dialog(self) -> bool:
         """Insert > Cells...: ask which way the neighbours move, then insert."""
-        from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+        try:
+            from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
 
         dlg = InsertCellsDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -365,7 +370,11 @@ class GridCellCommandsMixin:
 
     def delete_cells_dialog(self) -> bool:
         """Edit > Delete...: ask which way the neighbours move, then delete."""
-        from atboffice.modules.writer.dialogs.table_dialogs import DeleteCellsDialog
+        try:
+            from atboffice.modules.writer.dialogs.table_dialogs import DeleteCellsDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
 
         dlg = DeleteCellsDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -617,7 +626,11 @@ class GridCellCommandsMixin:
         """Comment editor with the Options user name as author (issue 604, L41)."""
         if self.guard_protect(cell_edit=True):
             return
-        from atboffice.modules.spreadsheet.dialogs.comment_dialog import CommentDialog
+        try:
+            from atboffice.modules.spreadsheet.dialogs.comment_dialog import CommentDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         cm = self.model.get_comment(r, c)
         user = getattr(self.window(), "ledger_user_name", None)
@@ -807,9 +820,13 @@ class GridCellCommandsMixin:
 
     def open_format_cells_dialog(self, initial_tab: int = 0) -> None:
         """Open the classic 6-tab Format Cells dialog for the active selection."""
-        from atboffice.modules.spreadsheet.dialogs.format_cells import (
-            FormatCellsDialog,
-        )
+        try:
+            from atboffice.modules.spreadsheet.dialogs.format_cells import (
+                FormatCellsDialog,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         if self.guard_protect("formatCells", cell_edit=True):
             return

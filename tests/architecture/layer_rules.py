@@ -60,6 +60,22 @@ EDITOR_VIEWS = (
     "atboffice.modules.presentation.panes",
 )
 
+#: Packages a host leaves out of its build when it embeds the editor views (#1345): the
+#: ``atboffice`` entries of ``atboffice.embed.NUITKA_EXCLUDES``.
+EMBED_EXCLUDED = (
+    "atboffice.mcp",
+    "atboffice.ui.shell",
+    "atboffice.ui.dialogs",
+    "atboffice.ui.panes",
+    "atboffice.core.updater",
+    "atboffice.modules.writer.dialogs",
+    "atboffice.modules.writer.panes",
+    "atboffice.modules.spreadsheet.dialogs",
+    "atboffice.modules.spreadsheet.panes",
+    "atboffice.modules.presentation.dialogs",
+    "atboffice.modules.presentation.panes",
+)
+
 #: Every layer rule the architecture gate knows about.
 #:
 #: ``atboffice.model`` and ``atboffice.control`` are enabled from the start
@@ -131,6 +147,11 @@ LAYER_RULES: tuple[LayerRule, ...] = (
         layer="Control (lectern commands)",
         package="atboffice.modules.presentation.commands",
         forbidden=QT_WIDGETS + UI_PACKAGE + EDITOR_VIEWS,
+    ),
+    LayerRule(
+        layer="Embed",
+        package="atboffice.embed",
+        forbidden=EMBED_EXCLUDED,
     ),
 )
 

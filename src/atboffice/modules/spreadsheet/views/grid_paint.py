@@ -1408,7 +1408,7 @@ class GridPaintMixin:
             if bg_col:
                 painter.fillRect(item_rect, QColor(bg_col))
             if pattern and cell is not None:
-                from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
+                from atboffice.modules.common.pattern_defs import (
                     create_pattern_brush,
                 )
 

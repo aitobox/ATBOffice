@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
+from atboffice.modules.common.pattern_defs import (
     PATTERN_NAMES,
     PATTERNS,
     create_pattern_brush,

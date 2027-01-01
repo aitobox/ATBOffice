@@ -29,15 +29,15 @@ from PySide6.QtGui import (
 
 from atboffice.drawing.picture_effects import effects_of
 from atboffice.drawing.picture_tile_painter import natural_size_pt, tile_brush
+from atboffice.modules.common.pattern_defs import (
+    create_pattern_brush,
+)
 from atboffice.modules.presentation.models.designs import resolve_color
 from atboffice.modules.presentation.models.shape import Fill
 from atboffice.modules.presentation.views.picture_painter import (
     apply_picture_adjustments,
     picture_target_rect,
     with_transparent_color,
-)
-from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
-    create_pattern_brush,
 )
 
 if TYPE_CHECKING:

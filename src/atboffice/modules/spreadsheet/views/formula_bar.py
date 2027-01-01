@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import package_available
 from atboffice.modules.spreadsheet.calc.references import parse_cell, parse_range
 
 
@@ -101,6 +102,7 @@ class FormulaBar(QWidget):
             "QToolButton:hover { border: 1px solid #1a3f8a; background-color: #e8eef8; }"
         )
         self.btn_fx.clicked.connect(self._on_fx_clicked)
+        self.btn_fx.setEnabled(package_available("atboffice.modules.spreadsheet.dialogs"))
         layout.addWidget(self.btn_fx)
 
         # 5. Formula / Value Input

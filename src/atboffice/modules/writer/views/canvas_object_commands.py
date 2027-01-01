@@ -11,6 +11,7 @@ from typing import Any
 from PySide6.QtWidgets import QDialog, QWidget
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.commands.object_format import _show_bytes
@@ -685,7 +686,11 @@ def format_object(
     if item is None:
         return False
 
-    from atboffice.modules.writer.dialogs.format_object_dialog import FormatObjectDialog
+    try:
+        from atboffice.modules.writer.dialogs.format_object_dialog import FormatObjectDialog
+    except ImportError as exc:
+        log_unavailable(exc)
+        return False
 
     # A horizontal line as wide as the text shows the width it has there (#1300).
     width = _drawn_width(canvas, item) if rule_of(item) is not None else None

@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.writer.layout.table_autofit import columns_follow_text
 from atboffice.modules.writer.models.document import (
     Paragraph,
@@ -1488,7 +1489,11 @@ class CanvasInputMixin:
 
     def open_spelling_dialog(self) -> None:
         """Open Spelling and Grammar check modal dialog (F7)."""
-        from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
+        try:
+            from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         dlg = SpellingGrammarDialog(
             self.doc, controller=self.controller, parent=self, edit_runner=self.run_undoable
@@ -1845,7 +1850,7 @@ class CanvasInputMixin:
 
     def _paste_html_image(self, img: Any) -> None:
         from atboffice.modules.writer.views import doc_actions
-        from atboffice.ui.shell.quire_commands import make_picture_item
+        from atboffice.modules.writer.views.picture_insert import make_picture_item
 
         pic = make_picture_item(self, img.data, f"pasted.{img.ext}", img.ext)
         if pic is None:
@@ -1945,7 +1950,7 @@ class CanvasInputMixin:
         data = bytes(buf.data())
         if not data:
             return False
-        from atboffice.ui.shell.quire_commands import insert_picture_bytes
+        from atboffice.modules.writer.views.picture_insert import insert_picture_bytes
 
         return bool(insert_picture_bytes(self, data, "clipboard.png", "png"))
 
@@ -1989,10 +1994,14 @@ class CanvasInputMixin:
 
     def paste_special(self, parent: Any = None) -> bool:
         """Edit > Paste Special: choose the clipboard format to paste."""
-        from atboffice.modules.writer.dialogs.paste_special_dialog import (
-            PasteSpecialDialog,
-            available_formats,
-        )
+        try:
+            from atboffice.modules.writer.dialogs.paste_special_dialog import (
+                PasteSpecialDialog,
+                available_formats,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
 
         cb = QGuiApplication.clipboard()
         mime = cb.mimeData() if cb is not None else None

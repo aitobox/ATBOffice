@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import package_available
 
 if TYPE_CHECKING:
     pass
@@ -33,6 +34,10 @@ from atboffice.modules.spreadsheet.views.object_menu import (
     build_object_menu,
     window_command,
 )
+
+_DIALOGS = "atboffice.modules.spreadsheet.dialogs"
+#: The Insert and Delete Cells dialogs are shared with Quire's tables.
+_CELL_DIALOGS = "atboffice.modules.writer.dialogs"
 
 
 class GridMenuMixin:
@@ -120,12 +125,23 @@ class GridMenuMixin:
             action.setShortcut(shortcut)
         return action
 
+    def _dialog_item(
+        self,
+        menu: QMenu,
+        text: str,
+        run: Callable[[], Any],
+        shortcut: str = "",
+        package: str = _DIALOGS,
+    ) -> QAction:
+        """Add a command that opens a dialog of ``package``; greyed out in a build without it."""
+        return self._item(menu, text, run if package_available(package) else None, shortcut)
+
     def _add_clipboard_items(self, menu: QMenu) -> None:
         self._item(menu, safe_tr("剪切(&T)"), self.cut, "Ctrl+X")
         self._item(menu, safe_tr("复制(&C)"), self.copy, "Ctrl+C")
         self._item(menu, safe_tr("粘贴(&P)"), self.paste, "Ctrl+V")
         self._add_paste_options(menu)
-        self._item(menu, safe_tr("选择性粘贴(&S)…"), self.paste_special)
+        self._dialog_item(menu, safe_tr("选择性粘贴(&S)…"), self.paste_special)
         menu.addSeparator()
 
     def _add_paste_options(self, menu: QMenu) -> None:
@@ -151,7 +167,7 @@ class GridMenuMixin:
         sort = menu.addMenu(safe_tr("排序(&O)"))
         self._item(sort, safe_tr("升序(&S)"), window_command(self, "sortAsc"))
         self._item(sort, safe_tr("降序(&O)"), window_command(self, "sortDesc"))
-        self._item(sort, safe_tr("自定义排序(&U)…"), self.open_sort_dialog)
+        self._dialog_item(sort, safe_tr("自定义排序(&U)…"), self.open_sort_dialog)
 
         flt = menu.addMenu(safe_tr("筛选(&E)"))
         by_value = self.can_filter_by_cell_value(r, c)
@@ -174,7 +190,12 @@ class GridMenuMixin:
     def _add_insert_copied(self, menu: QMenu) -> None:
         """Insert Copied Cells, shown only while copied cells are on the clipboard (Excel)."""
         if self.can_insert_copied_cells():
-            self._item(menu, safe_tr("插入复制的单元格(&B)…"), self.insert_copied_cells)
+            self._dialog_item(
+                menu,
+                safe_tr("插入复制的单元格(&B)…"),
+                self.insert_copied_cells,
+                package=_CELL_DIALOGS,
+            )
 
     def _build_line_menu(
         self,
@@ -190,7 +211,7 @@ class GridMenuMixin:
         self._item(menu, safe_tr("删除(&D)"), delete)
         self._item(menu, safe_tr("清除内容(&N)"), self.clear_contents, "Del")
         menu.addSeparator()
-        self._item(
+        self._dialog_item(
             menu, safe_tr("设置单元格格式(&F)…"), lambda: self.open_format_cells_dialog(), "Ctrl+1"
         )
         for text, run, shortcut in size_items:
@@ -230,9 +251,13 @@ class GridMenuMixin:
         """Build Luna-styled context menu for worksheet cells."""
         menu = QMenu(self)
         self._add_clipboard_items(menu)
-        self._item(menu, safe_tr("插入(&I)…"), self.insert_cells_dialog, "Ctrl+Shift++")
+        self._dialog_item(
+            menu, safe_tr("插入(&I)…"), self.insert_cells_dialog, "Ctrl+Shift++", _CELL_DIALOGS
+        )
         self._add_insert_copied(menu)
-        self._item(menu, safe_tr("删除(&D)…"), self.delete_cells_dialog, "Ctrl+-")
+        self._dialog_item(
+            menu, safe_tr("删除(&D)…"), self.delete_cells_dialog, "Ctrl+-", _CELL_DIALOGS
+        )
         self._item(menu, safe_tr("清除内容(&N)"), self.clear_contents, "Del")
         menu.addSeparator()
 
@@ -240,16 +265,20 @@ class GridMenuMixin:
         menu.addSeparator()
 
         if self.model.get_comment(r, c) is not None:
-            self._item(menu, safe_tr("编辑批注(&M)"), lambda: self.edit_comment(r, c), "Shift+F2")
+            self._dialog_item(
+                menu, safe_tr("编辑批注(&M)"), lambda: self.edit_comment(r, c), "Shift+F2"
+            )
             self._item(menu, safe_tr("删除批注(&J)"), lambda: self.delete_comment(r, c))
             self._item(
                 menu, safe_tr("显示/隐藏批注(&X)"), lambda: self.toggle_comment_visibility(r, c)
             )
         else:
-            self._item(menu, safe_tr("插入批注(&M)"), lambda: self.insert_comment(r, c), "Shift+F2")
+            self._dialog_item(
+                menu, safe_tr("插入批注(&M)"), lambda: self.insert_comment(r, c), "Shift+F2"
+            )
         menu.addSeparator()
 
-        self._item(
+        self._dialog_item(
             menu, safe_tr("设置单元格格式(&F)…"), lambda: self.open_format_cells_dialog(), "Ctrl+1"
         )
         self._item(menu, safe_tr("从下拉列表中选择(&K)…"), self.pick_list, "Alt+Down")

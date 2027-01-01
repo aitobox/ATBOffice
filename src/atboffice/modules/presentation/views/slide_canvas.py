@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.fault_guard import guard_qt_event, is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable, package_available
 from atboffice.drawing.shape_gallery import new_shape_name
 from atboffice.modules.presentation.models.comment import Comment
 from atboffice.modules.presentation.models.placeholder_resolver import (
@@ -1531,7 +1532,11 @@ class SlideCanvasView(QGraphicsView):
 
     def paste_formats(self) -> list[str]:
         """How the clipboard can be pasted here (``paste_special_dialog.FORMATS``), best first."""
-        from atboffice.modules.writer.dialogs.paste_special_dialog import available_formats
+        try:
+            from atboffice.modules.writer.dialogs.paste_special_dialog import available_formats
+        except ImportError as exc:
+            log_unavailable(exc)
+            return []
 
         cb = QGuiApplication.clipboard()
         mime = cb.mimeData() if cb is not None else None
@@ -1704,6 +1709,7 @@ class SlideCanvasView(QGraphicsView):
             _command(safe_tr("幻灯片设计(&D)..."), "slideDesign")
             act_bg = menu.addAction(safe_tr("背景(&K)..."))
             act_bg.triggered.connect(self._open_background_dialog)
+            act_bg.setEnabled(package_available("atboffice.modules.presentation.dialogs"))
             menu.addSeparator()
             act_comment = menu.addAction(safe_tr("插入批注"))
             act_comment.triggered.connect(
@@ -1780,7 +1786,11 @@ class SlideCanvasView(QGraphicsView):
             editor.setFocus()
 
     def _open_background_dialog(self) -> None:
-        from atboffice.modules.presentation.dialogs.background_dlg import BackgroundDialog
+        try:
+            from atboffice.modules.presentation.dialogs.background_dlg import BackgroundDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         pres = getattr(self._scene, "presentation", None)
         if pres and self._scene.slide:
