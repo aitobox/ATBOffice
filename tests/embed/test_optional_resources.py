@@ -20,6 +20,7 @@ from atboffice.modules.writer import spell
 from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
 from atboffice.ui.styles.luna_2003 import active_theme_and_style
+from tests.embed.conftest import source_environment
 
 
 @pytest.fixture
@@ -197,6 +198,7 @@ def test_latin_fonts_load_without_the_cjk_folder(tmp_path) -> None:
         capture_output=True,
         text=True,
         timeout=120,
+        env=source_environment(),
         check=False,
     )
     assert done.returncode == 0, done.stderr
