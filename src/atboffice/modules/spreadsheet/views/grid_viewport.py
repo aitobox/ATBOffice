@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.core.read_only import edits
@@ -1602,7 +1603,7 @@ class GridViewport(
         # Esc cancels active drag or armed format painter
         if key == Qt.Key.Key_Escape:
             if self.border_pen is not None:
-                win = self.window()
+                win = editor_window(self)
                 if hasattr(win, "set_border_pen"):
                     win.set_border_pen(None)
                 event.accept()
@@ -1896,7 +1897,7 @@ class GridViewport(
         elif error.detail.get("reason") == "sheet":
             QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
         else:
-            in_ribbon = getattr(self.window(), "is_ribbon_mode", None)
+            in_ribbon = getattr(editor_window(self), "is_ribbon_mode", None)
             text = refusal_text(error, ribbon=bool(in_ribbon is not None and in_ribbon()))
             QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), text)
         return True
@@ -2078,6 +2079,10 @@ class GridViewport(
         entry.setdefault("sheet", self.model)
         _RECORDER.compact(entry)
         wb = self._resolve_workbook()
+        # Saved even when a cell or a column width was changed in place (see mark_dirty).
+        entry["sheet"].dirty = True
+        if wb is not None and hasattr(wb, "dirty"):
+            wb.dirty = True
         if wb is not None and hasattr(wb, "note_changes"):
             wb.note_changes(getattr(entry["sheet"], "name", ""), _RECORDER.changed_cells(entry))
         self.history.record(
@@ -2088,12 +2093,16 @@ class GridViewport(
         )
 
     def mark_dirty(self) -> None:
-        """Mark workbook as modified."""
-        win = self.window()
+        """Mark workbook as modified.
+
+        The ``.xlsx`` writer copies the sheets of an unchanged workbook from the file it was
+        opened from, so the model has to know too, not only the window.
+        """
+        if getattr(self, "workbook", None):
+            self.workbook.dirty = True
+        win = editor_window(self)
         if hasattr(win, "set_modified"):
             win.set_modified(True)
-        elif hasattr(self, "workbook") and self.workbook:
-            self.workbook.dirty = True
 
     # -------------------------------------------------------------------------
     # PivotTable Integration (Detection, Rendering, Refresh & Filter Dropdowns)
@@ -2210,7 +2219,7 @@ class GridViewport(
         if restored & {"geometry", "row_heights"}:
             self._update_scrollbars()
         if action == "total_row":
-            win = self.window()
+            win = editor_window(self)
             if hasattr(win, "_total_row_active"):
                 active = cmd.get("active", True)
                 win._total_row_active = (not active) if undo else active
