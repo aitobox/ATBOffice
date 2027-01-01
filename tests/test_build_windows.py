@@ -395,12 +395,18 @@ def test_inno_setup_assets_static_validation():
     isl_bytes = DEFAULT_VENDORED_ZH_ISL.read_bytes()
 
     assert iss_bytes.startswith(b"\xef\xbb\xbf"), "atboffice.iss must be UTF-8 with BOM"
+    assert b"\r\n" in iss_bytes and b"\n" not in iss_bytes.replace(b"\r\n", b""), (
+        "atboffice.iss must use CRLF line endings"
+    )
     assert isl_bytes.startswith(b"\xef\xbb\xbf"), "ChineseSimplified.isl must be UTF-8 with BOM"
 
     iss_text = iss_bytes.decode("utf-8-sig")
     isl_text = isl_bytes.decode("utf-8-sig")
 
     for required in (
+        '#define MyAppPublisher "AIToBox INC"',
+        '#define MyAppSupportURL "https://office.aitobox.com"',
+        "AppSupportURL={#MyAppSupportURL}",
         "PrivilegesRequired=lowest",
         "PrivilegesRequiredOverridesAllowed=dialog",
         "ArchitecturesAllowed=x64compatible",

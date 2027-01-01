@@ -14,10 +14,13 @@
   #define MyAppExeName "atboffice.exe"
 #endif
 #ifndef MyAppPublisher
-  #define MyAppPublisher "AiToBox"
+  #define MyAppPublisher "AIToBox INC"
 #endif
 #ifndef MyAppURL
   #define MyAppURL "https://github.com/aitobox/ATBOffice"
+#endif
+#ifndef MyAppSupportURL
+  #define MyAppSupportURL "https://office.aitobox.com"
 #endif
 #ifndef MyDistDir
   #define MyDistDir "..\..\dist\nuitka_windows\atboffice_launcher.dist"
@@ -46,7 +49,7 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-AppSupportURL={#MyAppURL}/issues
+AppSupportURL={#MyAppSupportURL}
 AppUpdatesURL={#MyAppURL}/releases
 VersionInfoVersion={#MyAppVersionNumeric}
 VersionInfoProductName={#MyAppName}
