@@ -1011,6 +1011,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         # Filling in the text was no edit: undoing it would empty the shape.
         self.document().clearUndoRedoStacks()
+        self.document().setModified(False)
 
         # Connect contents change
         self.document().contentsChanged.connect(self._on_contents_changed)

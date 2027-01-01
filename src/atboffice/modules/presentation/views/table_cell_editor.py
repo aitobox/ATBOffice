@@ -53,6 +53,9 @@ class TableCellEditorItem(ShapeTextEditorItem):
         self.load_from_text_body(proxy_body)
         self._loaded = self.to_text_body().to_dict()
         self._sync_geometry_from_shape()
+        # The text was filled in again, which is no edit either.
+        self.document().clearUndoRedoStacks()
+        self.document().setModified(False)
 
     def _sync_geometry_from_shape(self) -> None:
         super()._sync_geometry_from_shape()
