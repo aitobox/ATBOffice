@@ -358,3 +358,128 @@ def test_cleanup_gives_back_embedded_fonts(sample, open_embed) -> None:
     writer._view.canvas_view.doc.embedded_fonts = more
     writer.cleanup()
     assert fonts.released == more.released == 1
+
+
+# -- found in review ------------------------------------------------------------------------
+
+
+def _edit_slide_text(widget: OfficeEmbedWidget) -> object:
+    item = widget._scene.get_shape_item(widget._deck.slides[0].shapes[0].id)
+    item.setSelected(True)
+    return item.start_text_editing()
+
+
+def test_undo_while_editing_slide_text_never_empties_it(sample, open_embed) -> None:
+    widget = open_embed(sample("pptx"))
+    editor = _edit_slide_text(widget)
+    assert not widget.can_undo()
+    widget.undo()
+    widget._scene.finish_active_text_editing(commit=True)
+    assert text_of(widget) == "Needle 0"
+    editor = _edit_slide_text(widget)
+    editor.textCursor().insertText("qr")
+    assert widget.can_undo()
+    widget.undo()
+    assert editor.toPlainText() == "Needle 0"
+    widget._scene.finish_active_text_editing(commit=True)
+    assert text_of(widget) == "Needle 0"
+
+
+def _group_rows(widget: OfficeEmbedWidget) -> None:
+    from atboffice.modules.spreadsheet.models import outline
+
+    grid = widget._view.grid
+    outline.group(grid.model, "row", 1, 2)
+    grid.outline_changed()
+    QApplication.processEvents()
+
+
+def _click_gutter(widget: OfficeEmbedWidget) -> bool:
+    gutter = widget._view.grid.outline_gutter
+    rect = next(rect for rect, _kind, payload in gutter.buttons() if not isinstance(payload, int))
+    return gutter.click(rect.center())
+
+
+def test_outline_buttons_are_refused_in_a_read_only_workbook(sample, open_embed) -> None:
+    widget = open_embed(sample("xlsx"), "read_only")
+    _group_rows(widget)
+    hidden = set(widget._view.model.geometry.hidden_rows)
+    assert not _click_gutter(widget)
+    assert widget._view.model.geometry.hidden_rows == hidden
+    assert not widget.is_dirty() and widget.heard["dirty_changed"] == []
+
+
+def test_a_change_without_an_undo_step_stays_unsaved(sample, open_embed) -> None:
+    widget = open_embed(sample("xlsx"))
+    _group_rows(widget)
+    widget.save()
+    QApplication.processEvents()
+    widget.set_bold(True)
+    QApplication.processEvents()
+    assert _click_gutter(widget)
+    QApplication.processEvents()
+    while widget.can_undo():
+        widget.undo()
+    assert widget.is_dirty()
+    widget.save()
+    assert not widget.is_dirty()
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_rolling_back_a_failed_open_keeps_unsaved_changes(
+    kind, sample, open_embed, monkeypatch
+) -> None:
+    path = sample(kind)
+    widget = open_embed(path)
+    for _ in range(2):
+        edit(widget)
+    widget.undo()
+    changed, show, calls = text_of(widget), widget._show, []
+
+    def fails_once(model: object) -> None:
+        show(model)
+        calls.append(model)
+        if len(calls) == 1:
+            raise RuntimeError("layout")
+
+    monkeypatch.setattr(widget, "_show", fails_once)
+    widget.load_file(path)
+    assert len(calls) == 2 and widget.heard["load_failed"]
+    assert text_of(widget) == changed and widget.is_dirty()
+    widget.save()
+    assert text_of(open_embed(path)) == changed
+
+
+def test_text_typed_into_a_sheet_object_counts_as_a_change(sample, open_embed) -> None:
+    from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
+
+    widget = open_embed(sample("xlsx"))
+    layer = widget._view.object_layer
+    layer.model.drawings.append(FloatingObject(id=1, kind="textbox", name="Box"))
+    assert layer.start_text_editing(layer.objects[0])
+    assert not widget.is_dirty()
+    layer._text_editor.setPlainText("typed")
+    assert widget.is_dirty()
+    widget.load_file(sample("xlsx"))
+    assert not layer.is_editing_text and not widget.is_dirty()
+
+
+def test_styles_written_by_showing_a_slide_do_not_cost_the_redo(sample, open_embed) -> None:
+    widget = open_embed(sample("pptx"))
+    edit(widget)
+    changed = text_of(widget)
+    widget.undo()
+    widget._deck.slides[0].shapes[0].text.paragraphs[0].runs[0].lang = "fr-FR"
+    widget.redo()
+    assert text_of(widget) == changed
+
+
+def test_dirty_is_reported_when_the_history_is_full(sample, open_embed) -> None:
+    widget = open_embed(sample("docx"))
+    history = widget.undo_service()
+    for _ in range(history.stack.undoLimit() + 1):
+        history.record("step", lambda: None, lambda: None)
+    widget.save()
+    assert not widget.is_dirty()
+    history.record("step", lambda: None, lambda: None)
+    assert widget.is_dirty() and widget.heard["dirty_changed"][-1] is True

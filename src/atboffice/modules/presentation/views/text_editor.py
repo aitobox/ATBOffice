@@ -1009,6 +1009,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.load_from_text_body(self.model.text)
         self._sync_geometry_from_shape()
 
+        # Filling in the text was no edit: undoing it would empty the shape.
+        self.document().clearUndoRedoStacks()
+
         # Connect contents change
         self.document().contentsChanged.connect(self._on_contents_changed)
 

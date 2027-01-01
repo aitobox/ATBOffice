@@ -157,7 +157,7 @@ def _failure_text(error: Exception, path: Path) -> str:
     if isinstance(error, (PasswordRequiredError, PasswordCancelled)):
         return safe_tr("此文档受密码保护，需要输入密码才能打开。")
     if isinstance(error, FileNotFoundError):
-        return safe_tr("无法打开文件：找不到指定的文件“{0}”。", path.name)
+        return safe_tr("找不到指定的文件：{path}").replace("{path}", str(path))
     if isinstance(error, EncryptedPackageError):
         return safe_tr("无法打开文件“{name}”：文件已损坏或无法读取。").replace("{name}", path.name)
     return safe_tr("无法打开 {0}：{1}", path.name, str(error))
@@ -181,7 +181,8 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
     document_loaded = Signal(dict)
     #: Why a file could not be opened, in the person's language.
     load_failed = Signal(str)
-    #: Whether there are changes that are not saved.
+    #: Whether there are changes that are not saved. An entry still being typed into a cell or
+    #: a shape is announced once it is finished; :meth:`is_dirty` counts it at once.
     dirty_changed = Signal(bool)
     #: The path a document was saved to.
     saved = Signal(str)
@@ -210,7 +211,9 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
         self._package: bytes | None = None  # decrypted bytes of a protected file
         self._dirty = False
         self._unrecorded = False  # changed by something that leaves no undo step
-        self._step_may_follow = False  # some edits report the change before they record it
+        # An edit may report its change before or after it records the undo step.
+        self._step_may_follow = False
+        self._step_taken = False  # recorded since the event loop last ran
         self._cleaned = False
         self._find_key: tuple[str, bool] | None = None
         self._find_at: Any = None
@@ -341,9 +344,9 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
         self._password = source.password or result.metadata.get("password")
         self._package = source.data
         self._find_key = self._find_at = None
-        self._unrecorded = False
         self.undo_service().clear()
         self.undo_service().set_clean()
+        self._unrecorded = self._step_may_follow = self._step_taken = False
         self._last_place = self._last_format = None
         self._sync_dirty()
         self.document_loaded.emit(
@@ -358,14 +361,21 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
         self._emit_place()
         self._note_selection()
 
+    def _current_model(self) -> Any:
+        """The document now shown, None before the first."""
+        return self._model
+
     def _replace_model(self, model: Any) -> None:
         """Show ``model``; if that fails, show the document from before again."""
-        before = self._model
+        before, changed = self._current_model(), self.is_dirty()
         try:
             self._show(model)
         except Exception:
             if before is not None:
                 self._show(before)
+                self._unrecorded = changed  # its undo steps are gone, its changes are not
+                self._step_may_follow = False
+                self._sync_dirty()
             raise
         self._model = model
 
@@ -439,6 +449,7 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
         self._format_timer.stop()
         try:
             self.undo_service().changed.disconnect(self._on_history_changed)
+            self.undo_service().stack.cleanChanged.disconnect(self._on_clean_changed)
         except (RuntimeError, TypeError):
             logger.debug("The undo history was not connected", exc_info=True)
         self._release()
@@ -447,21 +458,32 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
 
     def set_modified(self, modified: bool = True) -> None:
         """Called by the views, as on an editor window, when they changed the document."""
-        history = self.undo_service()
-        if modified and history.is_clean() and not history.is_replaying:
+        if self.is_read_only():
+            return
+        recorded = self._step_taken or self.undo_service().is_replaying
+        if modified and not recorded and not self._unrecorded:
             self._unrecorded = self._step_may_follow = True
-            QTimer.singleShot(0, self, self._no_step_followed)
+            QTimer.singleShot(0, self, self._end_turn)
         self._sync_dirty()
 
-    def _no_step_followed(self) -> None:
-        self._step_may_follow = False
+    def _end_turn(self) -> None:
+        self._step_may_follow = self._step_taken = False
 
     def _connect_history(self) -> None:
-        self.undo_service().changed.connect(self._on_history_changed)
+        history = self.undo_service()
+        history.changed.connect(self._on_history_changed)
+        # A full history keeps its index when it takes a step, and only this tells.
+        history.stack.cleanChanged.connect(self._on_clean_changed)
+
+    def _on_clean_changed(self, _clean: bool) -> None:
+        self._sync_dirty()
 
     def _on_history_changed(self) -> None:
-        if self._step_may_follow:
-            self._unrecorded = self._step_may_follow = False
+        if not self.undo_service().is_replaying:
+            if self._step_may_follow:
+                self._unrecorded = self._step_may_follow = False
+            self._step_taken = True
+            QTimer.singleShot(0, self, self._end_turn)
         self._sync_dirty()
         self._note_selection()
 

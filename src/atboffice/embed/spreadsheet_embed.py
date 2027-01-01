@@ -86,6 +86,7 @@ class SpreadsheetEmbedWidget(OfficeEmbedWidget):
         return result
 
     def _show(self, model: Any) -> None:
+        self._view.object_layer.finish_text_editing(commit=False)
         self._view.workbook = model
         # Zoom is kept per sheet, and the grid's own selection signals are new.
         self._search.model = self._view.model
@@ -101,7 +102,9 @@ class SpreadsheetEmbedWidget(OfficeEmbedWidget):
 
     def _has_pending_input(self) -> bool:
         editor = self._view.editor_controller
-        return editor.is_active and editor.in_cell_editor.text() != editor.original_text
+        if editor.is_active and editor.in_cell_editor.text() != editor.original_text:
+            return True
+        return self._view.object_layer.has_unfinished_text()
 
     def _release(self) -> None:
         self._view.stop_preparing()

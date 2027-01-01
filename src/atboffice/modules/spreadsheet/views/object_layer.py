@@ -1244,6 +1244,14 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
     def is_editing_text(self) -> bool:
         return getattr(self, "_text_editor", None) is not None
 
+    def has_unfinished_text(self) -> bool:
+        """Whether text was typed into an object that is not part of it yet."""
+        editor = getattr(self, "_text_editor", None)
+        target = getattr(self, "_text_target", None)
+        if editor is None or target is None:
+            return False
+        return bool(editor.toPlainText() != (target.text or ""))
+
     def finish_text_editing(self, commit: bool = True) -> None:
         editor = getattr(self, "_text_editor", None)
         target = getattr(self, "_text_target", None)

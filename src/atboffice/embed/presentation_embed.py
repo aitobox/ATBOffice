@@ -173,6 +173,9 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         self._record_timer.stop()
         self._recorder.reset(None if self.is_read_only() else model)
 
+    def _current_model(self) -> Any:
+        return self._deck if self._model is not None else None  # undo replaces the deck
+
     def _show_deck(self, index: int) -> None:
         self._scene.presentation = self._deck
         self._scene.set_slide_size(self._deck.w, self._deck.h)
@@ -194,7 +197,9 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         write_presentation(self._deck, target)
 
     def _finish_input(self) -> None:
-        self._scene.sync_active_text_editing()
+        if self._scene.has_active_text_editing():
+            self._scene.sync_active_text_editing()
+            self._note_edit("canvas")
         self._record()
 
     def _has_pending_input(self) -> bool:
@@ -264,9 +269,9 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
         self._record_timer.start(0)
 
     def _record(self) -> None:
-        kind, self._pending = self._pending or "canvas", None
+        kind, self._pending = self._pending, None
         self._record_timer.stop()
-        if self.is_read_only() or self._path is None:
+        if kind is None or self.is_read_only() or self._path is None:
             return
         if self._recorder.record(self._history, self._deck, kind=kind):
             self._rail.redraw(self._index)
