@@ -17,7 +17,8 @@ if embed.probe(path).supported:
 
 `probe()` looks at the name and the first bytes of a file. Text, Markdown, CSV and HTML files are
 left to the host unless it passes `office_only=False`. Binary Word and PowerPoint 97–2003 files and
-OpenDocument files are not supported.
+OpenDocument files are not supported. `create_embed_widget()` refuses the same files as `probe()`;
+pass `office_only=False` to both to open text files as well.
 
 ## Modes
 
@@ -28,7 +29,8 @@ search and follow links. With `EmbedMode.BASIC_EDIT` they also type, undo, and f
 - `save()` raises `PermissionError` in a read-only widget, and `ValueError` when the format cannot be
   written in place (`.xls`, a disguised `.doc`). `capabilities().suggested_save_ext` says what to
   save as instead.
-- A protected file stays protected with its password. Parts of a package the editors do not know are
+- A protected file stays protected with its password. Saving it in a format without protection
+  (`.csv`, `.rtf`) drops the password: a later `save()` as `.xlsx` or `.docx` is not protected. Parts of a package the editors do not know are
   kept. When a save fails, the file is as it was.
 - `is_dirty()` and `dirty_changed` tell whether there is something to save.
 

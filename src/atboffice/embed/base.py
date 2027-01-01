@@ -404,6 +404,8 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
             raise UnsupportedFormatError(f"Cannot save as {destination.suffix or destination}")
         self._finish_input()
         self._package = _atomic_save(destination, self._write, password=self._password)
+        if destination.suffix.lower() not in ENCRYPTABLE_SUFFIXES:
+            self._password = None  # the document is not protected any more
         self._path = destination
         self._caps = probe(destination, office_only=False)
         self._unrecorded = False
@@ -651,10 +653,12 @@ def create_embed_widget(
     *,
     config: EmbedConfig | None = None,
     parent: QWidget | None = None,
+    office_only: bool = True,
 ) -> OfficeEmbedWidget:
     """The embedded editor for the kind of document ``path`` is. It does not open it yet.
 
-    The theme of ``config`` is applied to the returned widget alone.
+    The theme of ``config`` is applied to the returned widget alone. Text, Markdown, CSV and
+    HTML files are refused unless ``office_only`` is False, as by :func:`probe`.
 
     Raises:
         UnsupportedFormatError: No embedded editor opens ``path``.
@@ -662,7 +666,7 @@ def create_embed_widget(
     from atboffice.ui.styles.luna_2003 import apply_luna_theme
 
     cfg = config or EmbedConfig()
-    kind = probe(path).kind
+    kind = probe(path, office_only=office_only).kind
     widget: OfficeEmbedWidget
     if kind == "writer":
         from atboffice.embed.writer_embed import WriterEmbedWidget

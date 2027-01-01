@@ -254,10 +254,10 @@ class TranslationCatalog:
         if self.locale != "zh-CN" and RE_CJK.search(key):
             return self._translate_source(key, *args)
 
-        # English locale returns plain key
+        # English locale returns plain key, unless an embedding host has its own text
         if self.locale == "en":
-            out = plain_key(key)
-            return self._format(out, *args)
+            supplied = _ask_fallback(key)
+            return self._format(plain_key(key) if supplied is None else supplied, *args)
 
         # 1. Exact match in catalog
         val = self._raw_dict.get(key)
