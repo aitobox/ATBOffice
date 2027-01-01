@@ -179,6 +179,12 @@ class PresentationEmbedWidget(OfficeEmbedWidget):
     ) -> ReadResult:
         return read_presentation(source.path, source=source.data)
 
+    def _replace_model(self, model: Any) -> None:
+        # Should showing ``model`` fail, the text typed so far is still in the deck.
+        self._scene.finish_active_text_editing(commit=True)
+        self._record()
+        super()._replace_model(model)
+
     def _show(self, model: Any) -> None:
         self._scene.finish_active_text_editing(commit=False)
         previous, self._deck = self._deck, model

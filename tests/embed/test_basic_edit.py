@@ -696,3 +696,26 @@ def test_find_survives_a_cell_match_in_a_shape_without_a_table(sample, open_embe
     )
     widget._focus_match(match)
     assert widget._scene.get_shape_item(text_box).isSelected()
+
+
+@pytest.mark.parametrize("where", ["shape", "cell"])
+def test_rolling_back_a_failed_open_keeps_slide_text_being_typed(
+    where, sample, open_embed, monkeypatch
+) -> None:
+    widget = open_embed(sample("pptx"))
+    if where == "cell":
+        editor = _add_table(widget).start_cell_editing(0, 0)
+    else:
+        editor = _edit_slide_text(widget)
+    editor.textCursor().insertText("qr")
+    deck, show = widget._deck, widget._show
+
+    def fail(model: object) -> None:
+        show(model)
+        if model is not deck:
+            raise RuntimeError("cannot show it")
+
+    monkeypatch.setattr(widget, "_show", fail)
+    widget.load_file(widget._path)
+    assert widget.heard["load_failed"] and widget._deck is deck and widget.is_dirty()
+    assert widget.find("qr") == (0, 1)
