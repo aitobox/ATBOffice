@@ -559,7 +559,7 @@ class CanvasPaintMixin:
 
     def _is_spell_check_enabled(self) -> bool:
         """Return whether check-as-you-type spelling is enabled (cached per paintEvent frame)."""
-        if getattr(self, "_spellcheck_disabled", False):
+        if self.is_spellcheck_disabled():
             return False
         cached = getattr(self, "_frame_spell_enabled", None)
         if cached is not None:
@@ -2134,6 +2134,8 @@ class CanvasPaintMixin:
         (#1342), while never painting if another widget, modal, popup, window, or OS app
         is active.
         """
+        if self._read_only:
+            return False
         if self.hasFocus():
             return True
         if not getattr(self, "_input_active", False):

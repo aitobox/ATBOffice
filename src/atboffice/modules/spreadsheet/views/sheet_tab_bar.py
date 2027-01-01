@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable, package_available
+from atboffice.core.read_only import edits
 from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
 from atboffice.modules.spreadsheet.models.workbook_model import (
     WorkbookModel,
@@ -295,7 +296,7 @@ class TabStripWidget(QWidget):
         if clicked_idx != -1:
             if event.button() == Qt.MouseButton.LeftButton:
                 self._tab_bar.click_tab(clicked_idx, event.modifiers())
-                self._drag_src = clicked_idx
+                self._drag_src = -1 if self._tab_bar.is_read_only() else clicked_idx
                 self._press_x = event.pos().x()
                 self._drop_pos = -1
             elif event.button() == Qt.MouseButton.RightButton:
@@ -482,6 +483,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
             self._workbook.active_sheet_index if self._workbook.sheets else 0
         }
         self._is_renaming: bool = False
+        self._read_only: bool = False
         self._rename_editor: RenameInlineEditor | None = None
         self._renaming_index: int = -1
 
@@ -592,6 +594,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
             return QColor(color) if color else None
         return None
 
+    @edits()
     def set_tab_color(self, index: int, color: QColor | None) -> None:
         """Set custom tab color for worksheet at index."""
         if 0 <= index < len(self._workbook.sheets):
@@ -706,6 +709,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         self._rename_editor.show()
         self._rename_editor.setFocus()
 
+    @edits(False)
     def commit_rename(self, new_name: str) -> bool:
         """Validate and commit a proposed new name for worksheet."""
         if not self._is_renaming or self._renaming_index == -1:
@@ -771,8 +775,20 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         if w is not None:
             w.grid.history.record(label, undo, redo)
 
+    def set_read_only(self, enabled: bool) -> None:
+        """Switch between sheets, but do not add, remove, rename, move or colour them."""
+        if enabled and self._is_renaming:
+            self.cancel_rename()
+        self._read_only = bool(enabled)
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
+
     def structure_locked(self) -> bool:
         """Workbook structure protection: warn and return True when sheets may not change."""
+        if self._read_only:
+            return True  # refused without a warning
         from atboffice.modules.spreadsheet.commands.protection import workbook_is_protected
 
         attrs = (getattr(self._workbook, "extra", {}) or {}).get("protection") or {}
@@ -893,6 +909,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         self.mark_dirty()
         return new_sheet
 
+    @edits(False)
     def open_move_copy_dialog(self, index: int) -> bool:
         """Edit > Move or Copy Sheet for the sheet at ``index``."""
         try:
@@ -911,6 +928,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
             return self.copy_sheet(index, target_idx) is not None
         return self.finish_tab_drag(index, target_idx)
 
+    @edits()
     def _show_tab_context_menu(self, index: int, global_pos: QPoint) -> None:
         """Display Excel 2003 context menu for tab at index."""
         menu = QMenu(self)

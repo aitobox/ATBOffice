@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable
+from atboffice.core.read_only import edits
 from atboffice.modules.spreadsheet.models.floating_object import (
     AnchorType,
     CellAnchorPoint,
@@ -300,6 +301,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         # View zoom of the owning grid; object geometry is in unzoomed grid
         # pixels, scaled when painting and un-scaled for mouse input.
         self.zoom: float = 1.0
+        self._read_only: bool = False
 
         # Mouse interaction drag state
         self._drag_mode: HandleType = HandleType.NONE
@@ -334,6 +336,21 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         else:
             self.internal_objects = []
         self.update()
+
+    def set_read_only(self, enabled: bool) -> None:
+        """Let people select and copy objects, but not move, size, edit or delete them."""
+        if enabled:
+            self.finish_text_editing(commit=False)
+            self.pending_insert = None
+            self._insert_start = self._insert_end = None
+            self._drag_mode = HandleType.NONE
+            self.unsetCursor()
+        self._read_only = bool(enabled)
+        self.update()
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
 
     def set_scroll_offset(self, scroll_x: int, scroll_y: int) -> None:
         """Update viewport scroll offsets and repaint."""
@@ -520,6 +537,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             self._clipboard_object = self.selected_object.clone()
             self._clipboard_cut = False
 
+    @edits(False)
     def cut_selected(self) -> bool:
         """Cut: copy the selected object, then delete it (one undo step)."""
         if self.selected_object is None:
@@ -540,6 +558,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
     def clear_clipboard(self) -> None:
         self._clipboard_object = None
 
+    @edits()
     def paste(self) -> FloatingObject | None:
         """Paste clipboard object onto the active sheet with a slight offset."""
         if self._clipboard_object is None:
@@ -596,6 +615,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         if hasattr(win, "set_modified"):
             win.set_modified(True)
 
+    @edits(False)
     def delete_selected(self) -> bool:
         """Delete every selected object (one undo step)."""
         targets = self.selected_objects
@@ -893,6 +913,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         painter.setPen(outline_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(rect)
+        if self._read_only:
+            return
 
         # 8 Square handles
         handle_pen = QPen(QColor(33, 115, 70), 1.0)
@@ -937,10 +959,11 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     self.selected_object = hit_obj
                     self.extra_selected = extra
                     self.object_selected.emit(hit_obj)
-                self._drag_mode = handle
-                self._drag_start_pos = pos
-                self._drag_start_rect = self.object_frame(hit_obj)
-                self._drag_start_snapshot = copy.deepcopy(getattr(self.model, "drawings", []))
+                if not self._read_only:
+                    self._drag_mode = handle
+                    self._drag_start_pos = pos
+                    self._drag_start_rect = self.object_frame(hit_obj)
+                    self._drag_start_snapshot = copy.deepcopy(getattr(self.model, "drawings", []))
                 self.setFocus(Qt.FocusReason.MouseFocusReason)
                 event.accept()
                 return
@@ -1058,7 +1081,9 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
         # Update mouse cursor based on hover target
         _, handle = self.hit_test(pos.x(), pos.y())
-        if handle == HandleType.ROTATE:
+        if self._read_only:
+            self.unsetCursor()
+        elif handle == HandleType.ROTATE:
             self.setCursor(Qt.CursorShape.CrossCursor)
         elif handle in (HandleType.NW, HandleType.SE):
             self.setCursor(Qt.CursorShape.SizeFDiagCursor)
@@ -1123,7 +1148,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             Qt.Key.Key_Up: (0, -1),
             Qt.Key.Key_Down: (0, 1),
         }
-        if self.selected_object is not None and event.key() in arrows:
+        if self.selected_object is not None and event.key() in arrows and not self._read_only:
             self.nudge_selected(*arrows[event.key()])
             event.accept()
             return
@@ -1164,6 +1189,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         super().keyPressEvent(event)
 
     @guard_qt_event("spreadsheet_object_layer", "context_menu")
+    @edits()
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
         grid_pos = self._grid_pos(event.pos())
         hit_obj, _ = self.hit_test(grid_pos.x(), grid_pos.y())
@@ -1176,6 +1202,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
     TEXT_KINDS = ("rect", "roundRect", "oval", "textbox", "shape")
 
+    @edits(False)
     def start_text_editing(self, obj: FloatingObject | None = None) -> bool:
         """Edit the text of a shape or text box in place, over the object.
 
@@ -1250,6 +1277,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         event.ignore()
         super().mouseDoubleClickEvent(event)
 
+    @edits()
     def open_format_dialog(self, obj: FloatingObject | None = None, page: str = "") -> None:
         """Open Format Object for the object, on its Size page when ``page`` is ``"size"``."""
         target = obj or self.selected_object
@@ -1282,6 +1310,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             w = w.parentWidget()
         return None
 
+    @edits(False)
     def _open_chart_dialog(self, obj: FloatingObject | None = None, step: int = 0) -> bool:
         """Edit the chart in place with the Chart Wizard, starting at ``step``; one undo step."""
         target = obj or self.selected_object

@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QFont,
     QGuiApplication,
     QKeyEvent,
+    QKeySequence,
     QPainter,
     QTextBlock,
     QTextBlockFormat,
@@ -44,6 +45,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.read_only import edits
 from atboffice.drawing.bullets import bullet_glyph, format_bullet_number
 from atboffice.drawing.preset_geometries.text_rect import (
     lies_across,
@@ -993,7 +995,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self._math_refs: dict[str, Any] = {}
 
         self.setZValue(200.0)
-        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
+        self._read_only: bool = shape_item.is_read_only()
+        self.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+            if self._read_only
+            else Qt.TextInteractionFlag.TextEditorInteraction
+        )
         self.setTabChangesFocus(False)  # Intercept Tab for outline demote/promote
 
         # Load text model into document first, then align geometry with vertical anchor
@@ -1002,6 +1010,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         # Connect contents change
         self.document().contentsChanged.connect(self._on_contents_changed)
+
+    def is_read_only(self) -> bool:
+        """Whether the text was opened only to select and copy it."""
+        return self._read_only
 
     def _text_frame(self, w: float, h: float) -> QRectF:
         """The part of a ``w`` x ``h`` shape like this one that holds its text."""
@@ -2070,6 +2082,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     # ------------------------------------------------------------------
     # Formatting APIs
     # ------------------------------------------------------------------
+    @edits()
     def set_bold(self, enabled: bool | None = None) -> None:
         """Toggle or set bold weight on selected text or current word."""
         cursor = self.textCursor()
@@ -2083,6 +2096,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def set_italic(self, enabled: bool | None = None) -> None:
         """Toggle or set italic style on selected text."""
         cursor = self.textCursor()
@@ -2095,6 +2109,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def set_underline(self, enabled: bool | None = None) -> None:
         """Toggle or set underline on selected text."""
         cursor = self.textCursor()
@@ -2128,6 +2143,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             return round(scene_pt_to_pt(raw_sz) / font_scale, 1)
         return 18.0
 
+    @edits()
     def set_font_size(self, size: float) -> None:
         """Set font point size for selected text."""
         if size <= 0:
@@ -2141,6 +2157,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def step_font_size(self, direction: int) -> None:
         """Step font size up (+1) or down (-1) through standard size ladder."""
         base_sz = self.current_font_size()
@@ -2160,6 +2177,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         cursor.select(QTextCursor.SelectionType.Document)
         self.setTextCursor(cursor)
 
+    @edits()
     def cut(self) -> None:
         """Cut selected text (plain and formatted) to the system clipboard."""
         cursor = self.textCursor()
@@ -2190,6 +2208,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         mime.setHtml(plain_cursor.selection().toHtml())
         clipboard.setMimeData(mime)
 
+    @edits()
     def paste(self) -> None:
         """Paste from the system clipboard, keeping character formatting of rich text.
 
@@ -2274,6 +2293,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             block = block.next()
         return looks or [_run_look(cursor.charFormat(), self.current_font_size())]
 
+    @edits()
     def set_run_values(self, values: dict[str, Any]) -> None:
         """Give the selected text the ``TextRun`` fields in ``values``, as one edit."""
         font_scale = self.model.text.font_scale if self.model.text else 1.0
@@ -2325,6 +2345,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def set_font_family(self, family: str) -> None:
         """Set font family for selected text."""
         new_fmt = QTextCharFormat()
@@ -2337,6 +2358,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def set_font_color(self, color_name: str) -> None:
         """Set text color for selected text."""
         c = resolve_color(color_name)
@@ -2357,6 +2379,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def set_text_shadow(self, enabled: bool) -> None:
         """Set shadow metadata for selected text."""
         new_fmt = QTextCharFormat()
@@ -2366,12 +2389,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def toggle_text_shadow(self) -> None:
         """Toggle text shadow metadata on selected text."""
         cursor = self.textCursor()
         cur = bool(cursor.charFormat().property(PROP_TEXT_SHADOW))
         self.set_text_shadow(not cur)
 
+    @edits()
     def reset_formatting(self) -> None:
         """Reset character formatting back to level default."""
         cursor = self.textCursor()
@@ -2458,14 +2483,17 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     # ------------------------------------------------------------------
     # Outline & List Indent (Demote / Promote)
     # ------------------------------------------------------------------
+    @edits()
     def demote(self) -> None:
         """Increase indent / decrease outline rank (Tab / Alt+Shift+Right)."""
         self.indent(1)
 
+    @edits()
     def promote(self) -> None:
         """Decrease indent / increase outline rank (Shift+Tab / Alt+Shift+Left)."""
         self.indent(-1)
 
+    @edits()
     def indent(self, delta: int) -> None:
         """Adjust outline level of all paragraphs spanned by selection."""
         cursor = self.textCursor()
@@ -2526,6 +2554,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         cursor.endEditBlock()
         self.formatChanged.emit()
 
+    @edits()
     def set_alignment(self, align: str) -> None:
         """Set paragraph alignment ('l', 'ctr', 'r', 'just' or long names) via mergeBlockFormat."""
         alias = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
@@ -2555,6 +2584,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    @edits()
     def set_bullet_type(self, bu_type: str, char: str | None = None) -> None:
         """Toggle or set bullet formatting ('none', 'char', 'num') across selected blocks."""
         alias = {"bullet": "char", "number": "num"}
@@ -2595,6 +2625,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     # ------------------------------------------------------------------
     # AutoFit Execution
     # ------------------------------------------------------------------
+    @edits()
     def apply_autofit(self, mode: str | None = None) -> None:
         """Calculate and apply Text AutoFit scaling or shape auto-sizing."""
         af_mode = mode or (self.model.text.autofit if self.model.text else "norm")
@@ -2780,6 +2811,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         painter.drawPixmap(QRectF(x, base - height, width, height), picture, QRectF(picture.rect()))
         painter.restore()
 
+    @edits()
     def sync_to_model(self) -> None:
         """Write current editor contents back to the underlying shape model."""
         updated_tb = self.to_text_body()
@@ -2789,6 +2821,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def commit_and_finish(self) -> None:
         """Sync changes back to shape.text model and end in-place editing."""
+        if self._read_only:
+            self.cancel_editing()
+            return
         if self._is_finishing:
             return
         self._is_finishing = True
@@ -2868,6 +2903,15 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 parent_item.setSelected(True)
             if sc is not None and sc.views():
                 sc.views()[0].setFocus()
+            return
+
+        if self._read_only:
+            if event.matches(QKeySequence.StandardKey.Copy):
+                self.copy()
+            elif event.matches(QKeySequence.StandardKey.SelectAll):
+                self.selectAll()
+            else:
+                super().keyPressEvent(event)  # moves and extends the selection
             return
 
         # 2. Tab & Shift+Tab (or Backtab): Demote / Promote
@@ -3044,6 +3088,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def _populate_context_menu(self, menu: QMenu) -> None:
         """Build context menu with i18n support."""
+        if self._read_only:
+            menu.addAction(safe_tr("复制")).triggered.connect(self.copy)
+            menu.addAction(safe_tr("全选")).triggered.connect(self.selectAll)
+            return
         act_cut = menu.addAction(safe_tr("剪切"))
         act_cut.triggered.connect(self.cut)
         act_copy = menu.addAction(safe_tr("复制"))

@@ -67,6 +67,8 @@ class ChartGraphicsItem(ShapeGraphicsItem):
 
     def open_datasheet_dialog(self) -> None:
         """Launch DatasheetDialog modal to edit chart categories, series, and types."""
+        if self.is_read_only():
+            return
         try:
             from atboffice.modules.presentation.dialogs.datasheet_dialog import (
                 DatasheetDialog,

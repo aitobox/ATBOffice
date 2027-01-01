@@ -230,6 +230,9 @@ class CaretController(QObject):
         # Author recorded on Track Changes revisions and comments (#518).
         self.revision_author: str = "User"
 
+        # Nothing may change the text and no caret is shown (set by the canvas, #1348).
+        self.read_only: bool = False
+
         # Blinking timer (500 ms)
         # A caret put at the start of a wrapped line: the same offset also ends the line
         # above, where it is drawn otherwise.
@@ -240,8 +243,18 @@ class CaretController(QObject):
         self._blink_timer.timeout.connect(self._toggle_blink)
         self._blink_timer.start()
 
+    def start_blink(self) -> None:
+        """Start the caret's blinking, or its interval over; a read-only view has no caret."""
+        if not self.read_only:
+            self._blink_timer.start()
+
     def refuses_edit(self) -> bool:
-        """Whether the document is protected; ``edit_refused`` tells the window (#961)."""
+        """Whether the document is protected; ``edit_refused`` tells the window (#961).
+
+        A read-only view refuses without a word.
+        """
+        if self.read_only:
+            return True
         reason = edit_refusal(self.doc)
         if reason is None:
             return False
@@ -690,7 +703,7 @@ class CaretController(QObject):
     def _restart_blink(self) -> None:
         """Restart blink cycle so caret is visible without emitting ``caret_changed``."""
         self.caret_visible = True
-        self._blink_timer.start()
+        self.start_blink()
 
     def reset_blink(self) -> None:
         """Reset blink cycle so caret is instantly visible upon user activity."""

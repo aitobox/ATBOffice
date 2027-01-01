@@ -694,9 +694,10 @@ class GridPaintMixin:
             # Dropdown arrow indicator if active cell has list validation, or sits in a
             # table's total row (Excel offers the total functions there)
             active_dv = self.model.get_validation_at(ar, ac)
-            if (
-                active_dv is not None and active_dv.type == "list" and active_dv.show_dropdown
-            ) or self.totals_row_table(ar, ac) is not None:
+            if not self._read_only and (
+                (active_dv is not None and active_dv.type == "list" and active_dv.show_dropdown)
+                or self.totals_row_table(ar, ac) is not None
+            ):
                 btn_w = 16
                 btn_h = ah - 2
                 btn_x = ax + aw - btn_w - 1

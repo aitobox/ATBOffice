@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QFrame, QLabel, QListWidget, QPlainTextEdit, QWidg
 
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable
+from atboffice.core.read_only import edits
 from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
@@ -389,6 +390,7 @@ class EditorController(QObject):
         # The other sheets grouped on the tab bar (typing goes to all of them).
         self.group_provider: Callable[[], list[Any]] | None = None
         self.edit_in_cell: bool = True
+        self._read_only: bool = False
 
         # Create the in-cell editor widget inside the viewport's drawing area
         self.in_cell_editor = InCellEditor(self.viewport.viewport())
@@ -435,6 +437,16 @@ class EditorController(QObject):
         self._update_name_box()
         self._update_formula_bar_from_model()
 
+    def set_read_only(self, enabled: bool) -> None:
+        """Refuse, without a word, to start editing a cell. An entry in progress is dropped."""
+        if enabled and self.is_active:
+            self.cancel()
+        self._read_only = bool(enabled)
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
+
     @property
     def is_active(self) -> bool:
         """Return True if currently in any active editing mode."""
@@ -450,6 +462,8 @@ class EditorController(QObject):
         focus_in_cell: bool = True,
     ) -> None:
         """Activate editing on cell (r, c); inside a merged range, on its top-left cell."""
+        if self._read_only:
+            return
         if self.is_active:
             self.commit()
         merge = getattr(self.model, "get_merge_range", None)
@@ -1160,6 +1174,7 @@ class EditorController(QObject):
     def _on_cell_double_clicked(self, r: int, c: int) -> None:
         self.begin_edit(r, c, mode=EditorMode.EDIT)
 
+    @edits()
     def insert_text(self, text: str) -> None:
         """Insert text into the active editor at current cursor position or begin edit."""
         if not self.is_active:
@@ -1172,6 +1187,7 @@ class EditorController(QObject):
         new_text = cur_text[:pos] + text + cur_text[pos:]
         self._sync_text(new_text, pos + len(text))
 
+    @edits()
     def _on_fx_clicked(self) -> None:
         try:
             from atboffice.modules.spreadsheet.dialogs.function_wizard import (

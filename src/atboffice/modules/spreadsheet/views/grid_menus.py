@@ -69,6 +69,13 @@ class GridMenuMixin:
         reason: QContextMenuEvent.Reason = QContextMenuEvent.Reason.Mouse,
     ) -> None:
         """Open context menu according to hit target (object, header, cell) and reason."""
+        if self.is_read_only():
+            menu = QMenu(self)
+            self._item(menu, safe_tr("复制(&C)"), self.copy, "Ctrl+C")
+            if global_pos is None:
+                global_pos = self._global_pos(self.cell_rect(*self.selection.active_cell).center())
+            menu.exec(global_pos)
+            return
         # 1. Object menu if object selected
         if (
             self.object_layer is not None

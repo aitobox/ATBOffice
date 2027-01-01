@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable
+from atboffice.core.read_only import edits
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
 )
@@ -50,6 +51,8 @@ def _undoable(action: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]
     def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(fn)
         def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if self.is_read_only():
+                return None
             with self.undoable_edit(action):
                 return fn(self, *args, **kwargs)
 
@@ -203,6 +206,7 @@ class GridCellCommandsMixin:
         self._recalculate_after(affected_coords)
         self.viewport().update()
 
+    @edits(False)
     def structural_edit(
         self, action: str, mutate: Callable[[Any], Any], *, cells: bool = True
     ) -> bool:
@@ -350,6 +354,7 @@ class GridCellCommandsMixin:
             action, lambda wb: structure.shift_cells(wb, self.model, rect, mode)
         )
 
+    @edits(False)
     def insert_cells_dialog(self) -> bool:
         """Insert > Cells...: ask which way the neighbours move, then insert."""
         try:
@@ -368,6 +373,7 @@ class GridCellCommandsMixin:
             return self._shift_lines("c", True)
         return self.shift_selected_cells(choice)
 
+    @edits(False)
     def delete_cells_dialog(self) -> bool:
         """Edit > Delete...: ask which way the neighbours move, then delete."""
         try:
@@ -818,6 +824,7 @@ class GridCellCommandsMixin:
                 self.object_layer.select_object(obj)
             self.object_layer.open_format_dialog(obj)
 
+    @edits()
     def open_format_cells_dialog(self, initial_tab: int = 0) -> None:
         """Open the classic 6-tab Format Cells dialog for the active selection."""
         try:

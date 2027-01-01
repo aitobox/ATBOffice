@@ -344,6 +344,7 @@ class OutlineViewWidget(QWidget):
         self.selected_para: Paragraph | None = None
         # Set by the writer view: runs edits as undo steps (canvas run_undoable).
         self.edit_runner: Any = None
+        self._read_only: bool = False
 
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -376,8 +377,14 @@ class OutlineViewWidget(QWidget):
         self.update()
         self.structure_changed.emit()
 
+    def set_read_only(self, enabled: bool) -> None:
+        """Show, expand and collapse the outline without changing the document."""
+        self._read_only = bool(enabled)
+
     def _edit(self, fn: Any) -> None:
         """Run an outline edit as one undo step of the document (#521)."""
+        if self._read_only:
+            return
         runner = self.edit_runner
         if runner is not None:
             runner(lambda: fn() is not False)

@@ -33,13 +33,13 @@ class GridDropMixin:
     """Mixed into ``GridViewport``."""
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
-        if _accepts(event.mimeData()):
+        if not self.is_read_only() and _accepts(event.mimeData()):  # type: ignore[attr-defined]
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
-        if _accepts(event.mimeData()):
+        if not self.is_read_only() and _accepts(event.mimeData()):  # type: ignore[attr-defined]
             event.acceptProposedAction()
         else:
             event.ignore()

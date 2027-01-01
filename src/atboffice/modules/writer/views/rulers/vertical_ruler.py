@@ -49,6 +49,7 @@ class VerticalRuler(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._read_only: bool = False
         self.setFixedWidth(24)
         self.setMouseTracking(True)
 
@@ -272,7 +273,19 @@ class VerticalRuler(QWidget):
     # Mouse Interaction
     # -----------------------------------------------------------------------
 
+    def set_read_only(self, enabled: bool) -> None:
+        """Only show the margins, indents and tabs; the mouse changes none of them."""
+        self._read_only = bool(enabled)
+        if self._read_only:
+            self._drag_kind = None
+            self.unsetCursor()
+            self.guide_line_cleared.emit()
+            self.update()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        if self._read_only:
+            event.accept()
+            return
         if event.button() != Qt.MouseButton.LeftButton:
             super().mousePressEvent(event)
             return
@@ -301,6 +314,9 @@ class VerticalRuler(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._read_only:
+            event.accept()
+            return
         y = float(event.position().y())
         text_t = self.text_top_ruler()
         text_b = self.text_bottom_ruler()
@@ -373,5 +389,8 @@ class VerticalRuler(QWidget):
         self.page_setup_requested.emit()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if self._read_only:
+            event.accept()
+            return
         self.page_setup_requested.emit()
         event.accept()
