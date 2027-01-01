@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Embedding**: Other PySide6 applications can show and edit Word, Excel and PowerPoint files in their own windows with `atboffice.embed`, and may leave the shell, the dialogs, the MCP server and the large resource folders out of their build (Epic #1345). See `docs/guide/embedding.md`.
+- **All editors**: The document views have a read-only mode, in which people can select, copy, scroll and zoom but change nothing (#1348).
+
+### Fixed
+- **Ledger (spreadsheets)**: Overtyping a cell, pasting, changing a font, resizing columns and hiding rows in an opened `.xlsx` workbook is saved; such an edit used to be lost when it was the only kind of change made (#1350).
+- **Ledger (spreadsheets)**: A value picked from the list of a column's entries (Alt+Down) can be undone (#1350).
+
 ## [1.8.0] - 2026-12-31
 
 ### Added
