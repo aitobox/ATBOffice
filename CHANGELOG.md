@@ -7,14 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2027-01-01
+
 ### Added
 - **Embedding**: Other PySide6 applications can show and edit Word, Excel and PowerPoint files in their own windows with `atboffice.embed`, and may leave the shell, the dialogs, the MCP server and the large resource folders out of their build (Epic #1345). See `docs/guide/embedding.md`.
 - **All editors**: The document views have a read-only mode, in which people can select, copy, scroll and zoom but change nothing (#1348).
+- **Packaging**: Added Windows Inno Setup EXE installer packaging (`095ae697`, `7e732f1c`).
 
 ### Fixed
 - **Ledger (spreadsheets)**: Overtyping a cell, pasting, changing a font, resizing columns and hiding rows in an opened `.xlsx` workbook is saved; such an edit used to be lost when it was the only kind of change made (#1350).
 - **Ledger (spreadsheets)**: A value picked from the list of a column's entries (Alt+Down) can be undone (#1350).
 - **Lectern (presentations)**: Undo right after opening a table cell for typing no longer empties the cell (#1354).
+- **Cross-platform tests**: Fixed tests to pass on Windows and macOS (#1344; `de219d5a`).
 
 ## [1.8.0] - 2026-12-31
 
@@ -733,7 +737,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/aitobox/ATBOffice/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/aitobox/ATBOffice/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/aitobox/ATBOffice/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/aitobox/ATBOffice/compare/v1.5.0...v1.6.0
