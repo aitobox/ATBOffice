@@ -187,7 +187,8 @@ class CanvasPaintMixin:
     def paintEvent(self, event: QPaintEvent) -> None:
         """Paint workspace background, paper pages, shadow, text portions, selection, and caret."""
         painter = QPainter(self.viewport())
-        self._frame_spell_enabled = self.spell_engine.is_enabled("spelling/check_as_you_type", True)
+        self._frame_spell_enabled = None
+        self._frame_spell_enabled = self._is_spell_check_enabled()
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
@@ -558,6 +559,8 @@ class CanvasPaintMixin:
 
     def _is_spell_check_enabled(self) -> bool:
         """Return whether check-as-you-type spelling is enabled (cached per paintEvent frame)."""
+        if getattr(self, "_spellcheck_disabled", False):
+            return False
         cached = getattr(self, "_frame_spell_enabled", None)
         if cached is not None:
             return cached

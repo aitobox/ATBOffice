@@ -1489,6 +1489,8 @@ class CanvasInputMixin:
 
     def open_spelling_dialog(self) -> None:
         """Open Spelling and Grammar check modal dialog (F7)."""
+        if self.is_spellcheck_disabled():
+            return
         try:
             from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
         except ImportError as exc:
@@ -1538,7 +1540,7 @@ class CanvasInputMixin:
         word_start = 0
         word_end = 0
 
-        if p:
+        if p and not self.is_spellcheck_disabled():
             pt = ptext(p)
             for w, s, e in self.spell_engine.tokenize_words(pt):
                 if s <= pos.offset <= e:

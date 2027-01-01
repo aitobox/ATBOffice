@@ -57,7 +57,7 @@ from atboffice.modules.writer.models.snapshot import (
     restore_document,
     snapshot_document,
 )
-from atboffice.modules.writer.spell import SpellEngine
+from atboffice.modules.writer.spell import SpellEngine, is_spellcheck_disabled
 from atboffice.modules.writer.views.canvas_common import (  # noqa: F401  re-exported
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
@@ -132,6 +132,7 @@ class WriterCanvasView(
         self.controller = CaretController(self.doc, self.pagination, self)
         self.controller.line_geometry = self._line_geometry
         self.spell_engine: SpellEngine = SpellEngine.get_instance()
+        self._spellcheck_disabled: bool = False
 
         # Zoom settings: 50% to 400%
         self._zoom: float = 1.0
@@ -461,6 +462,16 @@ class WriterCanvasView(
         self.pagination = ctl.pagination
         self._update_scroll_ranges()
         self.viewport().update()
+
+    def set_spellcheck_disabled(self, disabled: bool) -> None:
+        """Turn spell checking off in this view only, whatever the saved options say."""
+        self._spellcheck_disabled = bool(disabled)
+        self._frame_spell_enabled = None
+        self.viewport().update()
+
+    def is_spellcheck_disabled(self) -> bool:
+        """Whether this view, or the whole process, does without spell checking."""
+        return self._spellcheck_disabled or is_spellcheck_disabled()
 
     def refuses_edit(self) -> bool:
         """Whether the document is protected; says so in the status bar when it is (#961)."""
