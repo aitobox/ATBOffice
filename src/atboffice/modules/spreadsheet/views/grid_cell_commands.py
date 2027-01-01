@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable
 from atboffice.core.read_only import edits
@@ -639,7 +640,7 @@ class GridCellCommandsMixin:
             return
 
         cm = self.model.get_comment(r, c)
-        user = getattr(self.window(), "ledger_user_name", None)
+        user = getattr(editor_window(self), "ledger_user_name", None)
         author = cm.author if cm is not None and cm.author else (user() if user else "")
         dlg = CommentDialog(
             existing_text=cm.text if cm else "",
@@ -690,7 +691,7 @@ class GridCellCommandsMixin:
     @_undoable("hyperlink")
     def insert_hyperlink(self, r: int, c: int) -> None:
         """Insert hyperlink into cell (r, c)."""
-        win = self.window()
+        win = editor_window(self)
         if hasattr(win, "insert_hyperlink"):
             win.insert_hyperlink()
         else:
@@ -839,7 +840,7 @@ class GridCellCommandsMixin:
             return
         r, c = self.selection.active_cell
         target = self.model.get_cell(r, c)
-        top = self.window()
+        top = editor_window(self)
         run = getattr(top, "run_ledger_command", None)
         dlg = FormatCellsDialog(
             target_cell=target,

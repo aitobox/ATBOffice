@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable
 from atboffice.core.read_only import edits
@@ -146,7 +147,7 @@ class GridDataMixin:
             if r1 <= r <= r2 and c1 <= c <= c2:
                 return af
 
-        win = self.window()
+        win = editor_window(self)
         if getattr(win, "_total_row_active", False):
             total_r = getattr(win, "_total_row_r", None)
             c1, c2 = getattr(win, "_total_row_cols", (0, 0))
@@ -178,7 +179,7 @@ class GridDataMixin:
     @edits()
     def toggle_total_row(self, target_table: dict | None = None) -> None:
         """Toggle total row on the active table/list."""
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "toggle_total_row"):
             win.toggle_total_row()
         active_pos = self.selection.active_cell
@@ -193,7 +194,7 @@ class GridDataMixin:
     @edits()
     def convert_table_to_range(self, target_table: Any | None = None) -> None:
         """Convert list/table back to normal range (and drop the list's AutoFilter)."""
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "convert_table_to_range"):
             win.convert_table_to_range()
 
@@ -231,7 +232,7 @@ class GridDataMixin:
         parent = self.parent()
         if parent is not None and getattr(parent, "workbook", None) is not None:
             return parent.workbook
-        win = self.window()
+        win = editor_window(self)
         if win is not self and getattr(win, "workbook", None) is not None:
             return win.workbook
         return None
@@ -286,7 +287,7 @@ class GridDataMixin:
                 if getattr(self, "object_layer", None) is not None:
                     self.object_layer.update()
                 self.pivot_refresh_requested.emit(pvt)
-                win = self.window()
+                win = editor_window(self)
                 if win is not self and hasattr(win, "statusBar"):
                     win.statusBar().showMessage(self.last_status_message, 3000)
             return ok
@@ -309,20 +310,20 @@ class GridDataMixin:
         """Request displaying the PivotTable Field List task pane for target_pivot."""
         pvt = target_pivot or self.pivot_table_at(*self.selection.active_cell)
         self.pivot_field_list_requested.emit(pvt)
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "open_pivot_fields_pane"):
             win.open_pivot_fields_pane(pvt)
 
     def open_pivot_wizard_for(self, target_pivot: Any | None = None) -> None:
         """Open PivotTable Wizard dialog for the sheet or active pivot."""
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "open_pivot_wizard"):
             win.open_pivot_wizard()
 
     def insert_pivot_chart_for(self, target_pivot: Any | None = None) -> None:
         """Insert a linked PivotChart for the active or specified PivotTable."""
         pvt = target_pivot or self.pivot_table_at(*self.selection.active_cell)
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "insert_pivot_chart"):
             win.insert_pivot_chart(target_pivot=pvt)
 
@@ -437,8 +438,9 @@ class GridDataMixin:
             for item in distinct_vals:
 
                 def on_sel(val=item) -> None:
-                    self.model.set_cell_value(ar, ac, val)
-                    self._recalculate_after([(ar, ac)])
+                    with self.undoable_edit("edit"):
+                        self.model.set_cell_value(ar, ac, val)
+                        self._recalculate_after([(ar, ac)])
                     self.viewport().update()
 
                 menu.addAction(item, on_sel)
@@ -447,7 +449,7 @@ class GridDataMixin:
 
     def add_watch(self, r: int, c: int) -> None:
         """Context menu > Add Watch: open the Watch Window with this cell in it."""
-        win = self.window()
+        win = editor_window(self)
         if not hasattr(win, "watch_window"):
             return
         win.watch_window()
@@ -474,7 +476,7 @@ class GridDataMixin:
                 msg = f"{vis} of {total} records found"
 
         self.last_status_message = msg
-        win = self.window()
+        win = editor_window(self)
         if hasattr(win, "statusBar") and win.statusBar():
             if msg:
                 win.statusBar().showMessage(msg, 5000)
@@ -671,7 +673,7 @@ class GridDataMixin:
                 clear_auto_filter(self.model, af)
             self.model.auto_filter = None
             self.last_status_message = ""
-            win = self.window()
+            win = editor_window(self)
             if hasattr(win, "statusBar") and win.statusBar():
                 win.statusBar().clearMessage()
             self._update_scrollbars()

@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QStyleOptionGraphicsItem,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
 from atboffice.core.read_only import edits
 from atboffice.drawing.bullets import bullet_glyph, format_bullet_number
@@ -3146,7 +3147,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         """The window's command registry, so menu entries run the same commands."""
         sc = self.scene()
         for view in sc.views() if sc is not None else []:
-            registry = getattr(view.window(), "action_registry", None)
+            registry = getattr(editor_window(view), "action_registry", None)
             if registry is not None:
                 return registry
         return None

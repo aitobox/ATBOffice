@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event, is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable, package_available
@@ -1726,7 +1727,7 @@ class SlideCanvasView(QGraphicsView):
         return None
 
     def _run_command(self, action_id: str) -> None:
-        registry = getattr(self.window(), "action_registry", None)
+        registry = getattr(editor_window(self), "action_registry", None)
         if registry is not None:
             registry.trigger_action(action_id)
 
@@ -1754,7 +1755,7 @@ class SlideCanvasView(QGraphicsView):
             elif not target.isSelected():
                 scene.clearSelection()
                 target.setSelected(True)
-        has_registry = getattr(self.window(), "action_registry", None) is not None
+        has_registry = getattr(editor_window(self), "action_registry", None) is not None
 
         def _emit_edit(fn: Any, *args: Any) -> None:
             fn(*args)

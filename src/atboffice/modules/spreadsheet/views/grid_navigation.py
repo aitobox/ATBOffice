@@ -17,6 +17,7 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
 
+from atboffice.core.editor_window import editor_window
 from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
 
 _CTRL = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier
@@ -97,7 +98,7 @@ class GridNavigationMixin:
         return None
 
     def _trigger_window_action(self, action_id: str) -> None:
-        win = self.window()  # type: ignore[attr-defined]
+        win = editor_window(self)  # type: ignore[attr-defined]
         reg = getattr(win, "action_registry", None)
         if reg is not None:
             reg.trigger_action(action_id)

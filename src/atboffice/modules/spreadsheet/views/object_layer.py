@@ -34,6 +34,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable
@@ -591,7 +592,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
     def _record_layer_snapshot(self, before: list[FloatingObject], label: str) -> None:
         sheet = self.model
-        win = self.window()
+        win = editor_window(self)
         svc = win.undo_service() if hasattr(win, "undo_service") else None
         if sheet is None or svc is None or not svc.is_recording:
             return
@@ -1351,7 +1352,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
     def mark_dirty(self) -> None:
         """Mark parent window and document dirty."""
-        win = self.window()
+        win = editor_window(self)
         if hasattr(win, "set_modified"):
             win.set_modified(True)
         elif hasattr(win, "is_dirty"):

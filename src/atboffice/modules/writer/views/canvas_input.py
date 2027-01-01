@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable
@@ -2091,7 +2092,7 @@ class CanvasInputMixin:
         mime = cb.mimeData() if cb is not None else None
         formats = available_formats(mime, self._clipboard_fragment() is not None)
         if not formats:
-            win = self.window()
+            win = editor_window(self)
             sb = win.statusBar() if hasattr(win, "statusBar") else None
             if sb is not None:
                 sb.showMessage(safe_tr("剪贴板中没有可粘贴的内容"), 3000)

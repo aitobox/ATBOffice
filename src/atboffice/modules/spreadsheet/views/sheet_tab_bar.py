@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable, package_available
 from atboffice.core.read_only import edits
@@ -576,7 +577,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         """Mark workbook model and parent window dirty."""
         if hasattr(self._workbook, "dirty"):
             self._workbook.dirty = True
-        win = self.window()
+        win = editor_window(self)
         if hasattr(win, "set_modified"):
             win.set_modified(True)
 
@@ -940,7 +941,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         act_copy.setEnabled(package_available("atboffice.modules.spreadsheet.dialogs"))
         menu.addSeparator()
         act_protect = menu.addAction(safe_tr("保护工作表(&P)..."))
-        reg = getattr(self.window(), "action_registry", None)
+        reg = getattr(editor_window(self), "action_registry", None)
         act_protect.setEnabled(reg is not None and reg.has_command("protectSheet"))
         act_color = menu.addAction(safe_tr("工作表标签颜色(&T)..."))
         act_hide = menu.addAction(safe_tr("隐藏(&H)"))

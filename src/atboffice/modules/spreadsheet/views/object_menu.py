@@ -17,6 +17,7 @@ from PySide6.QtCore import QRect
 from PySide6.QtGui import QAction, QImage, QPainter
 from PySide6.QtWidgets import QFileDialog, QMenu, QMessageBox, QWidget
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
 from atboffice.core.optional_modules import log_unavailable, package_available
 
@@ -32,7 +33,7 @@ _EXPORT_SCALE = 2
 
 def window_command(widget: QWidget, command: str) -> Callable[[], Any] | None:
     """The window's menu command ``command``, or None when it cannot run now."""
-    registry = getattr(widget.window(), "action_registry", None)
+    registry = getattr(editor_window(widget), "action_registry", None)
     if registry is None or not registry.has_command(command):
         return None
     action = registry.get_action(command)
@@ -136,12 +137,12 @@ def build_object_menu(
 
 
 def _runs_commands(layer: SpreadsheetObjectLayer) -> bool:
-    return hasattr(layer.window(), "run_ledger_command")
+    return hasattr(editor_window(layer), "run_ledger_command")
 
 
 def _run(layer: SpreadsheetObjectLayer, command: str, params: dict[str, Any]) -> bool:
     """Run a ``ledger.*`` command on the layer's sheet; refusals are shown by the window."""
-    run: Any = getattr(layer.window(), "run_ledger_command", None)
+    run: Any = getattr(editor_window(layer), "run_ledger_command", None)
     if run is None:
         return False
     done = run(command, {"sheet": getattr(layer.model, "name", None), **params}) is not None

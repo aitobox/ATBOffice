@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QToolTip,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
@@ -1004,7 +1005,7 @@ class GridMouseMixin:
         # Borders toolbar pen / eraser (issue 606, L20): the dragged range gets an
         # outline in the current line style and colour, or loses its borders.
         pen = getattr(self, "border_pen", None)
-        win = self.window()
+        win = editor_window(self)
         if pen and hasattr(win, "apply_border_preset"):
             win.apply_border_preset("outline" if pen == "draw" else "none")
 
