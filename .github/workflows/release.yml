@@ -47,6 +47,15 @@ on:
         required: false
         default: true
         type: boolean
+      windows_target:
+        description: 'Windows packaging target (all = portable ZIP + setup EXE)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - zip
+          - exe
 
 jobs:
   build-macos:
@@ -129,7 +138,7 @@ jobs:
     secrets: inherit
 
   build-windows:
-    name: Build Windows Portable ZIP
+    name: Build Windows Portable ZIP & Setup EXE
     runs-on: windows-latest
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     steps:
@@ -156,15 +165,42 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install nuitka zstandard ".[mcp]"  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, requests, xlrd
 
-      - name: Build Windows Portable ZIP
+      - name: Ensure Inno Setup 6 is installed
+        if: github.event_name == 'push' || inputs.windows_target == 'all' || inputs.windows_target == 'exe'
+        shell: pwsh
         run: |
-          python scripts/build/build_windows.py --check-mcp --output-dir dist --version "${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") -and -not (Test-Path "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+            Write-Host "Inno Setup 6 not found on runner; installing via Chocolatey..."
+            choco install innosetup -y --no-progress
+          } else {
+            Write-Host "Inno Setup 6 already available."
+          }
 
-      - name: Upload Windows Artifact
+      - name: Build Windows Packages
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+          WINDOWS_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_target || 'all' }}
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          python scripts/build/build_windows.py --target "$env:WINDOWS_TARGET" --check-mcp --output-dir dist --version "$env:RELEASE_VERSION"
+
+      - name: Upload Windows ZIP Artifact
+        if: github.event_name == 'push' || inputs.windows_target == 'all' || inputs.windows_target == 'zip'
         uses: actions/upload-artifact@v4
         with:
           name: windows-zip
           path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Upload Windows Setup EXE Artifact
+        if: github.event_name == 'push' || inputs.windows_target == 'all' || inputs.windows_target == 'exe'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/*.exe
           if-no-files-found: error
 
   publish-release:
@@ -262,10 +298,17 @@ jobs:
           path: release_assets
 
       - name: Download Windows ZIP Artifact
-        if: needs.build-windows.result == 'success'
+        if: needs.build-windows.result == 'success' && (github.event_name == 'push' || inputs.windows_target == 'all' || inputs.windows_target == 'zip')
         uses: actions/download-artifact@v4
         with:
           name: windows-zip
+          path: release_assets
+
+      - name: Download Windows Setup EXE Artifact
+        if: needs.build-windows.result == 'success' && (github.event_name == 'push' || inputs.windows_target == 'all' || inputs.windows_target == 'exe')
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
           path: release_assets
 
       - name: List downloaded release assets
@@ -277,6 +320,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PLATFORM: ${{ inputs.platform }}
           INPUT_MACOS_TARGET: ${{ inputs.macos_target }}
+          INPUT_WINDOWS_TARGET: ${{ inputs.windows_target }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -336,10 +380,14 @@ jobs:
             FOUND_KEYS+=("linux-aarch64-rpm")
           done
 
-          # Windows Portable ZIP
+          # Windows Portable ZIP (auto-update target) & Inno Setup EXE installer
           for f in release_assets/*-windows-x64.zip release_assets/*-windows-x86_64.zip; do
             PLATFORM_ARGS+=(--platform "windows-x86_64=$(basename "$f")")
             FOUND_KEYS+=("windows-x86_64")
+          done
+          for f in release_assets/*-windows-x64-setup.exe release_assets/*-windows-x86_64-setup.exe; do
+            PLATFORM_ARGS+=(--platform "windows-x86_64-installer=$(basename "$f")")
+            FOUND_KEYS+=("windows-x86_64-installer")
           done
           for f in release_assets/*-windows-arm64.zip; do
             PLATFORM_ARGS+=(--platform "windows-aarch64=$(basename "$f")")
@@ -349,6 +397,9 @@ jobs:
           # Require all three primary update targets on full releases
           if [[ "${EVENT_NAME}" == "push" || ( "${INPUT_PLATFORM}" == "all" && "${INPUT_MACOS_TARGET}" != "mas-pkg" ) ]]; then
             for required in darwin-aarch64 linux-x86_64 windows-x86_64; do
+              if [[ "${required}" == "windows-x86_64" && "${EVENT_NAME}" == "workflow_dispatch" && "${INPUT_WINDOWS_TARGET}" == "exe" ]]; then
+                continue
+              fi
               if [[ ! " ${FOUND_KEYS[*]:-} " == *" ${required} "* ]]; then
                 echo "[-] Missing required auto-update artifact for ${required} in release_assets/." >&2
                 exit 1
@@ -424,6 +475,7 @@ jobs:
             release_assets/*.deb
             release_assets/*.rpm
             release_assets/*.zip
+            release_assets/*.exe
             release_assets/*.sha256
             release_assets/*.sig
             release_assets/PKGBUILD

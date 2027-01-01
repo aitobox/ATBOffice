@@ -90,12 +90,26 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     # Windows subparser
-    windows_parser = subparsers.add_parser("windows", help="Build Windows portable ZIP")
+    windows_parser = subparsers.add_parser(
+        "windows", help="Build Windows portable ZIP and/or Inno Setup EXE installer"
+    )
     windows_parser.add_argument(
         "--output-dir",
         type=Path,
         default=default_out,
-        help="Directory to place the final ZIP.",
+        help="Directory to place the final artifact(s).",
+    )
+    windows_parser.add_argument(
+        "--target",
+        choices=("zip", "exe", "all"),
+        default="zip",
+        help="Windows package target to build (zip, exe, or all).",
+    )
+    windows_parser.add_argument(
+        "--iscc",
+        type=Path,
+        default=None,
+        help="Custom path to Inno Setup ISCC.exe.",
     )
     windows_parser.add_argument(
         "--version",
@@ -159,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
         build_windows(
             output_dir=args.output_dir,
             version=getattr(args, "version", None),
+            target=getattr(args, "target", "zip"),
+            iscc_path=getattr(args, "iscc", None),
         )
     return 0
 

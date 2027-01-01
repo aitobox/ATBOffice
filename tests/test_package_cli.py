@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
 # tests/test_package_cli.py
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -31,3 +32,10 @@ def test_package_cli_dispatch_linux(mock_linux):
 def test_package_cli_dispatch_windows(mock_windows):
     main(["windows"])
     assert mock_windows.called
+
+
+@patch("scripts.build.build_windows.build_windows")
+def test_package_cli_dispatch_windows_target_and_iscc(mock_windows):
+    main(["windows", "--target", "all", "--iscc", "/tmp/ISCC.exe"])
+    assert mock_windows.call_args.kwargs["target"] == "all"
+    assert mock_windows.call_args.kwargs["iscc_path"] == Path("/tmp/ISCC.exe")

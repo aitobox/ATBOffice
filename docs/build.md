@@ -14,7 +14,7 @@ scripts/build/
 ├── common.py           # 共享工具库：版本检测、标准产物命名、Nuitka 基础参数、PYTHONPATH 注入
 ├── build_macos.py      # macOS 打包：Nuitka GUI Bundle、Keychain 证书导入、代码签名、DMG 制作、公证与装订
 ├── build_linux.py      # Linux 打包：Nuitka 独立目录、AppDir 结构组装、AppImage 封装
-├── build_windows.py    # Windows 打包：Nuitka 控制台抑制编译、POSIX 规范的便携式 ZIP 压缩
+├── build_windows.py    # Windows 打包：Nuitka 独立目录、便携式 ZIP 与 Inno Setup 6 EXE 安装包
 └── package.py          # 统一 CLI 调度器，支持指定平台或自动嗅探系统环境
 ```
 
@@ -25,7 +25,8 @@ scripts/build/
 | **macOS** | ARM64 (Apple Silicon) | `.dmg` | `ATBOffice-0.8.0-macos-arm64.dmg` | 面向直接下载用户：包含 `/Applications` 软链接，支持 Hardened Runtime 签名与苹果公证 |
 | **macOS (App Store)** | ARM64 (Apple Silicon) | `.pkg` | `ATBOffice-0.8.0-macos-arm64-mas.pkg` | **仅用于 Transporter 上传 App Store Connect 审核发布**（带 App Sandbox 沙盒权限与 MAS 签名，不适用于终端用户直接双击安装） |
 | **Linux** | x86_64 (amd64) | `.AppImage` | `ATBOffice-0.8.0-linux-x86_64.AppImage` | 单一独立执行文件，内置 AppRun、图标与桌面元数据 |
-| **Windows** | x64 | `.zip` (Portable) | `ATBOffice-0.8.0-windows-x64.zip` | 解压即用便携包，内置 `ATBOffice/atboffice.exe`，免安装运行 |
+| **Windows** | x64 | `.zip` (Portable) | `ATBOffice-0.8.0-windows-x64.zip` | 解压即用便携包，内置 `ATBOffice/atboffice.exe`，免安装运行；也是 `latest.json` 应用内自动更新目标 |
+| **Windows (Installer)** | x64 | `.exe` (Inno Setup 6) | `ATBOffice-0.8.0-windows-x64-setup.exe` | 面向普通用户的安装向导（中英双语、桌面/开始菜单快捷方式、可选文件关联、默认当前用户安装支持自动更新，可选所有用户安装并提示手动更新） |
 
 ---
 
@@ -91,9 +92,22 @@ python scripts/build/build_linux.py --appimagetool /usr/local/bin/appimagetool
 
 #### Windows (`build_windows.py`)
 ```bash
-# 构建 Windows 便携式 ZIP 压缩包
+# 构建 Windows 便携式 ZIP 压缩包（默认）
 python scripts/build/build_windows.py --version test1.0.0
+
+# 仅构建 Inno Setup 6 安装包（需先安装 Inno Setup 6：winget install JRSoftware.InnoSetup）
+python scripts/build/build_windows.py --target exe --version test1.0.0
+
+# 单次 Nuitka 编译同时生成便携式 ZIP 与 -setup.exe 安装包
+python scripts/build/build_windows.py --target all --version test1.0.0
+
+# 通过统一入口并自定义 ISCC.exe 路径
+python scripts/build/package.py windows --target all --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ```
+
+- 安装包脚本与兜底简体中文语言文件位于 `packaging/windows/atboffice.iss` 与 `packaging/windows/ChineseSimplified.isl`（UTF-8 with BOM + CRLF；当本机 Inno Setup 自带 `Languages\ChineseSimplified.isl` 时优先使用自带版本）。
+- 安装向导默认以**当前用户模式**安装到 `%LocalAppData%\Programs\ATBOffice`（无需管理员权限，支持应用内自动更新）；若用户切换为**所有用户模式**（`C:\Program Files\ATBOffice`），向导会明确提示应用内自动更新不可用，后续需手动下载新版安装包更新。
+- 可选 Authenticode 代码签名：同时设置 `WINDOWS_CERT_PFX_BASE64` 和 `WINDOWS_CERT_PASSWORD`（可选 `WINDOWS_TIMESTAMP_URL`）时会自动调用 `signtool.exe` 签名 `atboffice.exe` 与 `-setup.exe`；未配置时自动跳过。
 
 ---
 
@@ -139,6 +153,7 @@ git push origin v1.0.0
      - `linux`：仅启动 Ubuntu runner，打包并发布 AppImage。
    - **`macOS packaging target`**（`macos_target`）：当平台包含 `macos` 时生效，可选 `all`（默认，同时产出 DMG 与 `-mas.pkg`）、`dmg` 或 `mas-pkg`。
    - **`macOS CFBundleVersion override`**（`macos_build_number`）：可选，留空时自动使用 `${{ github.run_number }}` 作为递增构建号。
+   - **`Windows packaging target`**（`windows_target`）：当平台包含 `windows` 时生效，可选 `all`（默认，同时产出便携 `.zip` 与 `-setup.exe`）、`zip` 或 `exe`。
    - **`Publish as GitHub Release`**：
      - `true`（默认）：自动在 GitHub Releases 创建发布条目并上传产物（包含 `.dmg` 与 `-mas.pkg`）。
      - `false`：仅在 Actions 执行详情中生成构件（Artifacts）供下载，不推送到 Releases 页面。

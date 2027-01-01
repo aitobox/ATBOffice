@@ -39,8 +39,10 @@ def test_release_workflow_syntax():
     assert "macos_target" in dispatch_inputs
     assert "macos_build_number" in dispatch_inputs
     assert "build_linux_arm64" in dispatch_inputs
+    assert "windows_target" in dispatch_inputs
     assert dispatch_inputs["platform"]["options"] == ["all", "macos", "linux", "windows"]
     assert dispatch_inputs["macos_target"]["options"] == ["all", "dmg", "mas-pkg"]
+    assert dispatch_inputs["windows_target"]["options"] == ["all", "zip", "exe"]
 
     # Verify jobs
     jobs = data["jobs"]
@@ -77,6 +79,24 @@ def test_release_workflow_syntax():
     assert pkg_upload["with"]["name"] == "macos-mas-pkg"
     assert pkg_upload["with"]["path"] == "dist/*.pkg"
 
+    windows_steps = jobs["build-windows"]["steps"]
+    win_zip_upload = next(
+        s for s in windows_steps if s.get("name") == "Upload Windows ZIP Artifact"
+    )
+    assert win_zip_upload["with"]["name"] == "windows-zip"
+    assert win_zip_upload["with"]["path"] == "dist/*.zip"
+
+    win_exe_upload = next(
+        s for s in windows_steps if s.get("name") == "Upload Windows Setup EXE Artifact"
+    )
+    assert win_exe_upload["with"]["name"] == "windows-exe"
+    assert win_exe_upload["with"]["path"] == "dist/*.exe"
+
+    for step in windows_steps:
+        if_expr = str(step.get("if", ""))
+        assert "WINDOWS_CERT_PFX_BASE64" not in if_expr
+        assert "WINDOWS_CERT_PASSWORD" not in if_expr
+
     publish_steps = jobs["publish-release"]["steps"]
     download_steps = [
         s for s in publish_steps if str(s.get("uses", "")).startswith("actions/download-artifact@")
@@ -86,6 +106,7 @@ def test_release_workflow_syntax():
         "macos-mas-pkg",
         "linux-packages",
         "windows-zip",
+        "windows-exe",
     }
     assert all(not s["with"].get("merge-multiple") for s in download_steps)
 
@@ -105,6 +126,8 @@ def test_release_workflow_syntax():
     assert "linux-aarch64-deb" in manifest_script
     assert "linux-aarch64-rpm" in manifest_script
     assert "windows-x86_64" in manifest_script
+    assert "windows-x86_64-installer" in manifest_script
+    assert '"${INPUT_WINDOWS_TARGET}" == "exe"' in manifest_script
     assert "--write-sidecars" in manifest_script
     assert "*.pkg" not in manifest_script
     assert "release_assets/latest.json" in manifest_script
@@ -125,7 +148,7 @@ def test_release_workflow_syntax():
     assert "gh release upload" in upload_step["run"]
     assert "--clobber" in upload_step["run"]
     assert "release_assets/latest.json" in upload_step["run"]
-    for pattern in ("*.tar.gz", "*.deb", "*.rpm", "PKGBUILD", ".SRCINFO", "InRelease"):
+    for pattern in ("*.tar.gz", "*.deb", "*.rpm", "*.exe", "PKGBUILD", ".SRCINFO", "InRelease"):
         assert pattern in upload_step["run"]
     assert '[[ -f "$f" ]]' in upload_step["run"]
 
