@@ -267,7 +267,44 @@ def test_package_inno_installer_passes_defines_and_zh_isl(tmp_path):
     cmd_new = mock_run.call_args.args[0]
     assert "/DMyAppVersion=test1.0.0" in cmd_new
     assert "/DMyAppVersionNumeric=1.9.0" in cmd_new
+    assert cmd_new[-1] == str(DEFAULT_ISS_SCRIPT.resolve())
     assert r"/DChineseSimplifiedIsl=compiler:Languages\ChineseSimplified.isl" in cmd_new
+
+
+def test_package_inno_installer_resolves_relative_paths(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    rel_dist_dir = Path("dist/nuitka_windows/atboffice_launcher.dist")
+    rel_out_dir = Path("dist")
+    rel_dist_dir.mkdir(parents=True)
+    (rel_dist_dir / "atboffice.exe").write_text("dummy exe")
+
+    iscc = tmp_path / "inno" / "ISCC.exe"
+    iscc.parent.mkdir(parents=True)
+    iscc.write_text("dummy")
+
+    expected_dist = rel_dist_dir.resolve()
+    expected_out = rel_out_dir.resolve()
+    expected_exe = expected_out / "ATBOffice-test1.0.0-windows-x64-setup.exe"
+
+    def _fake_iscc(cmd, check):
+        assert check is True
+        expected_exe.write_text("installer")
+        return MagicMock(returncode=0)
+
+    with (
+        patch("scripts.build.build_windows.get_app_version", return_value="1.8.0"),
+        patch("subprocess.run", side_effect=_fake_iscc) as mock_run,
+    ):
+        result = package_inno_installer(
+            rel_dist_dir, rel_out_dir, version="test1.0.0", iscc_path=iscc
+        )
+
+    cmd = mock_run.call_args.args[0]
+    assert f"/DMyDistDir={expected_dist}" in cmd
+    assert f"/DMyOutputDir={expected_out}" in cmd
+    assert result == expected_exe
+    assert result.is_absolute()
+    assert result.is_file()
 
 
 def test_build_windows_targets_modes_and_fail_fast(tmp_path):

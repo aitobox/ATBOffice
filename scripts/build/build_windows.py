@@ -268,15 +268,18 @@ def package_inno_installer(
 ) -> Path:
     """Compile an Inno Setup 6 ``-setup.exe`` installer from ``dist_dir``."""
     iscc = find_iscc(iscc_path)
-    script_path = Path(iss_script) if iss_script is not None else DEFAULT_ISS_SCRIPT
-    if not script_path.is_file():
-        raise FileNotFoundError(f"Inno Setup script not found: {script_path}")
+    script_path_abs = (Path(iss_script) if iss_script is not None else DEFAULT_ISS_SCRIPT).resolve()
+    if not script_path_abs.is_file():
+        raise FileNotFoundError(f"Inno Setup script not found: {script_path_abs}")
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    # Inno Setup resolves relative paths against the .iss script directory rather than cwd.
+    dist_dir_abs = Path(dist_dir).resolve()
+    output_dir_abs = Path(output_dir).resolve()
+    output_dir_abs.mkdir(parents=True, exist_ok=True)
     display_version = _normalize_display_version(version)
     numeric_version = _resolve_windows_version(version)
-    ico_path = get_icon_path("atboffice.ico")
-    license_path = get_project_root() / "LICENSE"
+    ico_path_abs = get_icon_path("atboffice.ico").resolve()
+    license_path_abs = (get_project_root() / "LICENSE").resolve()
     exe_name = get_installer_artifact_name(version)
     output_base = Path(exe_name).stem
 
@@ -286,25 +289,25 @@ def package_inno_installer(
     if bundled_zh_isl.is_file():
         zh_isl_value = r"compiler:Languages\ChineseSimplified.isl"
     else:
-        zh_isl_value = str(DEFAULT_VENDORED_ZH_ISL)
+        zh_isl_value = str(DEFAULT_VENDORED_ZH_ISL.resolve())
 
     cmd = [
         str(iscc),
         "/Q",
         f"/DMyAppVersion={display_version}",
         f"/DMyAppVersionNumeric={numeric_version}",
-        f"/DMyDistDir={dist_dir}",
-        f"/DMyOutputDir={output_dir}",
+        f"/DMyDistDir={dist_dir_abs}",
+        f"/DMyOutputDir={output_dir_abs}",
         f"/DMyOutputBaseFilename={output_base}",
-        f"/DMyIconFile={ico_path}",
-        f"/DMyLicenseFile={license_path}",
+        f"/DMyIconFile={ico_path_abs}",
+        f"/DMyLicenseFile={license_path_abs}",
         f"/DChineseSimplifiedIsl={zh_isl_value}",
-        str(script_path),
+        str(script_path_abs),
     ]
     print(f"Building Inno Setup installer:\n{' '.join(cmd)}", flush=True)
     subprocess.run(cmd, check=True)
 
-    target_exe = output_dir / exe_name
+    target_exe = output_dir_abs / exe_name
     if not target_exe.is_file():
         raise RuntimeError(f"Inno Setup finished but expected installer not found: {target_exe}")
 
