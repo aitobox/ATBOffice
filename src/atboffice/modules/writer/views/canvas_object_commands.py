@@ -10,7 +10,9 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog, QWidget
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.commands.object_format import _show_bytes
@@ -56,7 +58,7 @@ def _show_hint(
     if status_cb is not None:
         status_cb(text)
         return
-    win = canvas.window() if hasattr(canvas, "window") else None
+    win = editor_window(canvas) if hasattr(canvas, "window") else None
     sb = win.statusBar() if win is not None and hasattr(win, "statusBar") else None
     if sb is not None:
         sb.showMessage(text, 3000)
@@ -685,7 +687,11 @@ def format_object(
     if item is None:
         return False
 
-    from atboffice.modules.writer.dialogs.format_object_dialog import FormatObjectDialog
+    try:
+        from atboffice.modules.writer.dialogs.format_object_dialog import FormatObjectDialog
+    except ImportError as exc:
+        log_unavailable(exc)
+        return False
 
     # A horizontal line as wide as the text shows the width it has there (#1300).
     width = _drawn_width(canvas, item) if rule_of(item) is not None else None

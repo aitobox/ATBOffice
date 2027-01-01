@@ -22,7 +22,10 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
+from atboffice.core.read_only import edits
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
 )
@@ -49,6 +52,8 @@ def _undoable(action: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]
     def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(fn)
         def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if self.is_read_only():
+                return None
             with self.undoable_edit(action):
                 return fn(self, *args, **kwargs)
 
@@ -202,6 +207,7 @@ class GridCellCommandsMixin:
         self._recalculate_after(affected_coords)
         self.viewport().update()
 
+    @edits(False)
     def structural_edit(
         self, action: str, mutate: Callable[[Any], Any], *, cells: bool = True
     ) -> bool:
@@ -349,9 +355,14 @@ class GridCellCommandsMixin:
             action, lambda wb: structure.shift_cells(wb, self.model, rect, mode)
         )
 
+    @edits(False)
     def insert_cells_dialog(self) -> bool:
         """Insert > Cells...: ask which way the neighbours move, then insert."""
-        from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+        try:
+            from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
 
         dlg = InsertCellsDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -363,9 +374,14 @@ class GridCellCommandsMixin:
             return self._shift_lines("c", True)
         return self.shift_selected_cells(choice)
 
+    @edits(False)
     def delete_cells_dialog(self) -> bool:
         """Edit > Delete...: ask which way the neighbours move, then delete."""
-        from atboffice.modules.writer.dialogs.table_dialogs import DeleteCellsDialog
+        try:
+            from atboffice.modules.writer.dialogs.table_dialogs import DeleteCellsDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
 
         dlg = DeleteCellsDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -617,10 +633,14 @@ class GridCellCommandsMixin:
         """Comment editor with the Options user name as author (issue 604, L41)."""
         if self.guard_protect(cell_edit=True):
             return
-        from atboffice.modules.spreadsheet.dialogs.comment_dialog import CommentDialog
+        try:
+            from atboffice.modules.spreadsheet.dialogs.comment_dialog import CommentDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         cm = self.model.get_comment(r, c)
-        user = getattr(self.window(), "ledger_user_name", None)
+        user = getattr(editor_window(self), "ledger_user_name", None)
         author = cm.author if cm is not None and cm.author else (user() if user else "")
         dlg = CommentDialog(
             existing_text=cm.text if cm else "",
@@ -671,7 +691,7 @@ class GridCellCommandsMixin:
     @_undoable("hyperlink")
     def insert_hyperlink(self, r: int, c: int) -> None:
         """Insert hyperlink into cell (r, c)."""
-        win = self.window()
+        win = editor_window(self)
         if hasattr(win, "insert_hyperlink"):
             win.insert_hyperlink()
         else:
@@ -805,17 +825,22 @@ class GridCellCommandsMixin:
                 self.object_layer.select_object(obj)
             self.object_layer.open_format_dialog(obj)
 
+    @edits()
     def open_format_cells_dialog(self, initial_tab: int = 0) -> None:
         """Open the classic 6-tab Format Cells dialog for the active selection."""
-        from atboffice.modules.spreadsheet.dialogs.format_cells import (
-            FormatCellsDialog,
-        )
+        try:
+            from atboffice.modules.spreadsheet.dialogs.format_cells import (
+                FormatCellsDialog,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         if self.guard_protect("formatCells", cell_edit=True):
             return
         r, c = self.selection.active_cell
         target = self.model.get_cell(r, c)
-        top = self.window()
+        top = editor_window(self)
         run = getattr(top, "run_ledger_command", None)
         dlg = FormatCellsDialog(
             target_cell=target,

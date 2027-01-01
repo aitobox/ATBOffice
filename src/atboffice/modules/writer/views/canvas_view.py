@@ -20,6 +20,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import (
+    QGuiApplication,
     QPixmap,
     QResizeEvent,
 )
@@ -57,7 +58,8 @@ from atboffice.modules.writer.models.snapshot import (
     restore_document,
     snapshot_document,
 )
-from atboffice.modules.writer.spell import SpellEngine
+from atboffice.modules.writer.spell import SpellEngine, is_spellcheck_disabled
+from atboffice.modules.writer.views import table_handles, wrap_points
 from atboffice.modules.writer.views.canvas_common import (  # noqa: F401  re-exported
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
@@ -132,6 +134,8 @@ class WriterCanvasView(
         self.controller = CaretController(self.doc, self.pagination, self)
         self.controller.line_geometry = self._line_geometry
         self.spell_engine: SpellEngine = SpellEngine.get_instance()
+        self._spellcheck_disabled: bool = False
+        self._read_only: bool = False
 
         # Zoom settings: 50% to 400%
         self._zoom: float = 1.0
@@ -462,8 +466,72 @@ class WriterCanvasView(
         self._update_scroll_ranges()
         self.viewport().update()
 
+    def set_spellcheck_disabled(self, disabled: bool) -> None:
+        """Turn spell checking off in this view only, whatever the saved options say."""
+        self._spellcheck_disabled = bool(disabled)
+        self._frame_spell_enabled = None
+        self.viewport().update()
+
+    def is_spellcheck_disabled(self) -> bool:
+        """Whether this view, or the whole process, does without spell checking."""
+        return self._spellcheck_disabled or self._read_only or is_spellcheck_disabled()
+
+    def set_read_only(self, enabled: bool) -> None:
+        """Show the document without letting anything change it (#1348).
+
+        Selecting, copying, scrolling, zooming and following links go on working. Edits are
+        refused silently, and there is no caret, input method or spelling underline.
+        """
+        enabled = bool(enabled)
+        if enabled == self._read_only:
+            return
+        ctl = self.controller
+        if enabled:
+            self._commit_ime_if_composing()
+            self._drop_edit_modes()
+        self._read_only = ctl.read_only = enabled
+        self._frame_spell_enabled = None
+        if enabled:
+            ctl._blink_timer.stop()
+        else:
+            ctl.caret_visible = True
+            if self.hasFocus():
+                ctl.start_blink()
+        QGuiApplication.inputMethod().update(Qt.InputMethodQuery.ImEnabled)
+        self.viewport().update()
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
+
+    def _drop_edit_modes(self) -> None:
+        """Leave every drag, tool and editing mode that ends in a change."""
+        self.cancel_float_drag()
+        wrap_points.stop(self)
+        table_handles.cancel(self)
+        self._table_hover = None
+        self._resizing_table = False
+        self._resize_info = None
+        self._resize_guide_pos = None
+        self._text_drag = None
+        if self.shape_tool is not None:
+            self.start_shape_tool(None)
+        if self._table_tool is not None:
+            self.set_table_tool(None)
+        if self.format_painter_props is not None:
+            self.stop_format_painter()
+        self.controller.leave_drawing_story()
+        if self.hf_edit_kind is not None:
+            self.exit_header_footer_mode()
+        self.select_float(None, None)
+
     def refuses_edit(self) -> bool:
-        """Whether the document is protected; says so in the status bar when it is (#961)."""
+        """Whether the document is protected; says so in the status bar when it is (#961).
+
+        A read-only view refuses without a word.
+        """
+        if self._read_only:
+            return True
         reason = edit_refusal(self.doc)
         if reason is None:
             return False
@@ -482,7 +550,7 @@ class WriterCanvasView(
         Nothing is recorded when ``mutate`` returns ``False``. A protected document is left
         alone, unless the caller has ``checked`` that the edit is allowed.
         """
-        if not checked and self.refuses_edit():
+        if self._read_only or (not checked and self.refuses_edit()):
             return False
         if not self.history.is_recording:
             result = mutate()
@@ -522,19 +590,19 @@ class WriterCanvasView(
 
     def can_undo(self) -> bool:
         """Return True if there are actions that can be undone."""
-        return self.history.can_undo()
+        return not self._read_only and self.history.can_undo()
 
     def can_redo(self) -> bool:
         """Return True if there are undone actions that can be redone."""
-        return self.history.can_redo()
+        return not self._read_only and self.history.can_redo()
 
     def undo(self) -> bool:
         """Undo the last editing or formatting command."""
-        return self.history.undo()
+        return not self._read_only and self.history.undo()
 
     def redo(self) -> bool:
         """Redo the last undone command."""
-        return self.history.redo()
+        return not self._read_only and self.history.redo()
 
     def _apply_command_state(self, cmd: dict[str, Any], is_undo: bool) -> None:
         """Apply the before or after state of a transaction command."""

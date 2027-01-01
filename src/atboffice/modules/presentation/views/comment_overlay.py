@@ -374,6 +374,12 @@ class CommentCardWidget(QFrame):
         reply_box.addWidget(self.reply_btn)
         main_layout.addLayout(reply_box)
 
+    def set_read_only(self) -> None:
+        """Show the comment and its replies without the controls that change them."""
+        self.text_edit.setReadOnly(True)
+        for control in (self.status_btn, self.del_btn, self.reply_input, self.reply_btn):
+            control.hide()
+
     def _refresh_replies(self) -> None:
         """Repopulate replies list widgets."""
         # Clear previous layout children

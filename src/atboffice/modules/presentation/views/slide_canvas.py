@@ -30,6 +30,7 @@ from PySide6.QtGui import (
     QImage,
     QInputMethodEvent,
     QKeyEvent,
+    QKeySequence,
     QPainter,
     QPainterPath,
     QPaintEvent,
@@ -50,8 +51,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event, is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable, package_available
+from atboffice.core.read_only import edits
 from atboffice.drawing.shape_gallery import new_shape_name
 from atboffice.modules.presentation.models.comment import Comment
 from atboffice.modules.presentation.models.placeholder_resolver import (
@@ -148,6 +152,7 @@ class SlideScene(QGraphicsScene):
         # Empty placeholders show prompt text and a dashed outline: an editing aid
         # only. Scenes rendered for print or export turn this off.
         self.show_placeholder_prompts: bool = show_placeholder_prompts
+        self._read_only: bool = False
         self.export_mode: bool = export_mode
         self.show_grid: bool = False
         self.show_guides: bool = False
@@ -166,6 +171,21 @@ class SlideScene(QGraphicsScene):
         self._update_scene_rect()
         self.load_slide(self.slide)
         self.selectionChanged.connect(self._on_qt_selection_changed)
+
+    def set_read_only(self, enabled: bool) -> None:
+        """Let people select and copy shapes and their text, but change nothing (#1348)."""
+        enabled = bool(enabled)
+        if enabled == self._read_only:
+            return
+        self.finish_active_text_editing(commit=True)
+        if self.current_tool is not None:
+            self.set_drawing_tool(None)
+        self._read_only = enabled
+        self.load_slide(self.slide)  # every item gets the flags of the mode
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
 
     def _on_qt_selection_changed(self) -> None:
         if is_alive(self):
@@ -334,6 +354,8 @@ class SlideScene(QGraphicsScene):
         self.selectionChanged.emit()
 
     def addItem(self, item: Any) -> None:  # noqa: N802 - Qt override
+        if self._read_only and isinstance(item, ShapeGraphicsItem):
+            item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, False)
         super().addItem(item)
         if isinstance(item, ShapeGraphicsItem):
             item.geometryChanged.connect(self._on_item_geometry_changed)
@@ -354,7 +376,7 @@ class SlideScene(QGraphicsScene):
         self._model_check_pending = False
         if self._is_loading_slide or self._press_fingerprint is not None:
             return
-        if self.geometry_fingerprint() != self._model_fingerprint:
+        if not self._read_only and self.geometry_fingerprint() != self._model_fingerprint:
             self.contentEdited.emit()
 
     def cycle_selection(self, step: int) -> bool:
@@ -383,6 +405,7 @@ class SlideScene(QGraphicsScene):
             if hasattr(v, "show_comment_card"):
                 v.show_comment_card(marker.comment)
 
+    @edits()
     def add_comment_at(self, x: float, y: float, text: str = "") -> Comment:
         """Create and add a new Comment at (x, y) coordinates."""
         pres = self.presentation
@@ -417,6 +440,7 @@ class SlideScene(QGraphicsScene):
         self.update()
         return new_cm
 
+    @edits()
     def remove_comment(self, comment: Comment) -> None:
         """Remove a comment and its marker item from the scene."""
         removed = False
@@ -613,6 +637,7 @@ class SlideScene(QGraphicsScene):
         painter.drawLine(QPointF(0.0, cy), QPointF(self.slide_width, cy))
         painter.restore()
 
+    @edits()
     def set_slide_background(self, fill: Fill | None, hide_master: bool = False) -> None:
         """Update the current slide's background and trigger a canvas repaint."""
         import copy
@@ -628,6 +653,8 @@ class SlideScene(QGraphicsScene):
     # ------------------------------------------------------------------
     def set_drawing_tool(self, tool: dict[str, Any] | None) -> None:
         """Activate or cancel drawing tool mode."""
+        if self._read_only:
+            return
         self.current_tool = tool
         self._is_drawing_shape = False
         self._draw_start_pos = None
@@ -828,7 +855,7 @@ class SlideScene(QGraphicsScene):
                 if shiboken6.isValid(it) and it.is_editing_text:
                     it.finish_text_editing()
 
-        if isinstance(item, ShapeGraphicsItem):
+        if isinstance(item, ShapeGraphicsItem) and not self._read_only:
             self._dragged_item = item
             self._drag_start_pos = item.pos()
             self._is_dragging_item = True
@@ -973,6 +1000,8 @@ class SlideScene(QGraphicsScene):
         self.guide_controller.clear_guides(self)
         before = getattr(self, "_press_fingerprint", None)
         self._press_fingerprint = None
+        if self._read_only:
+            return
         if before is not None and before != self.geometry_fingerprint():
             self._update_empty_placeholders()
             self.contentEdited.emit()
@@ -992,6 +1021,7 @@ class SlideScene(QGraphicsScene):
     def send_backward(self) -> None:
         self._reorder_selected("backward")
 
+    @edits()
     def _reorder_selected(self, where: str) -> None:
         selected = self.selected_shape_items()
         if not selected:
@@ -1029,6 +1059,7 @@ class SlideScene(QGraphicsScene):
         item.model.x = round(item.pos().x(), 2)
         item.model.y = round(item.pos().y(), 2)
 
+    @edits()
     def align_shapes(self, mode: str, align_to_slide: bool = False) -> None:
         """Align selected shapes ('L', 'C', 'R', 'T', 'M', 'B') by their drawn outlines."""
         selected = self.selected_shape_items()
@@ -1062,6 +1093,7 @@ class SlideScene(QGraphicsScene):
             self._move_item_by(it, dx, dy)
         self.update()
 
+    @edits()
     def distribute_shapes(self, axis: str = "h") -> None:
         """Space three or more selected shapes evenly between the outer two ('h' or 'v')."""
         selected = self.selected_shape_items()
@@ -1093,6 +1125,7 @@ class SlideScene(QGraphicsScene):
     # ------------------------------------------------------------------
     # Group / Ungroup
     # ------------------------------------------------------------------
+    @edits()
     def group_selected(self) -> ShapeGraphicsItem | None:
         """Group the selected top-level shapes in place (placeholders cannot be grouped).
 
@@ -1127,6 +1160,7 @@ class SlideScene(QGraphicsScene):
                 and model.id in on_slide
             )
 
+    @edits(())
     def ungroup_selected(self) -> list[ShapeGraphicsItem]:
         """Ungroup any selected group shapes, baking parent transforms into kids."""
         selected = self.selected_shape_items()
@@ -1145,6 +1179,7 @@ class SlideScene(QGraphicsScene):
                 item.setSelected(True)
         return unpacked_items
 
+    @edits()
     def delete_selected(self) -> None:
         """Delete selected shapes from the slide."""
         selected = self.selected_shape_items()
@@ -1189,6 +1224,22 @@ class SlideCanvasView(QGraphicsView):
         self.show_rulers: bool = False
         self.view_color_mode: str = "color"
         self.retranslate_ui()
+
+    def set_read_only(self, enabled: bool) -> None:
+        """Show the slides without letting anything change them (#1348).
+
+        Zooming, scrolling, and selecting and copying shapes or their text go on working.
+        The keys that move between slides are left to the widget around the view.
+        """
+        if self._active_card is not None:
+            self._active_card.close()
+            self._active_card = None
+        self._scene.set_read_only(enabled)
+        self.update_tool_cursor()
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._scene is not None and self._scene.is_read_only()
 
     def _sync_ime_attribute(self, *_args: Any) -> None:
         """Keep IME enabled on the view even when QGraphicsView clears it on focusItem=None."""
@@ -1384,6 +1435,7 @@ class SlideCanvasView(QGraphicsView):
             safe_tr("幻灯片自由交互编辑画布 (PowerPoint 2003 视图)")
         )
 
+    @edits()
     def insert_comment_at(self, x: float, y: float, text: str = "") -> Comment:
         """Insert a comment at given canvas coordinates and present card."""
         cm = self._scene.add_comment_at(x, y, text=text)
@@ -1411,6 +1463,8 @@ class SlideCanvasView(QGraphicsView):
         card.move(int(view_pos.x() + 35), int(view_pos.y()))
         card.commentUpdated.connect(self._on_comment_updated)
         card.commentDeleted.connect(lambda c: self._scene.remove_comment(c))
+        if self.is_read_only():
+            card.set_read_only()
         card.show()
         card.raise_()
         card.text_edit.setFocus()
@@ -1437,9 +1491,12 @@ class SlideCanvasView(QGraphicsView):
 
     def _can_start_direct_text_edit(self, item: Any) -> bool:
         """Return True when a selected shape can enter inline text editing on typing."""
+        if self.is_read_only():
+            return False
         model = getattr(item, "model", None)
         return is_text_editable_shape(model) and hasattr(item, "start_text_editing")
 
+    @edits()
     def cut(self) -> None:
         """Cut active text selection or selected shapes to clipboard."""
         ed = self._active_text_editor()
@@ -1460,7 +1517,9 @@ class SlideCanvasView(QGraphicsView):
             ed.copy()
             return
         selected = self._scene.selected_shape_items() if self._scene is not None else []
-        if selected:
+        if self.is_read_only() and len(selected) == 1 and selected[0].table_sel is not None:
+            QGuiApplication.clipboard().setText(selected[0].selected_cells_text())
+        elif selected:
             self._copy_shapes(selected, cut=False)
 
     def _copy_shapes(self, selected: list[Any], *, cut: bool) -> None:
@@ -1507,6 +1566,7 @@ class SlideCanvasView(QGraphicsView):
         cloned.translate(dx, dy)
         return cloned
 
+    @edits()
     def paste(self) -> None:
         """Paste text into the active editor, or shapes, a picture or text onto the slide."""
         ed = self._active_text_editor()
@@ -1529,9 +1589,14 @@ class SlideCanvasView(QGraphicsView):
         if text:
             self._add_pasted([self._text_box_for(text)])
 
+    @edits(())
     def paste_formats(self) -> list[str]:
         """How the clipboard can be pasted here (``paste_special_dialog.FORMATS``), best first."""
-        from atboffice.modules.writer.dialogs.paste_special_dialog import available_formats
+        try:
+            from atboffice.modules.writer.dialogs.paste_special_dialog import available_formats
+        except ImportError as exc:
+            log_unavailable(exc)
+            return []
 
         cb = QGuiApplication.clipboard()
         mime = cb.mimeData() if cb is not None else None
@@ -1543,6 +1608,7 @@ class SlideCanvasView(QGraphicsView):
             formats.remove("html")  # formatted text needs a text to go into
         return formats
 
+    @edits(False)
     def paste_as(self, fmt: str) -> bool:
         """Paste the clipboard as ``fmt``, one of :meth:`paste_formats`."""
         cb = QGuiApplication.clipboard()
@@ -1567,6 +1633,7 @@ class SlideCanvasView(QGraphicsView):
                 self.paste()
         return True
 
+    @edits()
     def _add_pasted(self, shapes: list[Shape]) -> None:
         """Add pasted shapes to the slide, select them and record one edit."""
         scene = self._scene
@@ -1660,7 +1727,7 @@ class SlideCanvasView(QGraphicsView):
         return None
 
     def _run_command(self, action_id: str) -> None:
-        registry = getattr(self.window(), "action_registry", None)
+        registry = getattr(editor_window(self), "action_registry", None)
         if registry is not None:
             registry.trigger_action(action_id)
 
@@ -1674,13 +1741,21 @@ class SlideCanvasView(QGraphicsView):
         menu = QMenu(self)
         scene = self._scene
         target = self._top_level_shape_at(scene_pos)
+        if self.is_read_only():
+            if target is not None and not target.isSelected():
+                scene.clearSelection()
+                target.setSelected(True)
+            act_copy = menu.addAction(safe_tr("复制"))
+            act_copy.setEnabled(target is not None)
+            act_copy.triggered.connect(self.copy)
+            return menu
         if scene is not None:
             if target is None:
                 scene.clearSelection()
             elif not target.isSelected():
                 scene.clearSelection()
                 target.setSelected(True)
-        has_registry = getattr(self.window(), "action_registry", None) is not None
+        has_registry = getattr(editor_window(self), "action_registry", None) is not None
 
         def _emit_edit(fn: Any, *args: Any) -> None:
             fn(*args)
@@ -1704,6 +1779,7 @@ class SlideCanvasView(QGraphicsView):
             _command(safe_tr("幻灯片设计(&D)..."), "slideDesign")
             act_bg = menu.addAction(safe_tr("背景(&K)..."))
             act_bg.triggered.connect(self._open_background_dialog)
+            act_bg.setEnabled(package_available("atboffice.modules.presentation.dialogs"))
             menu.addSeparator()
             act_comment = menu.addAction(safe_tr("插入批注"))
             act_comment.triggered.connect(
@@ -1779,8 +1855,13 @@ class SlideCanvasView(QGraphicsView):
             self.setFocus()
             editor.setFocus()
 
+    @edits()
     def _open_background_dialog(self) -> None:
-        from atboffice.modules.presentation.dialogs.background_dlg import BackgroundDialog
+        try:
+            from atboffice.modules.presentation.dialogs.background_dlg import BackgroundDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         pres = getattr(self._scene, "presentation", None)
         if pres and self._scene.slide:
@@ -1804,7 +1885,7 @@ class SlideCanvasView(QGraphicsView):
     def inputMethodQuery(self, query: Qt.InputMethodQuery) -> Any:
         if self._scene is not None and not self._scene.has_active_text_editing():
             if query == Qt.InputMethodQuery.ImEnabled:
-                return True
+                return not self.is_read_only()
             if query == Qt.InputMethodQuery.ImCursorRectangle:
                 selected = self._scene.selected_shape_items()
                 if len(selected) == 1 and self._can_start_direct_text_edit(selected[0]):
@@ -1849,6 +1930,16 @@ class SlideCanvasView(QGraphicsView):
                 self._scene.clearSelection()
                 event.accept()
                 return
+        if self.is_read_only():
+            if event.matches(QKeySequence.StandardKey.Copy):
+                self.copy()
+                event.accept()
+            elif event.matches(QKeySequence.StandardKey.SelectAll):
+                self._scene.select_all_shapes()
+                event.accept()
+            else:
+                event.ignore()  # slide navigation and shortcuts of the window around the view
+            return
         ctrl_held = bool(
             event.modifiers()
             & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)

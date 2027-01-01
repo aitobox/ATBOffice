@@ -15,11 +15,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.painter import ChartPainter
-from atboffice.modules.presentation.dialogs.datasheet_dialog import (
-    DatasheetDialog,
-)
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
 
@@ -69,6 +67,16 @@ class ChartGraphicsItem(ShapeGraphicsItem):
 
     def open_datasheet_dialog(self) -> None:
         """Launch DatasheetDialog modal to edit chart categories, series, and types."""
+        if self.is_read_only():
+            return
+        try:
+            from atboffice.modules.presentation.dialogs.datasheet_dialog import (
+                DatasheetDialog,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
+
         parent_widget = self.scene().views()[0] if self.scene() and self.scene().views() else None
         dlg = DatasheetDialog(chart=self._chart_data, parent=parent_widget)
         if dlg.exec() == QDialog.DialogCode.Accepted:

@@ -31,6 +31,7 @@ from PySide6.QtGui import (
     QFont,
     QInputMethodEvent,
     QKeyEvent,
+    QKeySequence,
 )
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
@@ -41,8 +42,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
+from atboffice.core.read_only import edits
 from atboffice.core.undo import UndoService
 from atboffice.modules.spreadsheet.commands.session import SpreadsheetDiffRecorder
 from atboffice.modules.spreadsheet.models.cell_diff import (  # noqa: F401  re-exported
@@ -200,6 +203,7 @@ class GridViewport(
         self._move_ctrl_pressed: bool = False
         # Undo / redo history of the whole workbook; entries remember their sheet.
         self.history = UndoService(self)
+        self._read_only: bool = False
         # Files, text and images can be dropped on the grid (issue 607, L30).
         self.setAcceptDrops(True)
         self.viewport().setAcceptDrops(True)
@@ -440,7 +444,7 @@ class GridViewport(
 
     def _get_fill_handle_rect(self) -> QRect | None:
         """Return the visible QRect for the autofill handle, or None if not applicable."""
-        if len(self.selection.ranges) != 1:
+        if self._read_only or len(self.selection.ranges) != 1:
             return None
         pr = self.selection.primary_range
         scroll_x = self.horizontalScrollBar().value()
@@ -987,6 +991,7 @@ class GridViewport(
         (x, y) are grid (unzoomed) coordinates; mouse handlers map widget
         pixels with :meth:`map_from_device`.  Grab tolerances are kept
         constant in screen pixels, as in ledger/js/grid.js ``zone()``.
+        A read-only view has only cells and headers: no edges, handles or buttons.
         """
         z = self.zoom
         tol2, tol3, tol5 = 2 / z, 3 / z, 5 / z
@@ -1034,6 +1039,8 @@ class GridViewport(
             col = self.geometry_mapper.find_col_at(sheet_x)
             col_end = self.geometry_mapper.col_pos(col) + self.geometry_mapper.col_size(col)
             # Check resize boundary (+/- 3px)
+            if self._read_only:
+                return HitResult(HitZone.COL_HEADER, col=col)
             if abs(sheet_x - col_end) <= tol3:
                 return HitResult(HitZone.COL_RESIZE, col=col, pos=x)
             if col > 0 and abs(sheet_x - self.geometry_mapper.col_pos(col)) <= tol3:
@@ -1048,6 +1055,8 @@ class GridViewport(
                 return HitResult(HitZone.NONE)
             row = self.geometry_mapper.find_row_at(sheet_y)
             row_end = self.geometry_mapper.row_pos(row) + self.geometry_mapper.row_size(row)
+            if self._read_only:
+                return HitResult(HitZone.ROW_HEADER, row=row)
             if abs(sheet_y - row_end) <= tol2:
                 return HitResult(HitZone.ROW_RESIZE, row=row, pos=y)
             if row > 0 and abs(sheet_y - self.geometry_mapper.row_pos(row)) <= tol2:
@@ -1055,7 +1064,7 @@ class GridViewport(
             return HitResult(HitZone.ROW_HEADER, row=row)
 
         # 4. AutoFill Handle & Selection Border area (active when single selection range)
-        if len(self.selection.ranges) == 1:
+        if len(self.selection.ranges) == 1 and not self._read_only:
             pr = self.selection.primary_range
             is_editing = self.editor_controller is not None and self.editor_controller.is_active
             is_whole_rows = pr.min_c == 0 and pr.max_c >= self.geometry_mapper.max_cols - 1
@@ -1097,7 +1106,7 @@ class GridViewport(
         for tbl in getattr(self.model, "tables", None) or ():
             if tbl.has_auto_filter and tbl.has_header:
                 bands.append((tbl.r1, tbl.c1, tbl.c2, tbl.hidden_buttons))
-        for r1, band_c1, band_c2, hidden in bands:
+        for r1, band_c1, band_c2, hidden in [] if self._read_only else bands:
             r_af_top = self.cell_rect(r1, band_c1)
             row_y = r_af_top.top()
             row_h = self.geometry_mapper.row_size(r1)
@@ -1115,7 +1124,7 @@ class GridViewport(
                         return HitResult(HitZone.FILTER_BUTTON, row=r1, col=c)
 
         # 4.6 PivotTable Filter Dropdown Button area
-        for report in getattr(self.model, "pivot_reports", []):
+        for report in [] if self._read_only else getattr(self.model, "pivot_reports", []):
             meta = getattr(report, "meta", None)
             if meta is None:
                 continue
@@ -1483,7 +1492,7 @@ class GridViewport(
     def inputMethodQuery(self, query: Qt.InputMethodQuery) -> Any:
         """Report IME enablement and active cell rect for OS candidate window placement."""
         if query == Qt.InputMethodQuery.ImEnabled:
-            return True
+            return not self._read_only
         if query == Qt.InputMethodQuery.ImCursorRectangle:
             r, c = self.selection.active_cell
             rect = self.cell_rect(r, c)
@@ -1564,6 +1573,27 @@ class GridViewport(
         }
         return table.get(key)
 
+    @staticmethod
+    def _is_reading_key(event: QKeyEvent) -> bool:
+        """Keys that select, move, copy or open the menu: all a read-only view has."""
+        K, mods = Qt.Key, event.modifiers()
+        if event.matches(QKeySequence.StandardKey.Copy):
+            return True
+        if mods & Qt.KeyboardModifier.AltModifier:
+            return False
+        chord = mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+        shift = mods & Qt.KeyboardModifier.ShiftModifier
+        key = event.key()
+        if key in (K.Key_Up, K.Key_Down, K.Key_Left, K.Key_Right, K.Key_Home, K.Key_End):
+            return True
+        if key in (K.Key_PageUp, K.Key_PageDown, K.Key_Escape):
+            return True
+        if key in (K.Key_Return, K.Key_Enter, K.Key_Tab, K.Key_Backtab):
+            return not chord
+        if key == K.Key_A:
+            return bool(chord)
+        return bool((key == K.Key_Space and (chord or shift)) or (key == K.Key_F10 and shift))
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         self._initial_active_reveal = None
         key = event.key()
@@ -1573,7 +1603,7 @@ class GridViewport(
         # Esc cancels active drag or armed format painter
         if key == Qt.Key.Key_Escape:
             if self.border_pen is not None:
-                win = self.window()
+                win = editor_window(self)
                 if hasattr(win, "set_border_pen"):
                     win.set_border_pen(None)
                 event.accept()
@@ -1586,6 +1616,13 @@ class GridViewport(
                 self.cancel_drag(why="esc")
                 event.accept()
                 return
+
+        if self._read_only and not self._is_reading_key(event):
+            event.ignore()  # the window around a read-only view may have a use for it
+            return
+        if self._read_only and event.matches(QKeySequence.StandardKey.Copy):
+            self.copy()
+            return
 
         # Excel shortcuts that the context menus advertise (Ctrl+D, Ctrl+9, Shift+F2, ...)
         command = self.excel_shortcut_command(event)
@@ -1766,6 +1803,8 @@ class GridViewport(
 
     def guard_cell(self, r: int, c: int) -> bool:
         """Warn and return True when (r, c) may not be edited."""
+        if self._read_only:
+            return True  # refused without a warning
         if not self.cell_locked(r, c):
             return self.guard_pivot_table([(r, c, r, c)])
         return self.guard_protect(cell_edit=self.model.is_chartsheet)
@@ -1820,12 +1859,25 @@ class GridViewport(
     # -------------------------------------------------------------------------
     # Context Menu Actions & Guard Protection
     # -------------------------------------------------------------------------
+    def set_read_only(self, enabled: bool) -> None:
+        """Let people select and copy cells, and follow links, but change nothing (#1348)."""
+        self.cancel_drag(why="api")
+        self._read_only = bool(enabled)
+        self.viewport().unsetCursor()
+        self.viewport().update()
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
+
     def guard_protect(self, allow_key: str | None = None, cell_edit: bool = False) -> bool:
         """Check worksheet protection and alert if mutation is restricted.
 
         The rules are :func:`commands.protection.protection_error`'s, so an edit
         made here and the same edit sent as a command are refused alike.
         """
+        if self._read_only:
+            return True  # refused without a warning
         from atboffice.modules.spreadsheet.commands.protection import (
             PROTECTED_TITLE,
             protection_error,
@@ -1845,7 +1897,7 @@ class GridViewport(
         elif error.detail.get("reason") == "sheet":
             QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
         else:
-            in_ribbon = getattr(self.window(), "is_ribbon_mode", None)
+            in_ribbon = getattr(editor_window(self), "is_ribbon_mode", None)
             text = refusal_text(error, ribbon=bool(in_ribbon is not None and in_ribbon()))
             QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), text)
         return True
@@ -1856,6 +1908,8 @@ class GridViewport(
         ``rects`` are the selected ranges when None. Asked apart from :meth:`guard_protect`,
         which also guards comments and objects: those may be edited over a PivotTable.
         """
+        if self._read_only:
+            return True  # refused without a warning
         from atboffice.modules.spreadsheet.commands.protection import pivot_table_error
 
         if rects is None:
@@ -1881,6 +1935,8 @@ class GridViewport(
         Keystrokes that follow a refused one in the same cell without a pause are
         refused silently. ``rects`` are the cells typed into (the selection when None).
         """
+        if self._read_only:
+            return True  # refused without a warning
         from atboffice.modules.spreadsheet.commands.protection import (
             pivot_table_error,
             protection_error,
@@ -2023,6 +2079,10 @@ class GridViewport(
         entry.setdefault("sheet", self.model)
         _RECORDER.compact(entry)
         wb = self._resolve_workbook()
+        # Saved even when a cell or a column width was changed in place (see mark_dirty).
+        entry["sheet"].dirty = True
+        if wb is not None and hasattr(wb, "dirty"):
+            wb.dirty = True
         if wb is not None and hasattr(wb, "note_changes"):
             wb.note_changes(getattr(entry["sheet"], "name", ""), _RECORDER.changed_cells(entry))
         self.history.record(
@@ -2033,12 +2093,16 @@ class GridViewport(
         )
 
     def mark_dirty(self) -> None:
-        """Mark workbook as modified."""
-        win = self.window()
+        """Mark workbook as modified.
+
+        The ``.xlsx`` writer copies the sheets of an unchanged workbook from the file it was
+        opened from, so the model has to know too, not only the window.
+        """
+        if getattr(self, "workbook", None):
+            self.workbook.dirty = True
+        win = editor_window(self)
         if hasattr(win, "set_modified"):
             win.set_modified(True)
-        elif hasattr(self, "workbook") and self.workbook:
-            self.workbook.dirty = True
 
     # -------------------------------------------------------------------------
     # PivotTable Integration (Detection, Rendering, Refresh & Filter Dropdowns)
@@ -2076,10 +2140,12 @@ class GridViewport(
         self.cell_selected.emit(nr, nc)
         self.viewport().update()
 
+    @edits(False)
     def undo(self) -> bool:
         """Undo the last spreadsheet edit operation."""
         return self.history.undo()
 
+    @edits(False)
     def redo(self) -> bool:
         """Redo the last undone spreadsheet edit operation."""
         return self.history.redo()
@@ -2153,7 +2219,7 @@ class GridViewport(
         if restored & {"geometry", "row_heights"}:
             self._update_scrollbars()
         if action == "total_row":
-            win = self.window()
+            win = editor_window(self)
             if hasattr(win, "_total_row_active"):
                 active = cmd.get("active", True)
                 win._total_row_active = (not active) if undo else active

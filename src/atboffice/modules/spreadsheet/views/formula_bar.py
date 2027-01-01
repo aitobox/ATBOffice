@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import package_available
 from atboffice.modules.spreadsheet.calc.references import parse_cell, parse_range
 
 
@@ -101,6 +102,9 @@ class FormulaBar(QWidget):
             "QToolButton:hover { border: 1px solid #1a3f8a; background-color: #e8eef8; }"
         )
         self.btn_fx.clicked.connect(self._on_fx_clicked)
+        self._read_only: bool = False
+        self._has_function_wizard = package_available("atboffice.modules.spreadsheet.dialogs")
+        self.btn_fx.setEnabled(self._has_function_wizard)
         layout.addWidget(self.btn_fx)
 
         # 5. Formula / Value Input
@@ -118,7 +122,8 @@ class FormulaBar(QWidget):
         self.btn_cancel.setToolTip(safe_tr("取消 (Esc)"))
         self.btn_commit.setToolTip(safe_tr("输入 (Enter)"))
         self.btn_fx.setToolTip(safe_tr("插入函数"))
-        self.formula_input.setPlaceholderText(safe_tr("在此处输入公式或内容..."))
+        hint = "" if self._read_only else safe_tr("在此处输入公式或内容...")
+        self.formula_input.setPlaceholderText(hint)
 
     def set_address(self, address: str) -> None:
         """Update the displayed cell address or selection dimension in the NameBox."""
@@ -142,6 +147,17 @@ class FormulaBar(QWidget):
         self._internal_change = True
         self.formula_input.setText(text)
         self._internal_change = False
+
+    def set_read_only(self, enabled: bool) -> None:
+        """Show the value or formula of the active cell without letting it be edited."""
+        self._read_only = bool(enabled)
+        self.formula_input.setReadOnly(self._read_only)
+        self.btn_fx.setEnabled(not self._read_only and self._has_function_wizard)
+        self.retranslate_ui()
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
 
     def set_editing_state(self, is_editing: bool) -> None:
         """Update visual state and enable/disable cancel and commit buttons."""

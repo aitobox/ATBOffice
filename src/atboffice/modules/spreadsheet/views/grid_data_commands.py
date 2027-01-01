@@ -15,7 +15,10 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
+from atboffice.core.read_only import edits
 from atboffice.modules.spreadsheet.calc.references import cell_name
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
 
@@ -46,6 +49,7 @@ class GridDataMixin:
                 return tbl
         return None
 
+    @edits()
     def _open_totals_dropdown(self, tbl: Any, ar: int, ac: int) -> None:
         """Excel's total row menu: put a SUBTOTAL of the column's data in the cell."""
         menu = self._totals_menu(tbl, ar, ac)
@@ -80,6 +84,7 @@ class GridDataMixin:
             action.triggered.connect(on_triggered)
         return menu
 
+    @edits()
     def _open_dv_dropdown(self) -> None:
         """Open the List Data Validation dropdown popup for the active cell, or the
         total row menu when the active cell sits in a table's total row."""
@@ -142,7 +147,7 @@ class GridDataMixin:
             if r1 <= r <= r2 and c1 <= c <= c2:
                 return af
 
-        win = self.window()
+        win = editor_window(self)
         if getattr(win, "_total_row_active", False):
             total_r = getattr(win, "_total_row_r", None)
             c1, c2 = getattr(win, "_total_row_cols", (0, 0))
@@ -171,9 +176,10 @@ class GridDataMixin:
                 self, safe_tr("表格"), safe_tr("表格不能与其他表格或合并单元格重叠。")
             )
 
+    @edits()
     def toggle_total_row(self, target_table: dict | None = None) -> None:
         """Toggle total row on the active table/list."""
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "toggle_total_row"):
             win.toggle_total_row()
         active_pos = self.selection.active_cell
@@ -185,9 +191,10 @@ class GridDataMixin:
         self.mark_dirty()
         self.viewport().update()
 
+    @edits()
     def convert_table_to_range(self, target_table: Any | None = None) -> None:
         """Convert list/table back to normal range (and drop the list's AutoFilter)."""
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "convert_table_to_range"):
             win.convert_table_to_range()
 
@@ -225,7 +232,7 @@ class GridDataMixin:
         parent = self.parent()
         if parent is not None and getattr(parent, "workbook", None) is not None:
             return parent.workbook
-        win = self.window()
+        win = editor_window(self)
         if win is not self and getattr(win, "workbook", None) is not None:
             return win.workbook
         return None
@@ -252,6 +259,7 @@ class GridDataMixin:
                             return tbl
         return None
 
+    @edits(False)
     def refresh_pivot_table(self, target_pivot: Any | None = None) -> bool:
         """Recalculate and refresh the active or specified PivotTable."""
         pvt = target_pivot or self.pivot_table_at(*self.selection.active_cell)
@@ -279,7 +287,7 @@ class GridDataMixin:
                 if getattr(self, "object_layer", None) is not None:
                     self.object_layer.update()
                 self.pivot_refresh_requested.emit(pvt)
-                win = self.window()
+                win = editor_window(self)
                 if win is not self and hasattr(win, "statusBar"):
                     win.statusBar().showMessage(self.last_status_message, 3000)
             return ok
@@ -302,23 +310,24 @@ class GridDataMixin:
         """Request displaying the PivotTable Field List task pane for target_pivot."""
         pvt = target_pivot or self.pivot_table_at(*self.selection.active_cell)
         self.pivot_field_list_requested.emit(pvt)
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "open_pivot_fields_pane"):
             win.open_pivot_fields_pane(pvt)
 
     def open_pivot_wizard_for(self, target_pivot: Any | None = None) -> None:
         """Open PivotTable Wizard dialog for the sheet or active pivot."""
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "open_pivot_wizard"):
             win.open_pivot_wizard()
 
     def insert_pivot_chart_for(self, target_pivot: Any | None = None) -> None:
         """Insert a linked PivotChart for the active or specified PivotTable."""
         pvt = target_pivot or self.pivot_table_at(*self.selection.active_cell)
-        win = self.window()
+        win = editor_window(self)
         if win is not self and hasattr(win, "insert_pivot_chart"):
             win.insert_pivot_chart(target_pivot=pvt)
 
+    @edits()
     def _apply_pivot_field_filter(
         self,
         report: Any,
@@ -337,6 +346,7 @@ class GridDataMixin:
                     )
         self.refresh_pivot_table(report)
 
+    @edits()
     def _open_pivot_filter_dropdown(self, r: int, c: int) -> None:
         """Show filter selection popup menu for a PivotTable dropdown button cell."""
         report = self.pivot_table_at(r, c)
@@ -405,6 +415,7 @@ class GridDataMixin:
         if self.object_layer is not None and hasattr(self.object_layer, "start_text_editing"):
             self.object_layer.start_text_editing(obj)
 
+    @edits()
     def pick_list(self) -> None:
         """Show dropdown validation or distinct column items for active cell."""
         if self._dv_dropdown_rect is not None:
@@ -427,8 +438,9 @@ class GridDataMixin:
             for item in distinct_vals:
 
                 def on_sel(val=item) -> None:
-                    self.model.set_cell_value(ar, ac, val)
-                    self._recalculate_after([(ar, ac)])
+                    with self.undoable_edit("edit"):
+                        self.model.set_cell_value(ar, ac, val)
+                        self._recalculate_after([(ar, ac)])
                     self.viewport().update()
 
                 menu.addAction(item, on_sel)
@@ -437,7 +449,7 @@ class GridDataMixin:
 
     def add_watch(self, r: int, c: int) -> None:
         """Context menu > Add Watch: open the Watch Window with this cell in it."""
-        win = self.window()
+        win = editor_window(self)
         if not hasattr(win, "watch_window"):
             return
         win.watch_window()
@@ -464,13 +476,14 @@ class GridDataMixin:
                 msg = f"{vis} of {total} records found"
 
         self.last_status_message = msg
-        win = self.window()
+        win = editor_window(self)
         if hasattr(win, "statusBar") and win.statusBar():
             if msg:
                 win.statusBar().showMessage(msg, 5000)
             else:
                 win.statusBar().clearMessage()
 
+    @edits()
     def _apply_column_filter(self, af: Any, col: int, crit: Any) -> None:
         """Apply column filter criteria, record undo snapshot, and update status bar."""
         from atboffice.modules.spreadsheet.models.filter_model import (
@@ -510,6 +523,7 @@ class GridDataMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @edits()
     def _clear_column_filter(self, af: Any, col: int) -> None:
         """Clear filter for a column, record undo snapshot, and update status bar."""
         from atboffice.modules.spreadsheet.models.filter_model import (
@@ -564,6 +578,7 @@ class GridDataMixin:
                 return t_af
         return None
 
+    @edits()
     def _open_filter_dropdown(self, col: int, row: int | None = None) -> None:
         """Open the AutoFilter dropdown popup for the specified column."""
         af = self.filter_at(row, col)
@@ -644,6 +659,7 @@ class GridDataMixin:
             self._clear_column_filter(af, c)
             self.mark_dirty()
 
+    @edits()
     def toggle_auto_filter(self) -> None:
         """Toggle AutoFilter on current selection or surrounding data range."""
         from atboffice.modules.spreadsheet.models.filter_model import (
@@ -657,7 +673,7 @@ class GridDataMixin:
                 clear_auto_filter(self.model, af)
             self.model.auto_filter = None
             self.last_status_message = ""
-            win = self.window()
+            win = editor_window(self)
             if hasattr(win, "statusBar") and win.statusBar():
                 win.statusBar().clearMessage()
             self._update_scrollbars()
@@ -710,6 +726,7 @@ class GridDataMixin:
         self.viewport().update()
         return True
 
+    @edits()
     def open_sort_dialog(self) -> None:
         """Open SortDialog for current selection or surrounding data range."""
         pr = self.selection.primary_range
@@ -717,7 +734,11 @@ class GridDataMixin:
         if r1 == r2 and c1 == c2:
             r1, c1, r2, c2 = self.model.current_region(r1, c1)
 
-        from atboffice.modules.spreadsheet.dialogs.sort_dialog import SortDialog
+        try:
+            from atboffice.modules.spreadsheet.dialogs.sort_dialog import SortDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         dlg = SortDialog(self.model, r1, c1, r2, c2, self)
         if dlg.exec() == SortDialog.DialogCode.Accepted:

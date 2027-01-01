@@ -14,6 +14,7 @@ from typing import Any
 from PySide6.QtCore import QBuffer, QIODevice, QMimeData
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QImage
 
+from atboffice.core.editor_window import editor_window
 from atboffice.modules.spreadsheet.models.tsv import parse_tsv, tsv_value
 
 logger = logging.getLogger(__name__)
@@ -33,13 +34,13 @@ class GridDropMixin:
     """Mixed into ``GridViewport``."""
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
-        if _accepts(event.mimeData()):
+        if not self.is_read_only() and _accepts(event.mimeData()):  # type: ignore[attr-defined]
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
-        if _accepts(event.mimeData()):
+        if not self.is_read_only() and _accepts(event.mimeData()):  # type: ignore[attr-defined]
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -97,12 +98,12 @@ class GridDropMixin:
         buf = QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         image.save(buf, "PNG")
-        insert = getattr(self.window(), "insert_image_bytes", None)  # type: ignore[attr-defined]
+        insert = getattr(editor_window(self), "insert_image_bytes", None)  # type: ignore[attr-defined]
         return bool(insert is not None and insert(bytes(buf.data()), "png", "Picture"))
 
     def _drop_files(self, paths: list[Path]) -> bool:
         done = False
-        insert = getattr(self.window(), "insert_image_bytes", None)  # type: ignore[attr-defined]
+        insert = getattr(editor_window(self), "insert_image_bytes", None)  # type: ignore[attr-defined]
         for path in paths:
             ext = path.suffix.lower()
             try:

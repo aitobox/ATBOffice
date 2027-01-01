@@ -32,6 +32,8 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
+from atboffice.core.read_only import edits
 from atboffice.drawing.dml_painter import (
     DASH_PATTERNS,
     build_dml_pen,
@@ -433,6 +435,12 @@ class ShapeGraphicsItem(QGraphicsObject):
         self._create_handles()
         self._update_handles_visibility()
 
+    def is_read_only(self) -> bool:
+        """Whether the slide is only shown: see ``SlideScene.set_read_only``."""
+        reads = getattr(self.scene(), "is_read_only", None)
+        return reads is not None and bool(reads())
+
+    @edits()
     def set_crop_mode(self, active: bool) -> None:
         """Toggle interactive picture crop handles."""
         self.crop_mode = bool(active)
@@ -533,6 +541,7 @@ class ShapeGraphicsItem(QGraphicsObject):
 
     def _update_handles_visibility(self, selected: bool | None = None) -> None:
         visible = self.isSelected() if selected is None else bool(selected)
+        visible = visible and not self.is_read_only()
         self._lift_handles(visible)
         for hd in self._handles:
             hd.setVisible(visible)
@@ -1382,6 +1391,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             self.model.type != "table"
             or not self.model.tbl
             or self.is_editing_text
+            or self.is_read_only()
             or pos.x() < 0
             or pos.y() < 0
             or pos.x() > max(1.0, self.model.w)
@@ -1420,7 +1430,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             self.setCursor(
                 Qt.CursorShape.SplitHCursor if div[0] == "col" else Qt.CursorShape.SplitVCursor
             )
-        elif self._on_table_frame(event.pos()):
+        elif self._on_table_frame(event.pos()) and not self.is_read_only():
             self.setCursor(Qt.CursorShape.SizeAllCursor)
         else:
             self.unsetCursor()
@@ -1538,6 +1548,19 @@ class ShapeGraphicsItem(QGraphicsObject):
         if cells_picked is not None:
             cells_picked.emit()
         return hit
+
+    def selected_cells_text(self) -> str:
+        """Text of the picked table cells, tabs between columns and lines between rows."""
+        from atboffice.modules.presentation.tools import table_ops
+
+        if self.table_sel is None or not self.model.tbl:
+            return ""
+        r1, c1, r2, c2 = self.table_sel
+        tbl = copy.deepcopy(self.model.tbl)  # reading a cell may convert it
+        return "\n".join(
+            "\t".join(table_ops.cell_plain_text(tbl, r, c) for c in range(c1, c2 + 1))
+            for r in range(r1, r2 + 1)
+        )
 
     def _paint_table_selection(self, painter: QPainter, w: float) -> None:
         from atboffice.modules.presentation.tools import table_ops
@@ -2235,15 +2258,23 @@ class ShapeGraphicsItem(QGraphicsObject):
 
     def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         """Activate in-place rich text editing or datasheet dialog on left double-click."""
+        if self.is_read_only() and (self.model.is_chart or self.model.tbl):
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             if self.model.is_chart:
                 event.accept()
                 from PySide6.QtWidgets import QDialog
 
                 from atboffice.modules.presentation.chart.model import ChartData
-                from atboffice.modules.presentation.dialogs.datasheet_dialog import (
-                    DatasheetDialog,
-                )
+
+                try:
+                    from atboffice.modules.presentation.dialogs.datasheet_dialog import (
+                        DatasheetDialog,
+                    )
+                except ImportError as exc:
+                    log_unavailable(exc)
+                    return
 
                 c_data = (
                     self.model.chart
@@ -2272,6 +2303,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         else:
             super().mouseDoubleClickEvent(event)
 
+    @edits()
     def start_cell_editing(self, row: int, col: int) -> Any:
         """Edit the text of one table cell in place."""
         from atboffice.modules.presentation.tools import table_ops
@@ -2296,6 +2328,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.update()
         return editor
 
+    @edits(False)
     def promote_if_inherited(self) -> bool:
         """Promote an unoverridden layout/master placeholder into slide.shapes."""
         if not getattr(self, "_is_inherited_placeholder", False):
@@ -2324,6 +2357,8 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         if not is_text_editable_shape(self.model):
             return None
+        if self.is_read_only() and (self.model.text is None or self.model.text.is_empty()):
+            return None  # nothing to select
 
         if self.is_editing_text and self._text_editor:
             return self._text_editor
@@ -2560,6 +2595,7 @@ class ShapeGraphicsItem(QGraphicsObject):
     # ------------------------------------------------------------------
     # Handle Drag Operations
     # ------------------------------------------------------------------
+    @edits()
     def begin_handle_drag(self, handle: TransformHandleItem, scene_pos: QPointF) -> None:
         self._drag_start_scene_pos = QPointF(scene_pos)
         self._drag_initial_rect = QRectF(self.model.x, self.model.y, self.model.w, self.model.h)

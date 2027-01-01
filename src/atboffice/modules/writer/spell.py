@@ -13,6 +13,24 @@ from atboffice.core.settings import AppSettings
 
 logger = logging.getLogger(__name__)
 
+# Set by a host that embeds the editors without the dictionaries; never saved.
+_disabled = False
+
+
+def set_spellcheck_disabled(disabled: bool) -> None:
+    """Turn spell checking off (or back on) for this process, whatever the saved options say."""
+    global _disabled
+    _disabled = bool(disabled)
+    engine = SpellEngine._instance
+    if not _disabled and engine is not None:
+        engine.ensure_loaded()
+
+
+def is_spellcheck_disabled() -> bool:
+    """Whether :func:`set_spellcheck_disabled` turned spell checking off."""
+    return _disabled
+
+
 # Front-coded prefix character map (0..9, a..z)
 PREFIX_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
@@ -179,7 +197,7 @@ class SpellEngine:
     _instance: SpellEngine | None = None
 
     def __init__(self, settings: AppSettings | None = None) -> None:
-        self.settings = settings or AppSettings.get_instance()
+        self._settings = settings
         self.word_map: dict[str, int] = {}
         self.lower_map: dict[str, tuple[str, int]] = {}
         self.custom_dict: set[str] = set()
@@ -187,8 +205,25 @@ class SpellEngine:
         self.cache: dict[str, bool] = {}
         self.loaded_lang: str | None = None
 
-        self._load_custom_dictionary()
-        self._load_lexicon("en_US")
+        if not _disabled:
+            self.ensure_loaded()
+
+    @property
+    def settings(self) -> AppSettings:
+        """The settings with the spelling options and the custom dictionary."""
+        if self._settings is None:
+            self._settings = AppSettings.get_instance()
+        return self._settings
+
+    @settings.setter
+    def settings(self, settings: AppSettings) -> None:
+        self._settings = settings
+
+    def ensure_loaded(self) -> None:
+        """Load the dictionaries, unless an earlier call did."""
+        if self.loaded_lang is None:
+            self._load_custom_dictionary()
+            self._load_lexicon("en_US")
 
     @classmethod
     def get_instance(cls) -> SpellEngine:
@@ -259,7 +294,9 @@ class SpellEngine:
         self.loaded_lang = "fallback"
 
     def is_enabled(self, option_key: str, default: bool = True) -> bool:
-        """Check setting flag."""
+        """Check setting flag; always off while spell checking is disabled."""
+        if _disabled:
+            return False
         try:
             return bool(self.settings.get_value(option_key, default))
         except Exception:
@@ -268,7 +305,7 @@ class SpellEngine:
     def is_valid_word(self, word: str) -> bool:
         """Check if a word is spelled correctly."""
         w = word.replace("’", "'").strip()
-        if len(w) < 2:
+        if len(w) < 2 or _disabled:
             return True
 
         if self.is_enabled("spelling/ignore_numbers", True) and any(c.isdigit() for c in w):
@@ -375,7 +412,7 @@ class SpellEngine:
     def add_to_custom_dict(self, word: str) -> None:
         """Add word to user custom dictionary and persist to settings."""
         w = word.strip().lower()
-        if not w:
+        if not w or _disabled:
             return
         self.custom_dict.add(w)
         self.cache.clear()

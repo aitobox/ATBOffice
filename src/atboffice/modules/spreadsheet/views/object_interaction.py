@@ -17,6 +17,8 @@ from typing import Any
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Signal
 from PySide6.QtGui import QTransform
 
+from atboffice.core.read_only import edits
+
 
 def rotated_contains(rect: QRect, rotation: float, x: float, y: float) -> bool:
     """Whether (x, y) lies in ``rect`` turned ``rotation`` degrees about its centre."""
@@ -73,6 +75,7 @@ class ObjectInteractionMixin:
                 set_object_sheet_rect(obj, self.model.geometry, *self._sheet_rect_of(rect))  # type: ignore[attr-defined]
         self.update()  # type: ignore[attr-defined]
 
+    @edits(False)
     def nudge_selected(self, dx: int, dy: int) -> bool:
         """Arrow keys move every selected object by one pixel (one undo step)."""
         objs = self.selected_objects  # type: ignore[attr-defined]
@@ -87,6 +90,7 @@ class ObjectInteractionMixin:
 
     # -- drag to draw ---------------------------------------------------------
 
+    @edits()
     def arm_insert(self, kind: str, preset: str = "") -> None:
         """Insert > AutoShape / Text Box: the next drag on the sheet draws it."""
         self.pending_insert = (kind, preset)

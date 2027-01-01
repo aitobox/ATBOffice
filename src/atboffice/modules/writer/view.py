@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.writer.models.document import Document, Paragraph, info
 from atboffice.modules.writer.models.mailmerge import MailMergeEngine
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
@@ -181,6 +182,24 @@ class WriterView(QWidget):
 
         self.retranslate_ui()
 
+    def set_read_only(self, enabled: bool) -> None:
+        """Show the document without letting anything change it (#1348).
+
+        Selecting, copying, scrolling, zooming and following links go on working.
+        """
+        enabled = bool(enabled)
+        for canvas in (self.canvas_view, self.split_canvas):
+            if canvas is not None:
+                canvas.set_read_only(enabled)
+        for part in (self.h_ruler, self.v_ruler, self.outline_widget):
+            part.set_read_only(enabled)
+        self.tab_selector.setEnabled(not enabled)
+        self.review_toolbar.setEnabled(not enabled)
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self.canvas_view.is_read_only()
+
     # -- View > Split -------------------------------------------------------------
 
     @property
@@ -204,6 +223,7 @@ class WriterView(QWidget):
             grid.replaceWidget(self.center_stack, splitter)
             splitter.addWidget(self.center_stack)
             pane = WriterCanvasView(parent=splitter)
+            pane.set_read_only(self.is_read_only())
             pane.setObjectName("splitPane")
             splitter.addWidget(pane)
             splitter.setSizes([1, 1])
@@ -329,7 +349,13 @@ class WriterView(QWidget):
 
     def _on_tabs_dialog_requested(self) -> None:
         """Open classic Tabs dialog on ruler double-click."""
-        from atboffice.modules.writer.dialogs.tabs_dialog import TabsDialog
+        if self.is_read_only():
+            return
+        try:
+            from atboffice.modules.writer.dialogs.tabs_dialog import TabsDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         p = self.h_ruler._active_para
         cur_tabs = p.p_pr.tabs if p else []
@@ -360,9 +386,15 @@ class WriterView(QWidget):
 
     def _on_page_setup_requested(self) -> None:
         """Open Page Setup dialog on ruler double-click or File > Page Setup."""
+        if self.is_read_only():
+            return
         from PySide6.QtWidgets import QDialog
 
-        from atboffice.modules.writer.dialogs.page_setup import PageSetupDialog
+        try:
+            from atboffice.modules.writer.dialogs.page_setup import PageSetupDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
         from atboffice.modules.writer.views import doc_actions
 
         canvas = self.canvas_view
@@ -493,6 +525,8 @@ class WriterView(QWidget):
         return ok
 
     def _ask_comment_text(self, title: str, initial: str = "") -> str | None:
+        if self.is_read_only():
+            return None
         from PySide6.QtWidgets import QDialog
 
         from atboffice.modules.writer.views.review_pane import CommentEditDialog
@@ -680,9 +714,13 @@ class WriterView(QWidget):
         """Open Spelling and Grammar check modal dialog (F7)."""
         self.canvas_view.open_spelling_dialog()
 
-    def create_word_count_dialog(self) -> WordCountDialog:
+    def create_word_count_dialog(self) -> WordCountDialog | None:
         """Create and return configured WordCountDialog instance."""
-        from atboffice.modules.writer.dialogs.word_count_dlg import WordCountDialog
+        try:
+            from atboffice.modules.writer.dialogs.word_count_dlg import WordCountDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return None
 
         selection_text = self.canvas_view.controller.get_selected_text()
         return WordCountDialog(
@@ -692,15 +730,22 @@ class WriterView(QWidget):
             parent=self,
         )
 
-    def open_word_count_dialog(self) -> WordCountDialog:
+    def open_word_count_dialog(self) -> WordCountDialog | None:
         """Open classic Word 2003 Word Count dialog."""
         dlg = self.create_word_count_dialog()
-        dlg.exec()
+        if dlg is not None:
+            dlg.exec()
         return dlg
 
     def open_mail_merge_wizard(self, step: int = 1) -> None:
         """Open the Word 2003 classic Mail Merge Wizard at ``step`` (1-6)."""
-        from atboffice.modules.writer.dialogs.mailmerge_wizard import MailMergeWizardDialog
+        if self.is_read_only():
+            return
+        try:
+            from atboffice.modules.writer.dialogs.mailmerge_wizard import MailMergeWizardDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         self.canvas_view.doc.mailmerge_engine = self.mailmerge_engine
         dlg = MailMergeWizardDialog(
@@ -715,7 +760,13 @@ class WriterView(QWidget):
 
     def insert_merge_field(self) -> None:
         """Open Insert Merge Field dialog."""
-        from atboffice.modules.writer.dialogs.mailmerge_wizard import InsertMergeFieldDialog
+        if self.is_read_only():
+            return
+        try:
+            from atboffice.modules.writer.dialogs.mailmerge_wizard import InsertMergeFieldDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         dlg = InsertMergeFieldDialog(engine=self.mailmerge_engine, parent=self)
 

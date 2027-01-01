@@ -28,6 +28,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QInputMethodEvent,
     QKeyEvent,
+    QKeySequence,
     QMouseEvent,
     QWheelEvent,
 )
@@ -37,8 +38,10 @@ from PySide6.QtWidgets import (
     QMenu,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.writer.layout.table_autofit import columns_follow_text
 from atboffice.modules.writer.models.document import (
     Paragraph,
@@ -53,6 +56,7 @@ from atboffice.modules.writer.models.table import fit_skipped_widths, set_column
 from atboffice.modules.writer.models.text_links import hand_over_text, relink_copies, story_owner
 from atboffice.modules.writer.views import layout_options, table_handles, wrap_points
 from atboffice.modules.writer.views.caret_controller import (
+    _CARET_MOVE_KEYS,
     DocPos,
     Selection,
     delete_range_in_paragraph,
@@ -312,6 +316,83 @@ class CanvasInputMixin:
         self.viewport().update()
         return True
 
+    def _link_at(self, pos: DocPos) -> dict[str, Any] | None:
+        """The hyperlink of the text at ``pos``."""
+        from atboffice.modules.writer.models.document import locate
+
+        p = self.controller._paragraph_by_id(pos.para_id)
+        if p is None:
+            return None
+        item_idx, _, _ = locate(p, pos.offset, side="after")
+        if not 0 <= item_idx < len(p.runs):
+            return None
+        link = getattr(getattr(p.runs[item_idx], "r_pr", None), "link", None)
+        return link if isinstance(link, dict) else None
+
+    def _follow_link_at(self, pos: DocPos) -> bool:
+        """Open the web link, or go to the bookmark, of the text at ``pos``."""
+        link = self._link_at(pos)
+        if link is None:
+            return False
+        if self.open_external_link(link):
+            return True
+        return bool(link.get("anchor")) and self.jump_to_bookmark(link["anchor"])
+
+    def _read_only_press(self, event: QMouseEvent, pos_pt: QPoint) -> None:
+        """A click in a read-only view: select text or follow a link, nothing else."""
+        page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        ctrl = bool(
+            event.modifiers()
+            & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+        )
+        self.setFocus()
+        pos = self.controller.canvas_to_pos(page_idx, pt_doc)
+        if self._is_triple_click(pos_pt):
+            self._last_double_click = None
+            self.controller.select_paragraph_at(pos)
+        elif self._in_selection_bar(page_idx, pt_doc):
+            self._select_line_at(page_idx, pt_doc, extend=shift)
+            self._is_dragging = True
+        elif not (ctrl and self._follow_link_at(pos)):
+            self.controller.set_pos(pos, extend_selection=shift)
+            self._is_dragging = True
+        self.viewport().update()
+
+    def _read_only_key(self, event: QKeyEvent) -> bool:
+        """Keys of a read-only view. Without a caret, the plain movement keys scroll."""
+        if event.matches(QKeySequence.StandardKey.Copy):
+            self.copy_selection()
+            return True
+        if event.matches(QKeySequence.StandardKey.SelectAll):
+            self.controller.select_all()
+            return True
+        key, mods = event.key(), event.modifiers()
+        if key == Qt.Key.Key_Escape:
+            return self.controller.handle_key_event(event)
+        if key not in _CARET_MOVE_KEYS:
+            return False
+        if mods & Qt.KeyboardModifier.ShiftModifier:  # extends the selection
+            self.controller.handle_key_event(event)
+            self.scroll_to_caret()
+            return True
+        across = key in (Qt.Key.Key_Left, Qt.Key.Key_Right)
+        bar = self.horizontalScrollBar() if across else self.verticalScrollBar()
+        line, page = bar.singleStep(), bar.pageStep()
+        bar.setValue(
+            {
+                Qt.Key.Key_Left: bar.value() - line,
+                Qt.Key.Key_Right: bar.value() + line,
+                Qt.Key.Key_Up: bar.value() - line,
+                Qt.Key.Key_Down: bar.value() + line,
+                Qt.Key.Key_PageUp: bar.value() - page,
+                Qt.Key.Key_PageDown: bar.value() + page,
+                Qt.Key.Key_Home: bar.minimum(),
+                Qt.Key.Key_End: bar.maximum(),
+            }[Qt.Key(key)]
+        )
+        return True
+
     @guard_qt_event("writer_canvas", "mouse_press")
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Handle single-click, double-click, triple-click, and table divider resize."""
@@ -325,6 +406,9 @@ class CanvasInputMixin:
             self._shape_tool_press(*self.viewport_to_doc_coords(pos_pt))
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if self._read_only:
+                self._read_only_press(event, pos_pt)
+                return
             if wrap_points.press(
                 self,
                 *self.viewport_to_doc_coords(pos_pt),
@@ -375,26 +459,9 @@ class CanvasInputMixin:
                 self.viewport().update()
                 return
 
-            # Hyperlink navigation check
-            p = self.controller._paragraph_by_id(pos.para_id)
-            if p:
-                from atboffice.modules.writer.models.document import locate
-
-                item_idx, _, _ = locate(p, pos.offset, side="after")
-                if 0 <= item_idx < len(p.runs):
-                    it = p.runs[item_idx]
-                    link = getattr(it.r_pr, "link", None) if hasattr(it, "r_pr") else None
-                    ctrl = bool(
-                        event.modifiers()
-                        & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
-                    )
-                    if ctrl and isinstance(link, dict) and self.open_external_link(link):
-                        return
-                    # Internal links (TOC, cross-references) follow on Ctrl+click only,
-                    # so a plain click puts the caret in them for editing (Q47).
-                    if ctrl and isinstance(link, dict) and link.get("anchor"):
-                        if self.jump_to_bookmark(link["anchor"]):
-                            return
+            # Links follow on Ctrl+click only, so a plain click puts the caret in them (Q47).
+            if ctrl_held and self._follow_link_at(pos):
+                return
 
             modifiers = event.modifiers()
             shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
@@ -450,12 +517,19 @@ class CanvasInputMixin:
             return
         if self._marquee_move(page_idx, pt_doc):
             return
-        if not event.buttons() and (
-            layout_options.hover_badge(self, pos_pt) or table_handles.hover(self, page_idx, pos_pt)
+        if (
+            not event.buttons()
+            and not self._read_only
+            and (
+                layout_options.hover_badge(self, pos_pt)
+                or table_handles.hover(self, page_idx, pos_pt)
+            )
         ):
             return
-        if not self._in_edited_shape(page_idx, pt_doc) and self._float_hover_cursor(
-            pos_pt, page_idx=page_idx, pt_doc=pt_doc
+        if (
+            not self._read_only
+            and not self._in_edited_shape(page_idx, pt_doc)
+            and self._float_hover_cursor(pos_pt, page_idx=page_idx, pt_doc=pt_doc)
         ):
             return
         if self.object_select_mode():
@@ -470,7 +544,7 @@ class CanvasInputMixin:
             return
 
         # Divider cursor hover detection
-        hit = self._hit_test_table_divider(pos_pt)
+        hit = None if self._read_only else self._hit_test_table_divider(pos_pt)
         if hit is not None:
             if hit["kind"] == "col":
                 self.viewport().setCursor(Qt.CursorShape.SplitHCursor)
@@ -478,17 +552,8 @@ class CanvasInputMixin:
                 self.viewport().setCursor(Qt.CursorShape.SplitVCursor)
         else:
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
-            p = self.controller._paragraph_by_id(pos.para_id)
-            is_link = False
-            if p:
-                from atboffice.modules.writer.models.document import locate
-
-                item_idx, _, _ = locate(p, pos.offset, side="after")
-                if 0 <= item_idx < len(p.runs):
-                    it = p.runs[item_idx]
-                    link = getattr(it.r_pr, "link", None) if hasattr(it, "r_pr") else None
-                    if link and isinstance(link, dict) and (link.get("anchor") or link.get("url")):
-                        is_link = True
+            link = self._link_at(pos)
+            is_link = link is not None and bool(link.get("anchor") or link.get("url"))
             if is_link:
                 self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
             else:
@@ -591,7 +656,7 @@ class CanvasInputMixin:
         if event.button() == Qt.MouseButton.LeftButton:
             self._last_double_click = (time.monotonic(), QPointF(pos_pt))
             page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
-            if self._in_edited_shape(page_idx, pt_doc):
+            if self._read_only or self._in_edited_shape(page_idx, pt_doc):
                 self.controller.select_word_at(self.controller.canvas_to_pos(page_idx, pt_doc))
                 self.viewport().update()
                 return
@@ -1270,6 +1335,9 @@ class CanvasInputMixin:
     @guard_qt_event("writer_canvas", "input_method")
     def inputMethodEvent(self, event: QInputMethodEvent) -> None:
         """Handle IME preedit composition and committed CJK / dead-key text."""
+        if self._read_only:
+            event.ignore()
+            return
         if self._float_sel is not None:
             item = self.selected_float()
             typed = bool(event.commitString() or event.preeditString())
@@ -1335,7 +1403,7 @@ class CanvasInputMixin:
     def inputMethodQuery(self, query: Qt.InputMethodQuery) -> Any:
         """Report caret geometry, active font, and surrounding text to OS IME."""
         if query == Qt.InputMethodQuery.ImEnabled:
-            return True
+            return not self._read_only
         if query == Qt.InputMethodQuery.ImCursorRectangle:
             vp_rect = self._caret_viewport_rect()
             return vp_rect.translated(self.viewport().pos())
@@ -1368,7 +1436,7 @@ class CanvasInputMixin:
                 self.setFocus()
         self.controller.caret_visible = True
         if hasattr(self.controller, "_blink_timer") and not self.controller._blink_timer.isActive():
-            self.controller._blink_timer.start()
+            self.controller.start_blink()
 
     def focusInEvent(self, event: QFocusEvent) -> None:
         super().focusInEvent(event)
@@ -1377,7 +1445,7 @@ class CanvasInputMixin:
         self._input_active = True
         self.controller.caret_visible = True
         if hasattr(self.controller, "_blink_timer") and not self.controller._blink_timer.isActive():
-            self.controller._blink_timer.start()
+            self.controller.start_blink()
         self.viewport().update()
         im = QGuiApplication.inputMethod()
         if im is not None:
@@ -1408,7 +1476,7 @@ class CanvasInputMixin:
                     hasattr(self.controller, "_blink_timer")
                     and not self.controller._blink_timer.isActive()
                 ):
-                    self.controller._blink_timer.start()
+                    self.controller.start_blink()
                 self.viewport().update()
             elif not self.isActiveWindow():
                 app = QApplication.instance()
@@ -1426,6 +1494,10 @@ class CanvasInputMixin:
     @guard_qt_event("writer_canvas", "key_press")
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Dispatch keyboard events to CaretController or trigger F7 spelling dialog."""
+        if self._read_only:
+            # What a read-only view has no use for is left to the window around it.
+            event.setAccepted(self._read_only_key(event))
+            return
         if getattr(self, "_table_tool", None) is not None:
             from atboffice.modules.writer.views.canvas_table_tool import (
                 handle_table_tool_key_press,
@@ -1483,12 +1555,21 @@ class CanvasInputMixin:
             super().keyPressEvent(event)
 
     def focusNextPrevChild(self, next: bool) -> bool:  # noqa: A002, N802 - Qt override
-        """Tab belongs to the document (next cell, list level, tab); it never moves focus."""
-        return False
+        """Tab belongs to the document (next cell, list level, tab); it never moves focus.
+
+        A read-only view has no use for it and lets it move on.
+        """
+        return self._read_only and super().focusNextPrevChild(next)
 
     def open_spelling_dialog(self) -> None:
         """Open Spelling and Grammar check modal dialog (F7)."""
-        from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
+        if self.is_spellcheck_disabled():
+            return
+        try:
+            from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
 
         dlg = SpellingGrammarDialog(
             self.doc, controller=self.controller, parent=self, edit_runner=self.run_undoable
@@ -1517,6 +1598,8 @@ class CanvasInputMixin:
             if page is not None
             else None
         )
+        if self._read_only:
+            fb = None
         if fb is not None:
             self.select_float(page_idx, fb.item)
             kind = "picture"
@@ -1528,12 +1611,19 @@ class CanvasInputMixin:
             kind = "table"
 
         menu = QMenu(self)
+        if self._read_only:
+            act_copy = menu.addAction(safe_tr("复制(&C)"))
+            act_copy.setEnabled(not self.controller.selection.is_collapsed)
+            act_copy.triggered.connect(self.copy_selection)
+            menu.addSeparator()
+            menu.addAction(safe_tr("全选(&A)")).triggered.connect(self.controller.select_all)
+            return menu
         p = self.controller._paragraph_by_id(pos.para_id)
         misspelled_word = None
         word_start = 0
         word_end = 0
 
-        if p:
+        if p and not self.is_spellcheck_disabled():
             pt = ptext(p)
             for w, s, e in self.spell_engine.tokenize_words(pt):
                 if s <= pos.offset <= e:
@@ -1845,7 +1935,7 @@ class CanvasInputMixin:
 
     def _paste_html_image(self, img: Any) -> None:
         from atboffice.modules.writer.views import doc_actions
-        from atboffice.ui.shell.quire_commands import make_picture_item
+        from atboffice.modules.writer.views.picture_insert import make_picture_item
 
         pic = make_picture_item(self, img.data, f"pasted.{img.ext}", img.ext)
         if pic is None:
@@ -1945,7 +2035,7 @@ class CanvasInputMixin:
         data = bytes(buf.data())
         if not data:
             return False
-        from atboffice.ui.shell.quire_commands import insert_picture_bytes
+        from atboffice.modules.writer.views.picture_insert import insert_picture_bytes
 
         return bool(insert_picture_bytes(self, data, "clipboard.png", "png"))
 
@@ -1989,16 +2079,20 @@ class CanvasInputMixin:
 
     def paste_special(self, parent: Any = None) -> bool:
         """Edit > Paste Special: choose the clipboard format to paste."""
-        from atboffice.modules.writer.dialogs.paste_special_dialog import (
-            PasteSpecialDialog,
-            available_formats,
-        )
+        try:
+            from atboffice.modules.writer.dialogs.paste_special_dialog import (
+                PasteSpecialDialog,
+                available_formats,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
 
         cb = QGuiApplication.clipboard()
         mime = cb.mimeData() if cb is not None else None
         formats = available_formats(mime, self._clipboard_fragment() is not None)
         if not formats:
-            win = self.window()
+            win = editor_window(self)
             sb = win.statusBar() if hasattr(win, "statusBar") else None
             if sb is not None:
                 sb.showMessage(safe_tr("剪贴板中没有可粘贴的内容"), 3000)

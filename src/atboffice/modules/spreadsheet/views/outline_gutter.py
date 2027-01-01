@@ -150,6 +150,8 @@ class OutlineGutter(QWidget):
     # ---------------------------------------------------------------- input
     def click(self, pos: QPoint) -> bool:
         """Handle a click at ``pos`` (widget coordinates); True when a button was hit."""
+        if self.grid.is_read_only():
+            return False  # collapsing a group hides rows or columns of the document
         sheet = self.grid.model
         for rect, kind, payload in self.buttons():
             if not rect.adjusted(-2, -2, 2, 2).contains(pos):

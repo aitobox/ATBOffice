@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -133,6 +134,30 @@ def clean_asian_mnemonic(s: str) -> str:
 
 _LOCALE_DIR = Path(__file__).resolve().parent.parent / "resources" / "locale"
 _SOURCE_EN: dict[str, str] | None = None
+_FALLBACK_TRANSLATOR: Callable[[str], str] | None = None
+
+
+def set_fallback_translator(fn: Callable[[str], str] | None) -> None:
+    """Ask ``fn`` for texts the active catalog has no entry for; None stops asking.
+
+    A host that embeds the editors may leave ``resources/locale/`` out and translate the
+    few texts they still show itself. ``fn`` gets the source text, which is Chinese or
+    English; to decline, it returns that text unchanged or an empty string.
+    """
+    global _FALLBACK_TRANSLATOR
+    _FALLBACK_TRANSLATOR = fn
+
+
+def _ask_fallback(key: str) -> str | None:
+    """The fallback translator's text for ``key``, or None when it has none."""
+    if _FALLBACK_TRANSLATOR is None:
+        return None
+    try:
+        text = _FALLBACK_TRANSLATOR(key)
+    except Exception:
+        logger.exception("The fallback translator failed for %r", key)
+        return None
+    return text if isinstance(text, str) and text and text != key else None
 
 
 def _source_en() -> dict[str, str]:
@@ -148,6 +173,9 @@ def _source_en() -> dict[str, str]:
             with open(_LOCALE_DIR / "source" / "zh-CN_to_en.json", encoding="utf-8") as f:
                 data = json.load(f)
             _SOURCE_EN = {k: v for k, v in data.items() if isinstance(v, str) and v}
+        except FileNotFoundError:
+            logger.debug("No source text map; Chinese source texts stay as written")
+            _SOURCE_EN = {}
         except Exception as e:
             logger.error("Failed to load the source text map: %s", e)
             _SOURCE_EN = {}
@@ -188,7 +216,7 @@ class TranslationCatalog:
     def _load_dictionary(self) -> None:
         file_path = self._get_locale_file_path(self.locale)
         if not file_path.exists():
-            logger.warning("Locale file %s does not exist; falling back to empty dict", file_path)
+            logger.debug("Locale file %s does not exist; falling back to empty dict", file_path)
             self._raw_dict = {}
             return
 
@@ -261,21 +289,29 @@ class TranslationCatalog:
                 val = self._stripped_lookup[c_k]
                 return self._format(clean_asian_mnemonic(val), *args)
 
-        # 4. If text contains CJK characters, it is already localized Chinese
+        # 4. Not in the catalog: an embedding host may know the text
+        supplied = _ask_fallback(key)
+        if supplied is not None:
+            return self._format(supplied, *args)
+
+        # 5. If text contains CJK characters, it is already localized Chinese
         if RE_CJK.search(key):
             return self._format(key, *args)
 
-        # 5. Untranslated fallback: return plain base key
+        # 6. Untranslated fallback: return plain base key
         return self._format(base_key, *args)
 
     def _translate_source(self, key: str, *args: Any) -> str:
         english = source_to_english(key)
         if english is None:
-            return self._format(key, *args)
+            return self._format(_ask_fallback(key) or key, *args)
         if self.locale == "en":
             return self._format(english, *args)
         if self._lookup(english) is not None:
             return self.translate(english, *args)
+        supplied = _ask_fallback(key)
+        if supplied is not None:
+            return self._format(supplied, *args)
         # Not in this locale's catalog: Traditional Chinese readers are better
         # served by the Simplified source text, everyone else by English.
         return self._format(key if self.locale == "zh-Hant" else english, *args)

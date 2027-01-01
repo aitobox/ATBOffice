@@ -34,10 +34,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.dialogs.move_copy_sheet_dialog import (
-    MoveCopySheetDialog,
-)
+from atboffice.core.optional_modules import log_unavailable, package_available
+from atboffice.core.read_only import edits
 from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
 from atboffice.modules.spreadsheet.models.workbook_model import (
     WorkbookModel,
@@ -297,7 +297,7 @@ class TabStripWidget(QWidget):
         if clicked_idx != -1:
             if event.button() == Qt.MouseButton.LeftButton:
                 self._tab_bar.click_tab(clicked_idx, event.modifiers())
-                self._drag_src = clicked_idx
+                self._drag_src = -1 if self._tab_bar.is_read_only() else clicked_idx
                 self._press_x = event.pos().x()
                 self._drop_pos = -1
             elif event.button() == Qt.MouseButton.RightButton:
@@ -484,6 +484,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
             self._workbook.active_sheet_index if self._workbook.sheets else 0
         }
         self._is_renaming: bool = False
+        self._read_only: bool = False
         self._rename_editor: RenameInlineEditor | None = None
         self._renaming_index: int = -1
 
@@ -576,7 +577,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         """Mark workbook model and parent window dirty."""
         if hasattr(self._workbook, "dirty"):
             self._workbook.dirty = True
-        win = self.window()
+        win = editor_window(self)
         if hasattr(win, "set_modified"):
             win.set_modified(True)
 
@@ -594,6 +595,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
             return QColor(color) if color else None
         return None
 
+    @edits()
     def set_tab_color(self, index: int, color: QColor | None) -> None:
         """Set custom tab color for worksheet at index."""
         if 0 <= index < len(self._workbook.sheets):
@@ -708,6 +710,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         self._rename_editor.show()
         self._rename_editor.setFocus()
 
+    @edits(False)
     def commit_rename(self, new_name: str) -> bool:
         """Validate and commit a proposed new name for worksheet."""
         if not self._is_renaming or self._renaming_index == -1:
@@ -773,9 +776,21 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         if w is not None:
             w.grid.history.record(label, undo, redo)
 
+    def set_read_only(self, enabled: bool) -> None:
+        """Switch between sheets, but do not add, remove, rename, move or colour them."""
+        if enabled and self._is_renaming:
+            self.cancel_rename()
+        self._read_only = bool(enabled)
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
+
     def structure_locked(self) -> bool:
         """Workbook structure protection: warn and return True when sheets may not change."""
-        from atboffice.modules.spreadsheet.dialogs.protect_dialog import workbook_is_protected
+        if self._read_only:
+            return True  # refused without a warning
+        from atboffice.modules.spreadsheet.commands.protection import workbook_is_protected
 
         attrs = (getattr(self._workbook, "extra", {}) or {}).get("protection") or {}
         if not workbook_is_protected(self._workbook) or attrs.get("lockStructure") not in (
@@ -895,8 +910,17 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         self.mark_dirty()
         return new_sheet
 
+    @edits(False)
     def open_move_copy_dialog(self, index: int) -> bool:
         """Edit > Move or Copy Sheet for the sheet at ``index``."""
+        try:
+            from atboffice.modules.spreadsheet.dialogs.move_copy_sheet_dialog import (
+                MoveCopySheetDialog,
+            )
+        except ImportError as exc:
+            log_unavailable(exc)
+            return False
+
         dlg = MoveCopySheetDialog(self._workbook, active_index=index, parent=self)
         if not dlg.exec():
             return False
@@ -905,6 +929,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
             return self.copy_sheet(index, target_idx) is not None
         return self.finish_tab_drag(index, target_idx)
 
+    @edits()
     def _show_tab_context_menu(self, index: int, global_pos: QPoint) -> None:
         """Display Excel 2003 context menu for tab at index."""
         menu = QMenu(self)
@@ -913,9 +938,10 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         act_delete = menu.addAction(safe_tr("删除(&D)"))
         act_rename = menu.addAction(safe_tr("重命名(&R)"))
         act_copy = menu.addAction(safe_tr("移动或复制(&M)..."))
+        act_copy.setEnabled(package_available("atboffice.modules.spreadsheet.dialogs"))
         menu.addSeparator()
         act_protect = menu.addAction(safe_tr("保护工作表(&P)..."))
-        reg = getattr(self.window(), "action_registry", None)
+        reg = getattr(editor_window(self), "action_registry", None)
         act_protect.setEnabled(reg is not None and reg.has_command("protectSheet"))
         act_color = menu.addAction(safe_tr("工作表标签颜色(&T)..."))
         act_hide = menu.addAction(safe_tr("隐藏(&H)"))

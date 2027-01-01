@@ -145,9 +145,7 @@ class TestFilterDropdown:
         assert is_percent is True
 
     def test_custom_filter_dialog(self, qapp: QApplication) -> None:
-        from atboffice.modules.spreadsheet.views.filter_dropdown import (
-            CustomFilterDialog,
-        )
+        from atboffice.modules.spreadsheet.dialogs.custom_filter import CustomFilterDialog
 
         dlg = CustomFilterDialog(
             column_header="Price",

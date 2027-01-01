@@ -25,8 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable, package_available
 from atboffice.modules.spreadsheet.calc.references import col_name
-from atboffice.modules.spreadsheet.dialogs.custom_filter import CustomFilterDialog
 from atboffice.modules.spreadsheet.models.filter_model import (
     AutoFilter,
     ColumnFilter,
@@ -185,6 +185,7 @@ class FilterDropdownPopup(QWidget):
         self.btn_custom = QPushButton(safe_tr("(Custom...)"), self)
         self.btn_custom.setProperty("class", "action-btn")
         self.btn_custom.clicked.connect(self._on_custom)
+        self.btn_custom.setEnabled(package_available("atboffice.modules.spreadsheet.dialogs"))
         main_layout.addWidget(self.btn_custom)
 
         # Separator line
@@ -373,6 +374,12 @@ class FilterDropdownPopup(QWidget):
         self.close()
 
     def _on_custom(self) -> None:
+        try:
+            from atboffice.modules.spreadsheet.dialogs.custom_filter import CustomFilterDialog
+        except ImportError as exc:
+            log_unavailable(exc)
+            return
+
         self.hide()
         header_text = self.model.get_formatted_text(self.af.r1, self.col)
         if not header_text.strip():

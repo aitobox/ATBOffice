@@ -34,11 +34,11 @@ from atboffice.drawing.dml_painter import (
 )
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.drawing.text_painter import paint_outer_effects, paint_text_path
+from atboffice.modules.common.pattern_defs import create_pattern_brush
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
     flip_transform,
 )
-from atboffice.modules.spreadsheet.dialogs.pattern_defs import create_pattern_brush
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.views.object_layer import FloatingObject

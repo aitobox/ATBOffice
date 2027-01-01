@@ -12,7 +12,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from atboffice.core.editor_window import editor_window
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import log_unavailable
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
     quote_sheet,
@@ -192,7 +194,9 @@ class GridClipboardMixin:
 
     def can_insert_copied_cells(self) -> bool:
         """Whether Insert Copied Cells has cells to insert and a window to run in."""
-        return self._copied_source() is not None and hasattr(self.window(), "run_ledger_command")
+        return self._copied_source() is not None and hasattr(
+            editor_window(self), "run_ledger_command"
+        )
 
     def insert_copied_cells(self, shift: str | None = None) -> bool:
         """Insert the copied cells at the selection and move the cells there away.
@@ -201,7 +205,7 @@ class GridClipboardMixin:
         copied rows and columns, which always move whole rows and columns.
         """
         found = self._copied_source()
-        run = getattr(self.window(), "run_ledger_command", None)
+        run = getattr(editor_window(self), "run_ledger_command", None)
         if found is None or run is None:
             return False
         source, src = found
@@ -210,7 +214,11 @@ class GridClipboardMixin:
             src.min_r == 0 and src.max_r == sel.max_rows - 1
         )
         if shift is None and not lines:
-            from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+            try:
+                from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+            except ImportError as exc:
+                log_unavailable(exc)
+                return False
 
             dlg = InsertCellsDialog(self)
             dlg.setWindowTitle(safe_tr("插入粘贴"))
@@ -268,7 +276,7 @@ class GridClipboardMixin:
         buf = QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         image.save(buf, "PNG")
-        insert = getattr(self.window(), "insert_image_bytes", None)
+        insert = getattr(editor_window(self), "insert_image_bytes", None)
         return bool(insert is not None and insert(bytes(buf.data()), "png", "Picture"))
 
     def _clone_cells(
@@ -420,9 +428,13 @@ class GridClipboardMixin:
             return
 
         if options is None:
-            from atboffice.modules.spreadsheet.dialogs.paste_special_dialog import (
-                PasteSpecialDialog,
-            )
+            try:
+                from atboffice.modules.spreadsheet.dialogs.paste_special_dialog import (
+                    PasteSpecialDialog,
+                )
+            except ImportError as exc:
+                log_unavailable(exc)
+                return
 
             dlg = PasteSpecialDialog(self)
             if not dlg.exec():

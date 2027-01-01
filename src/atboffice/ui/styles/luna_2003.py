@@ -639,13 +639,17 @@ def grid_scrollbar_stylesheet() -> str:
 
 
 def active_theme_and_style(widget: QWidget | None) -> tuple[str, str]:
-    """Return ``(color_theme, ui_style)`` from ``widget.window()`` or default."""
-    win = widget.window() if widget is not None else None
-    if win is not None:
-        theme = getattr(win, "current_theme", None)
-        style = getattr(win, "current_style", None)
+    """Return ``(color_theme, ui_style)`` of the nearest ancestor that has them, or default.
+
+    That is the editor window, or the root of an editor embedded in a host's window.
+    """
+    node = widget
+    while node is not None:
+        theme = getattr(node, "current_theme", None)
+        style = getattr(node, "current_style", None)
         if theme is not None or style is not None:
             return resolve_theme_and_style(theme, style)
+        node = node.parentWidget()
     return ("apple", "classic")
 
 

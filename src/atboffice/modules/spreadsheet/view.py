@@ -50,6 +50,10 @@ class SpreadsheetView(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self._read_only: bool = False
+        self._prepare_timer = QTimer(self)
+        self._prepare_timer.setSingleShot(True)
+        self._prepare_timer.timeout.connect(self._prepare_recalculation)
 
         # 1. Manage WorkbookModel and per-sheet selections
         if workbook is not None:
@@ -142,6 +146,30 @@ class SpreadsheetView(QWidget):
 
         self._forward_selection_signals(active_sel)
         self.retranslate_ui()
+
+    def set_read_only(self, enabled: bool) -> None:
+        """Show the workbook without letting anything change it (#1348).
+
+        Selecting, copying, scrolling, zooming and switching sheets go on working, and the
+        formula bar still shows what the active cell holds.
+        """
+        self._read_only = bool(enabled)
+        self.editor_controller.set_read_only(self._read_only)
+        self.formula_bar.set_read_only(self._read_only)
+        self.sheet_tab_bar.set_read_only(self._read_only)
+        self.object_layer.set_read_only(self._read_only)
+        self.grid.set_read_only(self._read_only)
+        if self.split_grid is not None:
+            self._set_pane_read_only(self.split_grid)
+
+    def _set_pane_read_only(self, pane: GridViewport) -> None:
+        pane.editor_controller.set_read_only(self._read_only)
+        pane.object_layer.set_read_only(self._read_only)
+        pane.set_read_only(self._read_only)
+
+    def is_read_only(self) -> bool:
+        """Whether :meth:`set_read_only` turned editing off."""
+        return self._read_only
 
     @property
     def show_ruler(self) -> bool:
@@ -270,9 +298,12 @@ class SpreadsheetView(QWidget):
         The first edit then costs what it changes. An edit made before this is done
         finishes the graph itself.
         """
-        if self._workbook.prepare_recalculation(_PREPARE_SLICE_S):
-            return
-        QTimer.singleShot(_PREPARE_PAUSE_MS, self, self._prepare_recalculation)
+        if not self._workbook.prepare_recalculation(_PREPARE_SLICE_S):
+            self._prepare_timer.start(_PREPARE_PAUSE_MS)
+
+    def stop_preparing(self) -> None:
+        """Leave the rest of the dependency graph to the first edit (the view is closing)."""
+        self._prepare_timer.stop()
 
     @property
     def model(self) -> SheetDataModel:
@@ -405,6 +436,7 @@ class SpreadsheetView(QWidget):
             pane.history.changed.connect(layer.drop_hidden_selection)
             layer.object_modified.connect(lambda *_: self.object_layer.update())
             self.object_layer.object_modified.connect(lambda *_: layer.update())
+            self._set_pane_read_only(pane)
             layer.show()
             splitter.addWidget(pane)
             splitter.splitterMoved.connect(lambda *_: layer.setGeometry(pane.viewport().rect()))

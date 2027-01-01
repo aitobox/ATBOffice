@@ -16,6 +16,7 @@ from PySide6.QtGui import QActionGroup, QColor, QPainter
 from PySide6.QtWidgets import QMenu, QToolTip
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.optional_modules import package_available
 from atboffice.modules.writer.models.drawing import WrapMode
 from atboffice.modules.writer.views import float_edit
 from atboffice.ui.icons import get_office_icon
@@ -144,6 +145,7 @@ def build_menu(canvas: Any) -> QMenu:
     menu.addSeparator()
     more = menu.addAction(safe_tr("查看更多..."))
     more.triggered.connect(lambda _=False: format_object(canvas, canvas.window()))
+    more.setEnabled(package_available("atboffice.modules.writer.dialogs"))
     return menu
 
 
