@@ -40,6 +40,14 @@ after a wrong one. The widgets never open a password dialog.
 Call `cleanup()` before dropping a widget. `load_file()` and `save()` work in the calling thread, which
 has to be the GUI thread; show a busy cursor for large files.
 
+`reset_zoom()` goes back to the size a document opens with. For Quire's and Ledger's widgets that is
+1.0 (100%). Lectern's fits the slide into the view, so `zoom_changed` then reports whatever factor
+fits, not 1.0.
+
+Lectern's slide thumbnails are drawn one at a time in the GUI thread while the window is idle, each
+from a deep copy of its slide (`_SlideRail._draw_next`). A very large deck full of pictures may need
+much more memory for a moment.
+
 ## What the host will not notice
 
 The application's style sheet, palette, font and icon stay as they are, and nothing is written to the

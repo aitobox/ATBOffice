@@ -204,6 +204,9 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
             raise TypeError(f"{type(self).__name__} lacks {', '.join(sorted(missing))}")
         super().__init__(parent)
         self.config = config or EmbedConfig()
+        # Read by the views inside (``active_theme_and_style``).
+        self.current_theme: str = self.config.theme
+        self.current_style: str = self.config.style
         self._path: Path | None = None
         self._model: Any = None
         self._caps: EmbedCapabilities = UNSUPPORTED
@@ -522,7 +525,9 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
         """Back to the size a document opens with."""
         self.set_zoom(1.0)
 
-    def find(
+    # The published interface calls it find; QWidget.find(), a static look-up of native window
+    # ids, is not used on an editor.
+    def find(  # type: ignore[override]
         self, query: str, *, forward: bool = True, case_sensitive: bool = False
     ) -> tuple[int, int]:
         """Go to the next (or previous) match of ``query``, wrapping around at the end.
@@ -682,7 +687,6 @@ def create_embed_widget(
         widget = PresentationEmbedWidget(cfg, parent)
     else:
         raise UnsupportedFormatError(f"No embedded editor opens {Path(path).name}")
-    widget.current_theme, widget.current_style = cfg.theme, cfg.style
     widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     apply_luna_theme(widget, cfg.theme, cfg.style)
     return widget
