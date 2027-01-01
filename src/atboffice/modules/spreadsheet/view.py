@@ -51,6 +51,9 @@ class SpreadsheetView(QWidget):
     ) -> None:
         super().__init__(parent)
         self._read_only: bool = False
+        self._prepare_timer = QTimer(self)
+        self._prepare_timer.setSingleShot(True)
+        self._prepare_timer.timeout.connect(self._prepare_recalculation)
 
         # 1. Manage WorkbookModel and per-sheet selections
         if workbook is not None:
@@ -295,9 +298,12 @@ class SpreadsheetView(QWidget):
         The first edit then costs what it changes. An edit made before this is done
         finishes the graph itself.
         """
-        if self._workbook.prepare_recalculation(_PREPARE_SLICE_S):
-            return
-        QTimer.singleShot(_PREPARE_PAUSE_MS, self, self._prepare_recalculation)
+        if not self._workbook.prepare_recalculation(_PREPARE_SLICE_S):
+            self._prepare_timer.start(_PREPARE_PAUSE_MS)
+
+    def stop_preparing(self) -> None:
+        """Leave the rest of the dependency graph to the first edit (the view is closing)."""
+        self._prepare_timer.stop()
 
     @property
     def model(self) -> SheetDataModel:
