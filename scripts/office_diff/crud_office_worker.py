@@ -254,8 +254,29 @@ def main() -> int:
                     "png": "",
                 }
                 if op.startswith("click_edit_"):
-                    rec["status"] = "skipped_non_mutating"
-                    rec["ok"] = True
+                    try:
+                        from edit_mode_office_worker import enter_and_capture_office_edit_mode
+
+                        em_res = enter_and_capture_office_edit_mode(
+                            app_key,
+                            app_obj,
+                            doc,
+                            pids,
+                            step,
+                            shots_dir,
+                            prefix=f"step_{idx:02d}",
+                        )
+                        rec["status"] = (
+                            "ok" if em_res.get("identity_verified") else "skipped_non_mutating"
+                        )
+                        rec["identity_verified"] = bool(em_res.get("identity_verified"))
+                        rec["office_idle_png"] = em_res.get("idle_full_png", "")
+                        rec["office_edit_png"] = em_res.get("edit_full_png", "")
+                        rec["png"] = em_res.get("edit_full_png", "")
+                        rec["ok"] = True
+                    except Exception:
+                        rec["status"] = "skipped_non_mutating"
+                        rec["ok"] = True
                     result["office_steps"].append(rec)
                     continue
                 if op in ("undo", "redo"):

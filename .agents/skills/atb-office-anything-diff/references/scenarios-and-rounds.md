@@ -107,3 +107,19 @@ $RUNNER = ".agents/skills/atb-office-anything-diff/scripts/run_diff.py"
 # Auto-probe first 5 corpus files (with optional --visible window)
 & $ATB_PY $RUNNER --app excel interactive-crud --probe-limit 5 --skip-ms-live
 ```
+
+## 5. Paired Random Edit-Mode Audit (`edit-mode-audit`)
+Standalone seeded random audit comparing MS Office 2010 and ATBOffice **in active edit mode on the exact same element**:
+- **Stratified Element Kinds**:
+  - PowerPoint: `textbox`, `placeholder`, `autoshape_text`, `table_cell` (`group_child_text` tracked in `unsupported_inventory`, excluded from sample budget)
+  - Excel: `plain_cell`, `formatted_cell`, `wrapped_cell`, `merged_cell`, `formula_cell`
+  - Word: `floating_textbox`, `table_cell`, `header_footer`, `styled_paragraph` (page 1 default; `--all-pages` for multi-page)
+- **CLI Examples**:
+```powershell
+$ATB_PY = if ($env:ATB_PY) { $env:ATB_PY } else { "python" }
+$RUNNER = ".agents/skills/atb-office-anything-diff/scripts/run_diff.py"
+# Batch random audit across 15 diverse corpus files (4 elements each, reproducible seed)
+& $ATB_PY $RUNNER --app powerpoint edit-mode-audit --sample-files 15 --elements-per-file 4 --seed 2026
+# Single-file deep audit (filter to specific kinds or headless 2-panel mode)
+& $ATB_PY $RUNNER --app excel edit-mode-audit --file tests/docs/full_corpus/excel/<sample>.xlsx --kinds formatted_cell,wrapped_cell --skip-ms-live
+```

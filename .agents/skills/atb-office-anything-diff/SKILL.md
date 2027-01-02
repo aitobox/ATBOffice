@@ -39,7 +39,17 @@ $ROUND  = "R1"
 & $ATB_PY $RUNNER --app $APP --date $DATE feature-gaps
 & $ATB_PY $RUNNER --app $APP --date $DATE report --broken-count <N>
 & $ATB_PY $RUNNER --app $APP --date $DATE round-ledger --round $ROUND --broken-count <N>
+
+# Standalone paired random edit-mode audit (does NOT alter the 6 Shippability Gates)
+& $ATB_PY $RUNNER --app $APP --date $DATE edit-mode-audit --sample-files 15 --elements-per-file 4 --seed 2026
+& $ATB_PY $RUNNER --app $APP --date $DATE edit-mode-audit --file tests/docs/... --elements-per-file 4 --seed 2026
 ```
+
+## Edit-Mode Visual Inspection & Problem Summary Loop
+1. Run `edit-mode-audit` (Office 2010 runs first on an isolated copy to supply canvas size & anchors; ATBOffice runs second using **real `QTest` clicks with zero programmatic fallback**). Both sides verify active editor identity (`UNMATCHED` if Office fails to match; `CLICK_FAILED` if ATB click cannot enter edit mode).
+2. Open the top `--top-review` suspicious **4-panel contact sheets** (`Office Idle | Office Edit` / `ATB Idle | ATB Edit`, or 2-panel sheets in `--skip-ms-live`) using `read_file`.
+3. Tag every confirmed defect with the standard taxonomy in [references/report-templates.md](references/report-templates.md) (`FONT_SIZE_JUMP`, `ALIGNMENT_SHIFT`, `WRAP_REFLOW`, `ROTATION_OR_VERT_BROKEN`, `COLOR_OR_BG_LOSS`, `CLIPPING_OR_OVERFLOW`, `CLICK_FAILED`, `CARET_OR_SELECTION_OFFSET`).
+4. Summarize recurring root causes and emit TODO cards; promote confirmed regressions into `interactive-crud` core scenarios when you want them enforced by Gate 6.
 
 > `scripts/run_diff.py` is a thin wrapper that forwards directly to `scripts/office_diff/office_craft_diff.py`. Run `--tier focus:<topic>` after `--tier core` (or `--tier all` for both). Pass `--prev-bundle` / `--prev-summary` to `round-ledger` for Round N vs. N-1 deltas. Use `--archive-compare changed` only for speed on Word's 2,906 files.
 

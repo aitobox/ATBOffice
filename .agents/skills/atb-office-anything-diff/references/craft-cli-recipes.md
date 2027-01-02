@@ -73,3 +73,6 @@ $CANY = "screenshots\excel_craft_diff\excel_diff.cany"
 - **ATBOffice Qt GUI worker** (`scripts/office_diff/crud_atb_worker.py`) runs under **`ATB_PY`** (PySide6 `QTest` + `QPixmap.copy(QRect)` crops; NO `PIL`/`numpy`/`win32com`). Default `offscreen`; pass `--visible` to observe interactively.
 - **Office 2010 COM worker** (`scripts/office_diff/crud_office_worker.py`) runs under **`BASE_PY`** (`win32com` + `PIL`). Uses `_find_canvas_hwnd` (falling back to `_find_main_hwnd`) + `_capture_hwnd_printwindow` to avoid Ribbon chrome skewing SSIM.
 - **Asset URL helper** (`scripts/office_diff/asset_links.py`) is pure stdlib — safe under both `ATB_PY` and `BASE_PY`.
+- **Paired edit-mode audit workers**:
+  - `scripts/office_diff/edit_mode_office_worker.py` runs under **`BASE_PY`** (`win32com` + `win32gui` + `PIL`). Runs first to provide canvas `(w, h)` and also composes 2×2 4-panel PNGs via `--compose-4panel`. Excel uses `VK_F2` to enter edit mode, `PrintWindow` to capture, and `VK_ESCAPE` + COM ready polling to exit safely.
+  - `scripts/office_diff/edit_mode_atb_worker.py` runs under **`ATB_PY`** (PySide6 `QTest` strict real-click mode; NO silent fallback to `start_text_editing()`; Qt `QImage`/`QPainter` renders 1×2 2-panel sheets in `--skip-ms-live`).

@@ -51,3 +51,11 @@ Reference table for `scripts/office_diff/office_craft_diff.py --app {word,excel,
   - **Lectern**: 4px inset crop inside shape bbox (`min_ssim=0.90`, `min_layout=0.92`).
   - **Ledger**: pixel crop on plain cells; `geometry_bounds` check on formula/formatted cells.
   - **Quire**: modal edit-mode checks on textboxes/table cells; caret/reflow checks on live paragraphs.
+
+## 7. Paired Edit-Mode Audit Scratch Layout (`edit_mode_audit/`)
+- Output root: `screenshots/<app>_craft_diff/edit_mode_audit/<file_slug>/`
+  - `work/atb_copy.<ext>` & `work/office_copy.<ext>` — isolated writable copies (originals in `tests/docs/` are never touched)
+  - `shots/el_XX_{office,atb}_{idle,edit}_{full,crop,inner}.png` — raw captures & crops
+  - `shots/el_XX_4panel_{full,crop}.png` — labeled 2×2 contact sheets (`BASE_PY` Pillow)
+  - `shots/el_XX_2panel_atb.png` — labeled 1×2 contact sheets (`ATB_PY` Qt `QPainter` in `--skip-ms-live`)
+- Dual-engine identity verification: Office verifies `Selection.Type == 3` + shape name (PPTX), `ActiveCell.Address` + `VK_F2`/`VK_ESCAPE` poll (Excel), or `SeekView`/`Information(12)`/paragraph text (Word); ATBOffice verifies live editor ownership strictly after real `QTest` clicks (`CLICK_FAILED` if not entered).

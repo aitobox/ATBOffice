@@ -2618,6 +2618,60 @@ def cmd_interactive_crud(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_edit_mode_audit(args: argparse.Namespace) -> int:
+    from scripts.office_diff.edit_mode_audit import (
+        run_edit_mode_audit,
+        select_corpus_audit_files,
+    )
+
+    profile = get_app_profile(args.app)
+    paths = _resolve_paths(args, profile)
+    if args.file:
+        fx = Path(args.file)
+        if not fx.is_absolute():
+            fx = REPO_ROOT / fx
+        fixtures = [fx]
+    else:
+        fixtures = select_corpus_audit_files(
+            profile.key,
+            paths["corpus_dir"],
+            sample_files=args.sample_files,
+            seed=args.seed,
+        )
+    if not fixtures:
+        print(f"[edit-mode-audit:{profile.key}] No candidate fixtures found")
+        return 1
+
+    kinds = [k.strip() for k in args.kinds.split(",") if k.strip()] if args.kinds else None
+    out_md = (
+        Path(args.out_md)
+        if args.out_md
+        else paths["docs_dir"] / f"{_resolve_run_date(args)}-{profile.key}-edit-mode-audit.md"
+    )
+    summary = run_edit_mode_audit(
+        profile.key,
+        fixtures,
+        work_root=paths["work_root"],
+        office_exe=paths["office_exe"],
+        craft_cli=paths["craft_cli"],
+        project_cany=paths["cany_path"],
+        elements_per_file=args.elements_per_file,
+        seed=args.seed,
+        kinds=kinds,
+        all_pages=args.all_pages,
+        skip_ms_live=args.skip_ms_live,
+        visible=args.visible,
+        top_review=args.top_review,
+        out_md=out_md,
+    )
+    sc = summary.get("severity_counts") or {}
+    print(
+        f"[edit-mode-audit:{profile.key}] files={summary['files_audited']}, "
+        f"elements={summary['total_elements']}, counts={sc}, report={out_md}"
+    )
+    return 0
+
+
 def cmd_feature_gaps(args: argparse.Namespace) -> int:
     from scripts.office_diff.feature_gaps import (
         load_ui_gaps,
@@ -2807,6 +2861,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_ic.add_argument("--edit-mode-min-ssim", type=float, default=0.90)
     p_ic.add_argument("--edit-mode-min-layout", type=float, default=0.92)
     p_ic.set_defaults(func=cmd_interactive_crud)
+
+    p_em = sub.add_parser("edit-mode-audit")
+    p_em.add_argument("--file", default="", help="Audit a single fixture file")
+    p_em.add_argument("--sample-files", type=int, default=15, help="Corpus files to sample")
+    p_em.add_argument("--elements-per-file", type=int, default=4, help="Editable elements per file")
+    p_em.add_argument("--seed", type=int, default=2026, help="Reproducible random seed")
+    p_em.add_argument("--kinds", default="", help="Comma-separated element kinds filter")
+    p_em.add_argument("--all-pages", action="store_true", help="Word: sample beyond page 1")
+    p_em.add_argument("--visible", action="store_true", help="Show real Qt window")
+    p_em.add_argument("--skip-ms-live", action="store_true", help="ATB-only 2-panel mode")
+    p_em.add_argument("--top-review", type=int, default=20, help="Rows shown in draft MD report")
+    p_em.add_argument("--out-md", default="", help="Override draft Markdown report path")
+    p_em.set_defaults(func=cmd_edit_mode_audit)
 
     p_fg = sub.add_parser("feature-gaps")
     p_fg.add_argument("--limit", type=int, default=0)
