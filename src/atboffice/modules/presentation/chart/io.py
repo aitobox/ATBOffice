@@ -902,7 +902,7 @@ def _resolve_auto_title(chart: ChartData, chart_elem: ET.Element, ns: dict[str, 
             chart.title = linked.text
         elif len(chart.series) == 1 and _single_series_named(chart_elem, ns):
             chart.title = chart.series[0].name
-        else:
+        elif chart.series:  # a chart without any series is blank (#1409)
             # Office's placeholder, in the language of the application
             chart.title = safe_tr("图表标题")
         return
@@ -1453,7 +1453,7 @@ def parse_chart_xml(
             )
 
     if not cats:
-        max_vals = max((len(s.vals) for s in series_list), default=4)
+        max_vals = max((len(s.vals) for s in series_list), default=0)
         cats = [str(i + 1) for i in range(max_vals)]
 
     # Major gridlines & axis/legend styling
@@ -1745,6 +1745,8 @@ def _read_axis_text(
     ).strip()
     text = text or (title.findtext("c:tx//c:v", "", ns) or "")
     if not text:
+        if title.find("c:tx", ns) is not None:
+            return  # a text that was written and is empty: nothing is shown (#1409)
         text = safe_tr("坐标轴标题")
     props = _title_text_props(title, ns, theme)
     rprs = [*title.findall(".//a:r/a:rPr", ns), *title.findall(".//a:defRPr", ns)]

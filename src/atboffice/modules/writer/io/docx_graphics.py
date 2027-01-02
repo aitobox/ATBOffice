@@ -122,7 +122,7 @@ def read_chart(
         )
         if len(data.series) == 1 and named and data.series[0].name:
             data.title = data.series[0].name
-        else:
+        elif data.series:  # a chart without any series is blank (#1409)
             # An unnamed series or several of them: Word's placeholder title
             data.title = safe_tr("图表标题")
     return data
