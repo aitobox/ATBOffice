@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Ledger (spreadsheets)**: Vertically centred cells of an `.xls` workbook are shown centred, and saving it as `.xlsx` no longer produces a file other applications reject.
+- **Ledger (spreadsheets)**: An `.xls` workbook that holds an embedded document, such as a Word file, can be saved as `.xlsx`; it used to stop with an error.
+- **Ledger (spreadsheets)**: Input messages without a restriction, stored values that are not numbers, and the fill patterns of XML spreadsheets are saved as valid `.xlsx`.
+
 ## [1.9.0] - 2027-01-01
 
 ### Added

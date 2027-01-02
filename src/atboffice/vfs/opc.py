@@ -285,6 +285,22 @@ def _read_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
     return data
 
 
+def is_package_file(path: str | Path) -> bool:
+    """Whether the file ``path`` is a ZIP package.
+
+    ``zipfile.is_zipfile`` looks at the end of a file, so it also accepts a binary Office
+    file that holds a package, such as an ``.xls`` workbook with an embedded document.
+    """
+    from atboffice.vfs.crypto import is_ole_compound_file
+
+    try:
+        with open(path, "rb") as file:
+            head = file.read(8)
+    except OSError:
+        return False
+    return not is_ole_compound_file(head) and zipfile.is_zipfile(path)
+
+
 class SourcePackage:
     """Immutable inspection wrapper over an OOXML / OPC ZIP container."""
 

@@ -419,11 +419,11 @@ class OfficeEmbedWidget(QWidget, metaclass=_WidgetMeta):
 
     def _original_package(self) -> Path | bytes | None:
         """The package on disk, for writers that carry its unknown parts over."""
-        import zipfile
+        from atboffice.vfs.opc import is_package_file
 
         if self._package is not None:
             return self._package
-        if self._path is None or not zipfile.is_zipfile(self._path):
+        if self._path is None or not is_package_file(self._path):
             return None
         return self._path
 

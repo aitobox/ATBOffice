@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import array
 import logging
+import math
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -43,6 +44,11 @@ DAYS_1904 = 1462
 
 def _whole(value: float) -> int | float:
     return int(value) if value.is_integer() else value
+
+
+def _number(value: float) -> int | float | str:
+    """A stored number, or the error Excel shows for one that is not a number."""
+    return _whole(value) if math.isfinite(value) else "#NUM!"
 
 
 def is_xls_supported() -> bool:
@@ -84,7 +90,7 @@ def _map_vert_align(vert_align: int) -> str:
     """Map xlrd vertical alignment integer to ATBOffice alignment name."""
     mapping = {
         0: "top",
-        1: "middle",
+        1: "center",
         2: "bottom",
         3: "justify",
         4: "distributed",
@@ -206,8 +212,7 @@ def _extract_cell_data(
         value = str(raw_val)
     elif ctype == xlrd.XL_CELL_NUMBER:
         try:
-            fval = float(raw_val)
-            value = _whole(fval)
+            value = _number(float(raw_val))
         except (ValueError, TypeError):
             value = raw_val
     elif ctype == xlrd.XL_CELL_BOOLEAN:
@@ -215,7 +220,7 @@ def _extract_cell_data(
     elif ctype == xlrd.XL_CELL_DATE:
         # The serial number, as in an .xlsx, so that formulas can count with it (#1002).
         fval = float(raw_val)
-        value = _whole(fval)
+        value = _number(fval)
         if not has_formatting:
             format_code = "YYYY-MM-DD" if fval.is_integer() else "YYYY-MM-DD HH:MM:SS"
     elif ctype == xlrd.XL_CELL_ERROR:
@@ -246,6 +251,7 @@ def _extract_cell_data(
 
     if (
         ctype == xlrd.XL_CELL_DATE
+        and math.isfinite(fval)
         and book.datemode == 1
         and _shows_a_day(cell_data.format_code or "")
     ):

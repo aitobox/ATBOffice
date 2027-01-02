@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 import os
-import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -43,6 +42,7 @@ from atboffice.model.formats import (
     ReadResult,
     get_format_registry,
 )
+from atboffice.vfs.opc import is_package_file
 
 logger = logging.getLogger(__name__)
 
@@ -542,7 +542,7 @@ def _original_source(session: DocumentSession, password: str | None) -> Path | b
     if password is None:
         # Only a package can be carried over: a CSV, an old .xls, or a file that is
         # still encrypted although its password was just removed is not one.
-        return path if zipfile.is_zipfile(path) else None
+        return path if is_package_file(path) else None
     from atboffice.model.crypto import open_source
 
     try:
