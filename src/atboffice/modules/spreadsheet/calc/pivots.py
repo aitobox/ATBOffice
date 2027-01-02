@@ -100,6 +100,13 @@ def _natural_key_token(token: str) -> tuple[int, Any]:
         return (1, token.lower())
 
 
+def _item_key(token: str, spec: PivotFieldSpec) -> tuple[int, Any]:
+    """Sort key of an item of the field ``spec``."""
+    if spec.item_order is not None and token in spec.item_order:
+        return (-1, spec.item_order.index(token))
+    return _natural_key_token(token)
+
+
 def _natural_tuple_key(tup: tuple[str, ...]) -> tuple[tuple[int, Any], ...]:
     return tuple(_natural_key_token(t) for t in tup)
 
@@ -113,6 +120,8 @@ class PivotFieldSpec:
     selected_values: set[str] | None = None  # None means (All)
     show_subtotal: bool = True
     sort_order: str = "asc"
+    # The items in the order they are shown in; None: numbers, then text, each ascending.
+    item_order: list[str] | None = None
 
 
 @dataclass
@@ -385,8 +394,15 @@ class PivotCalculationEngine:
                     sub_row_tot_vals.setdefault((prefix, vi), []).append(val)
 
         # Sort row tuples & col tuples naturally
-        sorted_row_tuples = sorted(row_tuples, key=_natural_tuple_key)
-        sorted_col_tuples = sorted(col_tuples, key=_natural_tuple_key)
+        def in_order(tuples: list[tuple[str, ...]], specs: list[PivotFieldSpec]) -> Any:
+            if all(spec.item_order is None for spec in specs):
+                return sorted(tuples, key=_natural_tuple_key)
+            return sorted(
+                tuples, key=lambda tup: [_item_key(*pair) for pair in zip(tup, specs, strict=True)]
+            )
+
+        sorted_row_tuples = in_order(row_tuples, layout.rows)
+        sorted_col_tuples = in_order(col_tuples, layout.columns)
 
         # Build row entries (with multi-level subtotals + grand total)
         row_entries: list[_PivotRowEntry] = []

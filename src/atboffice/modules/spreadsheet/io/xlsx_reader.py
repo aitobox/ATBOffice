@@ -54,6 +54,7 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
 from atboffice.modules.spreadsheet.io.xlsx_panes import active_selection, remember_panes
+from atboffice.modules.spreadsheet.io.xlsx_pivot_refresh import fill_empty_pivots
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
 from atboffice.modules.spreadsheet.io.xlsx_slicers import (
     SlicerInfo,
@@ -3450,6 +3451,7 @@ def read_xlsx(
         pivots = read_pivots_from_zip(z, wb)
         if pivots is not None:
             wb.extra["pivots"] = pivots
+            fill_empty_pivots(wb)
 
         wb.dirty = False
 
