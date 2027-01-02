@@ -474,16 +474,21 @@ _ISOMETRIC_THREE_PT = _IsometricLight(0.396, (0.233, 0.188, -0.851), 0.15)
 # picture of an extruded frame (#1330): it shines from the left, on no other of its faces.
 _HARSH_TURNED = _IsometricLight(0.447, (-1.186, 0.0, 0.0), 0.447, 48.0)
 _HARSH_TURN = (315.0, 330.0, 0.0)
+# The same rig and camera with ``dir="r"`` in place of the turn, from the picture of the same
+# frame (#1391): 0.865 is left of a colour on the left, 1.51 on the top and 0.836 in front.
+_HARSH_RIGHT = _IsometricLight(0.447, (-0.205, -0.848, -0.834), 0.447)
 
 
-def _is_harsh_turned(scene3d: dict[str, Any]) -> bool:
-    turn = scene3d.get("light_rot") or ()
-    return (
-        scene3d.get("camera") == "isometricOffAxis1Right"
-        and scene3d.get("rig") == "harsh"
-        and len(turn) == 3
-        and all(abs(float(a) - b) < 1.0 for a, b in zip(turn, _HARSH_TURN, strict=True))
-    )
+def _harsh_light(scene3d: dict[str, Any]) -> _IsometricLight | None:
+    """The light of a ``harsh`` rig where it was measured."""
+    if scene3d.get("camera") != "isometricOffAxis1Right" or scene3d.get("rig") != "harsh":
+        return None
+    turn = tuple(float(angle) for angle in scene3d.get("light_rot") or ())
+    if not any(turn):
+        return _HARSH_RIGHT if scene3d.get("light_dir") == "r" else None
+    if len(turn) == 3 and all(abs(a - b) < 1.0 for a, b in zip(turn, _HARSH_TURN, strict=True)):
+        return _HARSH_TURNED
+    return None
 
 
 def _isometric_light(scene3d: dict[str, Any] | None) -> _IsometricLight | None:
@@ -491,7 +496,7 @@ def _isometric_light(scene3d: dict[str, Any] | None) -> _IsometricLight | None:
         return None
     if scene3d.get("camera") == "isometricRightUp" and scene3d.get("rig") == "threePt":
         return _ISOMETRIC_THREE_PT
-    return _HARSH_TURNED if _is_harsh_turned(scene3d) else None
+    return _harsh_light(scene3d)
 
 
 def has_isometric_light(scene3d: dict[str, Any] | None) -> bool:
@@ -589,6 +594,32 @@ def _has_two_pt_light(scene3d: dict[str, Any]) -> bool:
     return scene3d.get("rig") == "twoPt" and camera.startswith(("orthographic", "perspective"))
 
 
+# What the front keeps of its colour under a ``twoPt`` rig from the top when a
+# ``legacyObliqueFront`` camera turns it by 60 degrees, from PowerPoint 2010's picture of an
+# extruded arrow (#1392). Between there and a front seen straight, which keeps its colour, and
+# beyond, the share is an estimate.
+_LEGACY_TWO_PT_FRONT = 0.375
+_LEGACY_TWO_PT_DARKEST = 0.25
+
+
+def _legacy_two_pt_front(scene3d: dict[str, Any]) -> float | None:
+    """The share of its colour a turned front keeps, or None where the light is another one."""
+    if (
+        scene3d.get("camera") != "legacyObliqueFront"
+        or scene3d.get("rig") != "twoPt"
+        or scene3d.get("light_dir") != "t"
+        or any(scene3d.get("light_rot") or ())
+    ):
+        return None
+    lat, lon, _rev = camera_turn(scene3d)
+    if abs((lat + 180.0) % 360.0 - 180.0) > 0.5:
+        return None
+    away = (1.0 - math.cos(math.radians(lon))) / (1.0 - math.cos(math.radians(60.0)))
+    if away < 1e-4:
+        return None
+    return max(_LEGACY_TWO_PT_DARKEST, 1.0 - away * (1.0 - _LEGACY_TWO_PT_FRONT))
+
+
 def _two_pt_wall_color(base: QColor, ndotl: float) -> QColor:
     return _with_highlight(base, _share(_TWO_PT_SHADES, ndotl), _TWO_PT_HIGHLIGHT)
 
@@ -638,6 +669,8 @@ def lit_front_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
     if (light := _isometric_light(scene3d)) is not None:
         x, y, z = _axes_on_screen(scene3d, rolled=False)[2]
         return _with_highlight(color, _isometric_share(light, (-x, -y, -z)), 0.0)
+    if (share := _legacy_two_pt_front(scene3d)) is not None:
+        return _with_highlight(color, share, 0.0)
     if not _has_three_pt_oblique_light(scene3d):
         return color
     return _with_highlight(color, 1.0, _FRONT_HIGHLIGHT)
@@ -645,7 +678,11 @@ def lit_front_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
 
 def lit_outline_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
     """The colour of the outline round the front face, where the light on it was measured."""
-    measured = scene3d and (_is_harsh_turned(scene3d) or shows_its_back(scene3d))
+    measured = scene3d and (
+        _harsh_light(scene3d)
+        or shows_its_back(scene3d)
+        or _legacy_two_pt_front(scene3d) is not None
+    )
     return lit_front_color(color, scene3d) if measured else color
 
 
