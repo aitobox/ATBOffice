@@ -17,9 +17,10 @@ from atboffice.drawing import dml_painter
 from atboffice.drawing.dml import DmlFill, parse_fill_element
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
+from atboffice.modules.writer.models.document import Document, Paragraph
 from atboffice.modules.writer.models.drawing import ShapeItem
 from atboffice.vfs import etree as ET
-from tests.modules.writer._word_r18 import docx, page_image, shapes
+from tests.modules.writer._word_r18 import docx, page_image, saved_part, shapes
 
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -183,3 +184,13 @@ def test_a_metafile_is_played(qapp: Any, monkeypatch: pytest.MonkeyPatch) -> Non
     junk = _painted(DmlFill(kind="blip", image_bytes=b"not a picture"))
     assert junk.pixelColor(20, 20) == QColor("white")
     dml_painter._metafile_image.cache_clear()
+
+
+def test_a_new_shape_is_saved_with_the_place_of_its_picture(qapp: Any) -> None:
+    fill = DmlFill(kind="blip", image_bytes=_png("#FF0000"), fill_rect=(0.25, 0.0, -0.1, 0.0))
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[ShapeItem(width=100.0, height=50.0, fill=fill)])]
+    saved = saved_part(doc, "word/document.xml").decode()
+    assert '<a:fillRect l="25000" r="-10000"/>' in saved or (
+        '<a:fillRect l="25000" r="-10000" />' in saved
+    )
