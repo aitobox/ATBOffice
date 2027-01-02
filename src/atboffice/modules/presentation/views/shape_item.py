@@ -74,6 +74,7 @@ from atboffice.drawing.scene3d import (
     scene3d_transform,
 )
 from atboffice.drawing.scene3d_bevel import paint_bevel
+from atboffice.drawing.scene3d_materials import shows_its_back
 from atboffice.modules.presentation.models.designs import (
     apply_color_mods,
     contrast_ratio,
@@ -585,6 +586,11 @@ class ShapeGraphicsItem(QGraphicsObject):
         if shadow is not None:
             reach = shadow.dist + 2.0 * shadow.blur
             rect.adjust(-reach, -reach, reach, reach)
+        if shows_its_back(s3d):
+            solid = scene3d_transform(self.model.w, self.model.h, s3d).mapRect(
+                QRectF(0.0, 0.0, self.model.w, self.model.h)
+            )
+            rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
         if s3d and str(s3d.get("camera", "") or "").startswith("isometric"):
             solid = extruded_plane_bounds(self.model.w, self.model.h, s3d)
             rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
