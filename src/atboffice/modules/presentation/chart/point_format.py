@@ -6,7 +6,8 @@
 A label format is a plain dict: ``show`` (bool), ``kind`` ("value", "percent",
 "category", "series", or several joined by "+"), ``pos`` (``c:dLblPos``), ``sz`` in
 points, ``b``, ``color``, ``face``, ``box`` (see ``label_box``), and ``fmt`` and ``fmtOwn``
-as an axis has them.
+as an axis has them. ``sep`` is what stands between the parts of a label of several kinds
+(``c:separator``), a comma and a space where there is none.
 ``leader`` (bool) says whether a line joins a moved label to its slice. A series format
 may hold ``pts``: the formats of single points, keyed by the point index as text. Those
 may also hold ``text``, written in place of the values, and ``dx`` and ``dy``: how far the
@@ -122,6 +123,9 @@ def _label_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, A
         out["pos"] = pos.get("val")
     if _wrap(el, ns) == "none":
         out["nowrap"] = True
+    separator = el.find("c:separator", ns)
+    if separator is not None:
+        out["sep"] = separator.text or ""
     return out
 
 
@@ -320,7 +324,18 @@ def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
             ("percent", "showPercent"),
         )
     )
-    return f'{text}{pos}<c:showLegendKey val="0"/>{shows}<c:showBubbleSize val="0"/>'
+    return (
+        f'{text}{pos}<c:showLegendKey val="0"/>{shows}<c:showBubbleSize val="0"/>'
+        f"{_separator_xml(fmt.get('sep'))}"
+    )
+
+
+def _separator_xml(separator: Any) -> str:
+    if separator is None:
+        return ""
+    # A bare carriage return would be read back as a line feed.
+    text = html.escape(str(separator), quote=False).replace("\r", "&#13;")
+    return f"<c:separator>{text}</c:separator>"
 
 
 def labels_xml(chart: Any, series: Any) -> str:
