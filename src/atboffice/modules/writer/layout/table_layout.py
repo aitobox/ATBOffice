@@ -772,6 +772,10 @@ def _layout_table_impl(
             target_w = min(target_w, container_width)
     elif w_type == "dxa" and tbl_w > 0:
         target_w = tbl_w if allow_overhang else min(tbl_w, container_width)
+        # An automatic layout keeps columns that are wider together, where there is room (#1382).
+        if table.tbl_pr.layout != "fixed" and for_nested is None:
+            if tbl_w < total_raw_grid <= container_width:
+                target_w = total_raw_grid
     elif total_raw_grid > container_width and not allow_overhang:
         target_w = container_width
     else:
