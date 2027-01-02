@@ -277,6 +277,8 @@ _FRAMED_KINDS = frozenset(
 _TITLE_BOX_PAD = 5.0
 #: Pixels between the edge of a turned bar chart and its title or legend.
 _TURNED_PAD = 6.0
+#: The least room, in pixels, between the plot area and the title or the frame of a chart.
+_PLOT_GAP = 6.0
 
 
 def _row_label_step(height: float, spacing: float) -> int:
@@ -352,7 +354,7 @@ class ChartPainter:
         default_text_hex = "#E5E5E5" if dark_bg else "#000000"
 
         # 2. Inset padding
-        pad = max(6.0, min(bounds.width(), bounds.height()) * 0.04)
+        pad = max(_PLOT_GAP, min(bounds.width(), bounds.height()) * 0.04)
         perspective_bars = uses_true_perspective(chart)
         # Excel keeps the title and legend of a turned chart close to the chart's edges
         # and gives the room to the plot (#1027).
@@ -408,7 +410,7 @@ class ChartPainter:
             else:
                 paint_title_box()
 
-            rem_rect.setTop(rem_rect.top() + th + 6.0 + (pad - pad_y))
+            rem_rect.setTop(rem_rect.top() + th + _PLOT_GAP + (pad - pad_y))
             if boxed:
                 rem_rect.setTop(rem_rect.top() + _TITLE_BOX_PAD)
             if chart.title_layout and chart.title_layout.get("overlay"):
@@ -555,7 +557,9 @@ class ChartPainter:
         elif kind in ("area", "areaStacked", "areaPct") and not deep_areas:
             draw_areas(painter, chart, plot_rect)
         elif kind in ("pie", "doughnut"):
-            draw_pie_doughnut(painter, chart, plot_rect, bounds)
+            # The title and the legend keep at least this far from the plot area.
+            free = plot_area.adjusted(-_PLOT_GAP, -_PLOT_GAP, _PLOT_GAP, _PLOT_GAP)
+            draw_pie_doughnut(painter, chart, plot_rect, bounds, free)
         elif kind in ("scatter", "bubble"):
             draw_scatter_bubble(painter, chart, plot_rect)
         elif kind in ("radar", "radarFilled", "radarMarkers"):
