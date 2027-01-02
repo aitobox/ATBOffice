@@ -1514,7 +1514,7 @@ class PptxShapeParserMixin:
                     tx, ty, tw, th, trot = self._parse_xfrm_element(tx_xfrm)
                     l_ins, t_ins, r_ins, b_ins = kid.text.insets
                     text_dir, extra = diagram_text_frame(
-                        (kid.x, kid.y, kid.w, kid.h), (tx, ty, tw, th), trot
+                        (kid.x, kid.y, kid.w, kid.h), (tx, ty, tw, th), trot, kid.rot
                     )
                     own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
                     level = text_dir is None and is_turned_level(kid.rot, trot)

@@ -179,7 +179,7 @@ def _drawing_shape(
     if tx is not None and text_box is not None and text_box[2] > 0 and text_box[3] > 0:
         # The text rectangle may be smaller than the shape (circles, arrows).
         turn = float(tx.get("rot", "0")) / 60000.0
-        direction, extra = diagram_text_frame(box, text_box, turn)
+        direction, extra = diagram_text_frame(box, text_box, turn, obj.rotation)
         own = obj.text_insets or (0, 0, 0, 0)
         left, top, right, bottom = (
             round(have + more / EMU_PER_PX) for have, more in zip(own, extra, strict=True)
