@@ -599,8 +599,8 @@ def label_text(
 ) -> str:
     """Data label for point ``ci`` as Chart Options > Data Labels asks for.
 
-    ``kind`` overrides the chart's label content; parts joined by "+" are listed with
-    a comma, as Office does.
+    ``kind`` overrides the chart's label content; parts joined by "+" are listed with the
+    separator of the label, else of its series, else a comma, as Office does.
     """
     whole = series.lbl or {}
     point = (whole.get("pts") or {}).get(str(ci)) or {}
@@ -610,7 +610,9 @@ def label_text(
     kind = kind or getattr(chart, "lbl_kind", "") or "value"
     if "+" in kind:
         parts = [label_text(chart, series, ci, value, pct, k) for k in kind.split("+")]
-        return ", ".join(p for p in parts if p)
+        sep = point.get("sep", whole.get("sep"))
+        sep = ", " if sep is None else str(sep).replace("\r\n", "\n").replace("\r", "\n")
+        return sep.join(p for p in parts if p)
     if kind == "series":
         return str(series.name or "")
     if kind == "category":

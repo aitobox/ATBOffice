@@ -5,7 +5,7 @@
 | Step | Issue | Subject | Status |
 |---|---|---|---|
 | 1 | #1374 | best-fit pie labels leave slices too small for their text | done |
-| 2 | #1375 | `c:separator` of data labels | open |
+| 2 | #1375 | `c:separator` of data labels | done |
 | 3 | #1376 | whole percents of a pie add up to 100% | open |
 
 Notes:
