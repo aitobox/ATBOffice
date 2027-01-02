@@ -45,7 +45,9 @@ class SymbolResolver:
 
     def __init__(self, workbook: Any) -> None:
         self.workbook = workbook
-        self._names: dict[tuple[str, str], tuple[list[Box], bool]] = {}
+        # Answers by (name, sheet), for names that say other cells in each cell by that too.
+        self._names: dict[tuple[Any, ...], tuple[list[Box], bool]] = {}
+        self._moving: set[tuple[str, str]] = set()
         self._visiting: set[tuple[str, str]] = set()
 
     def resolve(self, node: ASTNode, sheet: str, r: int, c: int) -> tuple[list[Box], bool]:
@@ -66,14 +68,20 @@ class SymbolResolver:
             return ([box], True) if isinstance(box, tuple) else ([], True)
         return [], True
 
+    @staticmethod
+    def _key(node: NameNode, sheet: str) -> tuple[str, str]:
+        return node.name.lower(), f"{sheet}\0{node.sheet or ''}"
+
     def _resolve_name(self, node: NameNode, sheet: str, r: int, c: int) -> tuple[list[Box], bool]:
         from atboffice.modules.spreadsheet.calc.dag import CellAddress, extract_precedents
-        from atboffice.modules.spreadsheet.calc.parser import ParseError, parse_cached
+        from atboffice.modules.spreadsheet.calc.name_offsets import has_offsets, name_ast
+        from atboffice.modules.spreadsheet.calc.parser import ParseError
         from atboffice.modules.spreadsheet.models import defined_names
 
         # The name's text is evaluated on the formula's sheet, so its answer depends on it.
-        key = (node.name.lower(), f"{sheet}\0{node.sheet or ''}")
-        known = self._names.get(key)
+        key = self._key(node, sheet)
+        place = (*key, r, c)
+        known = self._names.get(place if key in self._moving else key)
         if known is not None:
             return known
         if key in self._visiting:
@@ -83,7 +91,9 @@ class SymbolResolver:
         complete = True
         if dn is not None and dn.ref.strip():
             try:
-                found = extract_precedents(parse_cached(dn.ref), default_sheet=sheet)
+                if has_offsets(dn.ref):
+                    self._moving.add(key)
+                found = extract_precedents(name_ast(dn.ref, r, c), default_sheet=sheet)
             except ParseError:
                 found = None  # evaluates to #NAME?
             if found is not None:
@@ -101,9 +111,14 @@ class SymbolResolver:
                             complete = False
                             continue
                         more, whole = self.resolve(symbol, sheet, r, c)
+                        if (
+                            isinstance(symbol, NameNode)
+                            and self._key(symbol, sheet) in self._moving
+                        ):
+                            self._moving.add(key)  # through the other name
                         boxes.extend(more)
                         complete = complete and whole
                 finally:
                     self._visiting.discard(key)
-        self._names[key] = (boxes, complete)
+        self._names[place if key in self._moving else key] = (boxes, complete)
         return boxes, complete

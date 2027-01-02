@@ -160,13 +160,18 @@ def is_valid_name(name: str) -> bool:
     return not re.fullmatch(r"[RrCc]\d*|[Rr]\d+[Cc]\d+", name)
 
 
-def target_range(dn: DefinedName) -> tuple[str | None, int, int, int, int] | None:
-    """(sheet, r1, c1, r2, c2) when the name refers to one range, else None (a constant)."""
-    from atboffice.modules.spreadsheet.calc.parser import parse
+def target_range(
+    dn: DefinedName, r: int = 0, c: int = 0
+) -> tuple[str | None, int, int, int, int] | None:
+    """(sheet, r1, c1, r2, c2) when the name refers to one range, else None (a constant).
+
+    ``(r, c)`` is the cell the name is used from, which matters to relative references.
+    """
+    from atboffice.modules.spreadsheet.calc.name_offsets import name_ast
     from atboffice.modules.spreadsheet.calc.tokens import AreaRefNode, CellRefNode
 
     try:
-        ast = parse(dn.ref)
+        ast = name_ast(dn.ref, r, c)
     except Exception:
         return None
     if isinstance(ast, CellRefNode):

@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Empty places for pictures in SmartArt show an icon while editing, and a formula too wide for its shape breaks before an operator (#1394).
 - **Lectern (presentations)**: Lines of Square WordArt keep the space between them, and reflections of text are as long as in PowerPoint (#1393, #1395).
 - **Shapes (all editors)**: SmartArt text on its side stands where the file says, and frames under a harsh light from the right and turned legacy arrows have the colours of PowerPoint (#1390-#1392).
+- **Ledger (spreadsheets)**: Relative references in defined names count from the cell that uses the name, as in Excel, also when rows are inserted, cells are moved, or the name is edited in Define Name. `INDEX` in its own column is no circular reference any more, and `MATCH` passes by a text header over numbers (#1410).
+- **Ledger (spreadsheets)**: A PivotTable saved without its cells, as Google Sheets does, is calculated on opening if it is in tabular form with one value field (#1411).
+- **Charts (all editors)**: Axis titles without text are not shown, and a chart without any series has no title and no legend entries (#1409).
 
 ## [1.9.0] - 2027-01-01
 

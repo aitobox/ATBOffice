@@ -762,7 +762,8 @@ class GridCellCommandsMixin:
         rng = parse_range(local) if local else None
         if rng is None and wb is not None:
             dn = defined_names.lookup(wb, local, self.model.name)
-            target = defined_names.target_range(dn) if dn is not None else None
+            here = self.selection.active_cell
+            target = defined_names.target_range(dn, *here) if dn is not None else None
             if target is None:
                 return False
             sheet_name = target[0] or sheet_name

@@ -27,6 +27,7 @@ from atboffice.modules.spreadsheet.calc.tokens import (
     BinaryOpNode,
     CellRefNode,
     FunctionCallNode,
+    LiteralNode,
     NameNode,
     SheetReference,
     StructuredRefNode,
@@ -151,6 +152,8 @@ class PrecedentsResult:
     opaque: bool = False
     # Its value also depends on which rows are hidden.
     reads_hidden: bool = False
+    # Which of ``refs`` are areas INDEX picks a cell from that only evaluation can tell.
+    picked: frozenset[int] = frozenset()
 
 
 @dataclass(slots=True)
@@ -226,6 +229,9 @@ def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> Precedent
                         out.soft_refs.append(sized)
             elif name == "SUBTOTAL":
                 out.reads_hidden = True
+            elif name == "INDEX" and isinstance(node.args[0] if node.args else None, AreaRefNode):
+                if not all(isinstance(arg, LiteralNode) for arg in node.args[1:]):
+                    out.picked |= {len(out.refs)}  # the area is the next node visited
             elif name == "GETPIVOTDATA":
                 out.opaque = True  # names one cell of the report, reads the others
         elif isinstance(node, BinaryOpNode):
@@ -399,6 +405,7 @@ class _TemplateCache:
             symbols=shared.symbols,
             opaque=shared.opaque,
             reads_hidden=shared.reads_hidden,
+            picked=shared.picked,
         )
 
 
@@ -558,6 +565,9 @@ class DependencyGraph:
 
         # Formula cells whose value depends on which rows are hidden (SUBTOTAL)
         self._hidden_readers: set[CellAddress] = set()
+        # Cells INDEX looks around in itself; should it pick the cell, it finds 0, as a
+        # circular reference gives, and not the result of the last calculation.
+        self._own_pickers: set[CellAddress] = set()
 
         # Dynamic arrays seen by evaluation: anchors that spill or show #SPILL!
         self._array_cells: set[CellAddress] = set()
@@ -624,6 +634,17 @@ class DependencyGraph:
             precs = extract_precedents(formula, default_sheet=sheet)
         refs = [self._on_known_sheet(ref) for ref in precs.refs]
         soft_refs = [self._on_known_sheet(ref) for ref in precs.soft_refs]
+        if precs.picked:
+            # INDEX reads the one cell it picks: standing in its range is no circle (#1410).
+            around = {
+                i
+                for i in precs.picked
+                if isinstance(ref := refs[i], CellRange) and ref.contains(sheet, r, c)
+            }
+            soft_refs += [refs[i] for i in sorted(around)]
+            refs = [ref for i, ref in enumerate(refs) if i not in around]
+            if around:
+                self._own_pickers.add(addr)
         volatile = precs.volatile or precs.opaque
         if precs.reads_hidden:
             self._hidden_readers.add(addr)
@@ -685,6 +706,7 @@ class DependencyGraph:
         self._volatile_cells.discard(addr)
         self._symbolic_cells.discard(addr)
         self._hidden_readers.discard(addr)
+        self._own_pickers.discard(addr)
         self._array_cells.discard(addr)
 
         # Remove from precedents
@@ -716,6 +738,7 @@ class DependencyGraph:
         self._volatile_cells.clear()
         self._symbolic_cells.clear()
         self._hidden_readers.clear()
+        self._own_pickers.clear()
         self._array_cells.clear()
         self._unparseable.clear()
         self._node_range_entries.clear()
@@ -1247,6 +1270,8 @@ class DependencyGraph:
                     ctx.current_sheet = addr.sheet
                     ctx.current_row = addr.r
                     ctx.current_col = addr.c
+                    if addr in self._own_pickers:
+                        cell.value = CIRCULAR_VALUE
                     try:
                         res = evaluate(cell.formula, ctx)
                     except Exception:

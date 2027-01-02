@@ -32,6 +32,7 @@ from atboffice.modules.spreadsheet.calc.errors import (
     to_error,
 )
 from atboffice.modules.spreadsheet.calc.functions import call_function
+from atboffice.modules.spreadsheet.calc.name_offsets import has_offsets, name_ast
 from atboffice.modules.spreadsheet.calc.parser import parse_cached
 from atboffice.modules.spreadsheet.calc.tokens import (
     AreaRefNode,
@@ -200,13 +201,16 @@ def _eval_defined_name(node: NameNode, ctx: EvalContext) -> Any:
     dn = defined_names.lookup(wb, node.name, node.sheet or ctx.current_sheet)
     if dn is None or not dn.ref.strip():
         return NAME
-    guard = ("\0name", dn.name.lower(), dn.local_sheet_id or -1)
-    if guard in ctx.visiting:
-        return CYCLE
+    guard: tuple[Any, ...] = ("\0name", dn.name.lower(), dn.local_sheet_id or -1)
     try:
-        ast = parse_cached(dn.ref)
+        if has_offsets(dn.ref):
+            # Another cell may use the same name on the way: it means other cells there.
+            guard += (ctx.current_sheet, ctx.current_row, ctx.current_col)
+        ast = name_ast(dn.ref, ctx.current_row, ctx.current_col)
     except Exception:
         return NAME
+    if guard in ctx.visiting:
+        return CYCLE
     ctx.visiting.add(guard)  # type: ignore[arg-type]
     try:
         return evaluate_ast(ast, ctx)

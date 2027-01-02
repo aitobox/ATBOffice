@@ -564,7 +564,7 @@ class SpreadsheetView(QWidget):
             return self.grid.structural_edit(
                 "define_name", lambda book: defined_names.set_name(book, name, ref)
             )
-        target = defined_names.target_range(dn)
+        target = defined_names.target_range(dn, *self.selection.active_cell)
         if target is None:
             return False
         sheet_name, r1, c1, r2, c2 = target
