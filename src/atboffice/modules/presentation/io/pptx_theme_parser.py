@@ -43,6 +43,26 @@ from atboffice.vfs import etree as ET
 logger = logging.getLogger(__name__)
 
 
+def theme_color_token(parent: ET.Element) -> str | None:
+    """The theme colour in ``parent`` with its transforms, as ``accent1|tint=44500``.
+
+    None for any other colour and for what a token cannot say. Its opacity is left out.
+    """
+    color = _get_child(parent, "schemeClr")
+    slot = _get_attr(color, "val") if color is not None else None
+    if color is None or not slot or slot == "phClr":
+        return None
+    mods = []
+    for mod in color:
+        name, value = _local_tag(mod.tag), _get_attr(mod, "val") or ""
+        if name in ("alpha", "alphaMod", "alphaOff"):
+            continue
+        if not name.isalnum() or not value.lstrip("-").isdigit():
+            return None
+        mods.append(f"{name}={value}")
+    return f"{slot}|{','.join(mods)}" if mods else slot
+
+
 class PptxThemeParserMixin:
     """Reads themes, colour schemes, colours, table styles and style references."""
 

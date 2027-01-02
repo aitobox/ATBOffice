@@ -50,6 +50,7 @@ from atboffice.modules.presentation.io.pptx_common import (
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
 from atboffice.modules.presentation.io.pptx_text_parser import _settle_bullet_color
+from atboffice.modules.presentation.io.pptx_theme_parser import theme_color_token
 from atboffice.modules.presentation.io.source_cells import (
     CELL_DIRECTIONS,
     frame_extensions,
@@ -85,6 +86,7 @@ from atboffice.modules.presentation.models.presentation import (
     LoadWarning,
 )
 from atboffice.modules.presentation.models.shape import (
+    TILE_FLIPS,
     Fill,
     Line,
     PlaceholderInfo,
@@ -2070,7 +2072,10 @@ class PptxShapeParserMixin:
                     clr_map=clr_map,
                     clr_map_ovr=clr_map_ovr,
                 )
-                stops.append({"p": pos, "c": clr or "#FFFFFF", "a": alpha})
+                stop = {"p": pos, "c": clr or "#FFFFFF", "a": alpha}
+                if token := theme_color_token(gs):
+                    stop["src"] = token
+                stops.append(stop)
         angle = 90.0
         path_kind = "lin"
         fill_to_rect: tuple[float, float, float, float] | None = None
@@ -2089,6 +2094,14 @@ class PptxShapeParserMixin:
                 fill_to_rect = (left, top, right, bottom)
         fill = Fill.gradient(stops, angle=angle, path=path_kind, fill_to_rect=fill_to_rect)
         fill.rot_with_shape = _get_attr(grad_fill, "rotWithShape") not in ("0", "false")
+        tile = _get_child(grad_fill, "tileRect")
+        if tile is not None:
+            left, top, right, bottom = (
+                safe_float(_get_attr(tile, side, "0"), 0.0) / 100000.0 for side in "ltrb"
+            )
+            fill.tile_rect = (left, top, right, bottom)
+        flip = _get_attr(grad_fill, "flip")
+        fill.tile_flip = flip if flip in TILE_FLIPS else None
         return fill
 
     def _parse_patt_fill_elem(

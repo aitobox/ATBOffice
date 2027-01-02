@@ -10,6 +10,7 @@ plain text.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from types import SimpleNamespace
 from typing import Any
 
 from PySide6.QtCore import QRectF
@@ -17,6 +18,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QTransf
 
 from atboffice.drawing.scene3d import paint_extruded_text, turned_plane_transform
 from atboffice.drawing.scene3d_bevel import paint_bevel
+from atboffice.drawing.text_painter import paint_outer_effects
 from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_lines
 from atboffice.modules.common.wordart_textpath import (
     WARPED_PRESETS,
@@ -43,13 +45,32 @@ def has_drawable_warp(text_body: Any) -> bool:
 
 
 def warp_overhang(text_body: Any) -> float:
-    """How far the lines round a circle may reach out of the shape, in points (#1252)."""
-    if text_body is None or getattr(text_body, "warp", None) != "textCircle":
+    """How far lines round a circle (#1252) or a shadow may reach out of the shape, in points."""
+    if text_body is None or not has_drawable_warp(text_body):
+        return 0.0
+    shadows = [r.shadow_fx for p in text_body.paragraphs for r in p.runs if r.shadow]
+    reach = max((fx.dist + fx.blur for fx in shadows if fx is not None), default=0.0)
+    return reach + _circle_overhang(text_body)
+
+
+def _circle_overhang(text_body: Any) -> float:
+    if text_body.warp != "textCircle":
         return 0.0
     lines = sum(1 for p in text_body.paragraphs if p.plain_text.strip())
     if lines < 2:
         return 0.0
     return lines * 1.5 * max(r.size or DEFAULT_SIZE for p in text_body.paragraphs for r in p.runs)
+
+
+def _shadow_look(fx: Any, color_resolver: Callable[[str | None], QColor]) -> dict[str, Any]:
+    """The ``a:outerShdw`` of a run as the shared text painter takes it (#1366)."""
+    color = QColor(color_resolver(fx.color or "#000000"))
+    look = {"angle": fx.angle, "dist": fx.dist, "blur": fx.blur, "algn": fx.algn}
+    look |= {"color": color.name(), "alpha": color.alphaF() * float(fx.alpha)}
+    kx, ky = fx.skew
+    if (fx.sx, fx.sy, kx, ky) != (1.0, 1.0, 0.0, 0.0):
+        look |= {"sx": fx.sx, "sy": fx.sy, "kx": kx, "ky": ky}
+    return look
 
 
 def paint_warped_text(
@@ -109,6 +130,10 @@ def paint_warped_text(
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     scene3d = text_body.scene3d
+    if run.shadow and run.shadow_fx is not None and not scene3d:
+        shadow = SimpleNamespace(shadow=_shadow_look(run.shadow_fx, color_resolver))
+        for path in paths:
+            paint_outer_effects(painter, shadow, path)
     if scene3d:
         turn = turned_plane_transform(box.width(), box.height(), scene3d)
         turn = QTransform.fromTranslate(-box.left(), -box.top()) * turn

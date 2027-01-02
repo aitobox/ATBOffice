@@ -33,6 +33,7 @@ from PySide6.QtGui import (
     QTextFormat,
     QTextLine,
     QTextOption,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -207,7 +208,8 @@ def _run_shadow_key(run: Any) -> Any:
     fx = getattr(run, "shadow_fx", None)
     if fx is None:
         return None
-    return tuple(sorted((k, str(v)) for k, v in fx.to_dict().items() if k != "src"))
+    named = ((k, str(v)) for k, v in fx.to_dict().items() if k != "src")
+    return (*sorted(named), ("skew", str(fx.skew)))
 
 
 def _shadow_ink(fx: Any, color_resolver: Any) -> QColor:
@@ -261,6 +263,15 @@ def _shadow_taps(fx: Any) -> list[tuple[float, float, float]]:
     if blur < 0.75:
         return [(dx, dy, 1.0)]
     return [(dx + ox * blur, dy + oy * blur, w) for ox, oy, w in _BLUR_TAPS]
+
+
+def shadow_shape(fx: Any) -> QTransform:
+    """How an ``a:outerShdw`` is scaled and slanted, about the point :func:`_shadow_anchor`."""
+    sx, sy = abs(float(fx.sx)), float(fx.sy)
+    if abs(sx - 1.0) <= 1e-3 and abs(sy - 1.0) <= 1e-3 and fx.skew == (0.0, 0.0):
+        return QTransform()
+    kx, ky = (math.tan(math.radians(angle)) for angle in fx.skew)
+    return QTransform(sx, ky, kx, sy, 0.0, 0.0)
 
 
 def _shadow_anchor(rect: QRectF, algn: str | None) -> tuple[float, float]:
@@ -1540,9 +1551,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         def _paint_scaled_shadow_lines(
             target_doc: QTextDocument, fx: Any, dx: float, dy: float
         ) -> None:
-            # Office scales a text shadow (sx/sy, e.g. a shadow lying flat under the words)
-            # about each line's own box, at the corner or edge its algn names.
-            sx, sy = abs(float(fx.sx)), float(fx.sy)
+            # Office scales and slants a text shadow (sx/sy and kx/ky, e.g. a shadow lying flat
+            # under the words) about each line's own box, at the corner or edge its algn names.
+            shape = shadow_shape(fx)
             doc_h = target_doc.size().height()
             off_y = anchor_offset(text_body.anchor, avail_h, doc_h)
             painter.save()
@@ -1560,7 +1571,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     ax, ay = _shadow_anchor(box, fx.algn)
                     painter.save()
                     painter.translate(ax + dx, ay + dy)
-                    painter.scale(sx, sy)
+                    painter.setTransform(shape, True)
                     painter.translate(-ax, -ay)
                     line.draw(painter, origin)
                     painter.restore()
@@ -1568,9 +1579,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             painter.restore()
 
         for fx, layer_doc, _lc in shadow_layers.values():
-            scaled = fx is not None and (
-                abs(abs(float(fx.sx)) - 1.0) > 1e-3 or abs(float(fx.sy) - 1.0) > 1e-3
-            )
+            scaled = fx is not None and not shadow_shape(fx).isIdentity()
             for dx, dy_off, opacity in _shadow_taps(fx):
                 painter.save()
                 painter.setOpacity(painter.opacity() * opacity)

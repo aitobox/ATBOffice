@@ -23,6 +23,10 @@ def glow_radius(glow: dict[str, Any]) -> float:
     return 4.0 if radius is None else max(0.0, float(radius))
 
 
+#: The values of ``flip`` on a gradient or a tiled picture (``ST_TileFlipMode``).
+TILE_FLIPS = ("none", "x", "y", "xy")
+
+
 @dataclass
 class Fill:
     """Shape fill style."""
@@ -49,6 +53,9 @@ class Fill:
     image_bytes: bytes | None = field(default=None, repr=False, compare=False)
     # False (rotWithShape="0"): a gradient keeps its direction when the shape is flipped.
     rot_with_shape: bool = True
+    # a:tileRect (l, t, r, b as fractions) and "flip" of a loaded gradient; None without them.
+    tile_rect: tuple[float, float, float, float] | None = None
+    tile_flip: str | None = None
 
     @classmethod
     def none(cls) -> Fill:
@@ -97,6 +104,10 @@ class Fill:
                 d["fill_to_rect"] = list(self.fill_to_rect)
             if not self.rot_with_shape:
                 d["rot_with_shape"] = False
+            if self.tile_rect is not None:
+                d["tile_rect"] = list(self.tile_rect)
+            if self.tile_flip is not None:
+                d["tile_flip"] = self.tile_flip
         elif self.type == "patt":
             d["prst"] = self.pattern
             d["fg"] = self.fg
@@ -127,7 +138,8 @@ class Fill:
         if t == "none":
             return cls.none()
         if t == "grad":
-            ftr = data.get("fill_to_rect")
+            ftr, tile = data.get("fill_to_rect"), data.get("tile_rect")
+            flip = data.get("tile_flip")
             return cls(
                 type="grad",
                 stops=data.get("stops", []),
@@ -135,6 +147,8 @@ class Fill:
                 path=data.get("path", "lin"),
                 fill_to_rect=tuple(float(v) for v in ftr) if ftr else None,  # type: ignore[arg-type]
                 rot_with_shape=bool(data.get("rot_with_shape", True)),
+                tile_rect=tuple(float(v) for v in tile) if tile else None,  # type: ignore[arg-type]
+                tile_flip=flip if flip in TILE_FLIPS else None,
             )
         if t == "patt":
             return cls(
@@ -281,6 +295,20 @@ class Shadow:
     # The a:outerShdw attributes the shadow was read from ("attrs") and what they were read
     # as ("read"), so that those nobody changed are saved as they were (#1170).
     src: dict[str, Any] | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def skew(self) -> tuple[float, float]:
+        """``kx`` and ``ky`` of the file in degrees: how far the shadow leans (#1366)."""
+        attrs = (self.src or {}).get("attrs")
+        angles = []
+        for name in ("kx", "ky"):
+            raw = attrs.get(name) if isinstance(attrs, dict) else None
+            try:
+                angle = float(raw or 0.0) / 60000.0
+            except (TypeError, ValueError):
+                angle = 0.0
+            angles.append(angle if abs(angle) < 89.0 else 0.0)
+        return angles[0], angles[1]
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
