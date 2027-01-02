@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.spreadsheet.calc.name_offsets import shown_at, typed_at
 from atboffice.modules.spreadsheet.models.defined_names import DefinedName, is_valid_name
 
 
@@ -37,8 +38,11 @@ class NameManagerDialog(QDialog):
         sheet_names: list[str],
         default_ref: str,
         parent: QWidget | None = None,
+        active_cell: tuple[int, int] = (0, 0),
     ) -> None:
         super().__init__(parent)
+        # Relative references are shown and typed as seen from this cell, as in Excel.
+        self._active_cell = active_cell
         self._names = [DefinedName(d.name, d.ref, d.local_sheet_id, dict(d.attrs)) for d in names]
         self._sheet_names = sheet_names
         self.resize(420, 320)
@@ -111,7 +115,7 @@ class NameManagerDialog(QDialog):
         vis = self._visible()
         if 0 <= row < len(vis):
             self.edit_name.setText(vis[row].name)
-            self.edit_ref.setText("=" + vis[row].ref)
+            self.edit_ref.setText("=" + shown_at(vis[row].ref, *self._active_cell))
 
     def _ref_text(self) -> str:
         text = self.edit_ref.text().strip()
@@ -120,7 +124,7 @@ class NameManagerDialog(QDialog):
     def add_or_update(self) -> bool:
         """Add the typed name, or change the reference of an existing one."""
         name = self.edit_name.text().strip()
-        ref = self._ref_text()
+        ref = typed_at(self._ref_text(), *self._active_cell)
         if not is_valid_name(name):
             QMessageBox.warning(
                 self, safe_tr("定义名称"), safe_tr("输入的名称无效：{0}").format(name)
@@ -176,7 +180,11 @@ def run_name_manager(view: Any, parent: QWidget | None = None) -> bool:
         + abs_range_name({"r1": pr.min_r, "c1": pr.min_c, "r2": pr.max_r, "c2": pr.max_c})
     )
     dlg = NameManagerDialog(
-        defined_names.read(wb), [s.name for s in wb.sheets], default_ref, parent
+        defined_names.read(wb),
+        [s.name for s in wb.sheets],
+        default_ref,
+        parent,
+        view.selection.active_cell,
     )
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return False

@@ -233,9 +233,14 @@ class EvalContext:
                             from atboffice.modules.spreadsheet.calc.evaluator import evaluate
 
                             self.visiting.add(key)
+                            place = (self.current_sheet, self.current_row, self.current_col)
+                            # What the formula means depends on the cell it is in.
+                            self.current_sheet = getattr(sh, "name", None) or target_sheet
+                            self.current_row, self.current_col = r, c
                             try:
                                 return evaluate(formula, self)
                             finally:
+                                self.current_sheet, self.current_row, self.current_col = place
                                 self.visiting.discard(key)
                         return getattr(cell, "value", None)
                     return None

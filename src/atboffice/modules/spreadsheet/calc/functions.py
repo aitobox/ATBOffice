@@ -917,10 +917,12 @@ def fn_match(
                 return i + 1
         return NA
     elif mt > 0:
-        # Largest value <= lookup_val (ascending)
+        # Largest value <= lookup_val (ascending); as in VLOOKUP, values of another type
+        # (a text header over numbers) are passed by (#1410).
         found = -1
+        kind = _lookup_kind(lookup_val) if lookup_val is not None else None
         for i, val in enumerate(vec):
-            if val is None:
+            if val is None or (kind is not None and _lookup_kind(val) != kind):
                 continue
             if lookup_compare(val, lookup_val) <= 0:
                 found = i
@@ -967,6 +969,9 @@ def fn_index(
 
     if r < 0 or c < 0 or r > arr.rows or c > arr.cols:
         return REF
+
+    if arr.cols == 1 and c == 0 and r > 0:
+        c = 1  # one cell of a single column: its value, which ISNUMBER and others take
 
     if r == 0 and c == 0:
         return arr

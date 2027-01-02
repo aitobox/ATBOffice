@@ -28,6 +28,7 @@ from atboffice.modules.spreadsheet.calc.grid_spill import (
     FILE_ARRAYS,
     file_array_rect,
 )
+from atboffice.modules.spreadsheet.calc.name_offsets import moves_cols, moves_rows
 from atboffice.modules.spreadsheet.calc.references import (
     MAXC,
     MAXR,
@@ -288,8 +289,14 @@ class _Op:
         return overlaps and affected and not self.in_band(lo, hi)
 
 
-def _adjust_formula(text: str, op: _Op, target: str, home: str | None) -> str | None:
-    """``text`` with references into ``target`` moved by ``op``; None when unchanged."""
+def _adjust_formula(
+    text: str, op: _Op, target: str, home: str | None, *, of_name: bool = False
+) -> str | None:
+    """``text`` with references into ``target`` moved by ``op``; None when unchanged.
+
+    ``of_name``: the formula of a defined name, whose relative references are distances
+    from the cell using the name, and stay as they are.
+    """
     from atboffice.modules.spreadsheet.calc.parser import parse, to_text
 
     try:
@@ -302,6 +309,8 @@ def _adjust_formula(text: str, op: _Op, target: str, home: str | None) -> str | 
     def mapper(node: ASTNode) -> ASTNode | None:
         nonlocal changed
         if not isinstance(node, (CellRefNode, AreaRefNode)):
+            return None
+        if of_name and (moves_rows(node) if op.axis == "r" else moves_cols(node)):
             return None
         if op.band is not None:
             if isinstance(node, CellRefNode):
@@ -358,7 +367,9 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
                     cell.formula = new
     _update_array_texts(arrays)
     if workbook is not None:
-        _adjust_defined_names(workbook, lambda t: _adjust_formula(t, op, sheet.name, None))
+        _adjust_defined_names(
+            workbook, lambda t: _adjust_formula(t, op, sheet.name, None, of_name=True)
+        )
     for sh in sheets:
         _adjust_chart_sources(sh, lambda t, home=sh.name: _adjust_formula(t, op, sheet.name, home))
         sparklines.rewrite(sh, lambda t, home=sh.name: _adjust_formula(t, op, sheet.name, home))
@@ -817,7 +828,7 @@ def move_cells(
     src_spec = {"r1": rect[0], "c1": rect[1], "r2": rect[2], "c2": rect[3], "sheet": src_sheet.name}
     dst_name = dst_sheet.name
 
-    def fix(text: str, home: str) -> str | None:
+    def fix(text: str, home: str, *, of_name: bool = False) -> str | None:
         try:
             ast = parse(text)
         except Exception:
@@ -837,8 +848,25 @@ def move_cells(
                 return ref_err(node)
             return None
 
-        out = map_ast(ast, lost) or ast
-        out, moved = adjust_move(out, src_spec, dr, dc, home=home, to_sheet=dst_name)
+        def move(node: ASTNode) -> tuple[ASTNode, bool]:
+            kept = map_ast(node, lost) or node
+            return adjust_move(kept, src_spec, dr, dc, home=home, to_sheet=dst_name)
+
+        def move_fixed(node: ASTNode) -> ASTNode | None:
+            # Relative references of a name are distances from the cell using it.
+            nonlocal changed
+            if not isinstance(node, (CellRefNode, AreaRefNode)):
+                return None
+            if moves_rows(node) or moves_cols(node):
+                return None
+            new, moved = move(node)
+            changed = changed or moved
+            return new
+
+        if of_name:
+            out, moved = map_ast(ast, move_fixed) or ast, False
+        else:
+            out, moved = move(ast)
         if not (changed or moved):
             return None
         return ("=" if text.startswith("=") else "") + to_text(out)
@@ -883,7 +911,7 @@ def move_cells(
                     cell.formula = new
         sparklines.rewrite(sh, lambda t, home=sh.name: fix(t, home))
     if workbook is not None:
-        _adjust_defined_names(workbook, lambda t: fix(t, src_sheet.name))
+        _adjust_defined_names(workbook, lambda t: fix(t, src_sheet.name, of_name=True))
     for cell in block.values():
         if cell.formula:
             text = cell.formula if same else _qualify_outside(cell.formula, rect, src_sheet.name)

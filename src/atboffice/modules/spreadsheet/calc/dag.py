@@ -27,6 +27,7 @@ from atboffice.modules.spreadsheet.calc.tokens import (
     BinaryOpNode,
     CellRefNode,
     FunctionCallNode,
+    LiteralNode,
     NameNode,
     SheetReference,
     StructuredRefNode,
@@ -151,6 +152,8 @@ class PrecedentsResult:
     opaque: bool = False
     # Its value also depends on which rows are hidden.
     reads_hidden: bool = False
+    # Which of ``refs`` are areas INDEX picks a cell from that only evaluation can tell.
+    picked: frozenset[int] = frozenset()
 
 
 @dataclass(slots=True)
@@ -226,6 +229,9 @@ def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> Precedent
                         out.soft_refs.append(sized)
             elif name == "SUBTOTAL":
                 out.reads_hidden = True
+            elif name == "INDEX" and isinstance(node.args[0] if node.args else None, AreaRefNode):
+                if not all(isinstance(arg, LiteralNode) for arg in node.args[1:]):
+                    out.picked |= {len(out.refs)}  # the area is the next node visited
             elif name == "GETPIVOTDATA":
                 out.opaque = True  # names one cell of the report, reads the others
         elif isinstance(node, BinaryOpNode):
@@ -399,6 +405,7 @@ class _TemplateCache:
             symbols=shared.symbols,
             opaque=shared.opaque,
             reads_hidden=shared.reads_hidden,
+            picked=shared.picked,
         )
 
 
@@ -624,6 +631,15 @@ class DependencyGraph:
             precs = extract_precedents(formula, default_sheet=sheet)
         refs = [self._on_known_sheet(ref) for ref in precs.refs]
         soft_refs = [self._on_known_sheet(ref) for ref in precs.soft_refs]
+        if precs.picked:
+            # INDEX reads the one cell it picks: standing in its range is no circle (#1410).
+            around = {
+                i
+                for i in precs.picked
+                if isinstance(ref := refs[i], CellRange) and ref.contains(sheet, r, c)
+            }
+            soft_refs += [refs[i] for i in sorted(around)]
+            refs = [ref for i, ref in enumerate(refs) if i not in around]
         volatile = precs.volatile or precs.opaque
         if precs.reads_hidden:
             self._hidden_readers.add(addr)
