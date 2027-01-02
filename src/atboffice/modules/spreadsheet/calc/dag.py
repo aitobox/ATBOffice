@@ -565,6 +565,9 @@ class DependencyGraph:
 
         # Formula cells whose value depends on which rows are hidden (SUBTOTAL)
         self._hidden_readers: set[CellAddress] = set()
+        # Cells INDEX looks around in itself; should it pick the cell, it finds 0, as a
+        # circular reference gives, and not the result of the last calculation.
+        self._own_pickers: set[CellAddress] = set()
 
         # Dynamic arrays seen by evaluation: anchors that spill or show #SPILL!
         self._array_cells: set[CellAddress] = set()
@@ -640,6 +643,8 @@ class DependencyGraph:
             }
             soft_refs += [refs[i] for i in sorted(around)]
             refs = [ref for i, ref in enumerate(refs) if i not in around]
+            if around:
+                self._own_pickers.add(addr)
         volatile = precs.volatile or precs.opaque
         if precs.reads_hidden:
             self._hidden_readers.add(addr)
@@ -701,6 +706,7 @@ class DependencyGraph:
         self._volatile_cells.discard(addr)
         self._symbolic_cells.discard(addr)
         self._hidden_readers.discard(addr)
+        self._own_pickers.discard(addr)
         self._array_cells.discard(addr)
 
         # Remove from precedents
@@ -732,6 +738,7 @@ class DependencyGraph:
         self._volatile_cells.clear()
         self._symbolic_cells.clear()
         self._hidden_readers.clear()
+        self._own_pickers.clear()
         self._array_cells.clear()
         self._unparseable.clear()
         self._node_range_entries.clear()
@@ -1263,6 +1270,8 @@ class DependencyGraph:
                     ctx.current_sheet = addr.sheet
                     ctx.current_row = addr.r
                     ctx.current_col = addr.c
+                    if addr in self._own_pickers:
+                        cell.value = CIRCULAR_VALUE
                     try:
                         res = evaluate(cell.formula, ctx)
                     except Exception:

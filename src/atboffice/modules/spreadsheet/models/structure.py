@@ -368,7 +368,8 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
     _update_array_texts(arrays)
     if workbook is not None:
         _adjust_defined_names(
-            workbook, lambda t: _adjust_formula(t, op, sheet.name, None, of_name=True)
+            workbook,
+            lambda t, offsets: _adjust_formula(t, op, sheet.name, None, of_name=offsets),
         )
     for sh in sheets:
         _adjust_chart_sources(sh, lambda t, home=sh.name: _adjust_formula(t, op, sheet.name, home))
@@ -633,13 +634,15 @@ def _adjust_chart_sources(sheet: Any, fn: Callable[[str], str | None]) -> None:
                         ser[key] = new
 
 
-def _adjust_defined_names(workbook: Any, fn: Callable[[str], str | None]) -> None:
+def _adjust_defined_names(workbook: Any, fn: Callable[[str, bool], str | None]) -> None:
+    """Rewrite the formulas of names by ``fn(formula, whether relative references in it
+    are distances)``. Print areas and the like always mean the cells they say."""
     from atboffice.modules.spreadsheet.models import defined_names
 
     names = defined_names.read(workbook)
     changed = False
     for dn in names:
-        new = fn(dn.ref)
+        new = fn(dn.ref, not dn.name.lower().startswith("_xlnm."))
         if new is not None:
             dn.ref = new
             changed = True
@@ -757,7 +760,7 @@ def rename_sheet_refs(workbook: Any, old: str, new: str | None) -> None:
                     cell.formula = fixed
         sparklines.rewrite(sh, fix)
     _update_array_texts(arrays)
-    _adjust_defined_names(workbook, fix)
+    _adjust_defined_names(workbook, lambda text, _offsets: fix(text))
 
 
 def _inside(rect: Rect, r: int, c: int) -> bool:
@@ -911,7 +914,7 @@ def move_cells(
                     cell.formula = new
         sparklines.rewrite(sh, lambda t, home=sh.name: fix(t, home))
     if workbook is not None:
-        _adjust_defined_names(workbook, lambda t: fix(t, src_sheet.name, of_name=True))
+        _adjust_defined_names(workbook, lambda t, offsets: fix(t, src_sheet.name, of_name=offsets))
     for cell in block.values():
         if cell.formula:
             text = cell.formula if same else _qualify_outside(cell.formula, rect, src_sheet.name)

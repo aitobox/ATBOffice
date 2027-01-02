@@ -148,6 +148,20 @@ def test_index_in_its_own_column_is_no_circle(wb: WorkbookModel) -> None:
     assert ("Sheet1", 14, 1) in wb.circular_cells
 
 
+def test_index_picking_its_own_cell_does_not_count_on(wb: WorkbookModel) -> None:
+    sheet = wb.sheets[0]
+    sheet.cells[(12, 1)] = CellData(formula="=INDEX(B:B,ROW())+1")
+    for _ in range(3):
+        wb.recalculate()
+        assert sheet.cells[(12, 1)].value == 1
+
+
+def test_a_print_area_always_moves_with_its_cells(wb: WorkbookModel) -> None:
+    defined_names.set_name(wb, "_xlnm.Print_Area", "Sheet1!A5:B6", 0)
+    structure.shift_rows(wb, wb.sheets[0], 2, 1)
+    assert defined_names.read(wb)[0].ref == "Sheet1!A6:B7"
+
+
 def test_match_passes_by_a_header_and_index_gives_a_value(wb: WorkbookModel) -> None:
     sheet = wb.sheets[0]
     sheet.cells[(0, 0)] = CellData(value="Header")

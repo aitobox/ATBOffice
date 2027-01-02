@@ -24,6 +24,8 @@ from atboffice.modules.spreadsheet.calc.pivots import (
     PivotGridResult,
     PivotLayoutSpec,
     PivotValueSpec,
+    _PivotColSlice,
+    _PivotRowEntry,
     aggregate_values,
 )
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, parse_range, range_name
@@ -171,6 +173,12 @@ def _read_report(
     r1, c1, r2, c2 = rect
     _need(len(fields) == len(cache_fields) == c2 - c1 + 1, "other fields than the source")
     _need(r1 < r2 <= max((r for r, _c in sheet.cells), default=-1), "blank rows in the source")
+    waiting = any(
+        cell.formula and cell.value is None
+        for (r, c), cell in sheet.cells.items()
+        if r1 <= r <= r2 and c1 <= c <= c2
+    )
+    _need(not waiting, "source formulas without results")
     for i, cached in enumerate(cache_fields):
         _need(_child(cached, "fieldGroup") is None, "grouped fields")
         _need(cached.get("formula") is None, "calculated fields")
@@ -237,6 +245,23 @@ def _read_report(
     return report
 
 
+def _bucket(
+    result: PivotGridResult, entry: _PivotRowEntry, column: _PivotColSlice | None
+) -> list[Any] | None:
+    """The source values behind a cell; without a ``column`` field those of the whole row."""
+    across = column.col_tuple if column is not None else None
+    if entry.kind == "grand_total":
+        if across is None:
+            return result.grand_tot_vals.get(0)
+        return result.col_tot_vals.get((across, 0))
+    rows = result.row_tot_vals, result.cell_vals
+    if entry.kind == "subtotal":
+        rows = result.sub_row_tot_vals, result.sub_cell_vals
+    if across is None:
+        return rows[0].get((entry.key_tuple, 0))
+    return rows[1].get((entry.key_tuple, across, 0))
+
+
 def _grid(report: _Report, result: PivotGridResult) -> list[list[Any]]:
     """The cells of the report, row by row, as Excel's tabular form places them."""
     layout, slices = report.layout, result.col_slices
@@ -270,20 +295,11 @@ def _grid(report: _Report, result: PivotGridResult) -> list[list[Any]]:
                     labels[i] = report.labels[(layout.rows[i].col_idx, key)]
         cells: list[Any] = []
         for s in slices:
-            whole_row = s.col_tuple is None or not layout.columns
-            key = entry.key_tuple
-            if entry.kind == "grand_total":
-                found = result.grand_tot_vals if whole_row else result.col_tot_vals
-                bucket = found.get(0 if whole_row else (s.col_tuple, 0))  # type: ignore[call-overload]
-            elif entry.kind == "subtotal":
-                found = result.sub_row_tot_vals if whole_row else result.sub_cell_vals
-                bucket = found.get((key, 0) if whole_row else (key, s.col_tuple, 0))  # type: ignore[call-overload]
-            else:
-                found = result.row_tot_vals if whole_row else result.cell_vals
-                bucket = found.get((key, 0) if whole_row else (key, s.col_tuple, 0))  # type: ignore[call-overload]
+            bucket = _bucket(result, entry, s if layout.columns else None)
             total = aggregate_values(bucket, function) if bucket else None
-            whole = isinstance(total, float) and total.is_integer()
-            cells.append(int(total) if whole else total)
+            if isinstance(total, float) and total.is_integer():
+                total = int(total)
+            cells.append(total)
         grid.append(labels + cells)
     return grid
 
@@ -371,7 +387,9 @@ def _fill(table: PivotTable, cache: PivotCache, workbook: WorkbookModel) -> None
 def fill_empty_pivots(workbook: WorkbookModel) -> None:
     """Calculate every PivotTable of a workbook just read that has no cells yet."""
     pivots = workbook.extra.get("pivots")
-    for table in pivots.tables if pivots else ():
+    if not pivots:
+        return
+    for table in pivots.tables:
         cache = pivots.find_cache(table.cache_id)
         if cache is None:
             continue
