@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1 | #1361 | `leftCircularArrow`, `circularArrow` adjust values, upright gear text | done |
 | 2 | #1362 | SmartArt PictureStrips layout | done |
-| 3 | #1363 | SmartArt BracketList+Icon layout | todo |
+| 3 | #1363 | SmartArt BracketList+Icon layout | done |
 | 4 | #1364 | `prstMaterial` shading under `twoPt` | todo |
 | 5 | #1365 | right-facing perspective shading, border of 3-D pictures | todo |
 | 6 | #1366 | gradient `tileRect`, theme stops, warped-text shadow | todo |

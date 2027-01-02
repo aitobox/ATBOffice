@@ -140,6 +140,8 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "hlist2": "blockList",
     "hlist3": "hList3",
     "picturestrips": "PictureStrips",
+    "bracketlist": "BracketList+Icon",
+    "bracketlist+icon": "BracketList+Icon",
     "plist2": "pList2",
     "blist1": "blockList",
     "blist2": "bList2",

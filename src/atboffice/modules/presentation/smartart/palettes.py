@@ -258,6 +258,14 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
             "text": (pal or {}).get("lt1", "#FFFFFF"),
         }
 
+    if s.get("styleLbl") == "parChTrans1D1":  # the brace of a bracket list (#1363)
+        return {
+            "fill": {"t": "none"},
+            "line": {"c": shade_hex(c, 0.6), "w": 2.0, "dash": "solid"},
+            "shadow": None,
+            "text": None,
+        }
+
     if s.get("tintShare"):  # Office's arrows: a tint of the colour, without a line (#1307)
         return {
             "fill": {"t": "solid", "c": tint_hex(c, s["tintShare"]), "a": 1.0},
@@ -290,7 +298,7 @@ def paint_shape(s: dict[str, Any], sa: dict[str, Any], pal: Any = None) -> dict[
             "fill": {"t": "none"},
             "line": {"t": "none"},
             "shadow": None,
-            "text": "#1F2937",
+            "text": (pal or {}).get(s.get("ink"), "#1F2937"),
         }
     if role == "conn":
         return {

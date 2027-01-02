@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from atboffice.modules.presentation.smartart.layouts.bracket_list import (
+    make_vertical_bracket_list,
+)
 from atboffice.modules.presentation.smartart.layouts.cycle_layouts import (
     make_continuous_cycle,
     make_cycle,
@@ -345,6 +348,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "cat": "list",
         "desc": "Outlined strips, each with a picture at its start.",
         "make": make_picture_strips,
+    },
+    {
+        "id": "BracketList+Icon",
+        "name": "Vertical Bracket List",
+        "cat": "list",
+        "desc": "Items beside a brace, with their sub-items as bullets on a card.",
+        "make": make_vertical_bracket_list,
     },
     {
         "id": "radial3",
