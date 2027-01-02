@@ -3020,7 +3020,10 @@ class DocxWriter:
             if getattr(fill, "blip_tile", False):
                 ET.SubElement(bf, _a("tile"))
             else:
-                ET.SubElement(ET.SubElement(bf, _a("stretch")), _a("fillRect"))
+                place = ET.SubElement(ET.SubElement(bf, _a("stretch")), _a("fillRect"))
+                for side, part in zip("ltrb", getattr(fill, "fill_rect", None) or (), strict=False):
+                    if part:
+                        place.set(side, str(round(part * 100000)))
             return
         ET.SubElement(sp_pr, _a("noFill"))
 

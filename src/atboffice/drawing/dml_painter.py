@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Iterator
+from functools import lru_cache
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -22,6 +24,10 @@ from PySide6.QtGui import (
     QPixmap,
     QRadialGradient,
 )
+
+from atboffice.vfs.metafile import is_emf, is_wmf, render_metafile_to_image
+
+logger = logging.getLogger(__name__)
 
 DASH_PATTERNS: dict[str, list[float] | None] = {
     "solid": None,
@@ -132,6 +138,16 @@ def _colored_mask(raw: bytes, fill: Any) -> QImage:
     return colored.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 
 
+@lru_cache(maxsize=16)
+def _metafile_image(data: bytes) -> QImage | None:
+    """The picture of a WMF or EMF, which Qt cannot read; None for other data (#1379)."""
+    try:
+        return render_metafile_to_image(data) if is_wmf(data) or is_emf(data) else None
+    except Exception:
+        logger.warning("Could not render the metafile of a fill", exc_info=True)
+        return None
+
+
 def paint_dml_fill(
     painter: QPainter,
     path: QPainterPath,
@@ -169,7 +185,10 @@ def paint_dml_fill(
         if getattr(fill, "blip_mask", False):
             pix = QPixmap.fromImage(_colored_mask(raw, fill))
         elif not pix.loadFromData(raw):
-            return
+            played = _metafile_image(raw)
+            if played is None:
+                return
+            pix = QPixmap.fromImage(played)
         if pix.isNull():
             return
         src_rect = getattr(fill, "src_rect", None)
@@ -180,6 +199,13 @@ def paint_dml_fill(
             sw = max(1, round((1.0 - left - right) * pix.width()))
             sh = max(1, round((1.0 - top - bottom) * pix.height()))
             pix = pix.copy(sx, sy, sw, sh)
+        fill_rect = getattr(fill, "fill_rect", None)
+        if fill_rect is not None:
+            left, top, right, bottom = fill_rect
+            if left + right >= 1.0 or top + bottom >= 1.0:
+                return  # nothing is left for the picture
+            w, h = rect.width(), rect.height()
+            rect = rect.adjusted(left * w, top * h, -right * w, -bottom * h)
         painter.save()
         painter.setClipPath(path)
         target = rect.toRect()

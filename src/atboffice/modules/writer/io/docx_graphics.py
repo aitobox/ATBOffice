@@ -26,6 +26,7 @@ from atboffice.drawing.diagram_data import DiagramBox, diagram_color, layout_dat
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.dml import (
     DmlFill,
+    MediaResolver,
     child,
     first_color,
     local_name,
@@ -341,6 +342,7 @@ def _sp_to_shape(
     theme: Mapping[str, str],
     text_colors: Mapping[str, str] | None = None,
     fonts: ThemeFonts | None = None,
+    media_resolver: MediaResolver | None = None,
 ) -> ShapeChild | None:
     sp_pr = child(sp, "spPr")
     xf = parse_xfrm(sp_pr)
@@ -379,7 +381,7 @@ def _sp_to_shape(
         geometry=geom,
         adjustments=adj,
         custom_path=custom,
-        fill=resolve_shape_fill(sp_pr, style, theme),
+        fill=resolve_shape_fill(sp_pr, style, theme, media_resolver=media_resolver),
         line=resolve_shape_line(sp_pr, style, theme),
         flip_h=xf.flip_h,
         flip_v=xf.flip_v,
@@ -409,11 +411,13 @@ def smartart_from_drawing(
     theme: Mapping[str, str],
     text_colors: Mapping[str, str] | None = None,
     fonts: ThemeFonts | None = None,
+    media_resolver: MediaResolver | None = None,
 ) -> ShapeItem | None:
     """Build a group :class:`ShapeItem` from a ``dsp:drawing`` part; ``None`` if empty.
 
     ``text_colors`` (from :func:`smartart_text_colors`) overrides each shape's ``fontRef``
     text color by the shape's ``modelId``. ``fonts`` are those of the document's theme.
+    ``media_resolver`` reads a picture by its relationship of the drawing part (#1379).
     """
     normalize_percentages(drawing)
     tree = next((e for e in drawing.iter() if local_name(e.tag) == "spTree"), None)
@@ -423,7 +427,7 @@ def smartart_from_drawing(
     for sp in tree.iter():
         if local_name(sp.tag) != "sp":
             continue
-        ch = _sp_to_shape(sp, theme, text_colors, fonts)
+        ch = _sp_to_shape(sp, theme, text_colors, fonts, media_resolver)
         if ch is not None:
             group.children.append(ch)
     return group if group.children else None
