@@ -77,7 +77,7 @@ def whole_percents(vals: list[float]) -> list[int]:
     """
     parts = [max(0.0, v) for v in vals]
     total = sum(parts)
-    if total <= 0:
+    if total <= 0 or not math.isfinite(total):
         return [0] * len(parts)
     # Rounded, so that equal shares have equal remainders and 29 is not 28.999999.
     shares = [round(v / total * 100.0, 9) for v in parts]
@@ -344,9 +344,9 @@ def _leave_slices(
             continue
         rect = _beside_pie(label.slice, label.rect.width(), label.rect.height(), radius, tilt)
         if free is not None:
-            rect = _kept_inside(rect, free)
-            if not free.contains(rect):
+            if rect.width() > free.width() or rect.height() > free.height():
                 continue
+            rect = _kept_inside(rect, free)
         text = rect.adjusted(air, air, -air, -air)
         if any(path.intersects(text) for path in pie):
             continue

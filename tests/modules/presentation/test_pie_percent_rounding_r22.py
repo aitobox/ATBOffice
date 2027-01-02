@@ -65,6 +65,8 @@ def _chart(*rings: list[float], kind: str = "pie", **lbl) -> ChartData:
         ([7.0], [100]),
         ([0.0, 0.0], [0, 0]),
         ([], []),
+        ([float("nan"), 1.0], [0, 100]),
+        ([float("inf"), 1.0], [0, 0]),
     ],
 )
 def test_whole_percents(vals: list[float], percents: list[int]) -> None:
