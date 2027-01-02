@@ -24,6 +24,7 @@ from atboffice.drawing.diagram_layouts import (
     equation_parts,
     radial_parts,
     text_room,
+    timeline_parts,
 )
 from atboffice.drawing.dml import COLOR_TAGS, child, local_name, resolve_color
 from atboffice.vfs import etree as ET
@@ -165,13 +166,16 @@ def smartart_text_colors(
 
 
 class _Node:
-    __slots__ = ("id", "type", "text", "kids")
+    __slots__ = ("id", "type", "text", "kids", "point")
 
-    def __init__(self, node_id: str, node_type: str, text: str) -> None:
+    def __init__(
+        self, node_id: str, node_type: str, text: str, point: ET.Element | None = None
+    ) -> None:
         self.id = node_id
         self.type = node_type
         self.text = text
         self.kids: list[_Node] = []
+        self.point = point  # its ``dgm:pt``
 
 
 def _data_nodes(data: ET.Element) -> list[_Node]:
@@ -192,7 +196,7 @@ def _data_nodes(data: ET.Element) -> list[_Node]:
                 if local_name(ap.tag) == "p"
             ]
             text = " ".join(paras).strip()
-        pts[pt.get("modelId", "")] = _Node(pt.get("modelId", ""), typ, text)
+        pts[pt.get("modelId", "")] = _Node(pt.get("modelId", ""), typ, text, pt)
 
     parent: dict[str, _Node] = {}
     links: dict[str, list[tuple[int, _Node]]] = {}
@@ -237,6 +241,11 @@ class DiagramBox:
     style: str = ""
     index: int = 0
     count: int = 1
+    # What someone has set for this very shape (#1381).
+    own_look: ET.Element | None = None  # ``dgm:spPr``, before the colours and the quick style
+    bold: bool = False  # the node's own lines
+    anchor: str = "ctr"  # of the text: "t", "ctr" or "b"
+    margin: float = 0.1  # beside the text, in font sizes
 
 
 def _descendants(node: _Node) -> list[str]:
@@ -283,8 +292,88 @@ def _styled_boxes(parts: Sequence[DiagramPart], nodes: Sequence[_Node]) -> list[
     return out
 
 
+def _presentation_points(data: ET.Element) -> dict[tuple[str, str], ET.Element]:
+    """The ``dgm:pt`` of the shapes, by the node they show and their name in the layout."""
+    out: dict[tuple[str, str], ET.Element] = {}
+    for pt in data.iter():
+        if local_name(pt.tag) == "pt" and pt.get("type") == "pres":
+            shown = child(pt, "prSet")
+            if shown is not None:
+                out[shown.get("presAssocID", ""), shown.get("presName", "")] = pt
+    return out
+
+
+def _resized(pt: ET.Element | None) -> float:
+    """How many times as wide as in the layout someone has made the shape of ``pt``."""
+    shown = child(pt, "prSet")
+    try:
+        share = float(shown.get("custScaleX", "100000")) / 100000.0 if shown is not None else 1.0
+    except ValueError:
+        return 1.0
+    return share if math.isfinite(share) and share > 0.0 else 1.0
+
+
+def _own_text_look(node: _Node) -> tuple[float | None, bool]:
+    """The size someone has chosen for the text of ``node``, if any, and whether it is bold."""
+    body = child(node.point, "t")
+    runs = (el for el in (body.iter() if body is not None else ()) if local_name(el.tag) == "r")
+    look = child(next(runs, None), "rPr")
+    if look is None:
+        return None, False
+    shown, size = child(node.point, "prSet"), None
+    if shown is not None and shown.get("custT") in ("1", "true"):
+        try:
+            size = float(look.get("sz", "0")) / 100.0
+        except ValueError:
+            size = None
+    return size or None, look.get("b") in ("1", "true")
+
+
+def _timeline_boxes(
+    data: ET.Element, nodes: Sequence[_Node], width: float, height: float
+) -> list[DiagramBox]:
+    """The boxes of ``hProcess11`` (#1381)."""
+    margin = 0.56  # what Office leaves free where a layout names no margins
+    points = _presentation_points(data)
+    sides = ["B" if i % 2 else "A" for i in range(len(nodes))]
+    shares = [_resized(points.get((n.id, f"text{s}"))) for n, s in zip(nodes, sides, strict=True)]
+    reverse = any(
+        local_name(el.tag) == "dir" and el.get("val") == "rev"
+        for pt in points.values()
+        for el in pt.iter()
+    )
+    parts = timeline_parts(shares, width, height, reverse)
+    texts = [[t for t in (node.text, *_descendants(node)) if t] for node in nodes]
+    looks = [_own_text_look(node) for node in nodes]
+    size = common_font_size(
+        [
+            (texts[p.item], p.w, p.h)
+            for p in parts
+            if p.kind == "node" and texts[p.item] and looks[p.item][0] is None
+        ],
+        margin,
+    )
+    arrow = next((pt for (_node, name), pt in points.items() if name == "arrow"), None)
+    out: list[DiagramBox] = []
+    for p in parts:
+        box = DiagramBox(p.x, p.y, p.w, p.h, p.geometry, [], rotation=p.rotation)
+        box.style, box.index, box.count = p.style, p.index, p.count
+        if p.kind == "node":
+            chosen, box.bold = looks[p.item]
+            box.lines, box.font_size = texts[p.item], chosen or size
+            box.first_bullet = 1 if nodes[p.item].text else 0
+            box.bullets = len(box.lines) > box.first_bullet
+            box.is_bare, box.margin = True, margin
+            box.anchor = "t" if p.item % 2 else "b"  # next to the arrow
+        else:
+            dot = points.get((nodes[p.item].id, f"circle{sides[p.item]}"))
+            box.own_look = child(arrow if p.kind == "band" else dot, "spPr")
+        out.append(box)
+    return out
+
+
 def _office_boxes(
-    family: str, tops: list[_Node], width: float, height: float
+    family: str, data: ET.Element, tops: list[_Node], width: float, height: float
 ) -> list[DiagramBox] | None:
     """The boxes of a layout Office's own measures are known for; None for any other."""
     if family == "equation1":
@@ -296,6 +385,8 @@ def _office_boxes(
     if family == "vlist5":
         held = [bool(_descendants(node)) for node in tops]
         return _styled_boxes(block_list_parts(held, width, height), tops)
+    if family == "hprocess11":
+        return _timeline_boxes(data, tops, width, height)
     return None
 
 
@@ -306,7 +397,8 @@ def layout_data_model(
     tops = _data_nodes(data)
     if not tops or width <= 0 or height <= 0:
         return []
-    known = _office_boxes((layout_id or "").lower().rsplit("/", 1)[-1], tops, width, height)
+    family = (layout_id or "").lower().rsplit("/", 1)[-1]
+    known = _office_boxes(family, data, tops, width, height)
     if known is not None:
         return known
     boxes: list[DiagramBox] = []

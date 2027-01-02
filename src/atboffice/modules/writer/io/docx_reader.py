@@ -11,6 +11,7 @@ import json
 import logging
 import pickle
 import re
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -4238,19 +4239,20 @@ class DocxReader:
         except Exception:
             return None
 
+    def _read_related(self, part: str, r_id: str) -> bytes | None:
+        """What relationship ``r_id`` of ``part`` leads to in the package (None if nothing)."""
+        rels = self.pkg.get_relationships(part)
+        rel = next((r for r in rels if r.id == r_id and not r.is_external), None)
+        path = rel.resolve_target(part) if rel is not None else ""
+        return self.pkg.read_part(path) if path and self.pkg.has_part(path) else None
+
     def _parse_chart_frame(
         self, content: ET.Element, width_pt: float, height_pt: float
     ) -> ChartItem | None:
         """``c:chart r:id`` -> :class:`ChartItem` (None keeps the picture fallback)."""
         chart_part = self._rel_part(_get_attr(content, "id"))
         xml_text = self._read_xml_part(chart_part)
-
-        def part_of(r_id: str) -> bytes | None:
-            rels = self.pkg.get_relationships(chart_part)
-            rel = next((r for r in rels if r.id == r_id and not r.is_external), None)
-            path = rel.resolve_target(chart_part) if rel is not None else ""
-            return self.pkg.read_part(path) if path and self.pkg.has_part(path) else None
-
+        part_of = partial(self._read_related, chart_part)
         chart = read_chart(xml_text, part_of, self.theme_colors) if xml_text else None
         if chart is None:
             return None
@@ -4285,7 +4287,8 @@ class DocxReader:
         drawing_rid = drawing_rel_id(
             data_root, [r.id for r in rels.values() if r.type.endswith("/diagramDrawing")]
         )
-        drawing_text = self._read_xml_part(self._rel_part(drawing_rid))
+        drawing_part = self._rel_part(drawing_rid)
+        drawing_text = self._read_xml_part(drawing_part)
         try:
             if drawing_text:
                 colors_root = None
@@ -4302,6 +4305,7 @@ class DocxReader:
                     self.theme_colors,
                     smartart_text_colors(data_root, colors_root, self.theme_colors),
                     self.theme_fonts,
+                    partial(self._read_related, drawing_part),
                 )
                 if group is not None:
                     return group

@@ -975,6 +975,7 @@ def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, co
     cw: float | None = props["col_width"]
 
     # Table level
+    width_before = table.tbl_pr.w, table.tbl_pr.w_type
     table.tbl_pr.jc = tp.jc
     table.tbl_pr.ind = tp.ind
     table.tbl_pr.cell_spacing = tp.cell_spacing
@@ -1014,3 +1015,8 @@ def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, co
         if 0 <= c_idx < len(table.grid):
             table.grid[c_idx] = round(cw, 2)
             table.tbl_pr.w = sum(table.grid)
+    if (tp.w, tp.w_type) != width_before and cw is None and tp.w_type == "dxa":
+        total = sum(table.grid)
+        if 0 < tp.w < total:  # the layout would keep wider columns (#1382)
+            table.grid = [round(w * tp.w / total, 2) for w in table.grid]
+            fit_skipped_widths(table)

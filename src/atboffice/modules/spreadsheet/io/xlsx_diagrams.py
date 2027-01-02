@@ -197,9 +197,13 @@ def _style_shape(
     obj.rotation = box.rotation
     if fill is not None:
         obj.fill_color, obj.fill_alpha = fill
+    own = parse_fill(box.own_look, theme)
+    if own is not None and own.kind == "solid":
+        obj.fill_color, obj.fill_alpha = own.color, own.alpha
     if box.is_bare:
         obj.kind, obj.fill_alpha, obj.line_visible = "text", 0.0, False
-    on_list = box.style == "alignAccFollowNode1"  # pale, so that its text is dark
+    # Pale or on nothing at all, so that its text is dark.
+    on_list = box.style in ("alignAccFollowNode1", "revTx")
     text = diagram_color(colors, box.style, "txFill", box.index, box.count, theme)
     default = theme.get("dk1", "#000000") if on_list else "#FFFFFF"
     obj.text_color = text[0] if text is not None else default
@@ -240,7 +244,8 @@ def _laid_out_shapes(
         obj.text_color = "#FFFFFF"
         obj.font_size = max(6, round(box.font_size))
         obj.text_align = "center"
-        obj.text_valign = "center"
+        obj.text_valign = {"t": "top", "b": "bottom"}.get(box.anchor, "center")
+        obj.text_bold = box.bold
         obj.text_insets = (5, 4, 5, 4)
         if box.style:
             _style_shape(obj, box, colors, theme)

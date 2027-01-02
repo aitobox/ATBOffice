@@ -4,8 +4,8 @@
 """Places of the shapes in Office diagrams, for every editor (no Qt, #1273).
 
 The measures are those of the layout definitions ``equation1``, ``radial3``, ``radial5``,
-``vList5``, ``pList2``, ``bList2``, ``hList3`` and ``PictureStrips``. The parts of a diagram
-fill a frame of ``width`` x ``height`` and are centred in it.
+``vList5``, ``pList2``, ``bList2``, ``hList3``, ``PictureStrips`` and ``hProcess11``. The parts of
+a diagram fill a frame of ``width`` x ``height`` and are centred in it.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class DiagramPart:
     """A shape of a diagram: which item it shows, and where."""
 
     # "node", "arrow" (between two nodes, without text), "list" (the sub-items),
-    # "picture" (the place for a node's picture), "band" (behind all pictures)
+    # "picture" (the place for a node's picture), "band" (behind all others)
     kind: str
     item: int  # the item it belongs to
     x: float
@@ -247,6 +247,34 @@ def block_list_parts(has_items: Sequence[bool], width: float, height: float) -> 
     return parts
 
 
+def timeline_parts(
+    shares: Sequence[float], width: float, height: float, reverse: bool = False
+) -> list[DiagramPart]:
+    """``hProcess11``: dots along a broad arrow, with labels above and below it in turn (#1381).
+
+    ``shares`` holds the width of each label, where 1 is that of a label nobody has resized.
+    """
+    if not shares:
+        return []
+    band = (0.0, height * 0.3, width, height * 0.4)
+    turn = 180.0 if reverse else 0.0
+    parts = [DiagramPart("band", 0, *band, "notchedRightArrow", "bgShp", 0, 1, turn)]
+    count, gap = len(shares), 0.05
+    # The head of the arrow is left free.
+    unit = width * 0.9 / (sum(shares) + gap * (count - 1))
+    x = 0.0
+    for i, share in enumerate(shares):
+        column = share * unit
+        left = width - x - column if reverse else x
+        label = (left, height * 0.6 if i % 2 else 0.0, column, height * 0.4)
+        parts.append(DiagramPart("node", i, *label, "rect", "revTx", i, count))
+        side = min(height * 0.1, column)
+        dot = (left + (column - side) / 2.0, (height - side) / 2.0, side, side)
+        parts.append(DiagramPart("dot", i, *dot, "ellipse", "node1", i, count))
+        x += column + gap * unit
+    return parts
+
+
 def _em(text: str) -> float:
     """About how wide ``text`` is, in font sizes."""
     return sum(1.0 if unicodedata.east_asian_width(ch) in "WF" else 0.53 for ch in text)
@@ -264,17 +292,22 @@ def _line_count(text: str, room: float) -> int:
     return lines
 
 
-def common_font_size(texts: Sequence[tuple[Sequence[str], float, float]]) -> float:
-    """The size in points at which every one of ``texts`` fits: its lines, a width and a height."""
+def common_font_size(
+    texts: Sequence[tuple[Sequence[str], float, float]], margin: float = _MARGIN
+) -> float:
+    """The size in points at which every one of ``texts`` fits: its lines, a width and a height.
+
+    ``margin`` is what stays free on each side, in font sizes.
+    """
     size = _LARGEST
     while size > _SMALLEST:
         fits = True
         for lines, width, height in texts:
-            room = width / size - 2.0 * _MARGIN
+            room = width / size - 2.0 * margin
             words = [word for line in lines for word in line.split(" ")]
             count = sum(_line_count(line, room) for line in lines)
             if max(map(_em, words), default=0.0) > room or (
-                count * _LINE + 2.0 * _MARGIN > height / size
+                count * _LINE + 2.0 * margin > height / size
             ):
                 fits = False
                 break
@@ -302,4 +335,5 @@ __all__ = [
     "radial_parts",
     "table_list_parts",
     "text_room",
+    "timeline_parts",
 ]

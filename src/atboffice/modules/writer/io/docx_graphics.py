@@ -26,6 +26,7 @@ from atboffice.drawing.diagram_data import DiagramBox, diagram_color, layout_dat
 from atboffice.drawing.diagram_text import diagram_text_frame
 from atboffice.drawing.dml import (
     DmlFill,
+    MediaResolver,
     child,
     first_color,
     local_name,
@@ -341,6 +342,7 @@ def _sp_to_shape(
     theme: Mapping[str, str],
     text_colors: Mapping[str, str] | None = None,
     fonts: ThemeFonts | None = None,
+    media_resolver: MediaResolver | None = None,
 ) -> ShapeChild | None:
     sp_pr = child(sp, "spPr")
     xf = parse_xfrm(sp_pr)
@@ -379,7 +381,7 @@ def _sp_to_shape(
         geometry=geom,
         adjustments=adj,
         custom_path=custom,
-        fill=resolve_shape_fill(sp_pr, style, theme),
+        fill=resolve_shape_fill(sp_pr, style, theme, media_resolver=media_resolver),
         line=resolve_shape_line(sp_pr, style, theme),
         flip_h=xf.flip_h,
         flip_v=xf.flip_v,
@@ -409,11 +411,13 @@ def smartart_from_drawing(
     theme: Mapping[str, str],
     text_colors: Mapping[str, str] | None = None,
     fonts: ThemeFonts | None = None,
+    media_resolver: MediaResolver | None = None,
 ) -> ShapeItem | None:
     """Build a group :class:`ShapeItem` from a ``dsp:drawing`` part; ``None`` if empty.
 
     ``text_colors`` (from :func:`smartart_text_colors`) overrides each shape's ``fontRef``
     text color by the shape's ``modelId``. ``fonts`` are those of the document's theme.
+    ``media_resolver`` reads a picture by its relationship of the drawing part (#1379).
     """
     normalize_percentages(drawing)
     tree = next((e for e in drawing.iter() if local_name(e.tag) == "spTree"), None)
@@ -423,7 +427,7 @@ def smartart_from_drawing(
     for sp in tree.iter():
         if local_name(sp.tag) != "sp":
             continue
-        ch = _sp_to_shape(sp, theme, text_colors, fonts)
+        ch = _sp_to_shape(sp, theme, text_colors, fonts, media_resolver)
         if ch is not None:
             group.children.append(ch)
     return group if group.children else None
@@ -442,11 +446,14 @@ def _text_story(
     first_bullet: int = 1,
     color: str = "FFFFFF",
     shrink: float = 0.85,
+    bold: bool = False,
 ) -> Story:
     blocks = []
     for k, text in enumerate(lines):
         sub = bullets and k >= first_bullet
         rp = RunProperties(sz=round(size * (shrink if sub else 1.0) * 2) / 2, color=color)
+        if bold and not sub:
+            rp.b = True
         _set_theme_font(rp, fonts, "minor")
         p_pr = ParagraphProperties(
             jc="left" if sub else "center",
@@ -489,7 +496,7 @@ def _styled_shape(
         stated = ET.Element("style")
         for name, idx in (("lnRef", "2"), ("fillRef", "1"), ("effectRef", "0"), ("fontRef", "")):
             ET.SubElement(stated, name, {"idx": idx or "minor"})
-        if box.style != "alignAccFollowNode1":
+        if box.style not in ("alignAccFollowNode1", "revTx"):  # those have dark text
             ET.SubElement(stated[-1], f"{{{_NS_A}}}schemeClr", {"val": "lt1"})
     style = copy.deepcopy(stated)
     for ref in style:
@@ -506,6 +513,8 @@ def _styled_shape(
             ET.SubElement(color, f"{{{_NS_A}}}alpha", {"val": str(round(found[1] * 100000))})
     # The 3-D look of a quick style stands beside its references.
     sp_pr = ET.Element("spPr")
+    for el in box.own_look if box.own_look is not None else ():
+        sp_pr.append(copy.deepcopy(el))  # it stands before the quick style
     for name in ("scene3d", "sp3d"):
         if (el := child(entry, name)) is not None:
             sp_pr.append(copy.deepcopy(el))
@@ -519,8 +528,9 @@ def _styled_shape(
         box.first_bullet,
         text_color.lstrip("#"),
         1.0 if box.first_bullet == 0 else 0.78,
+        box.bold,
     )
-    margin = box.font_size * 0.1
+    margin = box.font_size * box.margin
     shape = ShapeItem(
         width=box.w,
         height=box.h,
@@ -530,7 +540,7 @@ def _styled_shape(
         line=DmlLine(),
         story=story if box.lines else None,
         insets=(margin, margin, margin, margin),
-        v_anchor="ctr",
+        v_anchor=box.anchor,
         text_color=text_color,
     )
     if box.is_bare:

@@ -204,6 +204,9 @@ class DmlFill:
     # The picture is a black and white mask: black shows ``bg_color``, white ``color`` (#1320).
     blip_mask: bool = False
     src_rect: tuple[float, float, float, float] | None = None  # (l, t, r, b) in 0..1
+    # Where a stretched picture goes, when not over the whole shape: what (l, t, r, b) leave
+    # free, in parts of its size. Negative ones reach out of the shape (#1379).
+    fill_rect: tuple[float, float, float, float] | None = None
 
 
 def local_name(tag: str) -> str:
@@ -270,7 +273,7 @@ def _parse_rect_box(el: ET.Element | None) -> tuple[float, float, float, float] 
 
 
 def _parse_focus_rect(el: ET.Element | None) -> tuple[float, float, float, float] | None:
-    """An ``a:fillToRect``, whose sides may lie outside the shape (#1277)."""
+    """An ``a:fillToRect`` or ``a:fillRect``, whose sides may lie outside the shape (#1277)."""
     if el is None:
         return None
     return _pct(el, "l", 0.0), _pct(el, "t", 0.0), _pct(el, "r", 0.0), _pct(el, "b", 0.0)
@@ -439,12 +442,14 @@ def parse_fill_element(
         img_bytes = media_resolver(rid) if (rid and media_resolver is not None) else None
         is_tile = child(el, "tile") is not None
         src_rect = _parse_rect_box(child(el, "srcRect"))
+        fill_rect = _parse_focus_rect(child(child(el, "stretch"), "fillRect"))
         return DmlFill(
             kind="blip",
             blip_rid=rid,
             image_bytes=img_bytes,
             blip_tile=is_tile,
             src_rect=src_rect,
+            fill_rect=fill_rect if any(fill_rect or ()) else None,
         )
     return None
 
