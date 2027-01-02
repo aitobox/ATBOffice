@@ -2290,6 +2290,8 @@ def _parse_worksheet(
     if dvs_el is not None:
         for dv_el in _find_children(dvs_el, "dataValidation"):
             v_type = _attr(dv_el, "type", "any")
+            if v_type == "none":  # the file format's name for "any value"
+                v_type = "any"
             op = _attr(dv_el, "operator", "between")
             allow_blank = _attr(dv_el, "allowBlank") not in ("0", "false")
             # ECMA-376 inverts the name: showDropDown="1" *suppresses* the in-cell list arrow.

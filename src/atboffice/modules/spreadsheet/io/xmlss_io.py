@@ -30,6 +30,30 @@ logger = logging.getLogger(__name__)
 
 SS_URN = "urn:schemas-microsoft-com:office:spreadsheet"
 
+#: Fill patterns of this format and their names in the workbook model, which are those of .xlsx
+_PATTERNS = {
+    "None": None,
+    "Solid": "solid",
+    "Gray75": "darkGray",
+    "Gray50": "mediumGray",
+    "Gray25": "lightGray",
+    "Gray125": "gray125",
+    "Gray0625": "gray0625",
+    "HorzStripe": "darkHorizontal",
+    "VertStripe": "darkVertical",
+    "ReverseDiagStripe": "darkDown",
+    "DiagStripe": "darkUp",
+    "DiagCross": "darkGrid",
+    "ThickDiagCross": "darkTrellis",
+    "ThinHorzStripe": "lightHorizontal",
+    "ThinVertStripe": "lightVertical",
+    "ThinReverseDiagStripe": "lightDown",
+    "ThinDiagStripe": "lightUp",
+    "ThinHorzCross": "lightGrid",
+    "ThinDiagCross": "lightTrellis",
+}
+_PATTERN_NAMES = {name: own for own, name in _PATTERNS.items() if name}
+
 
 def from_r1c1(text: str, r: int, c: int) -> str:
     """Convert R1C1 formula string to A1 format for a cell at (r, c).
@@ -289,7 +313,7 @@ def read_xmlss(
                         if aln == "Color":
                             style_dict["bg_color"] = av
                         elif aln == "Pattern":
-                            style_dict["pattern"] = av
+                            style_dict["pattern"] = _PATTERNS.get(av)
                         elif aln == "PatternColor":
                             style_dict["pattern_color"] = av
                 elif prop_tag == "NumberFormat":
@@ -805,7 +829,7 @@ def write_xmlss(
                     int_attrs = []
                     if cell.bg_color:
                         int_attrs.append(f'ss:Color="{cell.bg_color}"')
-                    pat = pattern or "Solid"
+                    pat = _PATTERN_NAMES.get(pattern or "solid", "Solid")
                     int_attrs.append(f'ss:Pattern="{pat}"')
                     if cell.pattern_color:
                         int_attrs.append(f'ss:PatternColor="{cell.pattern_color}"')

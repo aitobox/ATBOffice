@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import uuid
 from collections.abc import Container, Iterator, Sequence
@@ -199,6 +200,11 @@ def _xlsx_error_code(value: Any, *, result: bool = True) -> str | None:
     if result or isinstance(value, ExcelError):
         code = _ERROR_ON_SAVE.get(code, code)
     return code if code in XLSX_ERROR_CODES else None
+
+
+def _is_not_a_number(value: Any) -> bool:
+    """Whether ``value`` is NaN or infinite, which a cell can only store as an error."""
+    return isinstance(value, float) and not math.isfinite(value)
 
 
 def _xml_escape(s: str) -> str:
@@ -1301,6 +1307,9 @@ def _serialize_sheet_data(
                     if isinstance(cell.value, bool):
                         t_attr = ' t="b"'
                         v_xml = f"<v>{1 if cell.value else 0}</v>"
+                    elif _is_not_a_number(cell.value):
+                        t_attr = ' t="e"'
+                        v_xml = "<v>#NUM!</v>"
                     elif isinstance(cell.value, (int, float)):
                         v_xml = f"<v>{cell.value}</v>"
                     elif (err := _xlsx_error_code(cell.value)) is not None:
@@ -1318,6 +1327,8 @@ def _serialize_sheet_data(
                     parts.append(
                         f'<c r="{c_ref}"{s_attr} t="b"><v>{1 if cell.value else 0}</v></c>'
                     )
+                elif _is_not_a_number(cell.value):
+                    parts.append(f'<c r="{c_ref}"{s_attr} t="e"><v>#NUM!</v></c>')
                 elif isinstance(cell.value, (int, float)):
                     parts.append(f'<c r="{c_ref}"{s_attr}><v>{cell.value}</v></c>')
                 elif (err := _xlsx_error_code(cell.value, result=False)) is not None:
@@ -2067,7 +2078,8 @@ def _serialize_worksheet(
     if dvs:
         parts.append(f'<dataValidations count="{len(dvs)}">')
         for dv in dvs:
-            dv_attrs = [f'type="{dv.type}"']
+            # "Any value" is the default, and the format does not know the name "any".
+            dv_attrs = [] if dv.type == "any" else [f'type="{dv.type}"']
             if dv.operator:
                 dv_attrs.append(f'operator="{dv.operator}"')
             # Said either way: Ledger reads a rule without it as allowing blanks.
