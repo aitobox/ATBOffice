@@ -12,7 +12,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
-from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QImage,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QTransform,
+)
 
 from atboffice.drawing.dml import first_color
 from atboffice.drawing.dml_painter import (
@@ -163,7 +172,29 @@ def shadow_brush(fill: Any, color: QColor, rect: QRectF) -> QBrush | None:
             grad_type=fill.grad_type or "lin",
             fill_to_rect=fill.fill_to_rect,
         )
+    if kind == "blip":
+        return _picture_shadow_brush(fill, color, rect)
     return None
+
+
+def _picture_shadow_brush(fill: Any, color: QColor, rect: QRectF) -> QBrush | None:
+    """``color`` where the picture over ``rect`` is opaque, None if it is all over (#1385)."""
+    if fill.blip_tile or fill.blip_mask or fill.src_rect or fill.fill_rect or rect.isEmpty():
+        return None
+    picture = QImage.fromData(fill.image_bytes or b"")
+    if picture.isNull() or not picture.hasAlphaChannel():
+        return None
+    shade = picture.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    painter = QPainter(shade)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(shade.rect(), color)
+    painter.end()
+    brush = QBrush(shade)
+    brush.setTransform(
+        QTransform.fromScale(rect.width() / shade.width(), rect.height() / shade.height())
+        * QTransform.fromTranslate(rect.left(), rect.top())
+    )
+    return brush
 
 
 def soft_edge_of(effects: Mapping[str, str] | None) -> float | None:

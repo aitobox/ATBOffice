@@ -4277,7 +4277,8 @@ class DocxReader:
         is laid out directly.
         """
         rels = self.cur_rels if self.cur_rels else self.rels
-        data_text = self._read_xml_part(self._rel_part(_get_attr(content, "dm")))
+        data_part = self._rel_part(_get_attr(content, "dm"))
+        data_text = self._read_xml_part(data_part)
         data_root = None
         if data_text:
             try:
@@ -4327,6 +4328,7 @@ class DocxReader:
                     self.theme_colors,
                     self.theme_fonts,
                     look,
+                    partial(self._read_related, data_part),
                 )
         except ET.ParseError:
             return None

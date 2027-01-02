@@ -30,9 +30,11 @@ from atboffice.drawing.dml import (
     child,
     first_color,
     local_name,
+    parse_fill,
 )
 from atboffice.drawing.shape_style import (
     DmlLine,
+    cast_shadow,
     font_ref_color,
     parse_effect_lst,
     parse_shape_geometry,
@@ -479,8 +481,20 @@ _NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _REF_COLORS = {"lnRef": "lin", "fillRef": "fill", "effectRef": "effect", "fontRef": "txFill"}
 
 
+def _own_picture(
+    box: DiagramBox, theme: Mapping[str, str], media_resolver: MediaResolver | None
+) -> DmlFill | None:
+    """The picture someone has filled the shape of ``box`` with, if it can be read (#1385)."""
+    fill = parse_fill(box.own_look, theme, media_resolver=media_resolver)
+    return fill if fill is not None and fill.kind == "blip" and fill.image_bytes else None
+
+
 def _styled_shape(
-    box: DiagramBox, look: DiagramLook, theme: Mapping[str, str], fonts: ThemeFonts | None
+    box: DiagramBox,
+    look: DiagramLook,
+    theme: Mapping[str, str],
+    fonts: ThemeFonts | None,
+    media_resolver: MediaResolver | None = None,
 ) -> ShapeItem:
     """The shape of ``box`` with the colours and the quick style of its diagram."""
     entry = next(
@@ -514,7 +528,8 @@ def _styled_shape(
     # The 3-D look of a quick style stands beside its references.
     sp_pr = ET.Element("spPr")
     for el in box.own_look if box.own_look is not None else ():
-        sp_pr.append(copy.deepcopy(el))  # it stands before the quick style
+        if local_name(el.tag) != "blipFill":  # see _own_picture
+            sp_pr.append(copy.deepcopy(el))  # it stands before the quick style
     for name in ("scene3d", "sp3d"):
         if (el := child(entry, name)) is not None:
             sp_pr.append(copy.deepcopy(el))
@@ -545,11 +560,13 @@ def _styled_shape(
     )
     if box.is_bare:
         return shape
-    shape.fill = resolve_shape_fill(sp_pr, style, theme, theme_fmt=look.theme_fmt)
+    shape.fill = _own_picture(box, theme, media_resolver) or resolve_shape_fill(
+        sp_pr, style, theme, theme_fmt=look.theme_fmt
+    )
     shape.line = resolve_shape_line(sp_pr, style, theme, theme_fmt=look.theme_fmt)
     effects = parse_effect_lst(sp_pr, theme, style=style, theme_fmt=look.theme_fmt)
     if effects is not None and effects.outer_shadow is not None:
-        shape.raw_data["shadow"] = effects.outer_shadow
+        shape.raw_data["shadow"] = {**effects.outer_shadow, **(cast_shadow(sp_pr) or {})}
     solid = parse_solid(sp_pr, theme)
     if solid is not None:
         shape.raw_data["scene3d"] = solid
@@ -564,8 +581,12 @@ def smartart_from_data(
     theme: Mapping[str, str],
     fonts: ThemeFonts | None = None,
     look: DiagramLook | None = None,
+    media_resolver: MediaResolver | None = None,
 ) -> ShapeItem | None:
-    """Lay out a SmartArt data model without a stored drawing (``None`` if it has no nodes)."""
+    """Lay out a SmartArt data model without a stored drawing (``None`` if it has no nodes).
+
+    ``media_resolver`` reads a picture by its relationship of the data part (#1385).
+    """
     boxes = layout_data_model(data, layout_id, width, height)
     if not boxes:
         return None
@@ -575,7 +596,7 @@ def smartart_from_data(
     group = ShapeItem(width=width, height=height, fill=DmlFill(kind="none"), line=DmlLine())
     for box in boxes:
         if box.style:
-            shape = _styled_shape(box, look or DiagramLook(), theme, fonts)
+            shape = _styled_shape(box, look or DiagramLook(), theme, fonts, media_resolver)
         elif box.is_arrow:
             shape = ShapeItem(
                 width=box.w,
@@ -589,7 +610,7 @@ def smartart_from_data(
                 width=box.w,
                 height=box.h,
                 geometry=box.geometry,
-                fill=fill,
+                fill=_own_picture(box, theme, media_resolver) or fill,
                 line=line,
                 story=_text_story(box.lines, box.font_size, box.bullets, fonts),
                 insets=(4.0, 3.0, 4.0, 3.0),

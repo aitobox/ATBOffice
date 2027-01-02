@@ -165,6 +165,10 @@ def smartart_text_colors(
     return out
 
 
+#: What a ``dgm:spPr`` holds besides the look of its shape.
+_PLACE_TAGS = frozenset({"xfrm", "prstGeom", "custGeom"})
+
+
 class _Node:
     __slots__ = ("id", "type", "text", "kids", "point")
 
@@ -257,8 +261,24 @@ def _descendants(node: _Node) -> list[str]:
     return out
 
 
-def _styled_boxes(parts: Sequence[DiagramPart], nodes: Sequence[_Node]) -> list[DiagramBox]:
+def _look_of(points: Iterable[ET.Element | None]) -> ET.Element | None:
+    """The first ``dgm:spPr`` of ``points`` that says more than place and outline (#1385)."""
+    for pt in points:
+        look = child(pt, "spPr")
+        if any(local_name(el.tag) not in _PLACE_TAGS for el in (look if look is not None else ())):
+            return look
+    return None
+
+
+def _styled_boxes(
+    parts: Sequence[DiagramPart], nodes: Sequence[_Node], data: ET.Element
+) -> list[DiagramBox]:
     """Boxes for ``parts`` with the text of the ``nodes`` they show, all in one size."""
+    shown: dict[tuple[str, str], list[ET.Element]] = {}  # by node and ``styleLbl``
+    for (node_id, _name), pt in _presentation_points(data).items():
+        pr_set = child(pt, "prSet")
+        label = pr_set.get("presStyleLbl", "") if pr_set is not None else ""
+        shown.setdefault((node_id, label), []).append(pt)
     lists_apart = {part.item for part in parts if part.kind == "list"}
     texts: list[tuple[list[str], int]] = []  # the lines, and how many are the node's own
     for i, node in enumerate(nodes):
@@ -281,6 +301,9 @@ def _styled_boxes(parts: Sequence[DiagramPart], nodes: Sequence[_Node]) -> list[
         place = (p.x, p.y, p.w, p.h, p.geometry)
         if p.kind == "node":
             lines, own = texts[p.item]
+            node = nodes[p.item]
+            # What is set for the shape goes before what is set for its item.
+            look["own_look"] = _look_of([*shown.get((node.id, p.style), ()), node.point])
             out.append(DiagramBox(*place, lines, size, len(lines) > own, first_bullet=own, **look))
             continue
         out.append(DiagramBox(*place, [], is_arrow=p.kind == "arrow", **look))
@@ -377,14 +400,14 @@ def _office_boxes(
 ) -> list[DiagramBox] | None:
     """The boxes of a layout Office's own measures are known for; None for any other."""
     if family == "equation1":
-        return _styled_boxes(equation_parts(len(tops), width, height), tops)
+        return _styled_boxes(equation_parts(len(tops), width, height), tops, data)
     if family == "radial5":  # only the first item is shown, with those below it around it
-        centre = _Node(tops[0].id, tops[0].type, tops[0].text)
+        centre = _Node(tops[0].id, tops[0].type, tops[0].text, tops[0].point)
         around = tops[0].kids
-        return _styled_boxes(radial_parts(len(around), width, height), [centre, *around])
+        return _styled_boxes(radial_parts(len(around), width, height), [centre, *around], data)
     if family == "vlist5":
         held = [bool(_descendants(node)) for node in tops]
-        return _styled_boxes(block_list_parts(held, width, height), tops)
+        return _styled_boxes(block_list_parts(held, width, height), tops, data)
     if family == "hprocess11":
         return _timeline_boxes(data, tops, width, height)
     return None
@@ -408,14 +431,15 @@ def layout_data_model(
         y: float,
         bw: float,
         bh: float,
-        text: str,
+        node: _Node,
         sub: list[str] | None,
         geom: str = "roundRect",
     ) -> None:
-        lines = [t for t in [text, *(sub or [])] if t]
+        lines = [t for t in [node.text, *(sub or [])] if t]
         longest = max([4, *(len(t) for t in lines)])
         size = max(7.0, min(18.0, bh / (len(lines) * 1.6 + 0.6), bw / longest * 1.7))
-        boxes.append(DiagramBox(x, y, bw, bh, geom, lines, size, bool(sub)))
+        look = _look_of([node.point])
+        boxes.append(DiagramBox(x, y, bw, bh, geom, lines, size, bool(sub), own_look=look))
 
     def arrow(x: float, y: float, aw: float, ah: float) -> None:
         boxes.append(DiagramBox(x, y, aw, ah, "rightArrow", [], is_arrow=True))
@@ -429,7 +453,7 @@ def layout_data_model(
         bh = min(h, bw * 0.75)
         y = (h - bh) / 2
         for i, node in enumerate(tops):
-            box(i * (bw + gap), y, bw, bh, node.text, [k.text for k in node.kids])
+            box(i * (bw + gap), y, bw, bh, node, [k.text for k in node.kids])
             if i < n - 1:
                 arrow(i * (bw + gap) + bw + gap * 0.15, h / 2 - gap * 0.35, gap * 0.7, gap * 0.7)
     elif "cycle" in kind:
@@ -443,7 +467,7 @@ def layout_data_model(
                 h / 2 + (r - bh / 2) * math.sin(a) - bh / 2,
                 bw,
                 bh,
-                node.text,
+                node,
                 None,
                 "ellipse",
             )
@@ -464,10 +488,10 @@ def layout_data_model(
             bw = min(w / len(row) * 0.85, w * 0.3)
             gap = (w - bw * len(row)) / (len(row) + 1)
             for i, node in enumerate(row):
-                box(gap + i * (bw + gap), depth * lh + lh * 0.12, bw, lh * 0.7, node.text, None)
+                box(gap + i * (bw + gap), depth * lh + lh * 0.12, bw, lh * 0.7, node, None)
     else:
         gap = min(h / (n * 6), 8.0)
         bh = (h - gap * (n - 1)) / n
         for i, node in enumerate(tops):
-            box(0.0, i * (bh + gap), w, bh, node.text, [k.text for k in node.kids])
+            box(0.0, i * (bh + gap), w, bh, node, [k.text for k in node.kids])
     return boxes
