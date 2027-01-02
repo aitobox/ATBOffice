@@ -5,8 +5,8 @@
 | Step | Issue | Subject | Status |
 |---|---|---|---|
 | 1 | #1385 | pictures in the shapes of a SmartArt diagram without a drawing | done |
-| 2 | #1386 | 3-D bubbles and axes with room for them | in progress |
-| 3 | #1387 | inline equations wider than the column | open |
+| 2 | #1386 | 3-D bubbles and axes with room for them | done |
+| 3 | #1387 | inline equations wider than the column | in progress |
 
 Notes:
 - Word is not available here, so nothing was reopened in it. Places are compared with the pictures
@@ -14,3 +14,6 @@ Notes:
 - #1385: the thin bevel line around the see-through first circle of `SmartArt1.docx` stays; Word
   shows none. Ledger keeps its plain colours for such shapes. The third diagram of the file
   (`hList2`) is still laid out as a plain list, without its three small pictures.
+- #1386: only charts with `c:bubble3D` change. Their bubbles are 0.3 of the shorter plot side at
+  most and go by area, as measured in the picture of Word. The legend keeps its square key, and the
+  small shadow under each bubble is not painted.

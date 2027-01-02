@@ -390,7 +390,8 @@ def chart_to_xml(
                 smooth = f'<c:smooth val="{1 if s.smooth else 0}"/>'
                 ser_body = f"{tx_xml}{sp_pr}{_marker_xml(s)}{points}{x_xml}{y_xml}{smooth}"
             else:
-                ser_body = f"{tx_xml}{sp_pr}{points}{x_xml}{y_xml}{bubble_sz}"
+                ball = '<c:bubble3D val="1"/>' if s.bubble3d else ""
+                ser_body = f"{tx_xml}{sp_pr}{points}{x_xml}{y_xml}{bubble_sz}{ball}"
         else:
             if kind == "combo" and s.plot_kind() == "line":
                 sp_pr = line_props_xml(s) + _marker_xml(s)
@@ -1378,12 +1379,14 @@ def parse_chart_xml(
             xs: list[float] = []
             sizes: list[float] = []
             line_spec: dict[str, Any] | None = None
-            smooth = False
+            smooth = bubble3d = False
             if kind in ("scatter", "bubble"):
                 vals = _num_points(ser.find("c:yVal", ns), ns)
                 xs = _x_points(ser.find("c:xVal", ns), ns, len(vals))
                 if kind == "bubble":
                     sizes = _num_points(ser.find("c:bubbleSize", ns), ns)
+                    ball = ser.find("c:bubble3D", ns)
+                    bubble3d = ball is not None and ball.get("val", "1") in ("1", "true")
                 else:
                     # A series line is drawn unless its outline is switched off.
                     no_line = ser_sp is not None and ser_sp.find("a:ln/a:noFill", ns) is not None
@@ -1430,6 +1433,7 @@ def parse_chart_xml(
                     line=line_spec,
                     marker=marker_dict,
                     smooth=smooth,
+                    bubble3d=bubble3d,
                     expl=_parse_explosion(ser, ns) if kind in ("pie", "doughnut") else 0.0,
                     trend=parse_trend(ser, ns),
                     err=parse_error_bars(ser, ns),

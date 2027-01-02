@@ -96,6 +96,7 @@ class SeriesData:
     # ``dash``, or {"t": "none"}. ``line`` is the line of a line chart, which must not get
     # the outline when the chart is made another type.
     border: dict[str, Any] | None = None
+    bubble3d: bool = False  # the bubbles look like balls (c:bubble3D)
     # Trendline (c:trendline type: "linear", "exp", "log", "poly", "power", "movingAvg")
     trend: str = ""
     # Error bars: {"type": "stdErr" | "percentage" | "stdDev" | "fixedVal", "val": number}
@@ -160,6 +161,8 @@ class SeriesData:
             d["pointColors"] = {str(i): c for i, c in self.point_colors.items()}
         if self.border:
             d["border"] = dict(self.border)
+        if self.bubble3d:
+            d["bubble3d"] = True
         return d
 
     @classmethod
@@ -183,6 +186,7 @@ class SeriesData:
             err=dict(data["err"]) if data.get("err") else None,
             point_colors={int(i): str(c) for i, c in (data.get("pointColors") or {}).items()},
             border=dict(data["border"]) if data.get("border") else None,
+            bubble3d=bool(data.get("bubble3d", False)),
         )
 
 
