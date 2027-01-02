@@ -74,6 +74,11 @@ def _outline(line: QTextLine, origin: QPointF, start: int, length: int) -> QPain
     return path
 
 
+def _ascent(line: QTextLine, start: int, length: int) -> float:
+    """How far the fonts of a piece of text reach above the baseline."""
+    return max((run.rawFont().ascent() for run in line.glyphRuns(start, length)), default=0.0)
+
+
 def has_text_effects(doc: QTextDocument) -> bool:
     """Whether ``doc`` has text to paint effects for; it need not be laid out yet."""
     return any(fmt.hasProperty(_PROP_PAINTED) for fmt in doc.allFormats())
@@ -110,7 +115,10 @@ def paint_text_effects(
                 if pen.style() != Qt.PenStyle.NoPen:
                     canvas.strokePath(path, pen)
 
-            paint_reflection(painter, path.boundingRect(), reflection, draw, base)
+            # It fades over the height of the font, not of the letters there are (#1393).
+            bounds = path.boundingRect()
+            bounds.setTop(min(bounds.top(), base - _ascent(line, start, length)))
+            paint_reflection(painter, bounds, reflection, draw, base)
 
 
 __all__ = ["has_text_effects", "paint_text_effects", "tag_text_effects"]
