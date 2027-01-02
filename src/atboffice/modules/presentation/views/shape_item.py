@@ -669,7 +669,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                 s3_xf = scene3d_transform(w, h, pic_s3d)
                 outline = create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
                 if pic_s3d.get("extrusion_h"):
-                    self._paint_3d_extrusion(painter, s3_xf.map(outline), pic_s3d, None)
+                    self._paint_3d_extrusion(
+                        painter, s3_xf.map(outline), pic_s3d, None, self.model.line
+                    )
                 painter.setTransform(s3_xf, True)
             if clip_path is not None and not clip_path.isEmpty():
                 painter.setClipPath(clip_path, Qt.ClipOperation.IntersectClip)
@@ -677,6 +679,9 @@ class ShapeGraphicsItem(QGraphicsObject):
             painter.restore()
             pic_line = self.model.line
             if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
+                painter.save()
+                if pic_s3d:  # the border turns with the picture (#1365)
+                    painter.setTransform(s3_xf, True)
                 painter.setPen(QPen(self._build_line_pen(pic_line, (w, h)).brush(), pic_line.width))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 if clip_path is not None and not clip_path.isEmpty():
@@ -684,6 +689,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 else:
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset))
+                painter.restore()
             reflection = reflection_of(self.model.effects)
             if reflection is not None:
                 frame = QPainterPath()
@@ -989,9 +995,11 @@ class ShapeGraphicsItem(QGraphicsObject):
         scene3d: dict[str, Any],
         fill_obj: Any,
         line_obj: Any = None,
+        turned: float = 0.0,
     ) -> None:
         """Render shaded 3D extruded side walls behind ``path``.
 
+        ``turned`` is the rotation of a member of this group.
         Without a colour of their own they have that of the outline, else of the fill (#1306).
         """
         if is_wireframe(scene3d):
@@ -1012,7 +1020,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 base_col = base_col.darker(130)
         else:
             base_col = QColor("#808080")
-        paint_extrusion_walls(painter, path, scene3d, base_col, rotation=self.model.rot)
+        paint_extrusion_walls(painter, path, scene3d, base_col, rotation=self.model.rot + turned)
 
     def _paint_action_button_icon(
         self,
@@ -2210,7 +2218,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                 )
                 kid_fill = getattr(kid, "fill", None)
                 if kid_s3d and not kid_open:
-                    self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill, kid.line)
+                    self._paint_3d_extrusion(
+                        painter, path, kid_s3d, kid_fill, kid.line, turned=kid.rot
+                    )
                 line_obj = getattr(kid, "line", None)
                 if kid_s3d and not kid_open:
                     kid_fill = self._lit(kid_fill, lit_front_color, kid_s3d)

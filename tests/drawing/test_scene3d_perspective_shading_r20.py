@@ -63,7 +63,6 @@ def test_other_cameras_and_rigs_keep_their_light() -> None:
     fill = QColor(0xFF, 0xD9, 0x66)
     assert lit_front_color(fill, scene).getRgb()[:3] == (255, 226, 106)
     for other in (
-        {"camera": "perspectiveContrastingRightFacing"},
         {"camera": "perspectiveLeft"},
         {"camera": "orthographicFront"},
         {"rig": "twoPt"},
@@ -71,3 +70,5 @@ def test_other_cameras_and_rigs_keep_their_light() -> None:
         assert not has_left_facing_light({**scene, **other})
         assert lit_front_color(fill, {**scene, **other}) == fill
     assert not has_left_facing_light(None)
+    # Facing right, it has a light of its own (#1365).
+    assert not has_left_facing_light({**scene, "camera": "perspectiveContrastingRightFacing"})

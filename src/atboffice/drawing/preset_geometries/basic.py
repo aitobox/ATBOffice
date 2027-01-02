@@ -271,8 +271,9 @@ def build_basic_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
         )
 
     if geom == "corner":
-        vf = h * max(0.0, min(100000.0, _adj(adj, "adj1", 50000.0))) / 100000.0
-        hf = w * max(0.0, min(100000.0, _adj(adj, "adj2", 50000.0))) / 100000.0
+        # Both legs are measured in the shorter side, up to all of their own (#1365).
+        vf = min(h, ss * max(0.0, _adj(adj, "adj1", 50000.0)) / 100000.0)
+        hf = min(w, ss * max(0.0, _adj(adj, "adj2", 50000.0)) / 100000.0)
         return _poly(path, [(0.0, 0.0), (hf, 0.0), (hf, h - vf), (w, h - vf), (w, h), (0.0, h)])
 
     if geom == "diagStripe":

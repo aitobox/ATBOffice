@@ -8,7 +8,7 @@
 | 2 | #1362 | SmartArt PictureStrips layout | done |
 | 3 | #1363 | SmartArt BracketList+Icon layout | done |
 | 4 | #1364 | `prstMaterial` shading under `twoPt` | done |
-| 5 | #1365 | right-facing perspective shading, border of 3-D pictures | todo |
+| 5 | #1365 | right-facing perspective shading, border of 3-D pictures | done |
 | 6 | #1366 | gradient `tileRect`, theme stops, warped-text shadow | todo |
 | 7 | #1367 | WordArt round-trip shift, `textDeflate` width | todo |
 | 8 | #1368 | manual data label offsets on bar charts | todo |
