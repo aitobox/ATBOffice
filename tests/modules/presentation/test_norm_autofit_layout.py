@@ -12,6 +12,7 @@ from PySide6.QtGui import QFont, QImage, QTextCharFormat
 
 from atboffice.modules.presentation.io.pptx_reader import read_pptx
 from atboffice.modules.presentation.io.pptx_writer import write_pptx
+from atboffice.modules.presentation.views.editor_blocks import bullet_start
 from atboffice.modules.presentation.views.slide_canvas import SlideScene
 from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
 from atboffice.modules.presentation.views.text_editor import (
@@ -72,10 +73,10 @@ def test_autofit_indents_match_in_the_editor(deck) -> None:
     scene = SlideScene(slide=deck.slides[0], presentation=deck)
     editor = ShapeTextEditorItem(scene.get_shape_item(shape.id))
     block = editor.document().firstBlock().blockFormat()
-    assert (block.leftMargin(), block.textIndent()) == (18.0, -18.0)
+    assert (block.leftMargin(), bullet_start(block), block.textIndent()) == (18.0, 0.0, 0.0)
     editor._rescale_document(0.5)
     block = editor.document().firstBlock().blockFormat()
-    assert (block.leftMargin(), block.textIndent()) == (18.0, -18.0)
+    assert (block.leftMargin(), bullet_start(block), block.textIndent()) == (18.0, 0.0, 0.0)
 
 
 def test_autofit_text_is_measured_without_hinting(qapp) -> None:

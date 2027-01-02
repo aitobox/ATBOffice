@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QFont,
+    QFontMetricsF,
     QGuiApplication,
     QKeyEvent,
     QKeySequence,
@@ -69,6 +70,13 @@ from atboffice.modules.presentation.models.text import (
     grad_from_dict,
     grad_mid_color,
     outline_from_dict,
+)
+from atboffice.modules.presentation.views.editor_blocks import (
+    PROP_PARA_EXTRA,
+    bullet_start,
+    clear_wide_bullets,
+    fit_line_heights,
+    set_bullet_indent,
 )
 from atboffice.modules.presentation.views.equation_paint import paint_equations
 from atboffice.modules.presentation.views.picture_bullet_paint import (
@@ -148,7 +156,6 @@ PROP_TEXT_BASELINE = QTextFormat.Property.UserProperty + 10
 PROP_BULLET_SCHEME = QTextFormat.Property.UserProperty + 11
 PROP_BULLET_START = QTextFormat.Property.UserProperty + 12
 PROP_BULLET_COLOR = QTextFormat.Property.UserProperty + 13
-PROP_PARA_EXTRA = QTextFormat.Property.UserProperty + 14
 PROP_END_PROPS = QTextFormat.Property.UserProperty + 15
 PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
 PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
@@ -463,6 +470,15 @@ def keep_bullets_inline(doc: QTextDocument, bullets: dict[int, int]) -> None:
         cursor.joinPreviousEditBlock()  # part of filling the document, not an edit
         cursor.insertText("\u200b")  # a zero-width space
         cursor.endEditBlock()
+
+
+def spacing_points(spacing: Any, size: float, font_scale: float) -> float:
+    """An ``a:spcBef`` or ``a:spcAft`` in points, beside text of ``size``."""
+    if not isinstance(spacing, dict):
+        return 0.0
+    if spacing.get("pts") is not None:
+        return float(spacing["pts"]) * font_scale
+    return float(spacing["pct"]) / 100.0 * size if spacing.get("pct") is not None else 0.0
 
 
 def empty_paragraph_size(para: Paragraph, default: float) -> float:
@@ -1005,6 +1021,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self._is_finishing = False
         self._orig_text_body = copy.deepcopy(self.model.text) if self.model.text else None
         self._math_refs: dict[str, Any] = {}
+        self._is_fitting = False
 
         self.setZValue(200.0)
         self._read_only: bool = shape_item.is_read_only()
@@ -1610,6 +1627,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         paragraphs = tb.paragraphs if (tb and tb.paragraphs) else [Paragraph(level=0)]
 
+        prev_spc_aft = 0.0
         for p_idx, para in enumerate(paragraphs):
             if p_idx > 0:
                 cursor.insertBlock()
@@ -1667,9 +1685,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             else:
                 indent = 0.0
             block_fmt.setLeftMargin(mar_l)
-            block_fmt.setTextIndent(indent)
+            set_bullet_indent(block_fmt, indent)
             if para.tab_stops:
-                block_fmt.setTabPositions(qt_tab_positions(para.tab_stops, mar_l, indent))
+                block_fmt.setTabPositions(qt_tab_positions(para.tab_stops, mar_l, 0.0))
 
             extra_props = {k: v for k, v in (para.props or {}).items() if k not in ("algn", "bu")}
             if isinstance(bu_info, dict) and bu_type == "none":
@@ -1693,7 +1711,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
             apply_direction(block_fmt, para.rtl)
 
-            # Line spacing & line spacing reduction (matching .vibeoffice default 1.2x factor)
+            # Size of the first run, which spacing in percent is measured in
             fallback_sz = (
                 18.0
                 if level == 0 and not getattr(tb, "_is_placeholder", False)
@@ -1704,48 +1722,19 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 if (para.runs and para.runs[0].size is not None)
                 else (BODY_SIZES[level] if para.runs else empty_paragraph_size(para, fallback_sz))
             ) * font_scale
+            # Exact line spacing; any other follows the text (fit_line_heights below)
             ln_spc = para.props.get("lnSpc")
-            if ln_spc and isinstance(ln_spc, dict):
-                if "pct" in ln_spc and ln_spc["pct"] is not None:
-                    ln_pct = float(ln_spc["pct"]) / 100.0
-                    factor = max(0.3, ln_pct * 1.2 * (1.0 - ln_spc_red))
-                    block_fmt.setLineHeight(
-                        factor * 100.0,
-                        QTextBlockFormat.LineHeightTypes.ProportionalHeight.value,
-                    )
-                elif "pts" in ln_spc and ln_spc["pts"] is not None:
-                    ln_pts = max(4.0, float(ln_spc["pts"]) * (1.0 - ln_spc_red) * font_scale)
-                    block_fmt.setLineHeight(
-                        ln_pts,
-                        QTextBlockFormat.LineHeightTypes.FixedHeight.value,
-                    )
-            elif ln_spc_red > 0.0:
-                factor = max(0.3, 1.2 * (1.0 - ln_spc_red))
+            exact = ln_spc.get("pts") if isinstance(ln_spc, dict) else None
+            if exact is not None and ln_spc.get("pct") is None:
                 block_fmt.setLineHeight(
-                    factor * 100.0,
-                    QTextBlockFormat.LineHeightTypes.ProportionalHeight.value,
-                )
-            else:
-                block_fmt.setLineHeight(
-                    120.0,
-                    QTextBlockFormat.LineHeightTypes.ProportionalHeight.value,
+                    max(4.0, float(exact) * (1.0 - ln_spc_red) * font_scale),
+                    QTextBlockFormat.LineHeightTypes.FixedHeight.value,
                 )
 
-            # Spacing before / after
-            if p_idx > 0:
-                spc_bef = para.props.get("spcBef")
-                if spc_bef and isinstance(spc_bef, dict):
-                    if "pts" in spc_bef and spc_bef["pts"] is not None:
-                        block_fmt.setTopMargin(float(spc_bef["pts"]) * font_scale)
-                    elif "pct" in spc_bef and spc_bef["pct"] is not None:
-                        block_fmt.setTopMargin((float(spc_bef["pct"]) / 100.0) * first_run_sz)
-
-            spc_aft = para.props.get("spcAft")
-            if spc_aft and isinstance(spc_aft, dict):
-                if "pts" in spc_aft and spc_aft["pts"] is not None:
-                    block_fmt.setBottomMargin(float(spc_aft["pts"]) * font_scale)
-                elif "pct" in spc_aft and spc_aft["pct"] is not None:
-                    block_fmt.setBottomMargin((float(spc_aft["pct"]) / 100.0) * first_run_sz)
+            # Spacing before and after, added up between paragraphs as on the slide
+            before = spacing_points(para.props.get("spcBef"), first_run_sz, font_scale)
+            block_fmt.setTopMargin(prev_spc_aft + before if p_idx > 0 else 0.0)
+            prev_spc_aft = spacing_points(para.props.get("spcAft"), first_run_sz, font_scale)
 
             cursor.setBlockFormat(block_fmt)
             cursor.block().setUserState(level)
@@ -1829,11 +1818,31 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                         cursor.setBlockCharFormat(char_fmt)
 
         cursor.endEditBlock()
+        clear_wide_bullets(
+            doc, [prefix for _type, prefix in compute_paragraph_prefixes(paragraphs)]
+        )
+        self._fit_line_heights()
         settle_decimal_tabs(doc)
 
         # Set caret at end
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.setTextCursor(cursor)
+
+    def _fit_line_heights(self) -> None:
+        """Keep the lines as high as they are on the slide, whatever was typed or set."""
+        if self._is_fitting:
+            return
+
+        def size_of(fmt: QTextCharFormat) -> float:
+            size = fmt.fontPointSize()
+            return scene_pt_to_pt(size) if size > 0 else 18.0
+
+        self._is_fitting = True
+        try:
+            reduction = float(getattr(self.model.text, "ln_spc_reduction", 0.0) or 0.0)
+            fit_line_heights(self.document(), reduction, size_of)
+        finally:
+            self._is_fitting = False
 
     def _run_picture_brush(self, run: TextRun) -> QBrush | None:
         """The picture of a picture-filled run, laid over the shape."""
@@ -2535,7 +2544,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             block_fmt = block.blockFormat()
             block_fmt.setProperty(PROP_OUTLINE_LEVEL, new_level)
             set_start_margin(block_fmt, BODY_MARL[new_level], is_right_to_left(block_fmt))
-            block_fmt.setTextIndent(BODY_INDENT[new_level])
+            set_bullet_indent(block_fmt, BODY_INDENT[new_level])
 
             # Auto-update bullet character for the new level if char bullet is active
             bu_type = block_fmt.property(PROP_BULLET_TYPE) or "char"
@@ -2624,17 +2633,17 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 fmt.setProperty(PROP_BULLET_CHAR, char or BODY_BULLETS[level])
                 if start_margin(block.blockFormat()) <= 0.0:
                     set_start_margin(fmt, BODY_MARL[level], rtl)
-                    fmt.setTextIndent(BODY_INDENT[level])
+                    set_bullet_indent(fmt, BODY_INDENT[level])
             elif bu_code in ("num", "auto"):
                 fmt.setProperty(PROP_BULLET_CHAR, "1.")
                 if not block.blockFormat().hasProperty(PROP_BULLET_SCHEME):
                     fmt.setProperty(PROP_BULLET_SCHEME, "arabicPeriod")
                 if start_margin(block.blockFormat()) <= 0.0:
                     set_start_margin(fmt, BODY_MARL[level], rtl)
-                    fmt.setTextIndent(BODY_INDENT[level])
+                    set_bullet_indent(fmt, BODY_INDENT[level])
             else:
                 set_start_margin(fmt, 0.0, rtl)
-                fmt.setTextIndent(0.0)
+                set_bullet_indent(fmt, 0.0)
             QTextCursor(block).mergeBlockFormat(fmt)
             if block == end_block:
                 break
@@ -2781,12 +2790,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     line0 = layout.lineAt(0)
                     bpos = layout.position()
                     rtl = is_right_to_left(bf)
-                    mar_l = start_margin(bf)
-                    indent = bf.textIndent()
-                    px = max(0.0, mar_l + indent)
-                    pw = max(14.0, mar_l - px)
-                    py = bpos.y() + line0.y()
-                    ph = line0.height()
+                    px = bullet_start(bf)
+                    baseline = bpos.y() + line0.y() + line0.ascent()
                     it = block.begin()
                     cf = it.fragment().charFormat() if not it.atEnd() else block.charFormat()
                     font = cf.font()
@@ -2797,15 +2802,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     painter.save()
                     painter.setFont(font)
                     painter.setPen(color)
-                    side = Qt.AlignmentFlag.AlignLeft
                     if rtl:
-                        px = doc.size().width() - px - pw
-                        side = Qt.AlignmentFlag.AlignRight
-                    painter.drawText(
-                        QRectF(px, py, pw, ph),
-                        side | Qt.AlignmentFlag.AlignVCenter,
-                        prefix,
-                    )
+                        px = doc.size().width() - px - QFontMetricsF(font).horizontalAdvance(prefix)
+                    painter.drawText(QPointF(px, baseline), prefix)
                     painter.restore()
             block = block.next()
 
@@ -2822,7 +2821,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         scale = float(getattr(self.model.text, "font_scale", 1.0) or 1.0)
         height = bullet_picture_size(bullet, scene_pt_to_pt(cf.fontPointSize()), scale)
         width = height * picture.width() / picture.height()
-        x = max(0.0, start_margin(bf) + bf.textIndent())
+        x = bullet_start(bf)
         if is_right_to_left(bf):
             x = self.document().size().width() - x - width
         base = layout.position().y() + line.y() + line.ascent()
@@ -2901,6 +2900,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def _on_contents_changed(self) -> None:
         """Handle real-time document typing changes."""
+        if self._is_fitting:
+            return  # part of the edit that is being handled
+        self._fit_line_heights()
         if self.model.text and self.model.text.autofit == "shape":
             self.apply_autofit("shape")
 
