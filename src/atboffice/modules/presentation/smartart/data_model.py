@@ -14,7 +14,7 @@ TREE_LAYOUTS = frozenset(
     {
         *("orgChart", "hierarchy", "hHierarchy", "bulletList", "ruleList", "cycleMatrix"),
         *("equation1", "radial3", "radial5", "pList2", "process3", "hProcess9"),
-        *("bList2", "hList3"),
+        *("bList2", "hList3", "PictureStrips"),
     }
 )
 #: How a box of an organization chart arranges those below it, where it says so itself.

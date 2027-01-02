@@ -35,6 +35,7 @@ from atboffice.modules.presentation.smartart.layouts.office_lists import (
     make_bullet_blocks,
     make_picture_accents,
     make_picture_captions,
+    make_picture_strips,
     make_rule_list,
     make_table_list,
 )
@@ -337,6 +338,13 @@ OFFICE_LAYOUTS: list[dict[str, Any]] = [
         "cat": "list",
         "desc": "A bar over its sub-items, which stand side by side as in a table.",
         "make": make_table_list,
+    },
+    {
+        "id": "PictureStrips",
+        "name": "Picture Strips",
+        "cat": "list",
+        "desc": "Outlined strips, each with a picture at its start.",
+        "make": make_picture_strips,
     },
     {
         "id": "radial3",

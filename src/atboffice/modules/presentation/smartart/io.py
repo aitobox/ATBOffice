@@ -41,8 +41,12 @@ def data_xml(
     drawing_rel_id: str | None = None,
     fmt: Any = None,
     ctx: Any = None,
+    pictures: dict[str, str] | None = None,
 ) -> str:
-    """Generate dgm:dataModel XML document representing SmartArt data hierarchy."""
+    """Generate dgm:dataModel XML document representing SmartArt data hierarchy.
+
+    ``pictures`` gives the ``a:blipFill`` of items that have a picture, by item id.
+    """
     layout_id = sa.get("layout", "process")
     style_id = sa.get("style", "moderate")
     colors_id = sa.get("colors", "ocean")
@@ -118,6 +122,13 @@ def data_xml(
                 f"</dgm:t></dgm:pt>"
             )
 
+            if pictures and it_id in pictures:
+                pts.append(
+                    f'<dgm:pt modelId="{make_guid(f"{key}:{it_id}:picture")}" type="pres">'
+                    f'<dgm:prSet presAssocID="{m_id}" presName="rect2" '
+                    f'presStyleLbl="fgImgPlace1" presStyleCnt="0"/>'
+                    f"<dgm:spPr>{pictures[it_id]}</dgm:spPr></dgm:pt>"
+                )
             if branch in BRANCHES:
                 pres_id = make_guid(f"{key}:{it_id}:pres")
                 pts.append(

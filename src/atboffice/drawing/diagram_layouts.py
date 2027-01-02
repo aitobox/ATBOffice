@@ -4,8 +4,8 @@
 """Places of the shapes in Office diagrams, for every editor (no Qt, #1273).
 
 The measures are those of the layout definitions ``equation1``, ``radial3``, ``radial5``,
-``vList5``, ``pList2``, ``bList2`` and ``hList3``. The parts of a diagram fill a frame of
-``width`` x ``height`` and are centred in it.
+``vList5``, ``pList2``, ``bList2``, ``hList3`` and ``PictureStrips``. The parts of a diagram
+fill a frame of ``width`` x ``height`` and are centred in it.
 """
 
 from __future__ import annotations
@@ -194,6 +194,37 @@ def table_list_parts(columns: int, width: float, height: float) -> list[DiagramP
     return parts
 
 
+def picture_strip_parts(count: int, width: float, height: float) -> list[DiagramPart]:
+    """``PictureStrips``: wide boxes for text, each with a picture over its left end (#1362).
+
+    They are three times as wide as high, and stand in as many columns as make them largest.
+    """
+    if count <= 0:
+        return []
+    wide, deep, gap = 3.0, 1.03, 0.1  # in heights of a strip; its box reaches below it
+    filled = 0.908  # of the height, where that sets the size: measured in PowerPoint 2010
+    sizes = {}
+    for columns in range(1, count + 1):
+        rows = math.ceil(count / columns)
+        across = width / (wide * columns + gap * (columns - 1))
+        sizes[columns] = min(across, filled * height / (deep * rows + gap * (rows - 1)))
+    columns = max(sizes, key=lambda number: (sizes[number], -number))
+    size, rows = sizes[columns], math.ceil(count / columns)
+    top = (height - size * (deep * rows + gap * (rows - 1))) / 2.0
+    parts = []
+    for i in range(count):
+        row, column = divmod(i, columns)
+        held = min(columns, count - row * columns)  # the last row is centred
+        left = (width - size * (wide * held + gap * (held - 1))) / 2.0
+        x, y = left + column * size * (wide + gap), top + row * size * (deep + gap)
+        across = wide * size
+        box = (x + 0.04 * across, y + 0.13 * size, 0.96 * across, 0.9 * size)
+        parts.append(DiagramPart("node", i, *box, "rect", "trAlignAcc1", i, count))
+        place = (x, y, 0.21 * across, 0.315 * across)
+        parts.append(DiagramPart("picture", i, *place, "rect", "fgImgPlace1", i, count))
+    return parts
+
+
 def block_list_parts(has_items: Sequence[bool], width: float, height: float) -> list[DiagramPart]:
     """``vList5``: a block for each item and beside it, where it has any, its sub-items."""
     count = len(has_items)
@@ -267,6 +298,7 @@ __all__ = [
     "overlapping_radial_parts",
     "picture_accent_parts",
     "picture_caption_parts",
+    "picture_strip_parts",
     "radial_parts",
     "table_list_parts",
     "text_room",

@@ -13,6 +13,7 @@ with a place for a picture (:func:`~atboffice.drawing.diagram_layouts.picture_ca
 
 ``bList2`` is Picture Accent Blocks (#1328): the bullets of an item on a card, above a bar with
 the item. ``hList3`` is Table List (#1329): the first item above its sub-items, side by side.
+``PictureStrips`` is Picture Strips (#1362): boxes with a picture over their left end.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any
 from atboffice.drawing.diagram_layouts import (
     picture_accent_parts,
     picture_caption_parts,
+    picture_strip_parts,
     table_list_parts,
 )
 from atboffice.modules.presentation.smartart.item import SmartArtItem
@@ -35,6 +37,8 @@ _BULLET_STEP = 0.44
 _BULLET = 0.52
 #: The same beside text of its own size, as PowerPoint sets it for about 16 pt.
 _WIDE_BULLET = 0.84
+#: Left of the text of a strip, as a share of its box: 0.6 points for each of its millimetres.
+_STRIP_MARGIN = 0.6 * 25.4 / 72.0
 #: The corners of a card of Picture Accent Blocks, as a share of its shorter side.
 _CARD_CORNER = 0.08
 _LINE_SPACING = {"pct": 90.0}
@@ -156,6 +160,27 @@ def make_picture_accents(items: list[SmartArtItem], box: dict[str, float]) -> li
     return out
 
 
+def make_picture_strips(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
+    """Picture Strips: an outlined box for each item, with its picture over the left end."""
+    out: list[dict[str, Any]] = []
+    for part in picture_strip_parts(len(items), box["w"], box["h"]):
+        item = items[part.item]
+        x, y = box["x"] + part.x, box["y"] + part.y
+        look = {"styleLbl": part.style, "colorIdx": part.index, "colorCnt": part.count}
+        place = (x, y, part.w, part.h)
+        if part.kind == "picture":
+            shape: dict[str, Any] = {"role": "picture", "geom": part.geometry, "itemId": item.id}
+            shape |= {"x": x, "y": y, "w": part.w, "h": part.h, "rot": 0.0, "level": 0, **look}
+            out.append(shape | {"lookId": f"picture:{item.id}"})
+            continue
+        left = _STRIP_MARGIN * part.w
+        text = {"box": tb(x + left, y, part.w - left, part.h), "anchor": "ctr", "align": "l"}
+        text |= {"margins": (0.0, 0.3), **card_text(item)}
+        extra = {**look, "frame": True, "alpha": 0.4, "edge": 0.75, "text": text}
+        out.append(node_shape(item, part.index, part.count, part.geometry, *place, extra))
+    return out
+
+
 def make_table_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
     """Table List: a bar with the first item above its sub-items side by side.
 
@@ -247,6 +272,7 @@ __all__ = [
     "make_bullet_blocks",
     "make_picture_accents",
     "make_picture_captions",
+    "make_picture_strips",
     "make_rule_list",
     "make_table_list",
     "text_lines",

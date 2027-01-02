@@ -94,6 +94,7 @@ from atboffice.modules.presentation.models.shape import (
 from atboffice.modules.presentation.models.text import (
     TextBody,
 )
+from atboffice.modules.presentation.smartart.pictures import kept_picture
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -138,6 +139,7 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "hlist1": "blockList",
     "hlist2": "blockList",
     "hlist3": "hList3",
+    "picturestrips": "PictureStrips",
     "plist2": "pList2",
     "blist1": "blockList",
     "blist2": "bList2",
@@ -1219,6 +1221,8 @@ class PptxShapeParserMixin:
                 sa_obj["looks"] = self._diagram_node_colors(dm_xml_root)
             if diag_layout in ("pList2", "bList2") and dm_xml_root is not None:
                 sa_obj["looks"] = self._picture_list_colors(dm_xml_root)
+            if diag_layout == "PictureStrips" and dm_xml_root is not None:
+                sa_obj["pictures"] = self._diagram_pictures(dm_xml_root, diag_rels, slide_path)
             if dsp_kids:
                 sa_obj["from_drawing"] = True
             if diag_rtl:
@@ -1321,6 +1325,28 @@ class PptxShapeParserMixin:
             if look:
                 looks[point.get("modelId", "")] = look
         return looks
+
+    def _diagram_pictures(
+        self, data_model: ET.Element, diag_rels: dict[str, Any], slide_path: str
+    ) -> dict[str, dict[str, Any]]:
+        """The pictures put in the places of a diagram, by node id (#1362)."""
+        data_rel = diag_rels.get("dm")
+        if data_rel is None or data_rel.is_external:
+            return {}
+        part = _resolve_path(slide_path, data_rel.target)
+        rels = {rel.id: rel for rel in self.package.get_relationships(part)}
+        found: dict[str, dict[str, Any]] = {}
+        for point in data_model.iter():
+            if _local_tag(point.tag) != "pt" or point.get("type") != "pres":
+                continue
+            props = _get_child(point, "prSet")
+            blip_fill = _get_child(_get_child(point, "spPr"), "blipFill")
+            if props is None or blip_fill is None:
+                continue
+            fill = self._parse_blip_fill(blip_fill, part, rels)
+            if fill is not None:
+                found[props.get("presAssocID", "")] = kept_picture(fill)
+        return found
 
     def _picture_list_colors(self, data_model: ET.Element) -> dict[str, dict[str, Any]]:
         """The fills shapes of a ``pList2`` or ``bList2`` have of their own, by ``lookId``.
