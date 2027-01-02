@@ -138,10 +138,10 @@ def test_dates_that_do_not_fit_are_turned(qapp) -> None:
         return image.height() - max(bars)
 
     dates = [f"12/{d}/2002" for d in range(10, 18)]
-    words = [f"North {d}, 2002" for d in range(10, 18)]
-    assert ink_below_axis(dates) > ink_below_axis(words) + 20
+    level = [f"No {d}" for d in range(10, 18)]  # they fit; longer ones would wrap (#1380)
+    assert ink_below_axis(dates) > ink_below_axis(level) + 20
     # No room for them in a low chart
-    assert ink_below_axis(dates, 90) == ink_below_axis(words, 90)
+    assert ink_below_axis(dates, 90) == ink_below_axis(level, 90)
 
 
 def _saved(chart: ChartData) -> ChartData:

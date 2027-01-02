@@ -108,6 +108,7 @@ from atboffice.modules.presentation.chart.upright_labels import (
 )
 from atboffice.modules.presentation.chart.user_shapes import paint_user_shapes, plot_place
 from atboffice.modules.presentation.chart.value_format import source_format, value_text
+from atboffice.modules.presentation.chart.wrapped_labels import LEVEL, WRAPPED, wrapped_height
 
 
 def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
@@ -791,14 +792,31 @@ class ChartPainter:
                 else []
             )
             bottom_margin += sum(row.height for row in groups)
+            n_cats = len(chart.cats or [""])
+            # A few dates are thinned as well when the file does not let them be turned.
+            thinned = n_cats > 16 or (c_ax.get("rot") == 0 and bool(c_ax.get("num")))
 
-            plot_rect = QRectF(
-                area.left() + left_margin,
-                area.top(),
-                area.width() - left_margin,
-                area.height() - bottom_margin,
-            )
-            plot_rect, dep = cls._fit_depth(chart, plot_rect, horizontal=False)
+            def fit_plot(margin: float) -> tuple[QRectF, tuple[float, float]]:
+                box = QRectF(
+                    area.left() + left_margin,
+                    area.top(),
+                    area.width() - left_margin,
+                    area.height() - margin,
+                )
+                return cls._fit_depth(chart, box, horizontal=False)
+
+            plot_rect, dep = fit_plot(bottom_margin)
+            wrapped_h = 0.0  # of labels in several lines
+            if not (turned or upright or thinned or groups or hide_cat):
+                labels = [str(c) for c in chart.cats]
+                for _ in range(3):  # the depth of a 3-D plot, and so its slots, follow its height
+                    slot_w = max(plot_rect.width() / n_cats, 26.0)
+                    needed = wrapped_height(labels, slot_w, cat_fm, area.height())
+                    if needed <= wrapped_h:
+                        break
+                    wrapped_h = needed
+                    bottom_margin = wrapped_h + 8.0
+                    plot_rect, dep = fit_plot(bottom_margin)
             if chart.plot_bg:
                 painter.fillRect(plot_rect, _fill_brush_for_spec(chart.plot_bg, plot_rect))
 
@@ -828,11 +846,8 @@ class ChartPainter:
 
             # Draw category labels along bottom: every one while they fit side by side
             painter.setFont(cat_font)
-            n_cats = len(chart.cats or [""])
             slot_w = plot_rect.width() / max(1, n_cats)
             widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats]
-            # A few dates are thinned as well when the file does not let them be turned.
-            thinned = n_cats > 16 or (c_ax.get("rot") == 0 and bool(c_ax.get("num")))
             step = _label_step(widths, slot_w) if thinned else 1
             lbl_w = max(slot_w * step, max([*widths, 26.0]) if thinned else 26.0)
             on_edges = line_on_edges(chart)
@@ -860,9 +875,12 @@ class ChartPainter:
                 painter.setPen(QPen(cat_lbl_col))
                 painter.drawText(
                     QRectF(
-                        cx + (slot_w - lbl_w) * 0.5, plot_rect.bottom() + 3, lbl_w, bottom_margin
+                        cx + (slot_w - lbl_w) * 0.5,
+                        plot_rect.bottom() + 3,
+                        lbl_w,
+                        wrapped_h or bottom_margin,
                     ),
-                    int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
+                    WRAPPED if wrapped_h else LEVEL,
                     "" if hide_cat else cat,
                 )
 
