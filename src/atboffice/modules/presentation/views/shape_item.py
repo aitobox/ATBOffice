@@ -155,6 +155,9 @@ TABLE_GRIDLINE_COLOR = QColor(128, 128, 128)
 # Edit-view outline of an empty placeholder (original: 1px dashed rgba(90,90,90,.75)).
 PLACEHOLDER_OUTLINE_COLOR = QColor(90, 90, 90, 191)
 
+# The side of the icon in an empty place for a picture of a diagram, in pixels at any zoom.
+_SLOT_ICON = 20
+
 # The share of an empty placeholder's prompt an object has to cover to hide it.
 _HIDING_SHARE = 0.25
 
@@ -1298,6 +1301,22 @@ class ShapeGraphicsItem(QGraphicsObject):
         box = text_box(self.model, prompt) if prompt is not None else None
         return QRectF(*box) if box is not None else None
 
+    def _paint_picture_slot(self, painter: QPainter, w: float, h: float) -> None:
+        """Mark an empty place for a picture in the middle, as PowerPoint does while editing."""
+        from atboffice.ui.icons import get_office_pixmap
+
+        matrix = painter.worldTransform()
+        zoom = math.sqrt(abs(matrix.determinant())) or 1.0
+        side = min(_SLOT_ICON / zoom, w * 0.6, h * 0.6)
+        device = painter.device()
+        dpr = device.devicePixelRatioF() if device is not None else 1.0
+        icon = get_office_pixmap("picture", _SLOT_ICON, dpr=dpr)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        place = QRectF((w - side) / 2.0, (h - side) / 2.0, side, side)
+        painter.drawPixmap(place, icon, QRectF(icon.rect()))
+        painter.restore()
+
     def _paint_placeholder_prompt(self, painter: QPainter, w: float, h: float) -> None:
         """Draw the empty placeholder's prompt in its inherited text style."""
         ph = self.model.placeholder
@@ -2136,6 +2155,8 @@ class ShapeGraphicsItem(QGraphicsObject):
         if pix_cache is None:
             pix_cache = {}
             self._group_pix_cache = pix_cache
+        # Like prompts, the icons are for the edit canvas only, and plain shapes have none.
+        marks_slots = bool(self.model.sa) and getattr(scene, "show_placeholder_prompts", False)
 
         painter.save()
         for kid in kids:
@@ -2276,6 +2297,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                         autofit_cache_host=kid,
                         turn=kid.text.turn_in_shape(kid.flip_v),
                     )
+                elif kid.picture_slot and marks_slots:
+                    self._paint_picture_slot(painter, kw, kh)
 
             painter.restore()
         painter.restore()

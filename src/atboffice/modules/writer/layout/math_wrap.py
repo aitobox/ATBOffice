@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from atboffice.modules.writer.layout.math_layout import (
     _BINARY_OPS,
     _RELATION_OPS,
+    RenderText,
     layout_math_item,
     layout_sequence,
 )
@@ -75,11 +76,15 @@ def _divided(nodes: list[MathNode], cut: _Cut) -> tuple[list[MathNode], list[Mat
     return head, tail
 
 
-def _part(portion: Portion, nodes: list[MathNode], length: int) -> Portion:
-    whole: OfficeMathItem = portion.data
-    item = OfficeMathItem(
+def _piece(whole: OfficeMathItem, nodes: list[MathNode]) -> OfficeMathItem:
+    """Some of the nodes of ``whole`` as a formula that looks the same."""
+    return OfficeMathItem(
         nodes, display=whole.display, jc=whole.jc, font_size=whole.font_size, r_pr=whole.r_pr
     )
+
+
+def _part(portion: Portion, nodes: list[MathNode], length: int) -> Portion:
+    item = _piece(portion.data, nodes)
     layout_math_item(item, portion.font_size, portion.font_family)
     return dataclasses.replace(
         portion,
@@ -117,4 +122,49 @@ def split_math(portion: Portion, room: float, *, anywhere: bool) -> tuple[Portio
     return _part(portion, head, 0), _part(portion, tail, portion.length)
 
 
-__all__ = ["split_math"]
+def _space_before(item: OfficeMathItem) -> float:
+    """The room a laid out formula leaves before the operator it begins with."""
+    ops = [op.x for op in item.layout_box.render_ops if isinstance(op, RenderText)]
+    return min(ops, default=0.0)
+
+
+def split_display(item: OfficeMathItem, room: float, font_size: float) -> list[OfficeMathItem]:
+    """A displayed equation as lines of at most ``room`` points, laid out (#1394).
+
+    Office breaks these before an operator, which then begins the next line. Where it has
+    none that helps, the line stays too wide. The item itself is returned if it fits.
+    """
+    family = "Cambria Math"
+    lines = []
+    rest = item
+    while layout_math_item(rest, font_size, family).width > room + 0.5:
+        space = _space_before(rest) if lines else 0.0
+        if rest.width - space <= room + 0.5:
+            break
+        cuts = []
+        for (i, k), operator in _cuts(rest.nodes):
+            if operator:  # the cut is after it, at the end of its node or within
+                i, k = (i, k) if k else (i - 1, len(rest.nodes[i - 1].text))
+                cuts.append((i, k - 1))
+        fitting = [
+            cut
+            for cut in cuts
+            if layout_sequence(_divided(rest.nodes, cut)[0], font_size, family).width
+            <= room + space
+        ]
+        if not cuts:
+            break
+        head, tail = _divided(rest.nodes, fitting[-1] if fitting else cuts[0])
+        first, rest = _piece(item, head), _piece(item, tail)
+        layout_math_item(first, font_size, family)
+        lines.append(first)
+    lines.append(rest)
+    for line in lines[1:]:  # no space before the operator at the start of a line
+        box, space = line.layout_box, _space_before(line)
+        box.offset(-space, 0.0)
+        box.width -= space
+        line.width = box.width
+    return lines
+
+
+__all__ = ["split_display", "split_math"]
