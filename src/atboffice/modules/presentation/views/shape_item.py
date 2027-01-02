@@ -750,7 +750,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             return
 
         # Flips mirror the geometry (and its shadow) inside the box; text stays upright.
-        s3d = getattr(self.model, "scene3d", None)
+        # A shape whose text is being edited lies flat below it, as in PowerPoint (#1371).
+        s3d = getattr(self.model, "scene3d", None) if not self.is_editing_text else None
         flip_xf = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
         geom_xf = flip_xf * scene3d_transform(w, h, s3d) if s3d else flip_xf
 
@@ -1375,7 +1376,14 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _place_text(
         painter: QPainter, shape: Shape, text_body: TextBody, w: float, h: float
     ) -> QRectF:
-        """Where the text of ``shape`` goes; ``painter`` is turned back for upright text."""
+        """Where the text of ``shape`` goes; ``painter`` is turned back for upright text.
+
+        On a shape turned in space the text lies on its front (#1371), unless it has a place
+        in space of its own or stays flat (``a:flatTx``).
+        """
+        scene3d = getattr(shape, "scene3d", None)
+        if scene3d and not text_body.scene3d:
+            painter.setTransform(scene3d_transform(w, h, scene3d), True)
         frame = preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
         if not text_body.upright:
             return text_area(frame, text_body.insets, w, h)
@@ -2274,6 +2282,11 @@ class ShapeGraphicsItem(QGraphicsObject):
 
     def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         """Activate in-place rich text editing or datasheet dialog on left double-click."""
+        # What opens now gets the mouse. The release of the button may go there as well, and
+        # this shape would then keep the clicks meant for others (#1371).
+        scene = self.scene()
+        if scene is not None and scene.mouseGrabberItem() is self:
+            self.ungrabMouse()
         if self.is_read_only() and (self.model.is_chart or self.model.tbl):
             event.accept()
             return
