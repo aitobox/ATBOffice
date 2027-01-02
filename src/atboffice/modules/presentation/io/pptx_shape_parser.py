@@ -14,12 +14,14 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
+from PySide6.QtCore import QRectF
+
+from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn, is_turned_level
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.gradient_markup import gradient_markup
 from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, upright_text_rect
 from atboffice.drawing.scene3d_xml import parse_scene3d
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
@@ -1480,7 +1482,20 @@ class PptxShapeParserMixin:
                     text_dir, extra = diagram_text_frame(
                         (kid.x, kid.y, kid.w, kid.h), (tx, ty, tw, th), trot
                     )
-                    if text_dir is not None and not kid.text.vert:
+                    own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
+                    level = text_dir is None and is_turned_level(kid.rot, trot)
+                    if level and not kid.text.vert:
+                        # Turned back just as far as its shape is turned (#1361).
+                        kid.text.upright = True
+                        frame = upright_text_rect(own, kid.rot).translated(kid.x, kid.y)
+                        kid.text.insets = (
+                            tx - frame.left() + l_ins,
+                            ty - frame.top() + t_ins,
+                            frame.right() - (tx + tw) + r_ins,
+                            frame.bottom() - (ty + th) + b_ins,
+                        )
+                        own = QRectF(0.0, 0.0, kid.w, kid.h)  # these count from it already
+                    elif text_dir is not None and not kid.text.vert:
                         kid.text.vert = text_dir
                         left, top = extra[0] + l_ins, extra[1] + t_ins
                         right, bottom = extra[2] + r_ins, extra[3] + b_ins
@@ -1506,7 +1521,6 @@ class PptxShapeParserMixin:
                         kid.text.insets = insets
                     # These count from the shape's box, but text is inset from the part of
                     # it that the preset keeps for text (#1279).
-                    own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
                     kept = (own.x(), own.y(), kid.w - own.right(), kid.h - own.bottom())
                     if any(side > 1e-6 for side in kept):
                         sides = zip(kid.text.insets, kept, strict=True)

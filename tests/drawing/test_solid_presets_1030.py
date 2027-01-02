@@ -59,7 +59,7 @@ def test_overlapping_parts_leave_no_holes(qtbot, geom: str) -> None:
     assert _holes(flip_transform(W, H, True, False).map(path)) == 0
 
 
-@pytest.mark.parametrize("geom", ["donut", "frame", "noSmoking", "gear6", "gear9"])
+@pytest.mark.parametrize("geom", ["donut", "frame", "noSmoking"])
 def test_real_openings_stay_open(qtbot, geom: str) -> None:
     assert _holes(create_preset_path(geom, W, H)) > 50
 

@@ -137,7 +137,7 @@ _SOLID_GEOMETRIES = frozenset({"bevel", "cloudCallout", "cloud", "flowChartMulti
 def _without_holes(geom: str, path: QPainterPath) -> QPainterPath:
     """``path`` filled solid where parts of ``geom`` overlap (#1030).
 
-    Real openings (``donut``, ``frame``, ``noSmoking``, gears) are not touched.
+    Real openings (``donut``, ``frame``, ``noSmoking``) are not touched.
     """
     if geom not in _MERGED_GEOMETRIES and geom not in _SOLID_GEOMETRIES:
         return path

@@ -11,6 +11,7 @@ from typing import Any
 from PySide6.QtGui import QPainterPath
 
 from atboffice.drawing.preset_geometries.clouds import build_cloud_path
+from atboffice.drawing.preset_geometries.gears import GEAR_GEOMETRIES, build_gear
 
 BASIC_OPEN_GEOMETRIES = frozenset({"arc"})
 
@@ -443,29 +444,8 @@ def build_basic_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
     if geom == "funnel":
         return _funnel(w, h)
 
-    if geom in ("gear6", "gear9"):
-        teeth = 6 if geom == "gear6" else 9
-        cx, cy = w / 2.0, h / 2.0
-        r_out = ss * 0.48
-        r_in = ss * 0.35
-        for i in range(teeth):
-            a0 = i * (2 * math.pi / teeth)
-            da = math.pi / (teeth * 2.0)
-            pts = [
-                (cx + r_in * math.cos(a0 - da), cy + r_in * math.sin(a0 - da)),
-                (cx + r_out * math.cos(a0 - da * 0.6), cy + r_out * math.sin(a0 - da * 0.6)),
-                (cx + r_out * math.cos(a0 + da * 0.6), cy + r_out * math.sin(a0 + da * 0.6)),
-                (cx + r_in * math.cos(a0 + da), cy + r_in * math.sin(a0 + da)),
-            ]
-            for j, (px, py) in enumerate(pts):
-                if i == 0 and j == 0:
-                    path.moveTo(px, py)
-                else:
-                    path.lineTo(px, py)
-        path.closeSubpath()
-        r_hole = ss * 0.14
-        path.addEllipse(cx - r_hole, cy - r_hole, 2 * r_hole, 2 * r_hole)
-        return path
+    if geom in GEAR_GEOMETRIES:
+        return build_gear(geom, w, h, adj)
 
     if geom in ("irregularSeal1", "irregularSeal2"):
         n = 12 if geom == "irregularSeal1" else 16

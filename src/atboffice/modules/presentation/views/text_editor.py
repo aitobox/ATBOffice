@@ -1050,7 +1050,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         anchor = self.model.text.anchor if self.model.text else "t"
         dy = anchor_offset(anchor, avail_h, doc_h)
 
-        self.setPos(area.x(), area.y() + dy)
+        body = self.model.text
+        along = 0.0
+        if body and body.anchor_ctr and body.wrap and not body.vert and body.cols <= 1:
+            along = centered_block_shift(doc, avail_w)
+        self.setPos(area.x() + along, area.y() + dy)
         self.setTextWidth(avail_w)
         if self._is_upright():
             self.setTransformOriginPoint(frame.center() - self.pos())
@@ -1445,6 +1449,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             center_overflowing_lines(doc, layout_w)
             for _fx, layer_doc, _lc in shadow_layers.values():
                 center_overflowing_lines(layer_doc, layout_w)
+            if text_body.anchor_ctr:
+                x_shift = centered_block_shift(doc, layout_w)  # of left text too (#1361)
 
         inked = [r for p in paragraphs for r in p.runs if r.text.strip()]
         if ink_pad and all(stand_in_scale(r.font_ea or r.font) < 1.0 for r in inked):
