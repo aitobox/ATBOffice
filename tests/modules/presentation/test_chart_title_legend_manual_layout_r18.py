@@ -54,7 +54,7 @@ def _plot(chart: ChartData, monkeypatch: pytest.MonkeyPatch) -> QRectF:
     seen: list[QRectF] = []
     with monkeypatch.context() as patch:
         patch.setattr(
-            painter_module, "draw_pie_doughnut", lambda _p, _c, rect, _b: seen.append(rect)
+            painter_module, "draw_pie_doughnut", lambda _p, _c, rect, *_: seen.append(rect)
         )
         _paint(chart)
     return seen[0]
