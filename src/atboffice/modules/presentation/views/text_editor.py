@@ -125,6 +125,7 @@ from atboffice.modules.presentation.views.text_underline import (
     underline_attrs,
 )
 from atboffice.modules.presentation.views.text_warp import paint_warped_text
+from atboffice.modules.presentation.views.vertical_editing import VerticalEditing
 from atboffice.modules.presentation.views.vertical_layout import (
     COLUMN_MODES,
     render_vertical_text,
@@ -1004,7 +1005,7 @@ def fill_columns(doc: QTextDocument, col_w: float, height: float) -> None:
     doc.setPageSize(QSizeF(col_w, height))
 
 
-class ShapeTextEditorItem(QGraphicsTextItem):
+class ShapeTextEditorItem(VerticalEditing, QGraphicsTextItem):
     """In-place interactive rich text editor attached to a ShapeGraphicsItem."""
 
     editingFinished = Signal(str, object)  # (shape_id, TextBody)
@@ -1073,6 +1074,15 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         doc = self.document()
         doc.setDocumentMargin(0.0)
         doc.setTextWidth(avail_w)
+        if self.is_vertical():
+            # The columns find their own places in the room there is for text (#1370).
+            self._column_room = (avail_w, avail_h)
+            self.setPos(area.topLeft())
+            if self._is_upright():
+                self.setTransformOriginPoint(frame.center() - self.pos())
+                self.setRotation(-self.model.rot)
+            self._refresh_columns()
+            return
 
         doc_h = doc.size().height()
         anchor = self.model.text.anchor if self.model.text else "t"
@@ -2657,6 +2667,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     @edits()
     def apply_autofit(self, mode: str | None = None) -> None:
         """Calculate and apply Text AutoFit scaling or shape auto-sizing."""
+        if self.is_vertical():
+            return  # measured in level lines; columns are fitted when they are painted
         af_mode = mode or (self.model.text.autofit if self.model.text else "norm")
         insets = self.model.text.insets if self.model.text else (7.2, 3.6, 7.2, 3.6)
         ins_l, ins_t, ins_r, ins_b = insets
@@ -2738,6 +2750,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     # ------------------------------------------------------------------
     def paint(self, painter: QPainter, option: Any, widget: Any = None) -> None:
         """Paint editable text plus visual bullet/number prefixes in hanging margins."""
+        if self.is_vertical():
+            self.paint_vertical(painter)
+            return
         if option is None:
             option = QStyleOptionGraphicsItem()
         # Qt would draw its dashed focus rectangle round the lines of text; the shape's own
@@ -2903,6 +2918,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         if self._is_fitting:
             return  # part of the edit that is being handled
         self._fit_line_heights()
+        if self.is_vertical():
+            self._refresh_columns()
         if self.model.text and self.model.text.autofit == "shape":
             self.apply_autofit("shape")
 
@@ -2925,6 +2942,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 parent_item.setSelected(True)
             if sc is not None and sc.views():
                 sc.views()[0].setFocus()
+            return
+
+        if self.is_vertical() and self.move_in_columns(event):
             return
 
         if self._read_only:

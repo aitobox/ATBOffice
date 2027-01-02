@@ -62,6 +62,12 @@ class _Cell:
     width: float  # room across the column
     sideways: bool = False
     latin: bool = False  # part of a word, which moves to the next column as a whole
+    index: int = -1  # where it is in its paragraph, in UTF-16 units; -1 for a bullet
+
+    @property
+    def after(self) -> int:
+        """The place in the paragraph behind this character."""
+        return self.index + (2 if ord(self.text[-1]) > 0xFFFF else 1)
 
 
 @dataclass
@@ -71,6 +77,8 @@ class _Column:
     pitch: float  # distance to the next column, in column widths
     min_width: float
     gap: float = 0.0  # extra space before the column (paragraph spacing)
+    paragraph: int = 0
+    begin: int = 0  # the place in the paragraph where the column begins
     cells: list[_Cell] = field(default_factory=list)
 
     @property
@@ -155,6 +163,15 @@ def _run_cells(
     return cells
 
 
+def _numbered(cells: list[_Cell]) -> list[_Cell]:
+    """``cells`` of a paragraph that know their place in it."""
+    out, place = [], 0
+    for cell in cells:
+        out.append(replace(cell, index=place))
+        place = out[-1].after
+    return out
+
+
 def _fill_columns(first: _Column, cells: list[_Cell], hang: float, limit: float) -> list[_Column]:
     """Break a paragraph's cells into columns no longer than ``limit``."""
     columns = [first]
@@ -171,8 +188,10 @@ def _fill_columns(first: _Column, cells: list[_Cell], hang: float, limit: float)
                 if k:
                     tail = col.cells[k:]
                     col.cells = col.cells[:k]
-            columns.append(replace(first, start=hang, gap=0.0, cells=tail))
-            if forced or cell.text == " ":
+            dropped = forced or cell.text == " "
+            begin = tail[0].index if tail else cell.after if dropped else cell.index
+            columns.append(replace(first, start=hang, gap=0.0, begin=begin, cells=tail))
+            if dropped:
                 continue
         columns[-1].cells.append(cell)
     return columns
@@ -200,7 +219,8 @@ def layout_columns(
     paragraphs = text_body.paragraphs or [Paragraph(level=0)]
     columns: list[_Column] = []
     after = 0.0
-    for para, (kind, bullet) in zip(paragraphs, drawn_paragraph_prefixes(paragraphs)):
+    prefixes = drawn_paragraph_prefixes(paragraphs)
+    for number, (para, (kind, bullet)) in enumerate(zip(paragraphs, prefixes)):
         if kind == "blip":
             bullet = "•"  # stands in for a picture, which these cells cannot hold
         level = clamp_outline_level(para.level)
@@ -212,6 +232,7 @@ def layout_columns(
             size = max(1.0, (run.size if run.size is not None else base) * scale)
             text = evaluate_field_text(run, slide_index, presentation)
             cells += _run_cells(run, text, size, scale, resolve, sideways, not sideways)
+        cells = _numbered(cells)
 
         hang = _number(para.props.get("marL"))
         if hang is None:
@@ -248,6 +269,7 @@ def layout_columns(
             pitch=pitch,
             min_width=first_size,
             gap=before + after,
+            paragraph=number,
         )
         columns += _fill_columns(first, cells, hang, limit)
         after = _spacing(para.props.get("spcAft"), first_size, scale)
@@ -314,17 +336,26 @@ def _paint_cell(painter: QPainter, cell: _Cell, box: QRectF) -> None:
     painter.restore()
 
 
-def render_vertical_text(
-    painter: QPainter,
+@dataclass
+class PlacedColumn:
+    """A column where it is painted: its band, and each character with its cell."""
+
+    paragraph: int
+    begin: int  # the place in the paragraph where the column begins
+    x: float
+    top: float
+    width: float
+    cells: list[tuple[_Cell, QRectF]] = field(default_factory=list)
+
+
+def place_columns(
     text_body: TextBody,
     text_rect: QRectF,
     resolve: Any,
     slide_index: int = 0,
     presentation: Any = None,
-) -> None:
-    """Paint ``text_body`` in vertical columns inside ``text_rect``."""
-    from atboffice.modules.presentation.views.text_editor import overflow_clip
-
+) -> list[PlacedColumn]:
+    """The columns of ``text_body`` inside ``text_rect``, in reading order."""
     rtl = COLUMN_MODES.get(str(text_body.vert), True)
     avail_w = max(10.0, text_rect.width())
     avail_h = max(10.0, text_rect.height())
@@ -350,9 +381,7 @@ def render_vertical_text(
         top += (avail_h - longest) / 2.0
         avail_h = longest
 
-    painter.save()
-    if text_body.wrap:
-        painter.setClipRect(overflow_clip(text_rect))
+    placed = []
     offset = 0.0
     for col in columns:
         band = col.width * col.pitch
@@ -369,10 +398,41 @@ def render_vertical_text(
         elif col.align == "dist" and len(col.cells) > 1:
             lead, spread = _distribute(col.cells, spare)
             y += lead
+        out = PlacedColumn(col.paragraph, col.begin, x, y, col.width)
         for cell in col.cells:
-            _paint_cell(painter, cell, QRectF(x, y, col.width, cell.step))
+            out.cells.append((cell, QRectF(x, y, col.width, cell.step)))
             y += cell.step + spread
+        placed.append(out)
+    return placed
+
+
+def paint_columns(
+    painter: QPainter, columns: list[PlacedColumn], clip: QRectF | None = None
+) -> None:
+    """Paint what :func:`place_columns` placed, within ``clip``."""
+    painter.save()
+    if clip is not None:
+        painter.setClipRect(clip)
+    for column in columns:
+        for cell, box in column.cells:
+            _paint_cell(painter, cell, box)
     painter.restore()
 
 
-__all__ = ["COLUMN_MODES", "layout_columns", "lies_sideways", "render_vertical_text"]
+def render_vertical_text(
+    painter: QPainter,
+    text_body: TextBody,
+    text_rect: QRectF,
+    resolve: Any,
+    slide_index: int = 0,
+    presentation: Any = None,
+) -> None:
+    """Paint ``text_body`` in vertical columns inside ``text_rect``."""
+    from atboffice.modules.presentation.views.text_editor import overflow_clip
+
+    columns = place_columns(text_body, text_rect, resolve, slide_index, presentation)
+    paint_columns(painter, columns, overflow_clip(text_rect) if text_body.wrap else None)
+
+
+__all__ = ["COLUMN_MODES", "PlacedColumn", "layout_columns", "lies_sideways", "paint_columns"]
+__all__ += ["place_columns", "render_vertical_text"]

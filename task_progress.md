@@ -13,7 +13,7 @@
 | 7 | #1367 | WordArt round-trip shift, `textDeflate` width | done |
 | 8 | #1368 | manual data label offsets on bar charts | done |
 | 9 | #1369 | bullet gutter and bounds in edit mode | done |
-| 10 | #1370 | `eaVert` in edit mode | todo |
+| 10 | #1370 | `eaVert` in edit mode | done |
 | 11 | #1371 | edit hand-off between shapes, pie and 3-D text area | todo |
 
 Notes:
