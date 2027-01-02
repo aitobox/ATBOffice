@@ -17,3 +17,8 @@
 | 11 | #1371 | edit hand-off between shapes, pie and 3-D text area | done |
 
 Notes:
+- PowerPoint is not available here, so nothing was reopened in it. Places and colours are measured
+  on the pictures attached to the issues.
+- #1364: the materials were measured under one turn of the light only; other turns are lit as before.
+- #1367: which of the added defaults moved the letters is not known, so untouched WordArt is saved
+  to the letter. Edited WordArt is written from the model, as before.

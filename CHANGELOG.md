@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ledger (spreadsheets)**: Vertically centred cells of an `.xls` workbook are shown centred, and saving it as `.xlsx` no longer produces a file other applications reject.
 - **Ledger (spreadsheets)**: An `.xls` workbook that holds an embedded document, such as a Word file, can be saved as `.xlsx`; it used to stop with an error.
 - **Ledger (spreadsheets)**: Input messages without a restriction, stored values that are not numbers, and the fill patterns of XML spreadsheets are saved as valid `.xlsx`.
+- **Lectern (presentations)**: Opening a text for editing no longer moves its bullets, numbers and lines, and text in vertical columns stays in them, with the caret, the selection and the arrow keys following the columns (Epic #1360, #1369, #1370).
+- **Lectern (presentations)**: One shape after another opens on a double-click. Text lies on the front of a shape turned in space, which is shown flat while it is edited, and the text of a pie is in the middle of its ellipse (#1371).
+- **Lectern (presentations)**: The SmartArt layouts Picture Strips, with its pictures, and Vertical Bracket List are drawn as in PowerPoint, and the text of turned gears is level (#1361-#1363).
+- **Lectern (presentations)**: WordArt nobody edited is saved exactly as it was, shapes keep their place to the last unit, and gradients keep their tile and theme colours (#1366, #1367).
+- **Lectern (presentations)**: Shadows of WordArt lean as the file says, and bent text has its shadow. The Deflate preset bends as in PowerPoint (#1366, #1367).
+- **Lectern (presentations)**: Extruded shapes show their material under a two-point light, solids that face right have muted sides, and the border of a picture turns with it (#1364, #1365).
+- **Shapes (all editors)**: Round arrows follow their adjust values, gears are solid, and the legs of a corner have the right width (#1361, #1365).
+- **Charts (all editors)**: Data labels of bars and columns go where they were moved to, and clear the end of a column in any size (#1368).
 
 ## [1.9.0] - 2027-01-01
 

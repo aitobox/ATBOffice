@@ -10,6 +10,7 @@ the slide, so that opening a text for editing does not turn it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -84,14 +85,12 @@ class VerticalEditing(_Base):
 
     model: Any
     shape_item: Any
+    to_text_body: Callable[[], TextBody]  # what the editor holds, as the model has it
 
     def is_vertical(self) -> bool:
         """Whether the text being edited is set in columns."""
         text = getattr(getattr(self, "model", None), "text", None)
         return text is not None and text.vert in COLUMN_MODES
-
-    def to_text_body(self) -> TextBody:
-        raise NotImplementedError
 
     def _text_rect(self) -> QRectF:
         """The room of the text, in the coordinates of this item."""
