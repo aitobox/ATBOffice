@@ -372,7 +372,7 @@ def _sp_to_shape(
     if tx is not None and tx.w > 0 and tx.h > 0:
         # The text rectangle may be smaller than the shape (circles, arrows).
         text_dir, extra = diagram_text_frame(
-            (xf.x, xf.y, xf.w, xf.h), (tx.x, tx.y, tx.w, tx.h), tx.rot
+            (xf.x, xf.y, xf.w, xf.h), (tx.x, tx.y, tx.w, tx.h), tx.rot, xf.rot
         )
         insets = [own + more for own, more in zip(insets, extra, strict=True)]
 

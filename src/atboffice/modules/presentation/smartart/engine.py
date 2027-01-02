@@ -336,6 +336,7 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             cxn_start=cxn_start,
             cxn_end=cxn_end,
             sa={"item": item_id, "role": role},
+            picture_slot=role == "picture" and not picture,
         )
         new_kids.append(kid_shape)
 

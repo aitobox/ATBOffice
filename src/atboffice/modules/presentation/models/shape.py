@@ -416,6 +416,8 @@ class Shape:
     media: str | None = None
     media_item: MediaItem | None = None
     crop: dict[str, float] | None = None
+    # A place for a picture in a diagram that has none yet (#1394).
+    picture_slot: bool = False
     tbl: dict[str, Any] | None = None
     link: dict[str, Any] | None = None
     # Alternative text (p:cNvPr descr) for accessibility and web export
@@ -576,6 +578,8 @@ class Shape:
             d["crop"] = dict(self.crop)
         if self.tbl:
             d["tbl"] = copy.deepcopy(self.tbl)
+        if self.picture_slot:
+            d["picture_slot"] = True
         if self.link:
             d["link"] = copy.deepcopy(self.link)
         if self.alt:
@@ -650,6 +654,7 @@ class Shape:
             media=data.get("media"),
             media_item=MediaItem.from_dict(data.get("media_item")),
             crop=dict(data.get("crop")) if data.get("crop") else None,
+            picture_slot=bool(data.get("picture_slot", False)),
             tbl=copy.deepcopy(data.get("tbl")),
             link=copy.deepcopy(data.get("link")),
             alt=str(data.get("alt", "") or ""),

@@ -11,7 +11,7 @@ import logging
 import math
 import posixpath
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from PySide6.QtCore import QRectF
@@ -97,7 +97,7 @@ from atboffice.modules.presentation.models.shape import (
 from atboffice.modules.presentation.models.text import (
     TextBody,
 )
-from atboffice.modules.presentation.smartart.pictures import kept_picture
+from atboffice.modules.presentation.smartart.pictures import kept_picture, picture_slots
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -1087,6 +1087,7 @@ class PptxShapeParserMixin:
             diag_rtl = False
             font_limits: dict[str, float] = {}
             dm_xml_root: ET.Element | None = None
+            lo_xml_root: ET.Element | None = None
             cs_xml_root: ET.Element | None = None
             diag_rels: dict[str, Any] = {}
             if rel_ids_elem is not None and rel_map is not None:
@@ -1152,6 +1153,7 @@ class PptxShapeParserMixin:
                     if self.package.has_part(lo_path):
                         try:
                             lo_xml = ET.fromstring(self.package.read_part(lo_path))
+                            lo_xml_root = lo_xml
                             uid = lo_xml.attrib.get("uniqueId", "")
                             if uid:
                                 diag_layout = uid.split("/")[-1]
@@ -1203,6 +1205,7 @@ class PptxShapeParserMixin:
                                 layout_info=layout_info,
                                 slide_clr_map_ovr=slide_clr_map_ovr,
                                 text_fills=smartart_text_fills(dm_xml_root, cs_xml_root),
+                                slots=picture_slots(dm_xml_root, lo_xml_root),
                             )
                         except Exception as exc:
                             self._warnings.append(
@@ -1458,11 +1461,13 @@ class PptxShapeParserMixin:
         layout_info: LayoutInfo | None,
         slide_clr_map_ovr: dict[str, str] | None,
         text_fills: dict[str, ET.Element] | None = None,
+        slots: Collection[str] = (),
     ) -> list[Shape]:
         """Parse SmartArt fallback shapes from ``ppt/diagrams/drawing*.xml``.
 
         ``text_fills`` (from :func:`smartart_text_fills`) replaces the ``fontRef`` colour
-        of each drawing shape with the text colour its colors part gives it.
+        of each drawing shape with the text colour its colors part gives it. ``slots`` are
+        the ids of the places for pictures (:func:`picture_slots`).
         """
         drawing_xml = ET.fromstring(self.package.read_part(drw_path))
         sp_tree = _get_child(drawing_xml, "spTree")
@@ -1507,6 +1512,9 @@ class PptxShapeParserMixin:
             )
             if kid is None:
                 continue
+            if tag == "sp" and _get_attr(child, "modelId") in slots:
+                blip = _get_child(_get_child(_get_child(child, "spPr"), "blipFill"), "blip")
+                kid.picture_slot = not (_get_attr(blip, "embed") or _get_attr(blip, "link"))
 
             if tag == "sp":
                 tx_xfrm = _get_child(child, "txXfrm")
@@ -1514,7 +1522,7 @@ class PptxShapeParserMixin:
                     tx, ty, tw, th, trot = self._parse_xfrm_element(tx_xfrm)
                     l_ins, t_ins, r_ins, b_ins = kid.text.insets
                     text_dir, extra = diagram_text_frame(
-                        (kid.x, kid.y, kid.w, kid.h), (tx, ty, tw, th), trot
+                        (kid.x, kid.y, kid.w, kid.h), (tx, ty, tw, th), trot, kid.rot
                     )
                     own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
                     level = text_dir is None and is_turned_level(kid.rot, trot)

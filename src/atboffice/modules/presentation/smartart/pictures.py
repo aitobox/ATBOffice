@@ -8,9 +8,12 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+from collections.abc import Iterator
 from typing import Any
 
+from atboffice.modules.presentation.io.pptx_common import _get_child, _get_children, _local_tag
 from atboffice.modules.presentation.models.shape import Fill
+from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
 
@@ -30,4 +33,37 @@ def picture_fill(picture: dict[str, Any]) -> Fill:
     return fill
 
 
-__all__ = ["kept_picture", "picture_fill"]
+def picture_slots(data: ET.Element | None, layout: ET.Element | None) -> set[str]:
+    """The ids of the shapes that are places for a picture (``dgm:shape blipPhldr="1"``).
+
+    A shape of the drawing has the id of its presentation point, which names its layout node.
+    """
+    if data is None or layout is None:
+        return set()
+
+    def shapes(node: ET.Element) -> Iterator[ET.Element]:
+        """The ``dgm:shape`` of a layout node, also in a choice, but not those of nodes in it."""
+        for child in node:
+            tag = _local_tag(child.tag)
+            if tag == "shape":
+                yield child
+            elif tag != "layoutNode":
+                yield from shapes(child)
+
+    names = {
+        node.get("name", "")
+        for node in layout.iter()
+        if _local_tag(node.tag) == "layoutNode"
+        and any(shape.get("blipPhldr") in ("1", "true") for shape in shapes(node))
+    }
+    points = _get_children(_get_child(data, "ptLst"), "pt")
+    return {
+        point.get("modelId", "")
+        for point in points
+        if point.get("type") == "pres"
+        and (props := _get_child(point, "prSet")) is not None
+        and props.get("presName", "") in names - {""}
+    }
+
+
+__all__ = ["kept_picture", "picture_fill", "picture_slots"]

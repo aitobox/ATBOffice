@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lectern (presentations)**: Extruded shapes show their material under a two-point light, solids that face right have muted sides, and the border of a picture turns with it (#1364, #1365).
 - **Shapes (all editors)**: Round arrows follow their adjust values, gears are solid, and the legs of a corner have the right width (#1361, #1365).
 - **Charts (all editors)**: Data labels of bars and columns go where they were moved to, and clear the end of a column in any size (#1368).
+- **Lectern (presentations)**: A deck that lists the authors of its comments in both the old and the new way can be opened in PowerPoint after saving, and an author list nobody changed stays as it was (#1389).
+- **Lectern (presentations)**: Empty places for pictures in SmartArt show an icon while editing, and a formula too wide for its shape breaks before an operator (#1394).
+- **Lectern (presentations)**: Lines of Square WordArt keep the space between them, and reflections of text are as long as in PowerPoint (#1393, #1395).
+- **Shapes (all editors)**: SmartArt text on its side stands where the file says, and frames under a harsh light from the right and turned legacy arrows have the colours of PowerPoint (#1390-#1392).
 
 ## [1.9.0] - 2027-01-01
 

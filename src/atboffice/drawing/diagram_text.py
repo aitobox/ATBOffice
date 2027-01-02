@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import math
+
 Box = tuple[float, float, float, float]  # x, y, width, height
 Insets = tuple[float, float, float, float]  # left, top, right, bottom
 
@@ -26,10 +28,13 @@ def is_turned_level(shape_rotation: float, text_rotation: float) -> bool:
     return min(off, 360.0 - off) < 0.5
 
 
-def diagram_text_frame(shape: Box, text: Box, rotation: float) -> tuple[str | None, Insets]:
+def diagram_text_frame(
+    shape: Box, text: Box, rotation: float, shape_rotation: float = 0.0
+) -> tuple[str | None, Insets]:
     """Text direction and extra insets that put ``text`` inside ``shape``.
 
-    ``rotation`` (degrees) turns the text against its shape: Office turns a trapezoid on
+    Each box turns about its own centre: the shape by ``shape_rotation`` (degrees), and the
+    text by both angles. ``rotation`` turns the text against its shape: Office turns a trapezoid on
     its side and its text back, so that the text still reads level. A quarter turn is the
     ``vert`` or ``vert270`` text direction, and the insets are those of the turned box.
     Any other angle keeps the shape's direction (None); there is no text direction for text
@@ -39,8 +44,14 @@ def diagram_text_frame(shape: Box, text: Box, rotation: float) -> tuple[str | No
     tx, ty, tw, th = text
     direction = {90: "vert", 270: "vert270"}.get(round(rotation) % 360)
     if direction is not None:
-        # The turned box has the shape's centre, with its width and height swapped.
-        x, y, w, h = x + (w - h) / 2.0, y + (h - w) / 2.0, h, w
+        # Seen from the text, the shape's width and height are swapped, and its centre lies
+        # turned back about the text's own (#1390).
+        cx, cy = tx + tw / 2.0, ty + th / 2.0
+        dx, dy = x + w / 2.0 - cx, y + h / 2.0 - cy
+        turn = math.radians(round(rotation + shape_rotation))
+        cos, sin = round(math.cos(turn), 9), round(math.sin(turn), 9)
+        cx, cy = cx + dx * cos + dy * sin, cy + dy * cos - dx * sin
+        x, y, w, h = cx - h / 2.0, cy - w / 2.0, h, w
     return direction, (
         max(0.0, tx - x),
         max(0.0, ty - y),
