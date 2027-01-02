@@ -10,6 +10,7 @@ a :class:`DmlFill`, a :class:`DmlLine`, and a :class:`DmlEffect`.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -309,6 +310,34 @@ def parse_effect_lst(
     if outer_shadow is None and inner_shadow is None and glow is None:
         return None
     return DmlEffect(outer_shadow=outer_shadow, inner_shadow=inner_shadow, glow=glow)
+
+
+#: Where the ``algn`` of a shadow is in its box, from the middle and in parts of its size.
+_ALIGNED = {"l": -0.5, "r": 0.5, "t": -0.5, "b": 0.5}
+
+
+def cast_shadow(sp_pr: ET.Element | None) -> dict[str, Any] | None:
+    """How ``a:outerShdw`` of ``spPr`` itself scales and slants the shape, None if not (#1385).
+
+    ``matrix`` and ``origin`` are as the shape painter of Quire takes them (#1325).
+    """
+    el = child(child(sp_pr, "effectLst"), "outerShdw")
+    if el is None:
+        return None
+    sx, sy = _pct(el, "sx", 1.0), _pct(el, "sy", 1.0)
+    slants = []
+    for name in ("kx", "ky"):
+        try:
+            angle = float(el.get(name, "0")) / 60000.0
+        except ValueError:
+            angle = 0.0
+        slants.append(math.tan(math.radians(angle)) if abs(angle) < 90.0 else 0.0)
+    if (sx, sy, *slants) == (1.0, 1.0, 0.0, 0.0):
+        return None
+    algn = el.get("algn") or "b"
+    across = next((_ALIGNED[c] for c in algn if c in "lr"), 0.0) if algn != "ctr" else 0.0
+    down = next((_ALIGNED[c] for c in algn if c in "tb"), 0.0) if algn != "ctr" else 0.0
+    return {"matrix": (sx, slants[0], slants[1], sy, 0.0, 0.0), "origin": (across, down)}
 
 
 def font_ref_color(style: ET.Element | None, theme: Mapping[str, str]) -> str | None:

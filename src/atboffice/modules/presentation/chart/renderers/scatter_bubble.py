@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QRadialGradient
 
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import (
@@ -18,6 +20,8 @@ from atboffice.modules.presentation.chart.renderers.common import (
     smooth_path,
 )
 from atboffice.modules.presentation.chart.scale import scale
+
+_BALL_RADIUS = 0.15  # of the largest 3-D bubble, in parts of the plot's shorter side
 
 # Office's automatic marker symbols, in series order.
 AUTO_MARKERS: tuple[str, ...] = ("diamond", "square", "triangle", "x", "star", "circle", "plus")
@@ -34,12 +38,69 @@ def series_xs(s: Any) -> list[float]:
     return list(s.xs) or [float(i + 1) for i in range(len(s.vals))]
 
 
+def _has_balls(chart: ChartData) -> bool:
+    return chart.kind == "bubble" and any(s.bubble3d for s in chart.series or [])
+
+
+def _roomy_scale(
+    values: list[float], share: float, scale_of: Callable[[float, float], dict[str, Any]]
+) -> dict[str, Any]:
+    """The scale of ``values`` on which bubbles of radius ``share`` of the axis fit (#1386)."""
+    known = [v for v in values if math.isfinite(v)] or [0.0]
+    lo, hi = min(known), max(known)
+    found = scale_of(lo, hi)
+    for _ in range(4):  # a longer axis makes the bubbles reach farther
+        reach = share * (found["max"] - found["min"])
+        found = scale_of(lo - reach, hi + reach)
+        reach = share * (found["max"] - found["min"])
+        if found["min"] <= lo - reach and hi + reach <= found["max"]:
+            break
+    return found
+
+
+def _ball_scales(
+    chart: ChartData, plot_rect: QRectF, xs: list[float], ys: list[float]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The axes of a chart with 3-D bubbles, which leave room for the largest one."""
+    width, height = max(1.0, plot_rect.width()), max(1.0, plot_rect.height())
+    radius = _BALL_RADIUS * min(width, height)
+    c_ax, v_ax = chart.ax.get("c"), chart.ax.get("v")
+
+    def scale_x(lo: float, hi: float) -> dict[str, Any]:
+        # Word puts the ticks of a bubble chart a little closer than those of other charts.
+        size = chart.fsz * 0.8
+        return scale(lo, hi, c_ax, length=width, label_sz=size, opts={"horizontal": True})
+
+    def scale_y(lo: float, hi: float) -> dict[str, Any]:
+        return scale(lo, hi, v_ax, length=height, label_sz=chart.fsz)
+
+    # There is no room to measure on a logarithmic axis.
+    share_x = 0.0 if (c_ax or {}).get("log") else radius / width
+    share_y = 0.0 if (v_ax or {}).get("log") else radius / height
+    return _roomy_scale(xs, share_x, scale_x), _roomy_scale(ys, share_y, scale_y)
+
+
+def _paint_ball(painter: QPainter, centre: QPointF, radius: float, color: QColor) -> None:
+    """A 3-D bubble, lit from above."""
+    light = QPointF(centre.x() - 0.1 * radius, centre.y() - 0.35 * radius)
+    shades = QRadialGradient(centre, radius, light)
+    shades.setColorAt(0.0, color.lighter(135))
+    shades.setColorAt(0.4, color)
+    shades.setColorAt(0.75, color.darker(120))
+    shades.setColorAt(1.0, color.darker(200))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(shades))
+    painter.drawEllipse(centre, radius, radius)
+
+
 def xy_scales(chart: ChartData, plot_rect: QRectF) -> tuple[dict[str, Any], dict[str, Any]] | None:
     """Office automatic X and Y value-axis scales of a scatter or bubble chart."""
     all_xs = [x for s in chart.series or [] for x in series_xs(s)]
     all_ys = [y for s in chart.series or [] for y in s.vals]
     if not all_xs or not all_ys:
         return None
+    if _has_balls(chart):
+        return _ball_scales(chart, plot_rect, all_xs, all_ys)
     sc_x = scale(
         min(all_xs),
         max(all_xs),
@@ -95,7 +156,13 @@ def draw_scatter_bubble(
 
         pts = [pt_to_canvas(x, y) for x, y in zip(xs, s.vals, strict=False)]
 
-        if is_bubble:
+        if is_bubble and s.bubble3d:
+            # The areas go by the sizes, as in Office.
+            largest = _BALL_RADIUS * min(plot_rect.width(), plot_rect.height())
+            for pt, size in zip(pts, s.sizes or [max_size] * len(pts), strict=False):
+                if size > 0.0:
+                    _paint_ball(painter, pt, largest * math.sqrt(size / max_size), QColor(col))
+        elif is_bubble:
             bubble_col = QColor(col)
             bubble_col.setAlphaF(0.6)
             painter.setPen(QPen(col, 1.0))

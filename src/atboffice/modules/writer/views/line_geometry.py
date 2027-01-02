@@ -18,6 +18,7 @@ from typing import Any, Protocol
 
 from atboffice.modules.writer.layout.portions import PortionType, is_cjk_char
 from atboffice.modules.writer.models.document import NoteRefItem
+from atboffice.modules.writer.models.omml import OfficeMathItem
 
 # Advance of ``text`` drawn with ``portion``'s font, in device units.
 MeasureFn = Callable[[Any, str], float]
@@ -361,6 +362,8 @@ class LineVisualGeometry:
             return self.rtl_left + self._rtl_x(self._rtl_index(offset))
         for slot in self.slots:
             po = slot.portion
+            if isinstance(po.data, OfficeMathItem) and offset <= po.char_offset:
+                return slot.x  # also before the first part of a broken one (#1387)
             # Zero-length portions (list markers, their tab) cannot hold the caret.
             if po.length > 0 and offset <= po.char_offset + po.length:
                 return slot.x + self._partial(slot, offset - po.char_offset)
