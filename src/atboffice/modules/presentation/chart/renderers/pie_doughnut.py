@@ -21,6 +21,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     label_size,
     label_text,
     slice_color,
+    states_percent,
     wrap_text,
 )
 
@@ -66,6 +67,25 @@ class _Label:
 
 def _moved(fmt: dict[str, Any]) -> bool:
     return bool(fmt.get("dx") or fmt.get("dy") or fmt.get("edge"))
+
+
+def whole_percents(vals: list[float]) -> list[int]:
+    """The shares of ``vals`` in whole percents that add up to 100, as Excel shows them (#1376).
+
+    Each is rounded down, and the largest remainders get the percents still missing. Of
+    equal ones the first comes first.
+    """
+    parts = [max(0.0, v) for v in vals]
+    total = sum(parts)
+    if total <= 0:
+        return [0] * len(parts)
+    # Rounded, so that equal shares have equal remainders and 29 is not 28.999999.
+    shares = [round(v / total * 100.0, 9) for v in parts]
+    percents = [math.floor(share) for share in shares]
+    by_remainder = sorted(range(len(parts)), key=lambda i: round(percents[i] - shares[i], 6))
+    for i in by_remainder[: 100 - sum(percents)]:
+        percents[i] += 1
+    return percents
 
 
 def draw_pie_doughnut(
@@ -178,8 +198,11 @@ def _draw_ring(
     font.setPointSizeF(max(1.0, float(chart.fsz or 10.0)))
     painter.setFont(font)
     labels = []
+    percents = whole_percents(vals)
     for piece in slices:
-        label = _label(painter, chart, series, piece, radius, inner_radius, tilt, total, bounds)
+        label = _label(
+            painter, chart, series, piece, radius, inner_radius, tilt, total, percents, bounds
+        )
         if label is not None:
             labels.append(label)
     if not is_doughnut:
@@ -223,9 +246,13 @@ def _label(
     inner_radius: float,
     tilt: float,
     total: float,
+    percents: list[int],
     bounds: QRectF | None,
 ) -> _Label | None:
-    """The label of a slice where Office puts it by default, or was told to."""
+    """The label of a slice where Office puts it by default, or was told to.
+
+    ``percents`` has the share of every slice in whole percents.
+    """
     fmt = label_for(chart, series, piece.index)
     if fmt is None:
         return None
@@ -242,6 +269,8 @@ def _label(
     )
 
     pct = (piece.value / total) * 100
+    if not states_percent(series, piece.index):
+        pct = percents[piece.index]
     text = label_text(chart, series, piece.index, piece.value, pct, fmt.get("kind") or "percent")
     font = label_font(painter, fmt)
     lines = [text]

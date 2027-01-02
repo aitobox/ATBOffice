@@ -589,6 +589,19 @@ def _draw_placed_items(
     painter.restore()
 
 
+def states_percent(series: Any, ci: int) -> bool:
+    """Whether the label of point ``ci`` has a number format of its own for percents."""
+    look = _label_look(series, ci)
+    return bool(look.get("fmtOwn")) and "%" in str(look.get("fmt") or "")
+
+
+def _label_look(series: Any, ci: int) -> dict[str, Any]:
+    """The number format of the label of point ``ci``: its own, else that of its series."""
+    whole = series.lbl or {}
+    point = (whole.get("pts") or {}).get(str(ci)) or {}
+    return point if point.get("fmt") else whole
+
+
 def label_text(
     chart: Any,
     series: Any,
@@ -606,7 +619,7 @@ def label_text(
     point = (whole.get("pts") or {}).get(str(ci)) or {}
     if own := point.get("text"):
         return str(own)  # typed in by a person in place of the values
-    look = point if point.get("fmt") else whole
+    look = _label_look(series, ci)
     kind = kind or getattr(chart, "lbl_kind", "") or "value"
     if "+" in kind:
         parts = [label_text(chart, series, ci, value, pct, k) for k in kind.split("+")]
