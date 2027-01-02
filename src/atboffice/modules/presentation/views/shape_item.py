@@ -74,6 +74,7 @@ from atboffice.drawing.scene3d import (
     scene3d_transform,
 )
 from atboffice.drawing.scene3d_bevel import paint_bevel
+from atboffice.drawing.scene3d_materials import shows_its_back
 from atboffice.modules.presentation.models.designs import (
     apply_color_mods,
     contrast_ratio,
@@ -585,6 +586,11 @@ class ShapeGraphicsItem(QGraphicsObject):
         if shadow is not None:
             reach = shadow.dist + 2.0 * shadow.blur
             rect.adjust(-reach, -reach, reach, reach)
+        if shows_its_back(s3d):
+            solid = scene3d_transform(self.model.w, self.model.h, s3d).mapRect(
+                QRectF(0.0, 0.0, self.model.w, self.model.h)
+            )
+            rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
         if s3d and str(s3d.get("camera", "") or "").startswith("isometric"):
             solid = extruded_plane_bounds(self.model.w, self.model.h, s3d)
             rect = rect.united(solid.adjusted(-pad, -pad, pad, pad))
@@ -663,7 +669,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                 s3_xf = scene3d_transform(w, h, pic_s3d)
                 outline = create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
                 if pic_s3d.get("extrusion_h"):
-                    self._paint_3d_extrusion(painter, s3_xf.map(outline), pic_s3d, None)
+                    self._paint_3d_extrusion(
+                        painter, s3_xf.map(outline), pic_s3d, None, self.model.line
+                    )
                 painter.setTransform(s3_xf, True)
             if clip_path is not None and not clip_path.isEmpty():
                 painter.setClipPath(clip_path, Qt.ClipOperation.IntersectClip)
@@ -671,6 +679,9 @@ class ShapeGraphicsItem(QGraphicsObject):
             painter.restore()
             pic_line = self.model.line
             if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
+                painter.save()
+                if pic_s3d:  # the border turns with the picture (#1365)
+                    painter.setTransform(s3_xf, True)
                 painter.setPen(QPen(self._build_line_pen(pic_line, (w, h)).brush(), pic_line.width))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 if clip_path is not None and not clip_path.isEmpty():
@@ -678,6 +689,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 else:
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset))
+                painter.restore()
             reflection = reflection_of(self.model.effects)
             if reflection is not None:
                 frame = QPainterPath()
@@ -738,7 +750,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             return
 
         # Flips mirror the geometry (and its shadow) inside the box; text stays upright.
-        s3d = getattr(self.model, "scene3d", None)
+        # A shape whose text is being edited lies flat below it, as in PowerPoint (#1371).
+        s3d = getattr(self.model, "scene3d", None) if not self.is_editing_text else None
         flip_xf = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
         geom_xf = flip_xf * scene3d_transform(w, h, s3d) if s3d else flip_xf
 
@@ -983,9 +996,11 @@ class ShapeGraphicsItem(QGraphicsObject):
         scene3d: dict[str, Any],
         fill_obj: Any,
         line_obj: Any = None,
+        turned: float = 0.0,
     ) -> None:
         """Render shaded 3D extruded side walls behind ``path``.
 
+        ``turned`` is the rotation of a member of this group.
         Without a colour of their own they have that of the outline, else of the fill (#1306).
         """
         if is_wireframe(scene3d):
@@ -1006,7 +1021,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 base_col = base_col.darker(130)
         else:
             base_col = QColor("#808080")
-        paint_extrusion_walls(painter, path, scene3d, base_col, rotation=self.model.rot)
+        paint_extrusion_walls(painter, path, scene3d, base_col, rotation=self.model.rot + turned)
 
     def _paint_action_button_icon(
         self,
@@ -1361,7 +1376,14 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _place_text(
         painter: QPainter, shape: Shape, text_body: TextBody, w: float, h: float
     ) -> QRectF:
-        """Where the text of ``shape`` goes; ``painter`` is turned back for upright text."""
+        """Where the text of ``shape`` goes; ``painter`` is turned back for upright text.
+
+        On a shape turned in space the text lies on its front (#1371), unless it has a place
+        in space of its own or stays flat (``a:flatTx``).
+        """
+        scene3d = getattr(shape, "scene3d", None)
+        if scene3d and not text_body.scene3d:
+            painter.setTransform(scene3d_transform(w, h, scene3d), True)
         frame = preset_text_rect(shape.geom, w, h, shape.flip_h, shape.flip_v, shape.adj)
         if not text_body.upright:
             return text_area(frame, text_body.insets, w, h)
@@ -2204,7 +2226,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                 )
                 kid_fill = getattr(kid, "fill", None)
                 if kid_s3d and not kid_open:
-                    self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill, kid.line)
+                    self._paint_3d_extrusion(
+                        painter, path, kid_s3d, kid_fill, kid.line, turned=kid.rot
+                    )
                 line_obj = getattr(kid, "line", None)
                 if kid_s3d and not kid_open:
                     kid_fill = self._lit(kid_fill, lit_front_color, kid_s3d)
@@ -2258,6 +2282,11 @@ class ShapeGraphicsItem(QGraphicsObject):
 
     def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         """Activate in-place rich text editing or datasheet dialog on left double-click."""
+        # What opens now gets the mouse. The release of the button may go there as well, and
+        # this shape would then keep the clicks meant for others (#1371).
+        scene = self.scene()
+        if scene is not None and scene.mouseGrabberItem() is self:
+            self.ungrabMouse()
         if self.is_read_only() and (self.model.is_chart or self.model.tbl):
             event.accept()
             return

@@ -627,6 +627,8 @@ class TextBody:
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
     prompt_run: TextRun | None = field(default=None, repr=False, compare=False)
+    # The p:txBody of loaded WordArt and the values it was read as (io.source_text, #1367).
+    source: tuple[str, dict[str, Any]] | None = field(default=None, repr=False, compare=False)
 
     def turn_in_shape(self, flip_v: bool = False) -> float:
         """Degrees to turn the text by when it is painted into its shape (#1167).

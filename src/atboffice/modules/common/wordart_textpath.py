@@ -47,6 +47,11 @@ def _arc(u: float) -> float:
     return math.sqrt(max(0.0, 1.0 - (2.0 * u - 1.0) ** 2))
 
 
+def _sag(u: float) -> float:
+    """A parabola: 0 at both ends, 1 in the middle."""
+    return 4.0 * u * (1.0 - u)
+
+
 def _peak(u: float) -> float:
     """A gable: 0 at both ends, 1 in the middle."""
     return 1.0 - abs(2.0 * u - 1.0)
@@ -120,7 +125,8 @@ _EDGES: dict[str, tuple[float, Edge, Edge]] = {
         lambda u, a: a * (1.0 - _arc(u)),
         lambda u, a: 1.0 - a * (1.0 - _arc(u)),
     ),
-    "textDeflate": (0.1875, lambda u, a: a * _arc(u), lambda u, a: 1.0 - a * _arc(u)),
+    # Curves with their control points at a third and two thirds of the width (#1367).
+    "textDeflate": (0.1875, lambda u, a: a * _sag(u), lambda u, a: 1.0 - a * _sag(u)),
     "textInflateBottom": (0.681, _flat_top, lambda u, a: a + (1.0 - a) * _arc(u)),
     "textDeflateBottom": (0.516, _flat_top, lambda u, a: 1.0 - (1.0 - a) * _arc(u)),
     "textInflateTop": (0.319, lambda u, a: a * (1.0 - _arc(u)), _flat_bottom),

@@ -12,7 +12,10 @@ from PySide6.QtCore import QRectF
 
 #: Left, top, right and bottom of the ``a:rect`` of ECMA-376's presets, as parts of the box.
 _CLOUD = (2977 / 21600, 3262 / 21600, 17087 / 21600, 17337 / 21600)
+_ARC = 0.5 - 0.5 * 2**-0.5  # where the diagonal of the box meets the ellipse in it
+_ROUND = (_ARC, _ARC, 1.0 - _ARC, 1.0 - _ARC)
 _TEXT_RECTS: dict[str, tuple[float, float, float, float]] = {
+    "pie": _ROUND,  # whatever piece there is of it (#1371)
     "cloud": _CLOUD,
     "cloudCallout": _CLOUD,
     "rtTriangle": (1 / 12, 7 / 12, 7 / 12, 11 / 12),
@@ -20,8 +23,6 @@ _TEXT_RECTS: dict[str, tuple[float, float, float, float]] = {
 
 # The text rectangles Word keeps to as well (#1267). ``preset_text_rect`` leaves them alone:
 # slides lay their text out in the whole box of these shapes.
-_ARC = 0.5 - 0.5 * 2**-0.5  # where the diagonal of the box meets the ellipse in it
-_ROUND = (_ARC, _ARC, 1.0 - _ARC, 1.0 - _ARC)
 _DIAMOND = (0.25, 0.25, 0.75, 0.75)
 _INSCRIBED: dict[str, tuple[float, float, float, float]] = {
     **_TEXT_RECTS,

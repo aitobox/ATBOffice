@@ -323,7 +323,12 @@ def fill_to_xml(
         gs_items: list[str] = []
         for s in stops:
             pos = int(round(min(1.0, max(0.0, float(s.get("p", 0.0)))) * 100000))
-            c_xml = color_to_xml(s.get("c", "#000000"), s.get("a", 1.0), design)
+            color = s.get("c", "#000000")
+            # The theme colour the stop was read from, as long as that is what it looks like.
+            source = s.get("src")
+            if isinstance(source, str) and resolve_color(source, design, "") == color:
+                color = source
+            c_xml = color_to_xml(color, s.get("a", 1.0), design)
             gs_items.append(f'<a:gs pos="{pos}">{c_xml}</a:gs>')
         gs_lst = "".join(gs_items)
         path_kind = getattr(fill, "path", "lin") or "lin"
@@ -340,8 +345,13 @@ def fill_to_xml(
             ang_val = int(round((((fill.angle % 360) + 360) % 360) * 60000))
             grad_geom = f'<a:lin ang="{ang_val}" scaled="1"/>'
         rot = "1" if getattr(fill, "rot_with_shape", True) else "0"
+        flip = f'flip="{fill.tile_flip}" ' if fill.tile_flip else ""
+        if fill.tile_rect is not None:
+            sides = zip("ltrb", (round(v * 100000) for v in fill.tile_rect), strict=True)
+            grad_geom += "<a:tileRect" + "".join(f' {k}="{v}"' for k, v in sides if v) + "/>"
         return (
-            f'<a:gradFill rotWithShape="{rot}"><a:gsLst>{gs_lst}</a:gsLst>{grad_geom}</a:gradFill>'
+            f'<a:gradFill {flip}rotWithShape="{rot}">'
+            f"<a:gsLst>{gs_lst}</a:gsLst>{grad_geom}</a:gradFill>"
         )
 
     if fill.type == "patt":

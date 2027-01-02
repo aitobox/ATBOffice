@@ -14,12 +14,14 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn
+from PySide6.QtCore import QRectF
+
+from atboffice.drawing.diagram_text import diagram_text_frame, is_half_turn, is_turned_level
 from atboffice.drawing.effect_list import read_effects
 from atboffice.drawing.gradient_markup import gradient_markup
 from atboffice.drawing.picture_effects import kept_effects, picture_effects
 from atboffice.drawing.picture_tile import DEFAULT_TILE, clean_tile, percentage
-from atboffice.drawing.preset_geometries.text_rect import preset_text_rect
+from atboffice.drawing.preset_geometries.text_rect import preset_text_rect, upright_text_rect
 from atboffice.drawing.scene3d_xml import parse_scene3d
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
@@ -48,6 +50,7 @@ from atboffice.modules.presentation.io.pptx_common import (
 )
 from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
 from atboffice.modules.presentation.io.pptx_text_parser import _settle_bullet_color
+from atboffice.modules.presentation.io.pptx_theme_parser import theme_color_token
 from atboffice.modules.presentation.io.source_cells import (
     CELL_DIRECTIONS,
     frame_extensions,
@@ -62,6 +65,7 @@ from atboffice.modules.presentation.io.source_objects import (
     vml_picture_rid,
 )
 from atboffice.modules.presentation.io.source_shadow import shadow_source
+from atboffice.modules.presentation.io.source_text import note_source_text
 from atboffice.modules.presentation.io.table_row_heights import (
     grow_frame_to_fit_rows,
     grow_rows_to_fit_text,
@@ -83,6 +87,7 @@ from atboffice.modules.presentation.models.presentation import (
     LoadWarning,
 )
 from atboffice.modules.presentation.models.shape import (
+    TILE_FLIPS,
     Fill,
     Line,
     PlaceholderInfo,
@@ -92,6 +97,7 @@ from atboffice.modules.presentation.models.shape import (
 from atboffice.modules.presentation.models.text import (
     TextBody,
 )
+from atboffice.modules.presentation.smartart.pictures import kept_picture
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -136,6 +142,9 @@ _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
     "hlist1": "blockList",
     "hlist2": "blockList",
     "hlist3": "hList3",
+    "picturestrips": "PictureStrips",
+    "bracketlist": "BracketList+Icon",
+    "bracketlist+icon": "BracketList+Icon",
     "plist2": "pList2",
     "blist1": "blockList",
     "blist2": "bList2",
@@ -226,6 +235,8 @@ class PptxShapeParserMixin:
         if shape is not None and _local_tag(elem.tag) != "AlternateContent":
             nv = next((c for c in elem if _local_tag(c.tag).startswith("nv")), None)
             c_nv_pr = _get_child(nv, "cNvPr") if nv is not None else None
+            if shape.src_box is None:
+                note_file_box(shape, _file_box(elem))
             if c_nv_pr is not None:
                 alt, link = parse_cnvpr_links(c_nv_pr, rel_map, slide_path)
                 if alt:
@@ -674,6 +685,7 @@ class PptxShapeParserMixin:
         if placeholder is not None and style_line is None:
             # Lets the writer leave out an outline the slide never set itself.
             setattr(sh, "_inherited_line", ln_base.to_dict())
+        note_source_text(sh.text, _get_child(elem, "txBody"))
         return sh
 
     def _parse_pic_element(
@@ -1217,6 +1229,8 @@ class PptxShapeParserMixin:
                 sa_obj["looks"] = self._diagram_node_colors(dm_xml_root)
             if diag_layout in ("pList2", "bList2") and dm_xml_root is not None:
                 sa_obj["looks"] = self._picture_list_colors(dm_xml_root)
+            if diag_layout == "PictureStrips" and dm_xml_root is not None:
+                sa_obj["pictures"] = self._diagram_pictures(dm_xml_root, diag_rels, slide_path)
             if dsp_kids:
                 sa_obj["from_drawing"] = True
             if diag_rtl:
@@ -1319,6 +1333,28 @@ class PptxShapeParserMixin:
             if look:
                 looks[point.get("modelId", "")] = look
         return looks
+
+    def _diagram_pictures(
+        self, data_model: ET.Element, diag_rels: dict[str, Any], slide_path: str
+    ) -> dict[str, dict[str, Any]]:
+        """The pictures put in the places of a diagram, by node id (#1362)."""
+        data_rel = diag_rels.get("dm")
+        if data_rel is None or data_rel.is_external:
+            return {}
+        part = _resolve_path(slide_path, data_rel.target)
+        rels = {rel.id: rel for rel in self.package.get_relationships(part)}
+        found: dict[str, dict[str, Any]] = {}
+        for point in data_model.iter():
+            if _local_tag(point.tag) != "pt" or point.get("type") != "pres":
+                continue
+            props = _get_child(point, "prSet")
+            blip_fill = _get_child(_get_child(point, "spPr"), "blipFill")
+            if props is None or blip_fill is None:
+                continue
+            fill = self._parse_blip_fill(blip_fill, part, rels)
+            if fill is not None:
+                found[props.get("presAssocID", "")] = kept_picture(fill)
+        return found
 
     def _picture_list_colors(self, data_model: ET.Element) -> dict[str, dict[str, Any]]:
         """The fills shapes of a ``pList2`` or ``bList2`` have of their own, by ``lookId``.
@@ -1480,7 +1516,20 @@ class PptxShapeParserMixin:
                     text_dir, extra = diagram_text_frame(
                         (kid.x, kid.y, kid.w, kid.h), (tx, ty, tw, th), trot
                     )
-                    if text_dir is not None and not kid.text.vert:
+                    own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
+                    level = text_dir is None and is_turned_level(kid.rot, trot)
+                    if level and not kid.text.vert:
+                        # Turned back just as far as its shape is turned (#1361).
+                        kid.text.upright = True
+                        frame = upright_text_rect(own, kid.rot).translated(kid.x, kid.y)
+                        kid.text.insets = (
+                            tx - frame.left() + l_ins,
+                            ty - frame.top() + t_ins,
+                            frame.right() - (tx + tw) + r_ins,
+                            frame.bottom() - (ty + th) + b_ins,
+                        )
+                        own = QRectF(0.0, 0.0, kid.w, kid.h)  # these count from it already
+                    elif text_dir is not None and not kid.text.vert:
                         kid.text.vert = text_dir
                         left, top = extra[0] + l_ins, extra[1] + t_ins
                         right, bottom = extra[2] + r_ins, extra[3] + b_ins
@@ -1506,7 +1555,6 @@ class PptxShapeParserMixin:
                         kid.text.insets = insets
                     # These count from the shape's box, but text is inset from the part of
                     # it that the preset keeps for text (#1279).
-                    own = preset_text_rect(kid.geom, kid.w, kid.h, kid.flip_h, kid.flip_v, kid.adj)
                     kept = (own.x(), own.y(), kid.w - own.right(), kid.h - own.bottom())
                     if any(side > 1e-6 for side in kept):
                         sides = zip(kid.text.insets, kept, strict=True)
@@ -2028,7 +2076,10 @@ class PptxShapeParserMixin:
                     clr_map=clr_map,
                     clr_map_ovr=clr_map_ovr,
                 )
-                stops.append({"p": pos, "c": clr or "#FFFFFF", "a": alpha})
+                stop = {"p": pos, "c": clr or "#FFFFFF", "a": alpha}
+                if token := theme_color_token(gs):
+                    stop["src"] = token
+                stops.append(stop)
         angle = 90.0
         path_kind = "lin"
         fill_to_rect: tuple[float, float, float, float] | None = None
@@ -2047,6 +2098,14 @@ class PptxShapeParserMixin:
                 fill_to_rect = (left, top, right, bottom)
         fill = Fill.gradient(stops, angle=angle, path=path_kind, fill_to_rect=fill_to_rect)
         fill.rot_with_shape = _get_attr(grad_fill, "rotWithShape") not in ("0", "false")
+        tile = _get_child(grad_fill, "tileRect")
+        if tile is not None:
+            left, top, right, bottom = (
+                safe_float(_get_attr(tile, side, "0"), 0.0) / 100000.0 for side in "ltrb"
+            )
+            fill.tile_rect = (left, top, right, bottom)
+        flip = _get_attr(grad_fill, "flip")
+        fill.tile_flip = flip if flip in TILE_FLIPS else None
         return fill
 
     def _parse_patt_fill_elem(

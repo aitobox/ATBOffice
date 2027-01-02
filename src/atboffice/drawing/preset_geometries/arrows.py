@@ -9,6 +9,11 @@ from typing import Any
 
 from PySide6.QtGui import QPainterPath
 
+from atboffice.drawing.preset_geometries.circular_arrows import (
+    CIRCULAR_ARROW_GEOMETRIES,
+    build_circular_arrow,
+)
+
 
 def _adj(
     adj: dict[str, Any], key: str, default: float, lo: float = 0.0, hi: float = 100000.0
@@ -373,21 +378,8 @@ def build_arrow_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
         path.closeSubpath()
         return path
 
-    if geom == "circularArrow":
-        thick = ss * _adj(adj, "adj1", 12500.0, 4000.0, 35000.0) / 100000.0
-        cx, cy = w / 2.0, h / 2.0
-        rx, ry = w / 2.0 - thick * 0.4, h / 2.0 - thick * 0.4
-        irx, iry = max(2.0, rx - thick), max(2.0, ry - thick)
-        path.moveTo(cx + rx, cy)
-        path.arcTo(cx - rx, cy - ry, 2 * rx, 2 * ry, 0.0, 270.0)
-        # Arrowhead at bottom (270 deg)
-        path.lineTo(cx, cy + ry + thick * 0.6)
-        path.lineTo(cx + thick * 1.1, cy + (ry + iry) / 2.0)
-        path.lineTo(cx, cy + iry - thick * 0.6)
-        path.lineTo(cx, cy + iry)
-        path.arcTo(cx - irx, cy - iry, 2 * irx, 2 * iry, 270.0, -270.0)
-        path.closeSubpath()
-        return path
+    if geom in CIRCULAR_ARROW_GEOMETRIES:
+        return build_circular_arrow(geom, w, h, adj)
 
     if geom == "swooshArrow":
         path.moveTo(0.0, h)

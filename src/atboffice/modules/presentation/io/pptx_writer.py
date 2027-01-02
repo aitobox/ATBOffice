@@ -101,6 +101,7 @@ from atboffice.modules.presentation.io.xml_utils import (
     REL_VIDEO,
     XML_DECL,
     RelationshipBuilder,
+    fill_to_xml,
     hf_ext_to_xml,
     pt_to_emu,
 )
@@ -119,6 +120,7 @@ from atboffice.modules.presentation.smartart.io import (
     layout_xml,
     style_xml,
 )
+from atboffice.modules.presentation.smartart.pictures import picture_fill
 from atboffice.modules.presentation.tools.embedded_objects import OBJECT_TYPES, PACKAGE_TYPES
 from atboffice.modules.presentation.tools.transition_sounds import builtin_sound
 from atboffice.vfs import etree as ET
@@ -642,12 +644,13 @@ class PptxWriter:
                         l_name = sa_data.get("layout", "process")
                         c_name = sa_data.get("colors", "ocean")
                         s_name = sa_data.get("style", "moderate")
-                        d_xml = data_xml(sa_data, key=diag_tag).encode("utf-8")
+                        d_part = f"ppt/diagrams/data_{diag_tag}.xml"
+                        pictures = self._diagram_pictures(sa_data, d_part)
+                        d_xml = data_xml(sa_data, key=diag_tag, pictures=pictures).encode("utf-8")
                         l_xml = layout_xml(l_name).encode("utf-8")
                         c_xml = colors_xml(c_name).encode("utf-8")
                         q_xml = style_xml(s_name).encode("utf-8")
 
-                        d_part = f"ppt/diagrams/data_{diag_tag}.xml"
                         l_part = f"ppt/diagrams/layout_{diag_tag}.xml"
                         c_part = f"ppt/diagrams/colors_{diag_tag}.xml"
                         q_part = f"ppt/diagrams/quickStyle_{diag_tag}.xml"
@@ -826,6 +829,28 @@ class PptxWriter:
             self.pkg_writer.replace_part(part, data, content_type=content_type)
             self._written_images[key] = part
         return part
+
+    def _diagram_pictures(self, sa: dict[str, Any], data_part: str) -> dict[str, str]:
+        """The pictures of a diagram that is written anew, for its ``data_part`` (#1362)."""
+        rels = RelationshipBuilder()
+        out: dict[str, str] = {}
+        for item_id, kept in (sa.get("pictures") or {}).items():
+            fill = picture_fill(kept)
+            if not fill.image_bytes:
+                continue
+            part = fill.image_path
+            if not self._is_source_media(part, fill.image_bytes):
+                ext = posixpath.splitext(part)[1].lstrip(".").lower() or "png"
+                part = self._write_image(fill.image_bytes, ext, image_content_type(ext))
+            rid = self._media_rel(rels, data_part, REL_IMAGE, part)
+            out[item_id] = fill_to_xml(fill, embed_rid=rid)
+        if out:
+            self.pkg_writer.replace_part(
+                f"ppt/diagrams/_rels/{posixpath.basename(data_part)}.rels",
+                rels.to_xml(),
+                content_type="application/vnd.openxmlformats-package.relationships+xml",
+            )
+        return out
 
     @staticmethod
     def _media_rel(rels: RelationshipBuilder, owner: str, rel_type: str, part: str) -> str:

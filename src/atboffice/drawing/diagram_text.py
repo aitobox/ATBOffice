@@ -14,6 +14,18 @@ def is_half_turn(rotation: float) -> bool:
     return round(rotation) % 360 == 180
 
 
+def is_turned_level(shape_rotation: float, text_rotation: float) -> bool:
+    """True when text is turned back just as far as its shape is turned, in degrees.
+
+    Quarter and half turns do not count: :func:`diagram_text_frame` and
+    :func:`is_half_turn` deal with those.
+    """
+    if round(text_rotation) % 90 == 0:
+        return False
+    off = (shape_rotation + text_rotation) % 360.0
+    return min(off, 360.0 - off) < 0.5
+
+
 def diagram_text_frame(shape: Box, text: Box, rotation: float) -> tuple[str | None, Insets]:
     """Text direction and extra insets that put ``text`` inside ``shape``.
 

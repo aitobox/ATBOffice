@@ -154,7 +154,7 @@ def draw_combo(
                     inset = not part.ax["v"]["midCat"]
                     draw_areas(painter, sub, plot_rect, inset=inset, later=labels)
                 elif family == "col":
-                    draw_columns(painter, sub, plot_rect, dep)
+                    draw_columns(painter, sub, plot_rect, dep, bounds)
                 else:
                     draw_combo_lines(painter, sub, plot_rect, bounds)
     for draw in labels:

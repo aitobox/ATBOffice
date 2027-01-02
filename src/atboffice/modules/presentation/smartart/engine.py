@@ -44,6 +44,7 @@ from atboffice.modules.presentation.smartart.palettes import (
     style_lang,
     style_refs,
 )
+from atboffice.modules.presentation.smartart.pictures import picture_fill
 from atboffice.modules.presentation.smartart.text_fitting import (
     DEFAULT_MARGINS,
     LINE_HEIGHT,
@@ -235,10 +236,14 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
         if look.get("line") and line_obj.type != "none":
             line_obj.color = look["line"]
 
+        picture = (sa.get("pictures") or {}).get(item_id) if role == "picture" else None
+        if picture:
+            fill_obj = picture_fill(picture)
+
         geom = s.get("geom", "rect")
         corner = s["adj"][0] if geom == "roundRect" and s.get("adj") else None
         adj = {"adj": float(corner)} if corner is not None else None
-        if geom in ("leftRightArrow", "round2SameRect") and s.get("adj"):
+        if geom in ("leftRightArrow", "round2SameRect", "leftBrace") and s.get("adj"):
             adj = {f"adj{i}": float(v) for i, v in enumerate(s["adj"], start=1)}
         poly = s.get("poly") if geom == "poly" else None
         custom_path = None
