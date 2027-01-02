@@ -158,6 +158,42 @@ def label_size(font: QFont, lines: list[str]) -> tuple[float, float]:
     return width, fm.height() + fm.lineSpacing() * max(0, len(lines) - 1)
 
 
+#: Pixels a moved label that would leave the chart keeps from its frame, as in Excel (#1292).
+_LABEL_EDGE = 8.0
+
+
+def is_moved(fmt: dict[str, Any]) -> bool:
+    """True for a label a person moved (``c:manualLayout``)."""
+    return bool(fmt.get("dx") or fmt.get("dy") or fmt.get("edge"))
+
+
+def _inside(at: float, size: float, low: float, high: float) -> float:
+    """The middle ``at`` of a label ``size`` long, moved to keep off the frame it would pass."""
+    edge = max(0.0, min(_LABEL_EDGE, (high - low - size) / 2.0))
+    return max(low + edge + size / 2.0, min(at, high - edge - size / 2.0))
+
+
+def moved_center(
+    fmt: dict[str, Any], start: QPointF, size: tuple[float, float], bounds: QRectF
+) -> QPointF:
+    """The middle of a label ``size`` large that a person moved from around ``start``.
+
+    ``dx`` and ``dy`` are shares of the chart, ``bounds``; on an ``edge`` they count from its
+    corner. Office does not let a moved label leave the chart.
+    """
+    w, h = size
+    move = QPointF(
+        float(fmt.get("dx") or 0.0) * bounds.width(), float(fmt.get("dy") or 0.0) * bounds.height()
+    )
+    if fmt.get("edge"):
+        return bounds.topLeft() + move + QPointF(w / 2.0, h / 2.0)
+    center = start + move
+    return QPointF(
+        _inside(center.x(), w, bounds.left(), bounds.right()),
+        _inside(center.y(), h, bounds.top(), bounds.bottom()),
+    )
+
+
 def draw_label(
     painter: QPainter,
     fmt: dict[str, Any],

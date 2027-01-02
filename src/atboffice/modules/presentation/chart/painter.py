@@ -547,9 +547,9 @@ class ChartPainter:
 
         # 6. Dispatch Plot Rendering
         if kind in ("col", "colStacked", "colPct") and not deep_columns:
-            draw_columns(painter, chart, plot_rect, dep)
+            draw_columns(painter, chart, plot_rect, dep, bounds)
         elif kind in ("bar", "barStacked", "barPct") and not perspective_bars:
-            draw_bars(painter, chart, plot_rect, dep)
+            draw_bars(painter, chart, plot_rect, dep, bounds)
         elif kind in ("line", "lineMarkers", "lineStacked"):
             draw_lines(painter, chart, plot_rect, bounds)
         elif kind in ("area", "areaStacked", "areaPct") and not deep_areas:

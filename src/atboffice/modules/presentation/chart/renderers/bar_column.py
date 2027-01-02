@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
@@ -16,9 +16,11 @@ from atboffice.modules.presentation.chart.renderers.common import (
     border_pen,
     draw_label,
     has_no_bar,
+    is_moved,
     label_font,
     label_size,
     label_text,
+    moved_center,
     point_color,
 )
 from atboffice.modules.presentation.chart.renderers.extra_kinds import shape_path
@@ -35,6 +37,23 @@ from atboffice.modules.presentation.chart.scale import scale
 
 # Label positions (c:dLblPos) on the bar itself rather than past its end.
 _INSIDE = ("ctr", "inEnd", "inBase")
+#: Pixels between the end of a column and its label, measured in PowerPoint 2010 (#1368).
+_LABEL_GAP = 5.0
+
+
+def _draw_bar_label(
+    painter: QPainter,
+    fmt: dict[str, Any],
+    center: QPointF,
+    text: str,
+    bounds: QRectF | None,
+    default_color: str = "#333333",
+) -> None:
+    """A label around ``center``, or where a person moved it to from there (#1368)."""
+    if bounds is not None and is_moved(fmt):
+        size = label_size(label_font(painter, fmt), text.split("\n"))
+        center = moved_center(fmt, center, size, bounds)
+    draw_label(painter, fmt, center, text, default_color)
 
 
 def _paint_bar(
@@ -125,6 +144,7 @@ def _stacked_label(
     v: float,
     is_pct: bool,
     bar_rect: QRectF,
+    bounds: QRectF | None = None,
 ) -> None:
     """The label in the middle of one stacked segment."""
     fmt = label_for(chart, s, ci) if ci < len(s.vals) else None
@@ -132,7 +152,7 @@ def _stacked_label(
         return
     kind = fmt.get("kind") or "value"
     text = f"{v:.1f}%" if is_pct and kind == "value" else label_text(chart, s, ci, v, kind=kind)
-    draw_label(painter, fmt, bar_rect.center(), text, "#FFFFFF")
+    _draw_bar_label(painter, fmt, bar_rect.center(), text, bounds, "#FFFFFF")
 
 
 def draw_columns(
@@ -140,10 +160,12 @@ def draw_columns(
     chart: ChartData,
     plot_rect: QRectF,
     dep: tuple[float, float] = (0.0, 0.0),
+    bounds: QRectF | None = None,
 ) -> None:
     """Render Clustered, Stacked, and 100% Stacked Column charts.
 
-    ``dep`` is the 3-D depth offset; ``(0, 0)`` draws flat columns.
+    ``dep`` is the 3-D depth offset; ``(0, 0)`` draws flat columns. ``bounds`` is the whole
+    chart, which the places of moved labels are measured in.
     """
     cats = chart.cats or [""]
     series = chart.series or []
@@ -240,7 +262,7 @@ def draw_columns(
                 look = {"border": s.border, "plot": plot_rect}
                 _paint_bar(painter, bar_rect, col, dep, chart.bar_shape, **look)
                 if bar_rect.height() > 12:
-                    _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect)
+                    _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect, bounds)
         return
 
     # Clustered: side by side, or one depth row per series for standard 3-D
@@ -276,10 +298,13 @@ def draw_columns(
 
         fmt = label_for(chart, s, ci) if ci < len(s.vals) else None
         if fmt is not None:
+            text = label_text(chart, s, ci, v, kind=fmt.get("kind"))
             center = bar_rect.center()
             if fmt.get("pos") not in _INSIDE:
-                center.setY(bar_rect.top() - 6 if v >= 0 else bar_rect.bottom() + 8)
-            draw_label(painter, fmt, center, label_text(chart, s, ci, v, kind=fmt.get("kind")))
+                half = label_size(label_font(painter, fmt), text.split("\n"))[1] / 2.0
+                away = half + _LABEL_GAP
+                center.setY(bar_rect.top() - away if v >= 0 else bar_rect.bottom() + away)
+            _draw_bar_label(painter, fmt, center, text, bounds)
 
 
 def draw_bars(
@@ -287,10 +312,12 @@ def draw_bars(
     chart: ChartData,
     plot_rect: QRectF,
     dep: tuple[float, float] = (0.0, 0.0),
+    bounds: QRectF | None = None,
 ) -> None:
     """Render Clustered, Stacked, and 100% Stacked Bar (Horizontal) charts.
 
-    ``dep`` is the 3-D depth offset; ``(0, 0)`` draws flat bars.
+    ``dep`` is the 3-D depth offset; ``(0, 0)`` draws flat bars. ``bounds`` is the whole
+    chart, which the places of moved labels are measured in.
     """
     cats = chart.cats or [""]
     series = chart.series or []
@@ -389,7 +416,7 @@ def draw_bars(
 
                 _paint_bar(painter, bar_rect, col, dep, border=s.border, plot=plot_rect)
                 if bar_rect.width() > 16:
-                    _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect)
+                    _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect, bounds)
         return
 
     deep = solid and is_deep(chart)
@@ -426,7 +453,7 @@ def draw_bars(
                 # Half the label as it is drawn, in its own font (#1337), and 4 px of space.
                 half = label_size(label_font(painter, fmt), text.split("\n"))[0] / 2.0 + 3.0
                 center.setX(bar_rect.right() + half if v >= 0 else bar_rect.left() - half)
-            draw_label(painter, fmt, center, text)
+            _draw_bar_label(painter, fmt, center, text, bounds)
 
 
 def draw_bars_perspective(
