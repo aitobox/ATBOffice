@@ -408,7 +408,7 @@ class Shape:
     # The a:chOff/a:chExt a group was loaded with (x, y, width, height), when it is not the
     # group's own box; ``kids`` are always in slide coordinates. See io.group_space.
     child_space: tuple[float, float, float, float] | None = None
-    # The box a group, or a member of one, had in its file, in the child space it was in:
+    # The box the shape had in its file, for a member of a group in the child space it was in:
     # unrounded points. Saved again while the shape is still there (io.group_space).
     src_box: tuple[float, float, float, float] | None = field(
         default=None, repr=False, compare=False

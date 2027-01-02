@@ -66,6 +66,7 @@ from atboffice.modules.presentation.io.pptx_slide_extras import PptxSlideExtrasM
 from atboffice.modules.presentation.io.pptx_text_parser import PptxTextParserMixin
 from atboffice.modules.presentation.io.pptx_theme_parser import PptxThemeParserMixin
 from atboffice.modules.presentation.io.source_controls import SourceControl, SourceControls
+from atboffice.modules.presentation.io.source_text import settle_source_texts
 from atboffice.modules.presentation.io.writer_timing import timing_key
 from atboffice.modules.presentation.models.custom_layouts import CustomLayout
 from atboffice.modules.presentation.models.designs import (
@@ -796,6 +797,7 @@ class PptxReader(
             m_fonts.major_font if m_fonts else None,
             m_fonts.minor_font if m_fonts else None,
         )
+        settle_source_texts(slide.shapes)
 
         # 1.1 Animation Timings
         try:

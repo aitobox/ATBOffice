@@ -125,6 +125,8 @@ def paint_warped_text(
             trim=True,
             align=align if align in ("ctr", "r") else "l",
             spaces=spaces if "\n" not in text else 0,
+            # PowerPoint bends all lines as one block; measured for this preset only (#1367).
+            block=text_body.warp == "textDeflate" and "\n" in text,
         )
         paths = [path]
     painter.save()

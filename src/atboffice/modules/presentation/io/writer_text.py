@@ -15,6 +15,7 @@ from atboffice.drawing.effect_list import merged_effects_xml
 from atboffice.modules.presentation.io.picture_bullets import picture_bullet_to_xml
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
 from atboffice.modules.presentation.io.source_bullets import keeps_text_color, kept_bullet
+from atboffice.modules.presentation.io.source_text import kept_source_text
 from atboffice.modules.presentation.io.text_picture_fill import text_picture_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
@@ -460,6 +461,8 @@ def text_body_to_xml(
     """
     if not text_body:
         return ""
+    if (kept := kept_source_text(text_body, tag)) is not None:
+        return kept
     body_pr = body_properties_to_xml(text_body)
     lst_style = "<a:lstStyle/>"
     paras: list[str] = []

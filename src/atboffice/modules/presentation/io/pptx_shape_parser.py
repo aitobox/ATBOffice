@@ -65,6 +65,7 @@ from atboffice.modules.presentation.io.source_objects import (
     vml_picture_rid,
 )
 from atboffice.modules.presentation.io.source_shadow import shadow_source
+from atboffice.modules.presentation.io.source_text import note_source_text
 from atboffice.modules.presentation.io.table_row_heights import (
     grow_frame_to_fit_rows,
     grow_rows_to_fit_text,
@@ -234,6 +235,8 @@ class PptxShapeParserMixin:
         if shape is not None and _local_tag(elem.tag) != "AlternateContent":
             nv = next((c for c in elem if _local_tag(c.tag).startswith("nv")), None)
             c_nv_pr = _get_child(nv, "cNvPr") if nv is not None else None
+            if shape.src_box is None:
+                note_file_box(shape, _file_box(elem))
             if c_nv_pr is not None:
                 alt, link = parse_cnvpr_links(c_nv_pr, rel_map, slide_path)
                 if alt:
@@ -682,6 +685,7 @@ class PptxShapeParserMixin:
         if placeholder is not None and style_line is None:
             # Lets the writer leave out an outline the slide never set itself.
             setattr(sh, "_inherited_line", ln_base.to_dict())
+        note_source_text(sh.text, _get_child(elem, "txBody"))
         return sh
 
     def _parse_pic_element(
