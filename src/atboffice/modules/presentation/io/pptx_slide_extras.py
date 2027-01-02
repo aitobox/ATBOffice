@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from atboffice.modules.presentation.io import alternate_content as mce
+from atboffice.modules.presentation.io.comment_authors import read_author
 from atboffice.modules.presentation.io.pptx_common import (
     REL_AUTHORS_MODERN,
     REL_COMMENT_AUTHORS,
@@ -29,7 +30,6 @@ from atboffice.modules.presentation.io.pptx_common import (
 from atboffice.modules.presentation.models.animation_directions import direction_of
 from atboffice.modules.presentation.models.comment import (
     Comment,
-    CommentAuthor,
     CommentReply,
 )
 from atboffice.modules.presentation.models.media_item import (
@@ -512,23 +512,8 @@ class PptxSlideExtrasMixin:
                 for elem in root.iter():
                     tag = _local_tag(elem.tag)
                     if tag in ("cmAuthor", "author"):
-                        aid = _get_attr(elem, "id", "") or ""
-                        name = _get_attr(elem, "name", "") or "Author"
-                        initials = _get_attr(elem, "initials", "") or ""
-                        last_idx = safe_int(_get_attr(elem, "lastIdx", "0"), 0)
-                        clr_idx = safe_int(_get_attr(elem, "clrIdx", "0"), 0)
-                        user_id = _get_attr(elem, "userId", "") or ""
-                        provider_id = _get_attr(elem, "providerId", "") or ""
-                        author = CommentAuthor(
-                            id=aid,
-                            name=name,
-                            initials=initials,
-                            last_idx=last_idx,
-                            color_idx=clr_idx,
-                            user_id=user_id,
-                            provider_id=provider_id,
-                        )
-                        if not any(a.id == aid for a in pres.comment_authors):
+                        author = read_author(elem)
+                        if not any(a.id == author.id for a in pres.comment_authors):
                             pres.comment_authors.append(author)
             except Exception as exc:
                 self._warnings.append(

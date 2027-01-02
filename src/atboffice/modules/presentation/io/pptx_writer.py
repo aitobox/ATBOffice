@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from atboffice.modules.presentation.io.alternate_content import PART_KEY
+from atboffice.modules.presentation.io.comment_authors import LegacyAuthors
 from atboffice.modules.presentation.io.data_uri import decode_data_uri, image_content_type
 from atboffice.modules.presentation.io.deck_lists_xml import write_deck_lists
 from atboffice.modules.presentation.io.layout_parts import (
@@ -308,6 +309,7 @@ class PptxWriter:
         self._slide_parts = {
             s.id: f"ppt/slides/slide{i}.xml" for i, s in enumerate(self.pres.slides, start=1)
         }
+        comment_authors = LegacyAuthors(self.pres)
         for i, slide in enumerate(self.pres.slides, start=1):
             slide_part = f"ppt/slides/slide{i}.xml"
             s_rels = RelationshipBuilder()
@@ -350,7 +352,7 @@ class PptxWriter:
                 cm_lst_elem = ET.Element(f"{{{NS_P}}}cmLst")
                 for cm in slide.comments:
                     cm_elem = ET.SubElement(cm_lst_elem, f"{{{NS_P}}}cm")
-                    cm_elem.attrib["authorId"] = str(cm.author_id)
+                    cm_elem.attrib["authorId"] = comment_authors.id_for(cm)
                     if cm.created:
                         cm_elem.attrib["dt"] = cm.created
                     cm_elem.attrib["idx"] = str(cm.idx)
@@ -414,31 +416,10 @@ class PptxWriter:
         )
 
         # Comment Authors
-        all_comments = [c for s in self.pres.slides for c in s.comments]
-        if all_comments or self.pres.comment_authors:
-            for cm in all_comments:
-                if not self.pres.find_author(cm.author_id):
-                    self.pres.get_or_create_author(name=f"Author {cm.author_id}")
-
-            author_last_idx: dict[str, int] = {a.id: a.last_idx for a in self.pres.comment_authors}
-            for cm in all_comments:
-                author_last_idx[cm.author_id] = max(author_last_idx.get(cm.author_id, 0), cm.idx)
-
-            ca_elem = ET.Element(f"{{{NS_P}}}cmAuthorLst")
-            for auth in self.pres.comment_authors:
-                last_idx = author_last_idx.get(auth.id, auth.last_idx)
-                sub = ET.SubElement(ca_elem, f"{{{NS_P}}}cmAuthor")
-                sub.attrib["id"] = str(auth.id)
-                sub.attrib["name"] = auth.name
-                sub.attrib["initials"] = auth.initials or auth.name[:2].upper()
-                sub.attrib["lastIdx"] = str(last_idx)
-                sub.attrib["clrIdx"] = str(auth.color_idx)
-
-            ca_xml = f"{XML_DECL}{ET.tostring(ca_elem, encoding='unicode')}"
+        authors_xml = comment_authors.part(None)
+        if authors_xml is not None:
             self.pkg_writer.replace_part(
-                "ppt/commentAuthors.xml",
-                ca_xml.encode("utf-8"),
-                content_type=CT_COMMENT_AUTHORS,
+                "ppt/commentAuthors.xml", authors_xml, content_type=CT_COMMENT_AUTHORS
             )
             pres_rels.add(REL_COMMENT_AUTHORS, "commentAuthors.xml")
 
@@ -1068,6 +1049,7 @@ class PptxWriter:
 
         # Track existing slide parts
         existing_parts_set = set(slide_part_map.values())
+        comment_authors = LegacyAuthors(self.pres)
         live_slides_parts: list[tuple[Slide, str]] = []
 
         max_slide_num = 0
@@ -1104,6 +1086,7 @@ class PptxWriter:
                 and orig_state is not None
                 and slide.to_dict() == orig_state
                 and self.source_pkg.has_part(part_name)
+                and not comment_authors.needs_rewrite(slide)
             ):
                 # Unmodified: Keep byte-for-byte!
                 continue
@@ -1147,7 +1130,7 @@ class PptxWriter:
                 cm_lst_elem = ET.Element(f"{{{NS_P}}}cmLst")
                 for cm in slide.comments:
                     cm_elem = ET.SubElement(cm_lst_elem, f"{{{NS_P}}}cm")
-                    cm_elem.attrib["authorId"] = str(cm.author_id)
+                    cm_elem.attrib["authorId"] = comment_authors.id_for(cm)
                     if cm.created:
                         cm_elem.attrib["dt"] = cm.created
                     cm_elem.attrib["idx"] = str(cm.idx)
@@ -1214,32 +1197,16 @@ class PptxWriter:
             slide_id_entries.append((slide_ids[i - 1], rid))
 
         # Comment Authors
-        all_comments = [c for s in self.pres.slides for c in s.comments]
-        if all_comments or self.pres.comment_authors:
-            for cm in all_comments:
-                if not self.pres.find_author(cm.author_id):
-                    self.pres.get_or_create_author(name=f"Author {cm.author_id}")
-
-            author_last_idx: dict[str, int] = {a.id: a.last_idx for a in self.pres.comment_authors}
-            for cm in all_comments:
-                author_last_idx[cm.author_id] = max(author_last_idx.get(cm.author_id, 0), cm.idx)
-
-            ca_elem = ET.Element(f"{{{NS_P}}}cmAuthorLst")
-            for auth in self.pres.comment_authors:
-                last_idx = author_last_idx.get(auth.id, auth.last_idx)
-                sub = ET.SubElement(ca_elem, f"{{{NS_P}}}cmAuthor")
-                sub.attrib["id"] = str(auth.id)
-                sub.attrib["name"] = auth.name
-                sub.attrib["initials"] = auth.initials or auth.name[:2].upper()
-                sub.attrib["lastIdx"] = str(last_idx)
-                sub.attrib["clrIdx"] = str(auth.color_idx)
-
-            ca_xml = f"{XML_DECL}{ET.tostring(ca_elem, encoding='unicode')}"
-            self.pkg_writer.replace_part(
-                "ppt/commentAuthors.xml",
-                ca_xml.encode("utf-8"),
-                content_type=CT_COMMENT_AUTHORS,
-            )
+        authors_part = next(
+            iter(pres_rels.parts(pres_part, REL_COMMENT_AUTHORS).values()),
+            "ppt/commentAuthors.xml",
+        )
+        has_authors = self.source_pkg.has_part(authors_part)
+        authors_xml = comment_authors.part(
+            self.source_pkg.read_part(authors_part) if has_authors else None
+        )
+        if authors_xml is not None:
+            self.pkg_writer.replace_part(authors_part, authors_xml, content_type=CT_COMMENT_AUTHORS)
             if not pres_rels.has_type(REL_COMMENT_AUTHORS):
                 pres_rels.add(REL_COMMENT_AUTHORS, "commentAuthors.xml")
 
