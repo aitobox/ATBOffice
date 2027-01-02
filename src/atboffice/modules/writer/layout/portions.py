@@ -3015,6 +3015,29 @@ def layout_paragraph(
             current_width += portions[idx].width
             idx += 1
 
+    def _break_equation(room: float) -> bool:
+        """End the line within portion ``idx``, an equation wider than a whole line (#1387)."""
+        nonlocal current_portions, current_width, cur_avail_w, tab_overhang_limit
+        whole_line = subsequent_line_available
+        if not current_portions and line_idx == 0:
+            whole_line = first_line_available
+        math_pt = portions[idx]
+        if not _is_math_portion(math_pt) or math_pt.data.display or math_pt.width <= whole_line:
+            return False
+        from atboffice.modules.writer.layout.math_wrap import split_math
+
+        parts = split_math(math_pt, room, anywhere=not current_portions)
+        if parts is None:
+            return False
+        current_portions.append(parts[0])
+        lines.append(finalize_line(is_last=False, is_hard=False))
+        current_portions = []
+        current_width = 0.0
+        cur_avail_w = subsequent_line_available
+        tab_overhang_limit = 0.0
+        portions[idx] = parts[1]
+        return True
+
     while idx < num_portions:
         pt = portions[idx]
         pt_type = pt.type
@@ -3124,6 +3147,9 @@ def layout_paragraph(
             target_available_width() if has_floats else cur_avail_w,
             tab_overhang_limit,
         )
+
+        if current_portions and _break_equation(avail_w - current_width):
+            continue
 
         # Check if adding pt overflows the line. A tab to a stop right at the margin ends
         # there, though the sum of the widths may come out a hair more (#1176).
@@ -3248,6 +3274,11 @@ def layout_paragraph(
             fit_beside_floats(pt, avail_w)
         if has_floats and not current_portions and pt_type is PortionType.TEXT:
             avail_w = max(skip_narrow_spans(_word_width_at(idx)), tab_overhang_limit)
+
+        if not current_portions and _break_equation(
+            avail_w if has_floats else max(cur_avail_w, tab_overhang_limit)
+        ):
+            continue
 
         # If a single word on an empty line exceeds available width, break it character-by-character
         if (
