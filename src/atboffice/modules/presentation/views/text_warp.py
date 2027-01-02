@@ -38,6 +38,10 @@ from atboffice.utils.font_registry import slide_font_families
 # A run with no size of its own, in a text box that inherits none.
 DEFAULT_SIZE = 18.0
 
+# Presets whose lines PowerPoint 2010 is known to fit together, with the space between them
+# ("Deflate" #1367, "Square" #1395).
+_BLOCK_PRESETS = frozenset({"textDeflate", "textPlain"})
+
 
 def has_drawable_warp(text_body: Any) -> bool:
     """True when the body's warp preset has a geometry to draw."""
@@ -125,8 +129,8 @@ def paint_warped_text(
             trim=True,
             align=align if align in ("ctr", "r") else "l",
             spaces=spaces if "\n" not in text else 0,
-            # PowerPoint bends all lines as one block; measured for this preset only (#1367).
-            block=text_body.warp == "textDeflate" and "\n" in text,
+            # All lines are one block that keeps its leading; measured for these only.
+            block=text_body.warp in _BLOCK_PRESETS and "\n" in text,
         )
         paths = [path]
     painter.save()
