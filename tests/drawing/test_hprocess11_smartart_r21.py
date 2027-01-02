@@ -170,6 +170,12 @@ def test_quire_shows_labels_and_dots_as_word_does(qapp: Any) -> None:
     assert _lines(labels[6]) == ["Finalizing", "your LEAP"]
 
 
+def test_labels_can_be_read_without_the_parts_for_colours(qapp: Any) -> None:
+    group = smartart_from_data(_data(), LAYOUT, WIDTH, HEIGHT, THEME)
+    assert group is not None
+    assert {c.item.text_color for c in group.children[1::2]} == {THEME["dk1"]}
+
+
 def test_ledger_shows_it_too() -> None:
     own = '<a:solidFill><a:srgbClr val="C00000"/></a:solidFill>'
     shapes = _laid_out_shapes(_data(dot=own), LAYOUT, THEME, 600.0, 320.0, COLORS)

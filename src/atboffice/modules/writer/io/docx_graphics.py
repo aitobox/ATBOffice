@@ -496,7 +496,7 @@ def _styled_shape(
         stated = ET.Element("style")
         for name, idx in (("lnRef", "2"), ("fillRef", "1"), ("effectRef", "0"), ("fontRef", "")):
             ET.SubElement(stated, name, {"idx": idx or "minor"})
-        if box.style != "alignAccFollowNode1":
+        if box.style not in ("alignAccFollowNode1", "revTx"):  # those have dark text
             ET.SubElement(stated[-1], f"{{{_NS_A}}}schemeClr", {"val": "lt1"})
     style = copy.deepcopy(stated)
     for ref in style:
